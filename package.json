@@ -94,11 +94,6 @@
     "vite": "^7.3.5",
     "vitest": "^3.2.4"
   },
-  "pnpm": {
-    "overrides": {
-      "source-map-js": "^1.2.2"
-    }
-  },
   "prettier": {
     "printWidth": 100,
     "tabWidth": 2,
