@@ -2314,9 +2314,11 @@ mod tests {
             "http://provider.invalid/v1/responses", 200,
             r#"{"object":"response","status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"OK"}]}]}"#,
         ).await;
-        let mut config = crate::settings::AppSettings::default();
-        config.upstream_proxy_enabled = true;
-        config.upstream_proxy_url = proxy_url;
+        let config = crate::settings::AppSettings {
+            upstream_proxy_enabled: true,
+            upstream_proxy_url: proxy_url,
+            ..Default::default()
+        };
         crate::settings::write(app.handle(), &config).unwrap();
         crate::gateway::http_client::sync_from_settings(&config).unwrap();
         let mut params = default_provider_params("proxied");
