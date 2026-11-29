@@ -151,15 +151,17 @@ pub(super) async fn validate_provider_model(
 
     let headers = request::header_map_from_json(&parsed.headers, &provider.api_key_plaintext);
 
-    let client = reqwest::Client::builder()
-        .user_agent(format!(
-            "aio-coding-hub-validate/{}",
-            env!("CARGO_PKG_VERSION")
-        ))
-        .connect_timeout(HTTP_CONNECT_TIMEOUT)
-        .timeout(HTTP_TIMEOUT)
-        .build()
-        .map_err(|e| format!("HTTP_CLIENT_INIT: {e}"))?;
+    let client = crate::gateway::http_client::with_current_proxy(
+        reqwest::Client::builder()
+            .user_agent(format!(
+                "aio-coding-hub-validate/{}",
+                env!("CARGO_PKG_VERSION")
+            ))
+            .connect_timeout(HTTP_CONNECT_TIMEOUT)
+            .timeout(HTTP_TIMEOUT),
+    )?
+    .build()
+    .map_err(|e| format!("HTTP_CLIENT_INIT: {e}"))?;
 
     let mut step1_body = parsed.body.clone();
     let stream_forced = force_stream_true(&mut step1_body);

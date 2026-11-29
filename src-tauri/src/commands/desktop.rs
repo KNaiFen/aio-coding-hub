@@ -649,6 +649,12 @@ pub(crate) async fn desktop_updater_check(
     timeout: Option<u64>,
 ) -> Result<Option<DesktopUpdaterMetadata>, String> {
     let mut builder = app.updater_builder();
+    if let Some(proxy_url) = crate::gateway::http_client::current_raw_proxy_url() {
+        builder = builder.proxy(
+            reqwest::Url::parse(&proxy_url)
+                .map_err(|error| format!("invalid updater proxy: {error}"))?,
+        );
+    }
     if let Some(timeout) = to_duration(timeout) {
         builder = builder.timeout(timeout);
     }
@@ -664,7 +670,7 @@ pub(crate) async fn desktop_updater_check(
     if let Some(update) = update {
         let current_version = update.current_version.clone();
         let version = update.version.clone();
-        let body = update.body.clone();
+        let body = resolve_release_notes(update.body.clone()).await;
         let date = update.date.map(|value| value.to_string());
         let rid = app.resources_table().add(update);
 
@@ -678,6 +684,62 @@ pub(crate) async fn desktop_updater_check(
     }
 
     Ok(None)
+}
+
+fn release_notes_api_url(body: &str) -> Option<reqwest::Url> {
+    let url = reqwest::Url::parse(body.trim().strip_prefix("See release: ")?).ok()?;
+    let prefix = "/KNaiFen/aio-coding-hub/releases/tag/";
+    if url.scheme() != "https" || url.host_str() != Some("github.com") {
+        return None;
+    }
+    let tag = url.path().strip_prefix(prefix)?;
+    if tag.is_empty() || tag.contains('/') {
+        return None;
+    }
+    reqwest::Url::parse(&format!(
+        "https://api.github.com/repos/KNaiFen/aio-coding-hub/releases/tags/{tag}"
+    ))
+    .ok()
+}
+
+async fn resolve_release_notes(body: Option<String>) -> Option<String> {
+    let Some(url) = body.as_deref().and_then(release_notes_api_url) else {
+        return body;
+    };
+    let fetched: Result<Option<String>, String> = async {
+        let client = crate::gateway::http_client::with_current_proxy(
+            reqwest::Client::builder()
+                .user_agent("aio-coding-hub-updater")
+                .timeout(Duration::from_secs(5)),
+        )?
+        .build()
+        .map_err(|err| err.to_string())?;
+        let response = client
+            .get(url)
+            .header(reqwest::header::ACCEPT, "application/vnd.github+json")
+            .send()
+            .await
+            .map_err(|err| err.to_string())?
+            .error_for_status()
+            .map_err(|err| err.to_string())?;
+        let text = response.text().await.map_err(|err| err.to_string())?;
+        let value: serde_json::Value =
+            serde_json::from_str(&text).map_err(|err| err.to_string())?;
+        Ok(value
+            .get("body")
+            .and_then(|value| value.as_str())
+            .filter(|value| !value.trim().is_empty())
+            .map(str::to_string))
+    }
+    .await;
+    match fetched {
+        Ok(Some(notes)) => Some(notes),
+        Ok(None) => body,
+        Err(error) => {
+            tracing::warn!(%error, "failed to load release notes");
+            body
+        }
+    }
 }
 
 #[tauri::command]
@@ -699,6 +761,10 @@ pub(crate) async fn desktop_updater_download_and_install(
         .map_err(|error| format!("failed to resolve updater resource: {error}"))?;
     let mut update = (*update).clone();
     update.timeout = to_duration(timeout);
+    update.proxy = crate::gateway::http_client::current_raw_proxy_url()
+        .map(|url| reqwest::Url::parse(&url))
+        .transpose()
+        .map_err(|error| format!("invalid updater proxy: {error}"))?;
 
     let mut first_chunk = true;
     update
@@ -723,6 +789,22 @@ pub(crate) async fn desktop_updater_download_and_install(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn release_notes_url_preserves_encoded_tags_and_rejects_other_origins() {
+        let url = super::release_notes_api_url("See release: https://github.com/KNaiFen/aio-coding-hub/releases/tag/release%2Fcandidate").unwrap();
+        assert_eq!(
+            url.as_str(),
+            "https://api.github.com/repos/KNaiFen/aio-coding-hub/releases/tags/release%2Fcandidate"
+        );
+        for value in [
+            "normal notes",
+            "See release: https://example.com/KNaiFen/aio-coding-hub/releases/tag/v1",
+            "See release: https://github.com/other/repo/releases/tag/v1",
+        ] {
+            assert!(super::release_notes_api_url(value).is_none());
+        }
+    }
+
     use super::{
         desktop_open_allowed_roots, ensure_desktop_open_path_allowed, normalize_existing_path,
     };

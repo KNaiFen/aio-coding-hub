@@ -257,6 +257,19 @@ fn command_limited_git_output(
         cmd.creation_flags(CREATE_NO_WINDOW);
     }
 
+    if let Some(proxy_url) = crate::gateway::http_client::current_raw_proxy_url() {
+        let count = std::env::var("GIT_CONFIG_COUNT")
+            .ok()
+            .map(|value| value.parse::<usize>())
+            .transpose()
+            .map_err(|error| format!("SKILL_GIT_ERROR: invalid GIT_CONFIG_COUNT: {error}"))?
+            .unwrap_or(0);
+        cmd.env("GIT_CONFIG_COUNT", (count + 1).to_string())
+            .env(format!("GIT_CONFIG_KEY_{count}"), "http.proxy")
+            .env(format!("GIT_CONFIG_VALUE_{count}"), &proxy_url)
+            .env("NO_PROXY", "")
+            .env("no_proxy", "");
+    }
     cmd.stdin(Stdio::null());
     cmd.stdout(Stdio::piped());
     cmd.stderr(Stdio::piped());
@@ -373,11 +386,13 @@ pub(super) fn get_repo_head_commit(repo_dir: &Path) -> crate::shared::error::App
 }
 
 fn build_github_client() -> crate::shared::error::AppResult<reqwest::Client> {
-    reqwest::Client::builder()
-        .timeout(Duration::from_secs(60))
-        .user_agent(format!("aio-coding-hub/{}", env!("CARGO_PKG_VERSION")))
-        .build()
-        .map_err(|e| format!("SKILL_HTTP_ERROR: failed to build http client: {e}").into())
+    crate::gateway::http_client::with_current_proxy(
+        reqwest::Client::builder()
+            .timeout(Duration::from_secs(60))
+            .user_agent(format!("aio-coding-hub/{}", env!("CARGO_PKG_VERSION"))),
+    )?
+    .build()
+    .map_err(|e| format!("SKILL_HTTP_ERROR: failed to build http client: {e}").into())
 }
 
 fn github_zip_too_large_error(limit: usize) -> String {

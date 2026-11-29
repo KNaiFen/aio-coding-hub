@@ -1,10 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { AIO_REPO_URL } from "../../../constants/urls";
 import { tauriInvoke } from "../../../test/mocks/tauri";
 import { setTauriRuntime } from "../../../test/utils/tauriRuntime";
-
-const AIO_REPO_PATH = new URL(AIO_REPO_URL).pathname.split("/").filter(Boolean);
-const AIO_RELEASE_TAG_URL = `${AIO_REPO_URL}/releases/tag/aio-coding-hub-v0.60.0`;
 
 describe("services/app/updater", () => {
   beforeEach(() => {
@@ -62,112 +58,21 @@ describe("services/app/updater", () => {
     });
   });
 
-  it("updaterCheck replaces GitHub release fallback notes with release body", async () => {
+  it("updaterCheck uses backend release notes without renderer network requests", async () => {
     const { updaterCheck } = await import("../updater");
-
     setTauriRuntime();
-
     vi.mocked(tauriInvoke).mockResolvedValueOnce({
       rid: 3,
       version: "0.60.0",
-      currentVersion: "0.59.0",
-      date: "2026-06-14T15:58:48Z",
-      body: `See release: ${AIO_RELEASE_TAG_URL}`,
+      body: "## 更新内容\n\n- 已通过上游代理加载",
     } as any);
-
-    const fetchMock = vi.fn().mockResolvedValue({
-      ok: true,
-      json: async () => ({
-        body: "## 0.60.0\n\n- 具体更新内容",
-      }),
-    });
+    const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
-
-    await expect(updaterCheck()).resolves.toEqual({
+    await expect(updaterCheck()).resolves.toMatchObject({
       rid: 3,
-      version: "0.60.0",
-      currentVersion: "0.59.0",
-      date: "2026-06-14T15:58:48Z",
-      body: "## 0.60.0\n\n- 具体更新内容",
+      body: "## 更新内容\n\n- 已通过上游代理加载",
     });
-
-    expect(fetchMock).toHaveBeenCalledWith(
-      `https://api.github.com/repos/${AIO_REPO_PATH[0]}/${AIO_REPO_PATH[1]}/releases/tags/aio-coding-hub-v0.60.0`,
-      expect.objectContaining({
-        headers: expect.objectContaining({ accept: "application/vnd.github+json" }),
-      })
-    );
-  });
-
-  it("updaterCheck keeps fallback notes when GitHub release body cannot be loaded", async () => {
-    const { updaterCheck } = await import("../updater");
-
-    setTauriRuntime();
-
-    const fallbackBody = AIO_RELEASE_TAG_URL;
-    vi.mocked(tauriInvoke).mockResolvedValueOnce({
-      rid: 4,
-      version: "0.60.0",
-      body: fallbackBody,
-    } as any);
-
-    const fetchMock = vi.fn().mockResolvedValue({ ok: false });
-    vi.stubGlobal("fetch", fetchMock);
-
-    await expect(updaterCheck()).resolves.toEqual({
-      rid: 4,
-      version: "0.60.0",
-      currentVersion: undefined,
-      date: undefined,
-      body: fallbackBody,
-    });
-  });
-
-  it.each(["%ZZ", "%E0%A4%A"])(
-    "updaterCheck keeps the update when fallback tag %s cannot be decoded",
-    async (encodedTag) => {
-      const { updaterCheck } = await import("../updater");
-
-      setTauriRuntime();
-
-      const fallbackBody = `See release: ${AIO_REPO_URL}/releases/tag/${encodedTag}`;
-      vi.mocked(tauriInvoke).mockResolvedValueOnce({
-        rid: 5,
-        version: "0.60.0",
-        body: fallbackBody,
-      } as any);
-      const fetchMock = vi.fn();
-      vi.stubGlobal("fetch", fetchMock);
-
-      await expect(updaterCheck()).resolves.toEqual({
-        rid: 5,
-        version: "0.60.0",
-        currentVersion: undefined,
-        date: undefined,
-        body: fallbackBody,
-      });
-      expect(fetchMock).not.toHaveBeenCalled();
-    }
-  );
-
-  it("updaterCheck decodes and re-encodes a valid fallback tag", async () => {
-    const { updaterCheck } = await import("../updater");
-
-    setTauriRuntime();
-
-    vi.mocked(tauriInvoke).mockResolvedValueOnce({
-      rid: 6,
-      version: "0.60.0",
-      body: `See release: ${AIO_REPO_URL}/releases/tag/release%2Fcandidate`,
-    } as any);
-    const fetchMock = vi.fn().mockResolvedValue({ ok: false });
-    vi.stubGlobal("fetch", fetchMock);
-
-    await expect(updaterCheck()).resolves.toMatchObject({ rid: 6 });
-    expect(fetchMock).toHaveBeenCalledWith(
-      `https://api.github.com/repos/${AIO_REPO_PATH[0]}/${AIO_REPO_PATH[1]}/releases/tags/release%2Fcandidate`,
-      expect.any(Object)
-    );
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it("updaterDownloadAndInstall maps events and supports timeout option", async () => {

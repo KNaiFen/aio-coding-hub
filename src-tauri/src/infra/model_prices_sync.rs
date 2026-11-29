@@ -531,10 +531,11 @@ pub async fn sync_basellm(
         .await?
     };
 
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(30))
-        .build()
-        .map_err(|e| format!("SYNC_ERROR: failed to build http client: {e}"))?;
+    let client = crate::gateway::http_client::with_current_proxy(
+        reqwest::Client::builder().timeout(Duration::from_secs(30)),
+    )?
+    .build()
+    .map_err(|e| format!("SYNC_ERROR: failed to build http client: {e}"))?;
 
     let request = client.get(BASELLM_ALL_JSON_URL);
     let request = if force {

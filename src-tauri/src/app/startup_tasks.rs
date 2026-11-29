@@ -94,11 +94,6 @@ async fn run(app_handle: tauri::AppHandle) {
 
     crate::request_logs::spawn_retention_task(app_handle.clone(), db.clone());
     crate::domain::provider_availability::spawn_retention_task(db.clone());
-    if let Some(runtime) = app_handle.try_state::<
-        crate::app::provider_availability_probe_runtime::ProviderAvailabilityProbeRuntimeState,
-    >() {
-        runtime.start_scheduler(app_handle.clone(), db.clone());
-    }
     tauri::async_runtime::spawn(crate::app::observer::start_best_effort(app_handle.clone()));
 
     set_startup_stage(&app_handle, AppStartupStage::ReadingSettings);
@@ -109,6 +104,16 @@ async fn run(app_handle: tauri::AppHandle) {
             return;
         }
     };
+
+    if let Err(err) = crate::gateway::http_client::sync_from_settings(&settings) {
+        fail_startup_run(&app_handle, AppStartupStage::ReadingSettings, err);
+        return;
+    }
+    if let Some(runtime) = app_handle.try_state::<
+        crate::app::provider_availability_probe_runtime::ProviderAvailabilityProbeRuntimeState,
+    >() {
+        runtime.start_scheduler(app_handle.clone(), db.clone());
+    }
 
     crate::app::startup_settings::apply_window_state(&app_handle, &settings);
 

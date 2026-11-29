@@ -885,11 +885,11 @@ async fn download_remote_plugin_package(download_url: &str) -> Result<Vec<u8>, S
         return Ok(bytes);
     }
 
-    let client = reqwest::Client::builder()
-        .no_proxy()
-        .timeout(std::time::Duration::from_secs(30))
-        .build()
-        .map_err(|err| format!("PLUGIN_REMOTE_DOWNLOAD_FAILED: failed to build client: {err}"))?;
+    let client = crate::gateway::http_client::with_current_proxy(
+        reqwest::Client::builder().timeout(std::time::Duration::from_secs(30)),
+    )?
+    .build()
+    .map_err(|err| format!("PLUGIN_REMOTE_DOWNLOAD_FAILED: failed to build client: {err}"))?;
     let response = client
         .get(parsed)
         .send()

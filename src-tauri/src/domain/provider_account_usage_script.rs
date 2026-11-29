@@ -141,15 +141,18 @@ async fn execute_custom_account_usage_inner(
     let request_plan = materialize_request_plan(request_plan, base_url, api_key)?;
     let request = validate_and_build_request(config, base_url, request_plan)?;
 
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(config.timeout_seconds))
-        .redirect(reqwest::redirect::Policy::none())
-        .user_agent(format!(
-            "aio-coding-hub-custom-account-usage/{}",
-            env!("CARGO_PKG_VERSION")
-        ))
-        .build()
-        .map_err(|_| CustomScriptError::Http)?;
+    let client = crate::gateway::http_client::with_current_proxy(
+        reqwest::Client::builder()
+            .timeout(Duration::from_secs(config.timeout_seconds))
+            .redirect(reqwest::redirect::Policy::none())
+            .user_agent(format!(
+                "aio-coding-hub-custom-account-usage/{}",
+                env!("CARGO_PKG_VERSION")
+            )),
+    )
+    .map_err(|_| CustomScriptError::Http)?
+    .build()
+    .map_err(|_| CustomScriptError::Http)?;
     let response = client
         .execute(request)
         .await

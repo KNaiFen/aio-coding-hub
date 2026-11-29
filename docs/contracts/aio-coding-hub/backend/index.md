@@ -4,6 +4,8 @@ Rules for the root application's Rust backend and local gateway runtime.
 
 ## Topics
 
+- [Upstream proxy contract](./upstream-proxy-contract.md): shared application
+  proxy policy for gateway, probes, downloads, OAuth and update clients.
 - [Gateway attempt budget contract](./gateway-attempt-budget-contract.md):
   per-request provider attempts, reserved internal retries, strict model
   discovery, and cross-request circuit-breaker accounting.
