@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.60.64](https://github.com/KNaiFen/aio-coding-hub/releases/tag/aio-coding-hub-v0.60.64) (2026-11-30)
+
+### 修复
+
+* 网关请求不再依赖 Codex 等 CLI 的配置接管开关，手动配置客户端也可直接使用已启动的网关。
+* 修复供应商可用性检测与延迟测速未使用 AIO 上游代理的问题，统一 OAuth、账号用量、模型验证、下载与更新等对外请求的代理配置。
+* 启动时先加载上游代理再启动定时检测，更新说明通过后端代理读取。
+
 ## [0.60.63](https://github.com/KNaiFen/aio-coding-hub/releases/tag/aio-coding-hub-v0.60.63) (2026-09-23)
 
 ### Highlights
