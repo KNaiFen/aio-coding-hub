@@ -66,6 +66,10 @@ rollback, and the callbacks that request reveal or rotation from that owner.
 
 #### Non-loopback authentication and token storage
 
+- CLI proxy switches own local CLI configuration takeover only. A running
+  gateway accepts requests independently of those switches, including manual
+  clients and `/v1` callers while the Codex switch is off. Request admission
+  continues to use the peer/token rules below.
 - Listener mode is not the authorization decision. The gateway checks the
   actual peer address: loopback peers retain the existing internal exception;
   every non-loopback peer must send exactly one valid `Authorization: Bearer
@@ -124,6 +128,7 @@ rollback, and the callbacks that request reveal or rotation from that owner.
 | Runtime side effect fails after a concurrent winner | Preserve and resynchronize the winner; do not restore stale runtime |
 | Non-loopback peer lacks one exact valid Bearer header | Empty `401` with the existing Bearer challenge; no proxy dispatch |
 | Loopback peer omits the gateway token | Preserve the existing loopback exception |
+| CLI configuration takeover is disabled | Forward admitted requests to the configured provider without requiring the CLI switch |
 | First pending reveal | Return plaintext once and bind acknowledgement to that generation |
 | Save reveal arrives behind an older flight that reveals a token | Reuse that result; do not consume the backend again |
 | Save reveal arrives behind an older flight that returns `null` or fails | Queue exactly one follow-up backend reveal for all save callers |

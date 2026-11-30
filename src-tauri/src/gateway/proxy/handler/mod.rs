@@ -33,12 +33,11 @@ mod request_fingerprint;
 mod runtime_settings;
 
 use middleware::{
-    BillingHeaderRectifierMiddleware, BodyReaderMiddleware, CliProxyGuardMiddleware,
-    CodexRequestClassifierMiddleware, CodexSessionCompletionMiddleware,
-    Cx2ccCountTokensInterceptorMiddleware, ManagedModelRouteMiddleware, MiddlewareAction,
-    ModelInferenceMiddleware, ProbeInterceptorMiddleware, ProviderResolutionMiddleware,
-    ProxyContext, RequestFingerprintMiddleware, RuntimeSettingsMiddleware,
-    WarmupInterceptorMiddleware,
+    BillingHeaderRectifierMiddleware, BodyReaderMiddleware, CodexRequestClassifierMiddleware,
+    CodexSessionCompletionMiddleware, Cx2ccCountTokensInterceptorMiddleware,
+    ManagedModelRouteMiddleware, MiddlewareAction, ModelInferenceMiddleware,
+    ProbeInterceptorMiddleware, ProviderResolutionMiddleware, ProxyContext,
+    RequestFingerprintMiddleware, RuntimeSettingsMiddleware, WarmupInterceptorMiddleware,
 };
 
 type SpecialSettings = Arc<Mutex<Vec<serde_json::Value>>>;
@@ -223,12 +222,6 @@ where
     };
 
     // --- Middleware chain ---
-    // 1. CLI proxy guard (checks enable/disable per CLI key).
-    let ctx = match CliProxyGuardMiddleware::run(ctx).await {
-        MiddlewareAction::Continue(ctx) => *ctx,
-        MiddlewareAction::ShortCircuit(resp) => return resp,
-    };
-
     // 3. Body reader + size validator.
     let ctx = match BodyReaderMiddleware::run(ctx).await {
         MiddlewareAction::Continue(ctx) => *ctx,
@@ -366,9 +359,6 @@ mod tests {
     };
     use super::middleware;
     use super::middleware::body_reader::body_too_large_message;
-    use super::middleware::cli_proxy_guard::{
-        cli_proxy_disabled_message, cli_proxy_guard_special_settings_json,
-    };
     use super::middleware::provider_resolution::no_enabled_provider_message;
     use super::middleware::warmup_interceptor::{
         should_intercept_warmup_request, warmup_intercept_special_settings_json,
@@ -830,59 +820,8 @@ mod tests {
     }
 
     #[test]
-    fn cli_proxy_disabled_message_without_error_is_actionable() {
-        let message = cli_proxy_disabled_message("claude", None);
-        assert!(message.contains("CLI 代理未开启"));
-        assert!(message.contains("claude"));
-        assert!(message.contains("首页开启"));
-    }
-
-    #[test]
-    fn cli_proxy_disabled_message_with_error_preserves_context() {
-        let message = cli_proxy_disabled_message("codex", Some("manifest read failed"));
-        assert!(message.contains("CLI 代理状态读取失败"));
-        assert!(message.contains("manifest read failed"));
-        assert!(message.contains("codex"));
-    }
-
-    #[test]
-    fn cli_proxy_guard_special_settings_json_has_expected_shape() {
-        let encoded = cli_proxy_guard_special_settings_json(false, 5000, Some("boom"));
-        let value: serde_json::Value =
-            serde_json::from_str(&encoded).expect("special settings should be valid json");
-
-        let row = value
-            .as_array()
-            .and_then(|rows| rows.first())
-            .expect("special settings should contain one object");
-
-        assert_eq!(
-            row.get("type").and_then(|v| v.as_str()),
-            Some("cli_proxy_guard")
-        );
-        assert_eq!(row.get("scope").and_then(|v| v.as_str()), Some("request"));
-        assert_eq!(row.get("hit").and_then(|v| v.as_bool()), Some(true));
-        assert_eq!(row.get("enabled").and_then(|v| v.as_bool()), Some(false));
-        assert_eq!(row.get("cacheHit").and_then(|v| v.as_bool()), Some(false));
-        assert_eq!(row.get("cacheTtlMs").and_then(|v| v.as_i64()), Some(5000));
-        assert_eq!(row.get("error").and_then(|v| v.as_str()), Some("boom"));
-    }
-
-    #[test]
     fn early_error_contracts_match_expected_status_and_codes() {
         use super::early_error::EarlyErrorKind;
-
-        let cli_proxy = early_error_contract(EarlyErrorKind::CliProxyDisabled);
-        assert_eq!(cli_proxy.status, StatusCode::FORBIDDEN);
-        assert_eq!(
-            cli_proxy.error_code,
-            GatewayErrorCode::CliProxyDisabled.as_str()
-        );
-        assert_eq!(
-            cli_proxy.error_category,
-            Some(ErrorCategory::NonRetryableClientError.as_str())
-        );
-        assert!(cli_proxy.excluded_from_stats);
 
         let body_too_large = early_error_contract(EarlyErrorKind::BodyTooLarge);
         assert_eq!(body_too_large.status, StatusCode::PAYLOAD_TOO_LARGE);

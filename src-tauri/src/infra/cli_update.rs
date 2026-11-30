@@ -116,10 +116,11 @@ fn unsupported_cli_key_error(cli_key: &str) -> String {
 
 async fn fetch_latest_version(npm_package: &str) -> Result<String, String> {
     let url = format!("https://registry.npmjs.org/{npm_package}/latest");
-    let client = reqwest::Client::builder()
-        .timeout(NPM_LATEST_TIMEOUT)
-        .build()
-        .map_err(|e| format!("failed to build npm registry client: {e}"))?;
+    let client = crate::gateway::http_client::with_current_proxy(
+        reqwest::Client::builder().timeout(NPM_LATEST_TIMEOUT),
+    )?
+    .build()
+    .map_err(|e| format!("failed to build npm registry client: {e}"))?;
 
     let response = client
         .get(url)
@@ -410,6 +411,22 @@ pub async fn cli_update(app: &tauri::AppHandle, cli_key: String) -> CliUpdateRes
             };
         }
     };
+    if let Some(proxy_url) = crate::gateway::http_client::current_raw_proxy_url() {
+        command.env("npm_config_proxy", &proxy_url);
+        command.env("npm_config_https_proxy", &proxy_url);
+        command.env("npm_config_noproxy", "");
+        for key in [
+            "HTTP_PROXY",
+            "HTTPS_PROXY",
+            "ALL_PROXY",
+            "http_proxy",
+            "https_proxy",
+            "all_proxy",
+        ] {
+            command.env(key, &proxy_url);
+        }
+        command.env("NO_PROXY", "").env("no_proxy", "");
+    }
     command.stdin(Stdio::null());
     command.stdout(Stdio::piped());
     command.stderr(Stdio::piped());

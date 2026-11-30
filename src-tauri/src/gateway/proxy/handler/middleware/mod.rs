@@ -6,7 +6,6 @@
 
 pub(super) mod billing_header_rectifier;
 pub(super) mod body_reader;
-pub(super) mod cli_proxy_guard;
 pub(super) mod codex_request_classifier;
 pub(super) mod codex_session_completion;
 pub(super) mod cx2cc_count_tokens_interceptor;
@@ -20,7 +19,6 @@ pub(super) mod warmup_interceptor;
 
 pub(super) use billing_header_rectifier::BillingHeaderRectifierMiddleware;
 pub(super) use body_reader::BodyReaderMiddleware;
-pub(super) use cli_proxy_guard::CliProxyGuardMiddleware;
 pub(super) use codex_request_classifier::CodexRequestClassifierMiddleware;
 pub(super) use codex_session_completion::CodexSessionCompletionMiddleware;
 pub(super) use cx2cc_count_tokens_interceptor::Cx2ccCountTokensInterceptorMiddleware;

@@ -922,16 +922,18 @@ pub(crate) async fn test_provider_availability_with_budget<R: tauri::Runtime>(
         };
         preparation_budget.remember(&result);
 
-        let client = reqwest::Client::builder()
-            .user_agent(format!(
-                "aio-coding-hub-probe/{}",
-                env!("CARGO_PKG_VERSION")
-            ))
-            .connect_timeout(CONNECT_TIMEOUT)
-            .timeout(REQUEST_TIMEOUT)
-            .redirect(reqwest::redirect::Policy::none())
-            .build()
-            .map_err(|e| format!("HTTP_CLIENT_INIT: {e}"))?;
+        let client = crate::gateway::http_client::with_current_proxy(
+            reqwest::Client::builder()
+                .user_agent(format!(
+                    "aio-coding-hub-probe/{}",
+                    env!("CARGO_PKG_VERSION")
+                ))
+                .connect_timeout(CONNECT_TIMEOUT)
+                .timeout(REQUEST_TIMEOUT)
+                .redirect(reqwest::redirect::Policy::none()),
+        )?
+        .build()
+        .map_err(|e| format!("HTTP_CLIENT_INIT: {e}"))?;
         preparation_budget.check()?;
         Ok((
             provider, url, headers, body, parsed_url, protocol, result, client,
@@ -2296,6 +2298,40 @@ mod tests {
             preview,
             "upstream error\n[probe response truncated after 12 bytes]"
         );
+    }
+
+    #[allow(clippy::await_holding_lock)]
+    #[tokio::test]
+    async fn availability_probe_uses_configured_upstream_proxy() {
+        let _env_lock = crate::test_support::test_env_lock();
+        let temp = tempfile::tempdir().unwrap();
+        let _home =
+            crate::test_support::ScopedTestEnvVar::set("AIO_CODING_HUB_TEST_HOME", temp.path());
+        crate::test_support::clear_settings_cache();
+        let app = tauri::test::mock_app();
+        let db = crate::db::init_for_tests(&temp.path().join("proxy.db")).unwrap();
+        let (proxy_url, server) = response_from_request_capture(
+            "http://provider.invalid/v1/responses", 200,
+            r#"{"object":"response","status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"OK"}]}]}"#,
+        ).await;
+        let config = crate::settings::AppSettings {
+            upstream_proxy_enabled: true,
+            upstream_proxy_url: proxy_url,
+            ..Default::default()
+        };
+        crate::settings::write(app.handle(), &config).unwrap();
+        crate::gateway::http_client::sync_from_settings(&config).unwrap();
+        let mut params = default_provider_params("proxied");
+        params.base_urls = vec!["http://provider.invalid".into()];
+        params.availability_test_model = Some("selected-model".into());
+        let provider = upsert(&db, params).unwrap();
+        let result = test_provider_availability(app.handle(), db, provider.id)
+            .await
+            .unwrap();
+        crate::gateway::http_client::apply_proxy(None).unwrap();
+        assert!(result.ok, "{:?}", result.error);
+        let request = server.await.unwrap();
+        assert!(request.starts_with("POST http://provider.invalid/v1/responses HTTP/1.1"));
     }
 
     #[tokio::test]

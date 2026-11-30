@@ -50,9 +50,11 @@ pub(crate) async fn provider_copy_api_key_to_clipboard(
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn base_url_ping_ms(base_url: String) -> Result<u64, String> {
-    let client = reqwest::Client::builder()
-        .user_agent(format!("aio-coding-hub-ping/{}", env!("CARGO_PKG_VERSION")))
-        .build()
-        .map_err(|error| format!("PING_HTTP_CLIENT_INIT: {error}"))?;
+    let client = crate::gateway::http_client::with_current_proxy(
+        reqwest::Client::builder()
+            .user_agent(format!("aio-coding-hub-ping/{}", env!("CARGO_PKG_VERSION"))),
+    )?
+    .build()
+    .map_err(|error| format!("PING_HTTP_CLIENT_INIT: {error}"))?;
     base_url_probe::probe_base_url_ms(&client, &base_url, std::time::Duration::from_secs(3)).await
 }

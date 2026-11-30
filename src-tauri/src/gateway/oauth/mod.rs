@@ -217,11 +217,9 @@ fn mask_oauth_proxy_env_value(value: &str) -> String {
 
 /// Build an HTTP client suitable for OAuth token exchange and refresh requests.
 ///
-/// Respects standard proxy environment variables (`HTTPS_PROXY`, `HTTP_PROXY`,
-/// `ALL_PROXY`) automatically via reqwest defaults.  Additionally, if the user
-/// has set `AIO_OAUTH_PROXY_URL`, that URL will be configured as an explicit
-/// "all traffic" proxy, which is useful in corporate environments where system
-/// proxy detection is insufficient.
+/// Uses AIO's upstream proxy policy, including standard system proxy defaults
+/// when no explicit proxy is configured. `AIO_OAUTH_PROXY_URL` remains a
+/// dedicated override for OAuth requests.
 pub(crate) fn build_oauth_http_client(
     user_agent: &str,
     timeout_secs: u64,
@@ -233,19 +231,21 @@ pub(crate) fn build_oauth_http_client(
         .connect_timeout(std::time::Duration::from_secs(connect_timeout_secs));
 
     // Explicit proxy override from dedicated env var.
-    if let Ok(proxy_url) = std::env::var("AIO_OAUTH_PROXY_URL") {
+    let proxy_override = std::env::var("AIO_OAUTH_PROXY_URL")
+        .ok()
+        .filter(|value| !value.trim().is_empty());
+    if let Some(proxy_url) = proxy_override {
         let trimmed = proxy_url.trim();
-        if !trimmed.is_empty() {
-            let masked = mask_oauth_proxy_env_value(trimmed);
-            tracing::info!(
-                proxy_url = %masked,
-                "oauth: using explicit proxy from AIO_OAUTH_PROXY_URL"
-            );
-            let proxy = reqwest::Proxy::all(trimmed)
-                .map_err(|e| format!("invalid AIO_OAUTH_PROXY_URL={masked}: {e}"))?;
-            builder = builder.proxy(proxy);
-        }
+        let masked = mask_oauth_proxy_env_value(trimmed);
+        tracing::info!(
+            proxy_url = %masked,
+            "oauth: using explicit proxy from AIO_OAUTH_PROXY_URL"
+        );
+        let proxy = reqwest::Proxy::all(trimmed)
+            .map_err(|e| format!("invalid AIO_OAUTH_PROXY_URL={masked}: {e}"))?;
+        builder = builder.proxy(proxy);
     } else {
+        builder = super::http_client::with_current_proxy(builder)?;
         // Log which standard proxy env vars are active for diagnostics.
         for var in [
             "HTTPS_PROXY",

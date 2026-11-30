@@ -1559,6 +1559,55 @@ INSERT INTO codex_managed_profiles(
         .expect("terminal request log enqueue")
     }
 
+    #[tokio::test]
+    async fn codex_routes_forward_with_cli_takeover_disabled() {
+        let _env_lock = crate::test_support::test_env_lock();
+        let home = tempfile::tempdir().expect("home dir");
+        let _env = isolate_app_env(home.path());
+        let app = tauri::test::mock_app();
+        let app_handle = app.handle().clone();
+        settings::write(&app_handle, &settings::AppSettings::default()).expect("write settings");
+        assert!(!crate::cli_proxy::is_enabled(&app_handle, "codex").expect("cli proxy state"));
+
+        let db_dir = tempfile::tempdir().expect("db dir");
+        let db = db::init_for_tests(&db_dir.path().join("gateway-cli-takeover-off.sqlite"))
+            .expect("init test db");
+        let (upstream_base_url, call_count, upstream_task) =
+            spawn_counting_status_upstream(StatusCode::OK, r#"{"id":"gateway-without-takeover"}"#)
+                .await;
+        insert_codex_provider(&db, upstream_base_url);
+        let (log_tx, mut log_rx) = tokio::sync::mpsc::channel(8);
+        let router = build_router(gateway_state(app_handle.clone(), db, log_tx));
+
+        for path in ["/codex/v1/responses", "/v1/responses"] {
+            let request = Request::builder()
+                .method(Method::POST)
+                .uri(path)
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(r#"{"model":"gpt-test","input":"hello"}"#))
+                .expect("request");
+            let response = router
+                .clone()
+                .oneshot(request)
+                .await
+                .expect("route response");
+            assert_eq!(response.status(), StatusCode::OK, "route {path}");
+            let body = to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body");
+            let body: Value = serde_json::from_slice(&body).expect("response JSON");
+            assert_eq!(body["id"], "gateway-without-takeover");
+            assert_eq!(
+                recv_terminal_request_log(&mut log_rx).await.status,
+                Some(200)
+            );
+        }
+
+        assert_eq!(call_count.load(std::sync::atomic::Ordering::SeqCst), 2);
+        assert!(!crate::cli_proxy::is_enabled(&app_handle, "codex").expect("cli proxy state"));
+        upstream_task.abort();
+    }
+
     async fn run_encoded_codex_route(
         db_name: &str,
         forwarded_path: &str,

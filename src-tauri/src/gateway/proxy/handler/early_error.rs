@@ -22,7 +22,6 @@ use axum::response::Response;
 
 #[derive(Debug, Clone, Copy)]
 pub(super) enum EarlyErrorKind {
-    CliProxyDisabled,
     BodyTooLarge,
     InvalidRequestContentEncoding,
     LargeBodyMissingModel,
@@ -44,12 +43,6 @@ pub(super) struct EarlyErrorContract {
 
 pub(super) fn early_error_contract(kind: EarlyErrorKind) -> EarlyErrorContract {
     match kind {
-        EarlyErrorKind::CliProxyDisabled => EarlyErrorContract {
-            status: StatusCode::FORBIDDEN,
-            error_code: GatewayErrorCode::CliProxyDisabled.as_str(),
-            error_category: Some(ErrorCategory::NonRetryableClientError.as_str()),
-            excluded_from_stats: true,
-        },
         EarlyErrorKind::BodyTooLarge => EarlyErrorContract {
             status: StatusCode::PAYLOAD_TOO_LARGE,
             error_code: GatewayErrorCode::BodyTooLarge.as_str(),

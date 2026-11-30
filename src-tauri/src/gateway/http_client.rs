@@ -652,10 +652,6 @@ pub(crate) fn build_client_with_current_proxy(
     request_timeout: Duration,
     redirect_policy: reqwest::redirect::Policy,
 ) -> Result<Client, String> {
-    let proxy_url = CURRENT_RAW_PROXY_URL
-        .get()
-        .and_then(|lock| lock.read().ok())
-        .and_then(|url| url.clone());
     let builder = Client::builder()
         .user_agent(user_agent)
         .connect_timeout(connect_timeout)
@@ -663,9 +659,22 @@ pub(crate) fn build_client_with_current_proxy(
         .redirect(redirect_policy)
         .pool_max_idle_per_host(10)
         .tcp_keepalive(Duration::from_secs(60));
-    configure_proxy(builder, proxy_url.as_deref())?
+    with_current_proxy(builder)?
         .build()
         .map_err(|error| format!("Failed to build HTTP client: {error}"))
+}
+
+/// Apply the same proxy policy as gateway forwarding without changing caller timeouts or redirects.
+pub(crate) fn with_current_proxy(builder: ClientBuilder) -> Result<ClientBuilder, String> {
+    configure_proxy(builder, current_raw_proxy_url().as_deref())
+}
+
+/// Internal only: retains credentials for native updater and child-process proxy configuration.
+pub(crate) fn current_raw_proxy_url() -> Option<String> {
+    CURRENT_RAW_PROXY_URL
+        .get()
+        .and_then(|lock| lock.read().ok())
+        .and_then(|url| url.clone())
 }
 
 fn effective_proxy_url(settings: &AppSettings) -> Result<Option<String>, String> {
@@ -1517,6 +1526,46 @@ mod tests {
         });
 
         assert_eq!(summary, "<html>not an ip</html>; truncated after 12 bytes");
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn ping_and_oauth_clients_follow_current_upstream_proxy() {
+        let _guard = use_http_proxy_test_url();
+        let _oauth_override = crate::test_support::ScopedTestEnvVar::set("AIO_OAUTH_PROXY_URL", "");
+        for oauth in [false, true] {
+            let (proxy_url, request_rx) = if oauth {
+                spawn_http_proxy_server_with_response(
+                    b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                        .to_vec(),
+                )
+            } else {
+                spawn_http_proxy_server()
+            };
+            init(Some(&proxy_url)).expect("init proxy");
+            if oauth {
+                // The proxy rejects the HTTPS tunnel after capturing CONNECT;
+                // no external DNS or TLS server is needed to prove proxy use.
+                crate::gateway::oauth::build_default_oauth_http_client()
+                    .expect("oauth client")
+                    .get("https://oauth.invalid/token")
+                    .send()
+                    .await
+                    .expect_err("test proxy rejects the HTTPS tunnel");
+            } else {
+                crate::commands::providers::base_url_ping_ms("http://provider.invalid".into())
+                    .await
+                    .expect("proxied ping");
+            }
+            let request = request_rx
+                .recv_timeout(Duration::from_secs(3))
+                .expect("proxy request");
+            assert!(request.contains(if oauth {
+                "CONNECT oauth.invalid:443 HTTP/1.1"
+            } else {
+                "http://provider.invalid"
+            }));
+        }
+        apply_proxy(None).expect("reset proxy");
     }
 
     #[tokio::test(flavor = "current_thread")]

@@ -1176,14 +1176,16 @@ pub(crate) async fn fetch_newapi_account_usage(
             );
         }
     };
-    let client = match reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(15))
-        .user_agent(format!(
-            "aio-coding-hub-provider-account-usage/{}",
-            env!("CARGO_PKG_VERSION")
-        ))
-        .redirect(reqwest::redirect::Policy::none())
-        .build()
+    let client = match crate::gateway::http_client::with_current_proxy(
+        reqwest::Client::builder()
+            .timeout(std::time::Duration::from_secs(15))
+            .user_agent(format!(
+                "aio-coding-hub-provider-account-usage/{}",
+                env!("CARGO_PKG_VERSION")
+            ))
+            .redirect(reqwest::redirect::Policy::none()),
+    )
+    .and_then(|builder| builder.build().map_err(|err| err.to_string()))
     {
         Ok(client) => client,
         Err(_) => {
@@ -1294,14 +1296,16 @@ pub(crate) async fn fetch_newapi_user_account_usage(
             );
         }
     };
-    let client = match reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(15))
-        .user_agent(format!(
-            "aio-coding-hub-provider-account-usage/{}",
-            env!("CARGO_PKG_VERSION")
-        ))
-        .redirect(reqwest::redirect::Policy::none())
-        .build()
+    let client = match crate::gateway::http_client::with_current_proxy(
+        reqwest::Client::builder()
+            .timeout(std::time::Duration::from_secs(15))
+            .user_agent(format!(
+                "aio-coding-hub-provider-account-usage/{}",
+                env!("CARGO_PKG_VERSION")
+            ))
+            .redirect(reqwest::redirect::Policy::none()),
+    )
+    .and_then(|builder| builder.build().map_err(|err| err.to_string()))
     {
         Ok(client) => client,
         Err(_) => {

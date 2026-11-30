@@ -275,14 +275,16 @@ pub(crate) async fn fetch_account_usage_uncached<R: tauri::Runtime>(
         return Ok(fetch_newapi_account_usage(base_url, &api_key, fetched_at, fetched_at).await);
     }
 
-    let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(15))
-        .user_agent(format!(
-            "aio-coding-hub-provider-account-usage/{}",
-            env!("CARGO_PKG_VERSION")
-        ))
-        .build()
-        .map_err(|err| format!("SYSTEM_ERROR: failed to build HTTP client: {err}"))?;
+    let client = crate::gateway::http_client::with_current_proxy(
+        reqwest::Client::builder()
+            .timeout(std::time::Duration::from_secs(15))
+            .user_agent(format!(
+                "aio-coding-hub-provider-account-usage/{}",
+                env!("CARGO_PKG_VERSION")
+            )),
+    )?
+    .build()
+    .map_err(|err| format!("SYSTEM_ERROR: failed to build HTTP client: {err}"))?;
 
     let url = match build_account_usage_url(base_url, config.adapter_kind) {
         Ok(url) => url,
