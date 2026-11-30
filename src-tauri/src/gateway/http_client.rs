@@ -1533,15 +1533,24 @@ mod tests {
         let _guard = use_http_proxy_test_url();
         let _oauth_override = crate::test_support::ScopedTestEnvVar::set("AIO_OAUTH_PROXY_URL", "");
         for oauth in [false, true] {
-            let (proxy_url, request_rx) = spawn_http_proxy_server();
+            let (proxy_url, request_rx) = if oauth {
+                spawn_http_proxy_server_with_response(
+                    b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                        .to_vec(),
+                )
+            } else {
+                spawn_http_proxy_server()
+            };
             init(Some(&proxy_url)).expect("init proxy");
             if oauth {
+                // The proxy rejects the HTTPS tunnel after capturing CONNECT;
+                // no external DNS or TLS server is needed to prove proxy use.
                 crate::gateway::oauth::build_default_oauth_http_client()
                     .expect("oauth client")
-                    .get("http://oauth.invalid/token")
+                    .get("https://oauth.invalid/token")
                     .send()
                     .await
-                    .expect("oauth request");
+                    .expect_err("test proxy rejects the HTTPS tunnel");
             } else {
                 crate::commands::providers::base_url_ping_ms("http://provider.invalid".into())
                     .await
@@ -1551,7 +1560,7 @@ mod tests {
                 .recv_timeout(Duration::from_secs(3))
                 .expect("proxy request");
             assert!(request.contains(if oauth {
-                "http://oauth.invalid/token"
+                "CONNECT oauth.invalid:443 HTTP/1.1"
             } else {
                 "http://provider.invalid"
             }));
