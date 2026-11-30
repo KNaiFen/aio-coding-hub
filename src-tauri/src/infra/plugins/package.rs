@@ -159,7 +159,13 @@ fn extract_zip_bytes(
                 "plugin package entries must not be symbolic links",
             ));
         }
-        let relative_path = safe_zip_entry_path(file.name())?;
+        let name = file.name().map_err(|error| {
+            AppError::new(
+                "PLUGIN_PACKAGE_INVALID_ARCHIVE",
+                format!("invalid plugin package entry name: {error}"),
+            )
+        })?;
+        let relative_path = safe_zip_entry_path(&name)?;
         if relative_path.as_os_str().is_empty() {
             continue;
         }
