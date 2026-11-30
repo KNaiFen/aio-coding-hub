@@ -1,4 +1,4 @@
-name: update-rust-deps
+name: generate-pnpm-lock
 
 on:
   workflow_dispatch:
