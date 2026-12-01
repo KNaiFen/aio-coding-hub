@@ -31,7 +31,7 @@ function readMarkdownTree(root, relativeDir) {
   const files = new Map();
   const visit = (current, relative) => {
     for (const entry of readdirSync(current, { withFileTypes: true })) {
-      const nextRelative = join(relative, entry.name);
+      const nextRelative = relative ? `${relative}/${entry.name}` : entry.name;
       const nextPath = join(current, entry.name);
       if (entry.isDirectory()) {
         visit(nextPath, nextRelative);
@@ -536,7 +536,15 @@ export function assertCloudOnlyVerificationContract(fixture) {
   }
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === modulePath) {
+function isMainEntry(entryPath, targetPath) {
+  if (!entryPath) return false;
+  const resolved = resolve(entryPath);
+  return process.platform === "win32"
+    ? resolved.toLowerCase() === targetPath.toLowerCase()
+    : resolved === targetPath;
+}
+
+if (isMainEntry(process.argv[1], modulePath)) {
   try {
     assertCloudOnlyVerificationContract(loadCloudOnlyVerificationFixture());
     console.error("[cloud-only-verification] repository contract passed");

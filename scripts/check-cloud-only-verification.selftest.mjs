@@ -7,6 +7,9 @@ import {
 import { assertGithubActionsEnvironment } from "./require-github-actions.mjs";
 
 const valid = loadCloudOnlyVerificationFixture();
+for (const key of valid.activeSpecs.keys()) {
+  assert.ok(!key.includes("\\"), `activeSpecs key must use POSIX separators: ${key}`);
+}
 assert.doesNotThrow(() => assertCloudOnlyVerificationContract(valid));
 
 assert.doesNotThrow(() =>

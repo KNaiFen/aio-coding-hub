@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import {
@@ -624,8 +625,23 @@ const gateStep = workflowSteps(ciWorkflow, "ci-gate").find(
   (step) => step.properties.get("name") === "Require expected jobs"
 );
 const gateRun = workflowStepRun(gateStep).value;
+function resolveBashExecutable() {
+  if (process.platform !== "win32") return "bash";
+  const probe = spawnSync("bash", ["--version"], { encoding: "utf8" });
+  if (!probe.error && probe.status === 0) return "bash";
+  const candidates = [
+    process.env.ProgramFiles && join(process.env.ProgramFiles, "Git", "bin", "bash.exe"),
+    process.env.ProgramFiles && join(process.env.ProgramFiles, "Git", "usr", "bin", "bash.exe"),
+    process.env["ProgramFiles(x86)"] &&
+      join(process.env["ProgramFiles(x86)"], "Git", "bin", "bash.exe"),
+  ].filter(Boolean);
+  return candidates.find((candidate) => existsSync(candidate)) ?? "bash";
+}
+
+const bashExecutable = resolveBashExecutable();
+
 function gateStatus(env) {
-  const result = spawnSync("bash", ["-c", gateRun], {
+  const result = spawnSync(bashExecutable, ["-c", gateRun], {
     encoding: "utf8",
     env: { ...process.env, ...env },
   });

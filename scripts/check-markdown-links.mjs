@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { dirname, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const scriptDir = dirname(fileURLToPath(import.meta.url));
@@ -82,7 +82,7 @@ for (const markdownPath of trackedAndUnignoredMarkdownFiles()) {
 
     const [pathPart, rawFragment] = target.split("#", 2);
     const targetPath = resolve(dirname(markdownPath), pathPart || ".");
-    const displayPath = markdownPath.replace(`${repoRoot}/`, "");
+    const displayPath = relative(repoRoot, markdownPath).replaceAll("\\", "/");
     const line = lineNumber(text, match.index ?? 0);
     try {
       statSync(targetPath);
