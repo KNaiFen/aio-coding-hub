@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { assertSyncUpstreamPolicy } from "./check-sync-upstream-policy.mjs";
@@ -436,6 +437,21 @@ gh() {
   esac
 }
 `;
+function resolveBashExecutable() {
+  if (process.platform !== "win32") return "bash";
+  const probe = spawnSync("bash", ["--version"], { encoding: "utf8" });
+  if (!probe.error && probe.status === 0) return "bash";
+  const candidates = [
+    process.env.ProgramFiles && join(process.env.ProgramFiles, "Git", "bin", "bash.exe"),
+    process.env.ProgramFiles && join(process.env.ProgramFiles, "Git", "usr", "bin", "bash.exe"),
+    process.env["ProgramFiles(x86)"] &&
+      join(process.env["ProgramFiles(x86)"], "Git", "bin", "bash.exe"),
+  ].filter(Boolean);
+  return candidates.find((candidate) => existsSync(candidate)) ?? "bash";
+}
+
+const bashExecutable = resolveBashExecutable();
+
 for (const [name, overrides, exitCode, expected] of [
   ["clean new PR", {}, 0, /PR: https:\/\/github.com\/fixture\/aio\/pull\/123/],
   [
@@ -465,7 +481,7 @@ for (const [name, overrides, exitCode, expected] of [
   ]),
   ["edit failure", { TEST_EXISTING_PR: "123", TEST_FAILURE: "edit" }, 23, /called:edit/],
 ]) {
-  const result = spawnSync("bash", ["--noprofile", "--norc", "-c", commandStubs + openPrRun], {
+  const result = spawnSync(bashExecutable, ["--noprofile", "--norc", "-c", commandStubs + openPrRun], {
     encoding: "utf8",
     timeout: 5000,
     env: {

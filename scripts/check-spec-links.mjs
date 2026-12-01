@@ -1,5 +1,5 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { dirname, extname, join, resolve } from "node:path";
+import { dirname, extname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const scriptDir = dirname(fileURLToPath(import.meta.url));
@@ -44,7 +44,7 @@ function checkFile(filePath) {
       statSync(resolvedPath);
     } catch {
       missingLinks.push({
-        file: filePath.replace(`${repoRoot}/`, ""),
+        file: relative(repoRoot, filePath).replaceAll("\\", "/"),
         target: relativePath,
       });
     }

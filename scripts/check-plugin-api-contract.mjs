@@ -684,7 +684,7 @@ if (contract) {
     const entry = matrix?.[hook];
     if (!entry) continue;
     const timeoutToken = `${entry.timeoutMs} ms`;
-    const hookRow = manifestSpec.split("\n").find((line) => line.includes(`| \`${hook}\``));
+    const hookRow = manifestSpec.split(/\r?\n/).find((line) => line.includes(`| \`${hook}\``));
     if (!hookRow) {
       failures.push(`docs/plugin-manifest-v1.md is missing hook table row for ${hook}`);
       continue;
