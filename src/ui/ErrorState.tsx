@@ -12,7 +12,7 @@ export function ErrorState({ title = "加载失败", message, onRetry, className
   return (
     <div
       className={cn(
-        "rounded-xl border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950 p-4",
+        "rounded-xl border border-rose-200 bg-rose-50 p-4 shadow-card dark:border-rose-800 dark:bg-rose-950",
         className
       )}
     >
@@ -20,7 +20,9 @@ export function ErrorState({ title = "加载失败", message, onRetry, className
         <div>
           <div className="text-sm font-semibold text-rose-900 dark:text-rose-400">{title}</div>
           {message ? (
-            <div className="mt-1 text-sm text-rose-800 dark:text-rose-300">{message}</div>
+            <div className="mt-1 text-xs leading-relaxed text-rose-800/90 dark:text-rose-300">
+              {message}
+            </div>
           ) : null}
         </div>
         {onRetry ? (

@@ -211,21 +211,21 @@ export function ClaudeOAuthCard({ providers }: ClaudeOAuthCardProps) {
   }
 
   return (
-    <Card className="p-5">
+    <Card className="p-4">
       <div className="flex flex-col gap-4">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div className="flex flex-col gap-3 border-b border-line-subtle pb-3 sm:flex-row sm:items-start sm:justify-between">
           <div>
             <h3 className="text-sm font-semibold text-foreground">Claude OAuth</h3>
-            <p className="mt-1 text-sm text-muted-foreground">
+            <p className="mt-0.5 text-xs text-muted-foreground">
               使用浏览器完成 Claude 官方 OAuth 授权，适用于 OAuth 模式的 Claude 供应商。
             </p>
           </div>
           <span
             className={[
-              "inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium ring-1 ring-inset",
+              "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium",
               connected
-                ? "bg-green-50 text-green-700 ring-green-600/20 dark:bg-green-900/30 dark:text-green-400"
-                : "bg-secondary text-muted-foreground ring-border dark:bg-secondary dark:text-secondary-foreground",
+                ? "border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"
+                : "border-line-subtle bg-surface-inset text-muted-foreground",
             ].join(" ")}
           >
             {connected ? <ShieldCheck className="h-3 w-3" /> : <ShieldOff className="h-3 w-3" />}
@@ -234,26 +234,26 @@ export function ClaudeOAuthCard({ providers }: ClaudeOAuthCardProps) {
         </div>
 
         <div className="grid gap-3 md:grid-cols-3">
-          <div className="rounded-lg border border-border bg-secondary p-3 dark:border-border dark:bg-secondary">
+          <div className="rounded-xl border border-line-subtle bg-surface-inset/60 p-3">
             <div className="text-xs text-muted-foreground">供应商</div>
             <div className="mt-1 text-sm font-medium text-foreground">{oauthProvider.name}</div>
           </div>
-          <div className="rounded-lg border border-border bg-secondary p-3 dark:border-border dark:bg-secondary">
+          <div className="rounded-xl border border-line-subtle bg-surface-inset/60 p-3">
             <div className="text-xs text-muted-foreground">邮箱</div>
-            <div className="mt-1 text-sm font-medium text-foreground">
+            <div className="mt-1 font-mono text-xs font-medium text-foreground">
               {connected ? (status?.email ?? "—") : "—"}
             </div>
           </div>
-          <div className="rounded-lg border border-border bg-secondary p-3 dark:border-border dark:bg-secondary">
+          <div className="rounded-xl border border-line-subtle bg-surface-inset/60 p-3">
             <div className="text-xs text-muted-foreground">到期时间</div>
-            <div className="mt-1 text-sm font-medium text-foreground">
+            <div className="mt-1 font-mono text-xs font-medium tabular-nums text-foreground">
               {connected ? formatExpiresAt(status?.expires_at) : "—"}
             </div>
           </div>
         </div>
 
         {effectiveError ? (
-          <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-700 dark:bg-amber-900/20 dark:text-amber-300">
+          <div className="rounded-lg border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-300">
             最近状态：{effectiveError}
           </div>
         ) : null}

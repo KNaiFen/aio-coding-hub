@@ -94,8 +94,8 @@ export function PluginConfigSchemaForm({
   if (!model.editable) {
     return (
       <div className="space-y-3">
-        <div className="text-sm text-muted-foreground">此插件没有可编辑配置。</div>
-        <pre className="max-h-48 overflow-auto rounded-md border border-border bg-muted/40 p-3 text-xs">
+        <div className="text-xs text-muted-foreground">此插件没有可编辑配置。</div>
+        <pre className="max-h-48 overflow-auto rounded-xl border border-line-subtle bg-surface-inset p-3 font-mono text-xs text-secondary-foreground">
           {JSON.stringify(value ?? {}, null, 2)}
         </pre>
       </div>
@@ -149,7 +149,7 @@ export function PluginConfigSchemaForm({
       return (
         <label
           key={field.key}
-          className="flex items-center justify-between gap-3 rounded-md border border-border px-3 py-2"
+          className="flex items-center justify-between gap-3 rounded-xl border border-line-subtle bg-surface-inset/55 px-3 py-2"
         >
           <span>
             <span className="block text-sm font-medium">{label}</span>
@@ -175,7 +175,7 @@ export function PluginConfigSchemaForm({
           ) : null}
           <select
             aria-label={ariaLabel}
-            className="h-9 rounded-md border border-input bg-background px-3 text-sm"
+            className="h-9 rounded-lg border border-line bg-surface-inset px-3 text-sm text-foreground outline-none focus:border-ring focus:bg-surface-panel focus:ring-2 focus:ring-ring/20"
             value={selectValueForField(current)}
             onChange={(event) => {
               setField(field.key, selectedValueForField(field, event.target.value));
@@ -200,7 +200,7 @@ export function PluginConfigSchemaForm({
         <fieldset
           key={field.key}
           aria-label={showLegend ? undefined : label}
-          className="grid gap-2 rounded-md border border-border px-3 py-2"
+          className="grid gap-2 rounded-xl border border-line-subtle bg-surface-inset/55 px-3 py-2.5"
         >
           {showLegend ? <legend className="px-1 text-sm font-medium">{label}</legend> : null}
           {field.description ? (
@@ -328,7 +328,12 @@ export function PluginConfigSchemaForm({
         </div>
 
         <div className="flex justify-end">
-          <Button type="submit" disabled={pending || Object.keys(fieldErrors).length > 0}>
+          <Button
+            size="sm"
+            variant="primary"
+            type="submit"
+            disabled={pending || Object.keys(fieldErrors).length > 0}
+          >
             保存配置
           </Button>
         </div>

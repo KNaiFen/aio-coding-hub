@@ -176,29 +176,29 @@ export function CliManagerGeneralTab({
     commonSettingsSaving || settingsUnavailable || settingsWriteBlocked;
 
   return (
-    <div className="space-y-6">
-      <Card className="overflow-hidden">
-        <div className="border-b border-border p-6">
-          <h2 className="text-base font-semibold text-foreground">通用配置</h2>
-          <p className="mt-1 text-sm text-muted-foreground">网关整流、通知、超时与熔断策略。</p>
+    <div className="space-y-4">
+      <Card padding="none" className="overflow-hidden">
+        <div className="border-b border-line-subtle px-5 py-4">
+          <h2 className="text-sm font-semibold text-foreground">通用配置</h2>
+          <p className="mt-0.5 text-xs text-muted-foreground">网关整流、通知、超时与熔断策略。</p>
         </div>
 
         {settingsReadErrorMessage ? (
-          <div className="border-b border-amber-200 bg-amber-50 px-6 py-4 text-sm text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-200">
+          <div className="border-b border-amber-500/25 bg-amber-500/10 px-5 py-3 text-xs text-amber-800 dark:text-amber-300">
             {settingsReadErrorMessage}
           </div>
         ) : null}
 
         {rectifierAvailable === "unavailable" ? (
-          <div className="text-sm text-muted-foreground text-center py-8">数据不可用</div>
+          <div className="py-8 text-center text-sm text-muted-foreground">数据不可用</div>
         ) : (
-          <div className="p-6 space-y-6">
-            <div className="rounded-lg border border-border bg-white dark:bg-secondary p-5">
-              <h3 className="text-sm font-semibold text-foreground flex items-center gap-2 mb-3">
+          <div className="space-y-4 p-4">
+            <div className="rounded-xl border border-line-subtle bg-surface-panel p-4 shadow-card">
+              <h3 className="mb-3 flex items-center gap-2 border-b border-line-subtle pb-3 text-sm font-semibold text-foreground">
                 <Shield className="h-4 w-4 text-muted-foreground" />
                 网关整流器
               </h3>
-              <div className="divide-y divide-border">
+              <div className="divide-y divide-line-subtle">
                 <SettingsRow label="详细供应商错误信息" subtitle="在日志中显示完整的上游错误详情。">
                   <Switch
                     checked={rectifier.verbose_provider_error}
@@ -326,12 +326,12 @@ export function CliManagerGeneralTab({
               </div>
             </div>
 
-            <div className="rounded-lg border border-border bg-white dark:bg-secondary p-5">
-              <h3 className="text-sm font-semibold text-foreground flex items-center gap-2 mb-3">
+            <div className="rounded-xl border border-line-subtle bg-surface-panel p-4 shadow-card">
+              <h3 className="mb-3 flex items-center gap-2 border-b border-line-subtle pb-3 text-sm font-semibold text-foreground">
                 <Route className="h-4 w-4 text-muted-foreground" />
                 会话路由
               </h3>
-              <div className="divide-y divide-border">
+              <div className="divide-y divide-line-subtle">
                 <SettingsRow
                   label="会话复用"
                   subtitle="同一会话短时间内优先延续上次成功的供应商。关闭后每次请求按当前激活路由与供应商顺序重新选择，切换设置会清空已有会话绑定。"
@@ -345,18 +345,20 @@ export function CliManagerGeneralTab({
               </div>
             </div>
 
-            <div className="rounded-lg border border-border bg-white dark:bg-secondary p-5">
-              <h3 className="text-sm font-semibold text-foreground flex items-center gap-2 mb-1">
-                <Bell className="h-4 w-4 text-muted-foreground" />
-                通知
-              </h3>
-              <p className="text-xs text-muted-foreground mb-3">
-                控制系统通知与音效提醒行为。
-                <span className="ml-1 text-amber-600/80 dark:text-amber-400/80">
-                  * 需在系统设置中授予通知权限
-                </span>
-              </p>
-              <div className="divide-y divide-border">
+            <div className="rounded-xl border border-line-subtle bg-surface-panel p-4 shadow-card">
+              <div className="mb-3 border-b border-line-subtle pb-3">
+                <h3 className="flex items-center gap-2 text-sm font-semibold text-foreground">
+                  <Bell className="h-4 w-4 text-muted-foreground" />
+                  通知
+                </h3>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  控制系统通知与音效提醒行为。
+                  <span className="ml-1 text-amber-600/80 dark:text-amber-400/80">
+                    * 需在系统设置中授予通知权限
+                  </span>
+                </p>
+              </div>
+              <div className="divide-y divide-line-subtle">
                 <SettingsRow
                   label="任务结束提醒"
                   subtitle="当 AI CLI 工具（Claude/Gemini/Grok：30 秒；Codex：120 秒）请求结束后静默无新请求时，发送系统通知提醒。"
@@ -387,15 +389,17 @@ export function CliManagerGeneralTab({
               </div>
             </div>
 
-            <div className="rounded-lg border border-border bg-white dark:bg-secondary p-5">
-              <h3 className="text-sm font-semibold text-foreground flex items-center gap-2 mb-1">
-                <TrendingDown className="h-4 w-4 text-muted-foreground" />
-                缓存异常监测（实验）
-              </h3>
-              <p className="text-xs text-muted-foreground mb-3">
-                {CACHE_ANOMALY_MONITOR_GUIDE_COPY.overview}
-              </p>
-              <div className="divide-y divide-border">
+            <div className="rounded-xl border border-line-subtle bg-surface-panel p-4 shadow-card">
+              <div className="mb-3 border-b border-line-subtle pb-3">
+                <h3 className="flex items-center gap-2 text-sm font-semibold text-foreground">
+                  <TrendingDown className="h-4 w-4 text-muted-foreground" />
+                  缓存异常监测（实验）
+                </h3>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {CACHE_ANOMALY_MONITOR_GUIDE_COPY.overview}
+                </p>
+              </div>
+              <div className="divide-y divide-line-subtle">
                 <SettingsRow
                   label="启用缓存异常监测"
                   subtitle={`${CACHE_ANOMALY_MONITOR_GUIDE_COPY.trigger} ${CACHE_ANOMALY_MONITOR_GUIDE_COPY.metric}`}
@@ -424,12 +428,12 @@ export function CliManagerGeneralTab({
             </div>
 
             {appSettings ? (
-              <div className="rounded-lg border border-border bg-white dark:bg-secondary p-5">
-                <h3 className="text-sm font-semibold text-foreground flex items-center gap-2 mb-3">
+              <div className="rounded-xl border border-line-subtle bg-surface-panel p-4 shadow-card">
+                <h3 className="mb-3 flex items-center gap-2 border-b border-line-subtle pb-3 text-sm font-semibold text-foreground">
                   <Shield className="h-4 w-4 text-muted-foreground" />
                   启动与恢复
                 </h3>
-                <div className="divide-y divide-border">
+                <div className="divide-y divide-line-subtle">
                   <SettingsRow
                     label="启动时 CLI 代理自愈"
                     subtitle="应用启动后仅修复异常退出导致的 CLI 代理残留状态，不会主动改写当前配置。建议保持开启。"
@@ -473,15 +477,17 @@ export function CliManagerGeneralTab({
               </>
             ) : null}
 
-            <div className="rounded-lg border border-border bg-white dark:bg-secondary p-5">
-              <h3 className="text-sm font-semibold text-foreground flex items-center gap-2 mb-1">
-                <Shield className="h-4 w-4 text-muted-foreground" />
-                超时策略
-              </h3>
-              <p className="text-xs text-muted-foreground mb-3">
-                控制上游请求的超时行为。0 表示禁用（交由上游/网络自行超时）。
-              </p>
-              <div className="divide-y divide-border">
+            <div className="rounded-xl border border-line-subtle bg-surface-panel p-4 shadow-card">
+              <div className="mb-3 border-b border-line-subtle pb-3">
+                <h3 className="flex items-center gap-2 text-sm font-semibold text-foreground">
+                  <Shield className="h-4 w-4 text-muted-foreground" />
+                  超时策略
+                </h3>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  控制上游请求的超时行为。0 表示禁用（交由上游/网络自行超时）。
+                </p>
+              </div>
+              <div className="divide-y divide-line-subtle">
                 <SettingsRow
                   label="首字节超时（0=禁用）"
                   subtitle="等待上游返回第一个字节的最大时间。"
@@ -489,6 +495,8 @@ export function CliManagerGeneralTab({
                   <div className="flex items-center gap-2">
                     <Input
                       type="number"
+                      mono
+                      className="w-20 tabular-nums"
                       value={upstreamFirstByteTimeoutSeconds}
                       onChange={(e) => {
                         const next = e.currentTarget.valueAsNumber;
@@ -507,12 +515,11 @@ export function CliManagerGeneralTab({
                         void onPersistCommonSettings({ upstream_first_byte_timeout_seconds: next });
                       }}
                       onKeyDown={blurOnEnter}
-                      style={{ width: "5rem" }}
                       min={0}
                       max={3600}
                       disabled={commonSettingsDisabled}
                     />
-                    <span className="w-8 text-sm text-muted-foreground">秒</span>
+                    <span className="w-8 font-mono text-xs text-muted-foreground">秒</span>
                   </div>
                 </SettingsRow>
 
@@ -523,6 +530,8 @@ export function CliManagerGeneralTab({
                   <div className="flex items-center gap-2">
                     <Input
                       type="number"
+                      mono
+                      className="w-24 tabular-nums"
                       value={streamInternalErrorGuardMs}
                       onChange={(e) => {
                         const next = e.currentTarget.valueAsNumber;
@@ -545,12 +554,11 @@ export function CliManagerGeneralTab({
                         void onPersistCommonSettings({ stream_internal_error_guard_ms: next });
                       }}
                       onKeyDown={blurOnEnter}
-                      style={{ width: "6rem" }}
                       min={0}
                       max={MAX_STREAM_INTERNAL_ERROR_GUARD_MS}
                       disabled={commonSettingsDisabled}
                     />
-                    <span className="w-8 text-sm text-muted-foreground">毫秒</span>
+                    <span className="w-8 font-mono text-xs text-muted-foreground">毫秒</span>
                   </div>
                 </SettingsRow>
 
@@ -561,6 +569,8 @@ export function CliManagerGeneralTab({
                   <div className="flex items-center gap-2">
                     <Input
                       type="number"
+                      mono
+                      className="w-20 tabular-nums"
                       value={upstreamStreamIdleTimeoutSeconds}
                       onChange={(e) => {
                         const next = e.currentTarget.valueAsNumber;
@@ -586,12 +596,11 @@ export function CliManagerGeneralTab({
                         });
                       }}
                       onKeyDown={blurOnEnter}
-                      style={{ width: "5rem" }}
                       min={0}
                       max={3600}
                       disabled={commonSettingsDisabled}
                     />
-                    <span className="w-8 text-sm text-muted-foreground">秒</span>
+                    <span className="w-8 font-mono text-xs text-muted-foreground">秒</span>
                   </div>
                 </SettingsRow>
 
@@ -599,6 +608,8 @@ export function CliManagerGeneralTab({
                   <div className="flex items-center gap-2">
                     <Input
                       type="number"
+                      mono
+                      className="w-20 tabular-nums"
                       value={upstreamRequestTimeoutNonStreamingSeconds}
                       onChange={(e) => {
                         const next = e.currentTarget.valueAsNumber;
@@ -620,28 +631,29 @@ export function CliManagerGeneralTab({
                         });
                       }}
                       onKeyDown={blurOnEnter}
-                      style={{ width: "5rem" }}
                       min={0}
                       max={86400}
                       disabled={commonSettingsDisabled}
                     />
-                    <span className="w-8 text-sm text-muted-foreground">秒</span>
+                    <span className="w-8 font-mono text-xs text-muted-foreground">秒</span>
                   </div>
                 </SettingsRow>
               </div>
             </div>
 
             <CollapsibleSettingsCard
-              icon={<Shield className="h-5 w-5 text-white" />}
+              icon={<Shield className="h-4 w-4" />}
               title="熔断与重试"
               subtitle="控制 Provider 失败后的冷却、瞬时重试与熔断行为。"
-              iconClassName="bg-orange-500"
+              iconClassName="border-amber-500/20 bg-amber-500/10 text-amber-600 dark:text-amber-400"
             >
-              <div className="divide-y divide-border">
+              <div className="divide-y divide-line-subtle">
                 <SettingsRow label="Provider 冷却" subtitle="单个 Provider 失败后的短暂冷却时间。">
                   <div className="flex items-center gap-2">
                     <Input
                       type="number"
+                      mono
+                      className="w-20 tabular-nums"
                       value={providerCooldownSeconds}
                       onChange={(e) => {
                         const next = e.currentTarget.valueAsNumber;
@@ -658,12 +670,11 @@ export function CliManagerGeneralTab({
                         void onPersistCommonSettings({ provider_cooldown_seconds: next });
                       }}
                       onKeyDown={blurOnEnter}
-                      style={{ width: "5rem" }}
                       min={0}
                       max={3600}
                       disabled={commonSettingsDisabled}
                     />
-                    <span className="w-8 text-sm text-muted-foreground">秒</span>
+                    <span className="w-8 font-mono text-xs text-muted-foreground">秒</span>
                   </div>
                 </SettingsRow>
 
@@ -674,6 +685,8 @@ export function CliManagerGeneralTab({
                   <div className="flex items-center gap-2">
                     <Input
                       type="number"
+                      mono
+                      className="w-20 tabular-nums"
                       value={providerBaseUrlPingCacheTtlSeconds}
                       onChange={(e) => {
                         const next = e.currentTarget.valueAsNumber;
@@ -694,12 +707,11 @@ export function CliManagerGeneralTab({
                         });
                       }}
                       onKeyDown={blurOnEnter}
-                      style={{ width: "5rem" }}
                       min={1}
                       max={3600}
                       disabled={commonSettingsDisabled}
                     />
-                    <span className="w-8 text-sm text-muted-foreground">秒</span>
+                    <span className="w-8 font-mono text-xs text-muted-foreground">秒</span>
                   </div>
                 </SettingsRow>
 
@@ -707,6 +719,8 @@ export function CliManagerGeneralTab({
                   <div className="flex items-center gap-2">
                     <Input
                       type="number"
+                      mono
+                      className="w-20 tabular-nums"
                       value={circuitBreakerFailureThreshold}
                       onChange={(e) => {
                         const next = e.currentTarget.valueAsNumber;
@@ -725,12 +739,11 @@ export function CliManagerGeneralTab({
                         void onPersistCommonSettings({ circuit_breaker_failure_threshold: next });
                       }}
                       onKeyDown={blurOnEnter}
-                      style={{ width: "5rem" }}
                       min={1}
                       max={50}
                       disabled={commonSettingsDisabled}
                     />
-                    <span className="w-8 text-sm text-muted-foreground">次</span>
+                    <span className="w-8 font-mono text-xs text-muted-foreground">次</span>
                   </div>
                 </SettingsRow>
 
@@ -738,6 +751,8 @@ export function CliManagerGeneralTab({
                   <div className="flex items-center gap-2">
                     <Input
                       type="number"
+                      mono
+                      className="w-20 tabular-nums"
                       value={circuitBreakerOpenDurationMinutes}
                       onChange={(e) => {
                         const next = e.currentTarget.valueAsNumber;
@@ -758,16 +773,15 @@ export function CliManagerGeneralTab({
                         });
                       }}
                       onKeyDown={blurOnEnter}
-                      style={{ width: "5rem" }}
                       min={1}
                       max={1440}
                       disabled={commonSettingsDisabled}
                     />
-                    <span className="w-8 text-sm text-muted-foreground">分钟</span>
+                    <span className="w-8 font-mono text-xs text-muted-foreground">分钟</span>
                   </div>
                 </SettingsRow>
               </div>
-              <div className="mt-5 border-t border-border pt-5">
+              <div className="mt-4 border-t border-line-subtle pt-4">
                 <RetryPolicyFields
                   policy={upstreamRetryPolicy}
                   disabled={commonSettingsDisabled}
@@ -813,10 +827,10 @@ export function CliManagerGeneralTab({
             ) : null}
 
             <CollapsibleSettingsCard
-              icon={<Shuffle className="h-5 w-5 text-white" />}
+              icon={<Shuffle className="h-4 w-4" />}
               title="模型路由"
               subtitle="全局模型名称与思考强度覆盖。"
-              iconClassName="bg-emerald-600"
+              iconClassName="border-emerald-500/20 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
             >
               <ModelRoutingPolicyFields
                 policy={modelRoutingPolicy}
@@ -870,35 +884,35 @@ function CollapsibleSettingsCard({
   const [open, setOpen] = useState(false);
 
   return (
-    <div className="overflow-hidden rounded-lg border border-border bg-white dark:bg-secondary">
+    <div className="overflow-hidden rounded-xl border border-line-subtle bg-surface-panel shadow-card">
       <button
         type="button"
-        className="flex w-full items-center justify-between gap-4 px-6 py-5 text-left transition-colors hover:bg-secondary/50 dark:hover:bg-secondary/40"
+        className="flex w-full items-center justify-between gap-4 px-5 py-4 text-left transition-colors hover:bg-state-hover/50"
         aria-expanded={open}
         onClick={() => setOpen((prev) => !prev)}
       >
-        <div className="flex min-w-0 items-center gap-4">
+        <div className="flex min-w-0 items-center gap-3.5">
           <div
             className={cn(
-              "flex h-12 w-12 shrink-0 items-center justify-center rounded-full",
+              "flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border",
               iconClassName
             )}
           >
             {icon}
           </div>
           <div className="min-w-0">
-            <div className="text-base font-semibold text-foreground">{title}</div>
-            <div className="mt-1 text-sm text-muted-foreground">{subtitle}</div>
+            <div className="text-sm font-semibold text-foreground">{title}</div>
+            <div className="mt-0.5 text-xs text-muted-foreground">{subtitle}</div>
           </div>
         </div>
         <ChevronDown
           className={cn(
-            "h-5 w-5 shrink-0 text-muted-foreground transition-transform",
+            "h-4 w-4 shrink-0 text-muted-foreground transition-transform",
             open && "rotate-180"
           )}
         />
       </button>
-      {open ? <div className="border-t border-border px-5 py-5">{children}</div> : null}
+      {open ? <div className="border-t border-line-subtle px-5 py-4">{children}</div> : null}
     </div>
   );
 }
@@ -1112,16 +1126,18 @@ function UpstreamProxySettingsCard({
   }
 
   return (
-    <div className="rounded-lg border border-border bg-white dark:bg-secondary p-5">
-      <h3 className="text-sm font-semibold text-foreground flex items-center gap-2 mb-1">
-        <Globe className="h-4 w-4 text-muted-foreground" />
-        上游代理
-      </h3>
-      <p className="text-xs text-muted-foreground mb-3">
-        网关向上游 AI 服务（Claude/Codex/Gemini）发起请求时使用的代理。支持
-        http/https/socks5/socks5h 协议。
-      </p>
-      <div className="divide-y divide-border">
+    <div className="rounded-xl border border-line-subtle bg-surface-panel p-4 shadow-card">
+      <div className="mb-3 border-b border-line-subtle pb-3">
+        <h3 className="flex items-center gap-2 text-sm font-semibold text-foreground">
+          <Globe className="h-4 w-4 text-muted-foreground" />
+          上游代理
+        </h3>
+        <p className="mt-1 text-xs text-muted-foreground">
+          网关向上游 AI 服务（Claude/Codex/Gemini）发起请求时使用的代理。支持
+          http/https/socks5/socks5h 协议。
+        </p>
+      </div>
+      <div className="divide-y divide-line-subtle">
         <SettingsRow label="启用上游代理" subtitle="启用后，所有上游请求将通过指定代理发送。">
           <Switch
             checked={settings.upstream_proxy_enabled}
@@ -1136,6 +1152,7 @@ function UpstreamProxySettingsCard({
           <div className="flex flex-wrap items-center gap-2">
             <Input
               type="text"
+              mono
               value={proxyUrl}
               onChange={(e) => {
                 setHasPendingEdits(true);

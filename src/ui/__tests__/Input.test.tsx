@@ -8,7 +8,7 @@ describe("ui/Input", () => {
     render(<Input aria-label="test-input" />);
     const input = screen.getByLabelText("test-input");
     expect(input).toBeInTheDocument();
-    expect(input).toHaveClass("bg-surface-inset", "border-line", "rounded-lg");
+    expect(input).toHaveClass("bg-surface-inset", "border-line", "rounded-md");
   });
 
   it("forwards value and onChange", () => {

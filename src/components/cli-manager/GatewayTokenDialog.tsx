@@ -146,11 +146,11 @@ export function GatewayTokenDialog({ controller }: { controller: GatewayTokenCon
       className="max-w-xl"
     >
       <div className="space-y-4">
-        <code className="block break-all border border-border bg-secondary px-3 py-2 font-mono text-xs text-foreground">
+        <code className="block break-all rounded-lg border border-line bg-surface-inset px-3 py-2.5 font-mono text-xs tabular-nums text-foreground">
           {controller.tokenDialog?.token}
         </code>
         {controller.tokenDialog?.wsl_sync_error ? (
-          <div className="flex items-start gap-2 border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+          <div className="flex items-start gap-2 rounded-lg border border-amber-500/25 bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-300">
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
             <span>{controller.tokenDialog.wsl_sync_error}</span>
           </div>

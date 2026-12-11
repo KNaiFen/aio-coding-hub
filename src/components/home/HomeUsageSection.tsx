@@ -91,11 +91,11 @@ export function HomeUsageSection({
 
   return (
     <Card className="flex h-48 min-h-48 flex-col" padding="sm">
-      <div className="mb-2 flex items-start justify-between gap-3">
-        <div className="text-sm font-semibold text-foreground">用量统计</div>
-        <div className="shrink-0 text-right text-sm text-muted-foreground">
-          <span className="mr-1.5 text-[11px] font-medium text-muted-foreground">今日用量</span>
-          <span className="font-semibold text-secondary-foreground dark:text-foreground">
+      <div className="mb-2 flex items-baseline justify-between gap-3">
+        <div className="text-sm font-semibold tracking-tight text-foreground">用量统计</div>
+        <div className="flex shrink-0 items-baseline gap-1.5 text-right">
+          <span className="text-[11px] font-medium text-muted-foreground">今日用量</span>
+          <span className="font-mono text-sm font-semibold tabular-nums text-foreground">
             {formatTokensMillions(todayTokens)}
           </span>
         </div>

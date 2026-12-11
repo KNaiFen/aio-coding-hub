@@ -608,13 +608,14 @@ for (const input of ["CI_EVENT_NAME", "CI_BASE_SHA", "CI_HEAD_SHA", "CI_BEFORE_S
 }
 
 // Evaluate the actual workflow conditions, with only Actions context syntax adapted to JavaScript.
-function jobSelected(workflow, job, { eventName = "pull_request", result = "success", outputs = {}, contractsResult = "success", cancelled = false } = {}) {
+function jobSelected(workflow, job, { eventName = "pull_request", result = "success", outputs = {}, contractsResult = "success", cancelled = false, enableMacosCi = false } = {}) {
   const condition = workflowJobProperty(workflow, job, "if")
     .replace(/^\$\{\{\s*|\s*\}\}$/g, "")
     .replaceAll("needs.change-scope", 'needs["change-scope"]');
-  return new Function("github", "needs", "always", "cancelled", `return (${condition});`)(
+  return new Function("github", "needs", "vars", "always", "cancelled", `return (${condition});`)(
     { event_name: eventName },
     { "change-scope": { result, outputs }, contracts: { result: contractsResult } },
+    { ENABLE_MACOS_CI: enableMacosCi ? "true" : "" },
     () => true,
     () => cancelled
   );
@@ -699,61 +700,65 @@ for (const eventName of ["pull_request", "push"]) {
     const label = `${eventName}: ${name}`;
     assert.equal(jobSelected(codeqlWorkflow, "change-scope", { eventName }), true, label);
     assert.equal(jobSelected(codeqlWorkflow, "analyze", { eventName, outputs }), analyze, label);
-    for (const [job, selected] of [
-      ["frontend", classified.frontendCi],
-      ["rust", classified.rustCi],
-      ["observer-macos", classified.rustCi],
-      ["float", classified.floatCi],
+    for (const [job, selected, enableMacosCi] of [
+      ["frontend", classified.frontendCi, false],
+      ["rust", classified.rustCi, false],
+      ["observer-macos", false, false],
+      ["observer-macos", classified.rustCi, true],
+      ["float", classified.floatCi, false],
     ]) {
       for (const contractsResult of ["success", "failure", "cancelled", "skipped", ""]) {
         for (const result of ["success", "failure", "cancelled", "skipped", ""]) {
           assert.equal(
-            jobSelected(ciWorkflow, job, { eventName, result, outputs, contractsResult }),
+            jobSelected(ciWorkflow, job, { eventName, result, outputs, contractsResult, enableMacosCi }),
             selected && contractsResult === "success" && result === "success",
-            `${label}: ${job}, classifier ${result}, contracts ${contractsResult}`
+            `${label}: ${job} (macos=${enableMacosCi}), classifier ${result}, contracts ${contractsResult}`
           );
         }
       }
     }
-    const env = {
-      EVENT_NAME: eventName,
-      EVENT_REF: eventName === "push" ? "refs/heads/dev" : "refs/pull/1/merge",
-      MANUAL_GUARD_RESULT: "skipped",
-      CHANGE_SCOPE_RESULT: "success",
-      SCOPE: classified.scope,
-      FULL_CI: String(classified.fullCi),
-      FRONTEND_CI: outputs.frontend_ci,
-      RUST_CI: outputs.rust_ci,
-      FLOAT_CI: outputs.float_ci,
-      SHARED_CI: String(classified.sharedCi),
-      DOCS_CHECKS: String(classified.docsChecks),
-      CONTRACTS_RESULT: classified.docsChecks || classified.frontendCi || classified.rustCi || classified.floatCi ? "success" : "skipped",
-      FRONTEND_RESULT: classified.frontendCi ? "success" : "skipped",
-      RUST_RESULT: classified.rustCi ? "success" : "skipped",
-      OBSERVER_MACOS_RESULT: classified.rustCi ? "success" : "skipped",
-      FLOAT_RESULT: classified.floatCi ? "success" : "skipped",
-      PLAN_RESULT: "skipped",
-      SHOULD_BUILD: "",
-      BUILD_RESULT: "skipped",
-      TUI_BUILD_RESULT: "skipped",
-      ASSEMBLE_RESULT: "skipped",
-    };
-    assert.equal(gateStatus(env), 0, label);
-    for (const key of ["CHANGE_SCOPE_RESULT", "CONTRACTS_RESULT", "FRONTEND_RESULT", "RUST_RESULT", "OBSERVER_MACOS_RESULT", "FLOAT_RESULT"]) {
-      if (env[key] !== "success") continue;
-      for (const result of ["failure", "cancelled", "skipped", ""]) {
-        assert.notEqual(gateStatus({ ...env, [key]: result }), 0, `${label}: ${key} ${result}`);
+    for (const enableMacosCi of [false, true]) {
+      const env = {
+        EVENT_NAME: eventName,
+        EVENT_REF: eventName === "push" ? "refs/heads/dev" : "refs/pull/1/merge",
+        MANUAL_GUARD_RESULT: "skipped",
+        CHANGE_SCOPE_RESULT: "success",
+        SCOPE: classified.scope,
+        FULL_CI: String(classified.fullCi),
+        FRONTEND_CI: outputs.frontend_ci,
+        RUST_CI: outputs.rust_ci,
+        FLOAT_CI: outputs.float_ci,
+        SHARED_CI: String(classified.sharedCi),
+        DOCS_CHECKS: String(classified.docsChecks),
+        CONTRACTS_RESULT: classified.docsChecks || classified.frontendCi || classified.rustCi || classified.floatCi ? "success" : "skipped",
+        FRONTEND_RESULT: classified.frontendCi ? "success" : "skipped",
+        RUST_RESULT: classified.rustCi ? "success" : "skipped",
+        OBSERVER_MACOS_RESULT: classified.rustCi && enableMacosCi ? "success" : "skipped",
+        ENABLE_MACOS_CI: String(enableMacosCi),
+        FLOAT_RESULT: classified.floatCi ? "success" : "skipped",
+        PLAN_RESULT: "skipped",
+        SHOULD_BUILD: "",
+        BUILD_RESULT: "skipped",
+        TUI_BUILD_RESULT: "skipped",
+        ASSEMBLE_RESULT: "skipped",
+      };
+      assert.equal(gateStatus(env), 0, `${label} (macos=${enableMacosCi})`);
+      for (const key of ["CHANGE_SCOPE_RESULT", "CONTRACTS_RESULT", "FRONTEND_RESULT", "RUST_RESULT", "OBSERVER_MACOS_RESULT", "FLOAT_RESULT"]) {
+        if (env[key] !== "success") continue;
+        for (const result of ["failure", "cancelled", "skipped", ""]) {
+          assert.notEqual(gateStatus({ ...env, [key]: result }), 0, `${label} (macos=${enableMacosCi}): ${key} ${result}`);
+        }
       }
-    }
-    if (classified.frontendCi || classified.rustCi || classified.floatCi) {
-      for (const result of ["failure", "cancelled", "skipped"]) {
-        assert.notEqual(gateStatus({
-          ...env,
-          CONTRACTS_RESULT: result,
-          FRONTEND_RESULT: "skipped",
-          RUST_RESULT: "skipped",
-          OBSERVER_MACOS_RESULT: "skipped",
-        }), 0, `${label}: blocked by contracts ${result}`);
+      if (classified.frontendCi || classified.rustCi || classified.floatCi) {
+        for (const result of ["failure", "cancelled", "skipped"]) {
+          assert.notEqual(gateStatus({
+            ...env,
+            CONTRACTS_RESULT: result,
+            FRONTEND_RESULT: "skipped",
+            RUST_RESULT: "skipped",
+            OBSERVER_MACOS_RESULT: "skipped",
+          }), 0, `${label} (macos=${enableMacosCi}): blocked by contracts ${result}`);
+        }
       }
     }
   }

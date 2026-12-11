@@ -44,12 +44,11 @@ const ENV_KEY_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const HEADER_KEY_RE = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
 const FORM_CONTROL_CLASS =
   "rounded-lg border border-line bg-surface-inset px-3 text-foreground outline-none transition-colors focus:border-ring focus:bg-surface-panel focus:ring-2 focus:ring-ring/20 disabled:cursor-not-allowed disabled:bg-surface-muted disabled:opacity-60";
-const TEXT_INPUT_CLASS = cn("h-10 w-full text-sm", FORM_CONTROL_CLASS);
-const MONO_INPUT_CLASS = cn("h-10 w-full font-mono text-sm", FORM_CONTROL_CLASS);
+const TEXT_INPUT_CLASS = cn("h-9 w-full text-sm", FORM_CONTROL_CLASS);
+const MONO_INPUT_CLASS = cn("h-9 w-full font-mono text-sm", FORM_CONTROL_CLASS);
 const MONO_TEXTAREA_CLASS = cn("w-full resize-y py-2 font-mono text-xs", FORM_CONTROL_CLASS);
-const SECTION_PANEL_CLASS = "rounded-2xl border border-line-subtle bg-surface-inset p-4";
-const PRIMARY_PANEL_CLASS =
-  "rounded-2xl border border-line bg-surface-panel p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)]";
+const SECTION_PANEL_CLASS = "rounded-xl border border-line-subtle bg-surface-inset p-3.5";
+const PRIMARY_PANEL_CLASS = "rounded-xl border border-line-subtle bg-surface-panel p-3.5 shadow-card";
 const MCP_TRANSPORT_OPTIONS = [
   {
     value: "stdio",
@@ -408,7 +407,7 @@ function KeyValuePairEditor({
           <button
             type="button"
             onClick={() => removePair(index)}
-            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-red-50 hover:text-red-500 dark:hover:bg-red-900/20 dark:hover:text-red-400 transition-colors"
+            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-destructive/10 hover:text-destructive transition-colors"
             title="删除"
             aria-label={`删除键值行 ${index + 1}`}
           >
@@ -494,7 +493,7 @@ function McpTransportOption({
           "flex h-full cursor-pointer items-start gap-3 rounded-xl border px-3 py-3 transition-colors",
           "border-line-subtle bg-surface-panel hover:border-line hover:bg-state-hover",
           "peer-focus-visible:ring-2 peer-focus-visible:ring-ring/35 peer-focus-visible:ring-offset-2 peer-focus-visible:ring-offset-background",
-          "peer-checked:border-state-selected-border peer-checked:bg-state-selected"
+          "peer-checked:border-state-selected-border peer-checked:bg-state-selected/50"
         )}
       >
         <div

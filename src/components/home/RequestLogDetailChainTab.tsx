@@ -28,13 +28,13 @@ export function RequestLogDetailChainTab({
           <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
             <span
               className={cn(
-                "rounded-full px-2 py-0.5 font-medium",
+                "rounded-md px-2 py-0.5 font-medium",
                 cliBadgeTone(selectedLog.cli_key)
               )}
             >
               {cliShortLabel(selectedLog.cli_key)}
             </span>
-            <span className="rounded-full bg-secondary px-2 py-0.5">
+            <span className="rounded-md border border-line-subtle bg-surface-inset px-2 py-0.5 text-foreground">
               {isInProgress ? "当前供应商" : "最终供应商"}：{finalProviderText || "未知"}
             </span>
           </div>

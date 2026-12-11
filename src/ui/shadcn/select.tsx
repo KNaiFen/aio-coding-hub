@@ -9,8 +9,8 @@ export function Select({ className, mono, ref, ...props }: SelectProps) {
     <select
       ref={ref}
       className={cn(
-        "h-10 w-full rounded-lg border border-line bg-surface-inset px-3 text-sm text-foreground outline-none transition-colors",
-        "focus:border-ring focus:bg-surface-panel focus:ring-2 focus:ring-ring/30 focus:ring-offset-2 focus:ring-offset-background",
+        "h-9 w-full appearance-none rounded-md border border-line bg-surface-inset pl-2.5 pr-8 text-sm text-foreground outline-none transition-colors ui-select-chevron",
+        "focus:border-ring focus:bg-surface-panel focus:ring-2 focus:ring-ring/20",
         "disabled:cursor-not-allowed disabled:bg-surface-muted disabled:opacity-60",
         mono ? "font-mono" : null,
         className

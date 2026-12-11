@@ -56,8 +56,8 @@ export function HomeCliRouteStrategyControl({
         disabled={sortModeSelectDisabled}
         className={cn(
           vertical
-            ? "h-6 max-w-full border-border bg-white px-2 pr-5 text-[12px] dark:border-border dark:bg-card"
-            : "h-7 max-w-full flex-none border-border bg-white px-2 pr-6 text-sm dark:border-border dark:bg-card",
+            ? "h-6 max-w-full border-line bg-surface-panel pl-2 pr-6 text-[12px]"
+            : "h-7 max-w-full flex-none border-line bg-surface-panel pl-2 pr-6 text-xs",
           selectClassName
         )}
         style={{ width: `${selectWidthCh}ch`, maxWidth: "100%" }}

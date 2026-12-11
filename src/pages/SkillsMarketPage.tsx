@@ -14,6 +14,17 @@ import { useSkillsMarketPageDataModel } from "./skills-market/useSkillsMarketPag
 type SkillsMarketModel = ReturnType<typeof useSkillsMarketPageDataModel>;
 type SkillsMarketRepoGroup = SkillsMarketModel["groupedAvailable"][number];
 type SkillsMarketSkill = SkillsMarketRepoGroup["skills"][number];
+type MarketSkillStatus = ReturnType<SkillsMarketModel["getStatus"]>;
+
+const MARKET_STATUS_BADGE_CLASS: Record<MarketSkillStatus, string> = {
+  local_installed:
+    "border-sky-500/25 bg-sky-500/10 text-sky-700 dark:border-sky-500/30 dark:bg-sky-500/15 dark:text-sky-300",
+  enabled:
+    "border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-300",
+  needs_enable:
+    "border-amber-500/25 bg-amber-500/10 text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/15 dark:text-amber-300",
+  not_installed: "border-line-subtle bg-surface-inset text-muted-foreground",
+};
 
 function SkillsMarketHeader({ model }: { model: SkillsMarketModel }) {
   const {
@@ -31,13 +42,14 @@ function SkillsMarketHeader({ model }: { model: SkillsMarketModel }) {
       title="Skill 市场"
       actions={
         <>
-          <Button onClick={() => navigate("/skills")} variant="secondary">
+          <Button size="sm" onClick={() => navigate("/skills")} variant="secondary">
             返回 Skill
           </Button>
-          <Button onClick={() => setRepoDialogOpen(true)} variant="secondary">
+          <Button size="sm" onClick={() => setRepoDialogOpen(true)} variant="secondary">
             管理仓库
           </Button>
           <Button
+            size="sm"
             onClick={() => void refreshAvailable(true)}
             variant="primary"
             disabled={discovering}
@@ -60,31 +72,31 @@ function SkillsMarketIntroCard({ model }: { model: SkillsMarketModel }) {
   const { currentCli, activeWorkspaceId, enabledRepoCount, repos, available } = model;
 
   return (
-    <Card padding="md">
-      <div className="flex flex-wrap items-start justify-between gap-4">
+    <Card padding="sm">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="max-w-3xl">
-          <div className="text-sm font-semibold text-foreground">
+          <div className="text-[13.5px] font-semibold text-foreground">
             按仓库浏览，默认直接安装到当前 CLI
           </div>
-          <div className="mt-1 text-xs leading-6 text-muted-foreground">
+          <div className="mt-0.5 text-xs leading-5 text-muted-foreground">
             现在市场页默认把技能装进 <span className="font-medium">{currentCli.name}</span>{" "}
             的本机目录，不会先进入通用技能区。需要统一管理时，再去 Skill 页面导入到通用技能。
           </div>
           {!activeWorkspaceId ? (
-            <div className="mt-2 text-xs text-amber-700 dark:text-amber-400">
+            <div className="mt-1.5 text-xs text-amber-700 dark:text-amber-300">
               当前还没有激活的 workspace，安装前请先去 Workspaces 页面设置当前工作区。
             </div>
           ) : null}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 text-xs">
-          <span className="rounded-full bg-secondary px-3 py-1.5 font-medium text-secondary-foreground">
+        <div className="flex flex-wrap items-center gap-1.5 text-xs">
+          <span className="inline-flex items-center rounded-md border border-line-subtle bg-surface-inset px-2.5 py-1 font-mono tabular-nums font-medium text-secondary-foreground">
             已启用仓库 {enabledRepoCount} / {repos.length}
           </span>
-          <span className="rounded-full bg-secondary px-3 py-1.5 font-medium text-secondary-foreground">
+          <span className="inline-flex items-center rounded-md border border-line-subtle bg-surface-inset px-2.5 py-1 font-medium text-secondary-foreground">
             当前 CLI {currentCli.name}
           </span>
-          <span className="rounded-full bg-secondary px-3 py-1.5 font-medium text-secondary-foreground">
+          <span className="inline-flex items-center rounded-md border border-line-subtle bg-surface-inset px-2.5 py-1 font-mono tabular-nums font-medium text-secondary-foreground">
             发现技能 {available.length}
           </span>
         </div>
@@ -111,14 +123,14 @@ function SkillsMarketFilters({ model }: { model: SkillsMarketModel }) {
         onChange={(e) => setQuery(e.target.value)}
         placeholder="搜索技能、仓库、目录"
         aria-label="搜索技能、仓库、目录"
-        className="w-full rounded-lg border border-line bg-surface-inset px-3 py-2 text-sm text-foreground outline-none transition-colors focus:border-ring focus:bg-surface-panel focus:ring-2 focus:ring-ring/30 focus:ring-offset-2 focus:ring-offset-background sm:w-[320px]"
+        className="h-9 w-full rounded-lg border border-line bg-surface-inset px-3 text-sm text-foreground outline-none transition-colors focus:border-ring focus:bg-surface-panel focus:ring-2 focus:ring-ring/30 focus:ring-offset-1 focus:ring-offset-background sm:w-[300px]"
       />
 
       <select
         value={repoFilter}
         onChange={(e) => setRepoFilter(e.target.value)}
         aria-label="筛选 Skill 仓库"
-        className="h-10 rounded-lg border border-line bg-surface-inset px-3 text-sm text-foreground outline-none transition-colors focus:border-ring focus:bg-surface-panel focus:ring-2 focus:ring-ring/30 focus:ring-offset-2 focus:ring-offset-background"
+        className="h-9 rounded-lg border border-line bg-surface-inset px-3 text-sm text-foreground outline-none transition-colors focus:border-ring focus:bg-surface-panel focus:ring-2 focus:ring-ring/30 focus:ring-offset-1 focus:ring-offset-background"
       >
         <option value="all">全部仓库</option>
         {repoOptions.map((option) => (
@@ -128,7 +140,7 @@ function SkillsMarketFilters({ model }: { model: SkillsMarketModel }) {
         ))}
       </select>
 
-      <div className="flex h-10 items-center gap-2 rounded-lg border border-line bg-surface-inset px-3">
+      <div className="flex h-9 items-center gap-2 rounded-lg border border-line-subtle bg-surface-inset px-3">
         <span className="text-xs text-muted-foreground">仅显示可安装</span>
         <Switch checked={onlyActionable} onCheckedChange={setOnlyActionable} />
       </div>
@@ -200,21 +212,21 @@ function SkillMarketSkillRow({
   skill: SkillsMarketSkill;
   repoUrl: string | null;
 }) {
-  const { installingSources, getStatus, statusLabel, statusTone, sourceHint, sourceKey } = model;
+  const { installingSources, getStatus, statusLabel, sourceHint, sourceKey } = model;
   const key = sourceKey(skill);
   const status = getStatus(skill);
   const installing = installingSources.has(key);
 
   return (
-    <div className="rounded-lg border border-line-subtle bg-card px-3 py-3">
+    <div className="rounded-xl border border-line-subtle bg-surface-panel px-3 py-2.5 transition-colors hover:border-line">
       <div className="flex flex-wrap items-start gap-3">
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="min-w-0 truncate text-sm font-semibold text-foreground">
+            <span className="min-w-0 truncate text-[13.5px] font-semibold text-foreground">
               {skill.name}
             </span>
             <span
-              className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${statusTone(status)}`}
+              className={`inline-flex items-center rounded-md border px-1.5 py-0.5 text-[11px] font-medium ${MARKET_STATUS_BADGE_CLASS[status]}`}
             >
               {statusLabel(status)}
             </span>
@@ -223,7 +235,7 @@ function SkillMarketSkillRow({
                 href={repoUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="text-muted-foreground hover:text-muted-foreground dark:text-muted-foreground dark:hover:text-muted-foreground"
+                className="text-muted-foreground transition-colors hover:text-foreground"
                 title={sourceHint(skill)}
               >
                 <ExternalLink className="h-3.5 w-3.5" />
@@ -231,9 +243,11 @@ function SkillMarketSkillRow({
             ) : null}
           </div>
           {skill.description ? (
-            <div className="mt-1.5 text-xs text-muted-foreground">{skill.description}</div>
+            <div className="mt-1 text-xs leading-relaxed text-muted-foreground">
+              {skill.description}
+            </div>
           ) : null}
-          <div className="mt-2 truncate font-mono text-[11px] text-muted-foreground">
+          <div className="mt-1.5 truncate font-mono text-[11px] text-muted-foreground">
             {skill.source_subdir}
           </div>
         </div>
@@ -261,17 +275,17 @@ function SkillMarketRepoPreview({
   const { sourceKey } = model;
 
   return (
-    <div className="mt-3 flex flex-wrap gap-2">
+    <div className="mt-2.5 flex flex-wrap gap-1.5">
       {group.skills.slice(0, 4).map((skill) => (
         <span
           key={sourceKey(skill)}
-          className="rounded-full border border-border bg-card px-3 py-1 text-xs text-muted-foreground"
+          className="rounded-md border border-line-subtle bg-surface-panel px-2.5 py-0.5 text-xs text-muted-foreground"
         >
           {skill.name}
         </span>
       ))}
       {group.skills.length > 4 ? (
-        <span className="rounded-full border border-dashed border-border px-3 py-1 text-xs text-muted-foreground dark:border-border dark:text-muted-foreground">
+        <span className="rounded-md border border-dashed border-line px-2.5 py-0.5 font-mono tabular-nums text-xs text-muted-foreground">
           还有 {group.skills.length - 4} 个
         </span>
       ) : null}
@@ -298,47 +312,47 @@ function SkillMarketRepoSection({
   const repoUrl = repositoryWebUrl(group.gitUrl);
 
   return (
-    <section className="rounded-lg border border-line-subtle bg-surface-inset p-4">
-      <div className="flex flex-wrap items-start justify-between gap-4">
+    <section className="rounded-xl border border-line-subtle bg-surface-inset/75 p-3.5">
+      <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 flex-1">
           <button
             type="button"
             onClick={() => toggleRepoExpanded(group.key)}
-            className="flex min-w-0 items-start gap-3 text-left"
+            className="flex min-w-0 items-start gap-2.5 text-left"
           >
-            <span className="mt-0.5 rounded-full border border-border bg-card p-1 text-muted-foreground">
+            <span className="mt-0.5 rounded-md border border-line-subtle bg-surface-panel p-1 text-muted-foreground">
               {expanded ? (
-                <ChevronDown className="h-4 w-4" />
+                <ChevronDown className="h-3.5 w-3.5" />
               ) : (
-                <ChevronRight className="h-4 w-4" />
+                <ChevronRight className="h-3.5 w-3.5" />
               )}
             </span>
             <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="truncate text-base font-semibold text-foreground">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="truncate text-[15px] font-semibold text-foreground">
                   {group.repoPrefix}
                 </span>
-                <span className="rounded-full bg-secondary px-2.5 py-1 text-[11px] font-medium text-secondary-foreground">
+                <span className="inline-flex items-center rounded-md border border-line-subtle bg-surface-panel px-2 py-0.5 font-mono text-[11px] font-medium tabular-nums text-secondary-foreground">
                   {group.skills.length} 个技能
                 </span>
                 {group.installableCount > 0 ? (
-                  <span className="rounded-full bg-sky-50 px-2.5 py-1 text-[11px] font-medium text-sky-700 dark:bg-sky-900/30 dark:text-sky-300">
+                  <span className="inline-flex items-center rounded-md border border-sky-500/25 bg-sky-500/10 px-2 py-0.5 font-mono text-[11px] font-medium tabular-nums text-sky-700 dark:text-sky-300">
                     可安装 {group.installableCount}
                   </span>
                 ) : null}
                 {group.localCount > 0 ? (
-                  <span className="rounded-full bg-sky-50 px-2.5 py-1 text-[11px] font-medium text-sky-700 dark:bg-sky-900/30 dark:text-sky-300">
+                  <span className="inline-flex items-center rounded-md border border-sky-500/25 bg-sky-500/10 px-2 py-0.5 font-mono text-[11px] font-medium tabular-nums text-sky-700 dark:text-sky-300">
                     本机 {group.localCount}
                   </span>
                 ) : null}
                 {group.enabledCount > 0 ? (
-                  <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-medium text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400">
+                  <span className="inline-flex items-center rounded-md border border-emerald-500/25 bg-emerald-500/10 px-2 py-0.5 font-mono text-[11px] font-medium tabular-nums text-emerald-700 dark:text-emerald-300">
                     通用已启用 {group.enabledCount}
                   </span>
                 ) : null}
               </div>
-              <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                <span className="font-mono">{group.repoPath}</span>
+              <div className="mt-1 flex flex-wrap items-center gap-2 font-mono text-xs text-muted-foreground">
+                <span>{group.repoPath}</span>
                 <span>branch: {group.branch}</span>
               </div>
             </div>
@@ -351,10 +365,10 @@ function SkillMarketRepoSection({
               href={repoUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-border bg-card text-muted-foreground transition-colors hover:text-foreground"
+              className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-line-subtle bg-surface-panel text-muted-foreground transition-colors hover:border-line hover:text-foreground"
               title={group.repoPath}
             >
-              <ExternalLink className="h-4 w-4" />
+              <ExternalLink className="h-3.5 w-3.5" />
             </a>
           ) : null}
           <Button size="sm" variant="secondary" onClick={() => toggleRepoExpanded(group.key)}>
@@ -374,7 +388,7 @@ function SkillMarketRepoSection({
       {!expanded ? (
         <SkillMarketRepoPreview model={model} group={group} />
       ) : (
-        <div className="mt-4 space-y-2">
+        <div className="mt-3 space-y-2">
           {group.skills.map((skill) => (
             <SkillMarketSkillRow
               key={model.sourceKey(skill)}
@@ -395,13 +409,13 @@ function SkillsMarketListCard({ model }: { model: SkillsMarketModel }) {
   return (
     <Card
       className="min-h-0 flex flex-1 flex-col overflow-hidden"
-      padding="md"
+      padding="sm"
       data-testid="skills-market-list-card"
     >
       <SkillsMarketFilters model={model} />
 
       <div
-        className="mt-4 min-h-0 flex-1 overflow-y-auto pr-1 scrollbar-overlay"
+        className="mt-3 min-h-0 flex-1 overflow-y-auto pr-1 scrollbar-overlay"
         data-testid="skills-market-scroll-region"
       >
         {loading ? (
@@ -464,8 +478,8 @@ function SkillsMarketRepoDialog({ model }: { model: SkillsMarketModel }) {
       className="max-w-3xl"
     >
       <div className="space-y-4">
-        <div className="rounded-lg border border-line-subtle bg-secondary p-3">
-          <div className="text-sm font-semibold">添加仓库</div>
+        <div className="rounded-xl border border-line-subtle bg-surface-inset p-3.5">
+          <div className="text-sm font-semibold text-foreground">添加仓库</div>
           <div className="mt-2 grid gap-3 sm:grid-cols-3">
             <div className="sm:col-span-2">
               <label
@@ -479,7 +493,7 @@ function SkillsMarketRepoDialog({ model }: { model: SkillsMarketModel }) {
                 value={newRepoUrl}
                 onChange={(e) => setNewRepoUrl(e.target.value)}
                 placeholder="https://github.com/owner/repo"
-                className="mt-1 w-full rounded-lg border border-line bg-surface-inset px-3 py-2 text-sm text-foreground outline-none transition-colors focus:border-ring focus:bg-surface-panel focus:ring-2 focus:ring-ring/30 focus:ring-offset-2 focus:ring-offset-background"
+                className="mt-1 h-9 w-full rounded-lg border border-line bg-surface-panel px-3 font-mono text-sm text-foreground outline-none transition-colors focus:border-ring focus:ring-2 focus:ring-ring/30"
               />
             </div>
             <div>
@@ -494,7 +508,7 @@ function SkillsMarketRepoDialog({ model }: { model: SkillsMarketModel }) {
                 value={newRepoBranch}
                 onChange={(e) => setNewRepoBranch(e.target.value)}
                 placeholder="auto / main / master"
-                className="mt-1 w-full rounded-lg border border-line bg-surface-inset px-3 py-2 text-sm text-foreground outline-none transition-colors focus:border-ring focus:bg-surface-panel focus:ring-2 focus:ring-ring/30 focus:ring-offset-2 focus:ring-offset-background"
+                className="mt-1 h-9 w-full rounded-lg border border-line bg-surface-panel px-3 font-mono text-sm text-foreground outline-none transition-colors focus:border-ring focus:ring-2 focus:ring-ring/30"
               />
               <div className="mt-1 text-[11px] text-muted-foreground">
                 推荐使用 <span className="font-mono">auto</span>。
@@ -502,7 +516,7 @@ function SkillsMarketRepoDialog({ model }: { model: SkillsMarketModel }) {
             </div>
           </div>
           <div className="mt-3 flex justify-end">
-            <Button onClick={() => void addRepo()} variant="primary" disabled={repoSaving}>
+            <Button size="sm" onClick={() => void addRepo()} variant="primary" disabled={repoSaving}>
               {repoSaving ? "添加中…" : "添加仓库"}
             </Button>
           </div>
@@ -510,28 +524,36 @@ function SkillsMarketRepoDialog({ model }: { model: SkillsMarketModel }) {
 
         <div className="space-y-2">
           <div className="flex items-center justify-between gap-3">
-            <div className="text-sm font-semibold">仓库列表</div>
-            <span className="text-xs text-muted-foreground">{repos.length} 个</span>
+            <div className="text-sm font-semibold text-foreground">仓库列表</div>
+            <span className="font-mono tabular-nums text-xs text-muted-foreground">
+              {repos.length} 个
+            </span>
           </div>
 
           {repos.length === 0 ? (
             <EmptyState
               title="暂无仓库"
               description="添加后点击页面右上角“刷新发现”即可扫描技能。"
+              variant="dashed"
             />
           ) : (
             repos.map((repo) => {
               const repoUrl = repositoryWebUrl(repo.git_url);
               return (
-                <div key={repo.id} className="rounded-lg border border-line-subtle bg-card p-3">
+                <div
+                  key={repo.id}
+                  className="rounded-xl border border-line-subtle bg-surface-panel p-3"
+                >
                   <div className="flex items-center gap-2">
-                    <span className="min-w-0 truncate text-sm font-medium">{repo.git_url}</span>
+                    <span className="min-w-0 truncate font-mono text-xs font-medium text-foreground">
+                      {repo.git_url}
+                    </span>
                     {repoUrl ? (
                       <a
                         href={repoUrl}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="shrink-0 text-muted-foreground hover:text-muted-foreground dark:text-muted-foreground dark:hover:text-muted-foreground"
+                        className="shrink-0 text-muted-foreground transition-colors hover:text-foreground"
                         title={repo.git_url}
                       >
                         <ExternalLink className="h-3.5 w-3.5" />
@@ -585,7 +607,7 @@ function SkillsMarketDeleteDialog({ model }: { model: SkillsMarketModel }) {
     >
       <div className="space-y-3">
         <div className="text-sm text-secondary-foreground">确认删除以下仓库？</div>
-        <div className="rounded-lg border border-line-subtle bg-secondary p-3 text-xs text-muted-foreground">
+        <div className="rounded-lg border border-line-subtle bg-surface-inset p-3 text-xs text-muted-foreground">
           <div className="break-all font-mono">{repoDeleteTarget?.git_url}</div>
           <div className="mt-1">
             branch: <span className="font-mono">{repoDeleteTarget?.branch}</span>

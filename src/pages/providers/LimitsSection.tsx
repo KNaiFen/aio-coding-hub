@@ -136,25 +136,23 @@ export function LimitsSection(props: { form: UseProviderEditorFormReturn }) {
   }
 
   return (
-    <details className="group rounded-xl border border-border bg-gradient-to-br from-secondary/80 to-white shadow-sm open:ring-2 open:ring-accent/10 transition-all dark:border-border dark:from-secondary/80 dark:to-secondary">
-      <summary className="flex cursor-pointer items-center justify-between px-5 py-4 select-none">
+    <details className="group overflow-hidden rounded-xl border border-line-subtle bg-surface-inset/45 transition-colors">
+      <summary className="flex cursor-pointer select-none items-center justify-between px-4 py-3 transition-colors hover:bg-state-hover/40">
         <div className="flex items-center gap-3">
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-amber-400 to-orange-500 shadow-sm">
-            <DollarSign className="h-4 w-4 text-white" />
+          <div className="flex h-7 w-7 items-center justify-center rounded-lg border border-amber-500/25 bg-amber-500/10 text-amber-600 dark:border-amber-400/25 dark:bg-amber-500/15 dark:text-amber-300">
+            <DollarSign className="h-4 w-4" />
           </div>
           <div>
-            <span className="text-sm font-semibold text-secondary-foreground group-open:text-accent dark:text-secondary-foreground">
-              限流配置
-            </span>
+            <span className="text-sm font-semibold text-foreground">限流配置</span>
             <p className="text-xs text-muted-foreground">配置不同时间窗口的消费限制以控制成本</p>
           </div>
         </div>
         <ChevronDown className="h-4 w-4 text-muted-foreground transition-transform group-open:rotate-180" />
       </summary>
 
-      <div className="space-y-6 border-t border-border px-5 py-5 dark:border-border">
+      <div className="space-y-4 border-t border-line-subtle bg-surface-panel/50 px-4 py-4">
         {editingProviderId != null && query.isError ? (
-          <div role="alert" className="text-sm text-red-600">
+          <div role="alert" className="text-sm text-rose-600 dark:text-rose-400">
             用量读取失败：{formatUnknownError(query.error)}
             <Button
               variant="secondary"
@@ -166,13 +164,13 @@ export function LimitsSection(props: { form: UseProviderEditorFormReturn }) {
           </div>
         ) : null}
         <div>
-          <h4 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+          <h4 className="mb-2.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
             时间维度限制
           </h4>
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid gap-3 sm:grid-cols-2">
             <LimitCard
-              icon={<Clock className="h-5 w-5 text-blue-600" />}
-              iconBgClass="bg-blue-50 dark:bg-blue-900/30"
+              icon={<Clock className="h-4 w-4 text-blue-600 dark:text-blue-400" />}
+              iconBgClass="border border-blue-500/20 bg-blue-500/10"
               label="5 小时消费上限"
               action={action("5h")}
               currentWindow={currentWindow("5h")}
@@ -183,8 +181,8 @@ export function LimitsSection(props: { form: UseProviderEditorFormReturn }) {
               disabled={saving}
             />
             <LimitCard
-              icon={<DollarSign className="h-5 w-5 text-emerald-600" />}
-              iconBgClass="bg-emerald-50 dark:bg-emerald-900/30"
+              icon={<DollarSign className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />}
+              iconBgClass="border border-emerald-500/20 bg-emerald-500/10"
               label="每日消费上限"
               action={action("daily")}
               currentWindow={currentWindow("daily")}
@@ -195,8 +193,8 @@ export function LimitsSection(props: { form: UseProviderEditorFormReturn }) {
               disabled={saving}
             />
             <LimitCard
-              icon={<CalendarDays className="h-5 w-5 text-violet-600" />}
-              iconBgClass="bg-violet-50 dark:bg-violet-900/30"
+              icon={<CalendarDays className="h-4 w-4 text-violet-600 dark:text-violet-400" />}
+              iconBgClass="border border-violet-500/20 bg-violet-500/10"
               label="周消费上限"
               action={action("weekly")}
               currentWindow={currentWindow("weekly")}
@@ -207,8 +205,8 @@ export function LimitsSection(props: { form: UseProviderEditorFormReturn }) {
               disabled={saving}
             />
             <LimitCard
-              icon={<CalendarRange className="h-5 w-5 text-orange-600" />}
-              iconBgClass="bg-orange-50 dark:bg-orange-900/30"
+              icon={<CalendarRange className="h-4 w-4 text-orange-600 dark:text-orange-400" />}
+              iconBgClass="border border-orange-500/20 bg-orange-500/10"
               label="月消费上限"
               action={action("monthly")}
               currentWindow={currentWindow("monthly")}
@@ -222,20 +220,18 @@ export function LimitsSection(props: { form: UseProviderEditorFormReturn }) {
         </div>
 
         <div>
-          <h4 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+          <h4 className="mb-2.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
             每日重置设置
           </h4>
-          <div className="rounded-xl border border-border bg-white p-4 shadow-sm dark:border-border dark:bg-secondary">
+          <div className="rounded-xl border border-line-subtle bg-surface-panel p-3.5 shadow-card">
             <div className="flex items-start gap-3">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-sky-50 dark:bg-sky-900/30">
-                <RotateCcw className="h-5 w-5 text-sky-600" />
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-sky-500/20 bg-sky-500/10">
+                <RotateCcw className="h-4 w-4 text-sky-600 dark:text-sky-400" />
               </div>
-              <div className="min-w-0 flex-1 space-y-4">
-                <div className="grid gap-4 sm:grid-cols-2">
+              <div className="min-w-0 flex-1 space-y-3">
+                <div className="grid gap-3 sm:grid-cols-2">
                   <div>
-                    <div className="text-sm font-medium text-secondary-foreground">
-                      每日重置模式
-                    </div>
+                    <div className="text-sm font-medium text-foreground">每日重置模式</div>
                     <p className="mb-2 text-xs text-muted-foreground">rolling 为过去 24 小时窗口</p>
                     <RadioButtonGroup<DailyResetMode>
                       items={[
@@ -253,7 +249,7 @@ export function LimitsSection(props: { form: UseProviderEditorFormReturn }) {
                   <div>
                     <label
                       htmlFor="provider-daily-reset-time"
-                      className="text-sm font-medium text-secondary-foreground"
+                      className="text-sm font-medium text-foreground"
                     >
                       每日重置时间
                     </label>
@@ -266,6 +262,7 @@ export function LimitsSection(props: { form: UseProviderEditorFormReturn }) {
                       id="provider-daily-reset-time"
                       type="time"
                       step="1"
+                      mono
                       disabled={saving || dailyResetMode !== "fixed"}
                       {...register("daily_reset_time")}
                     />
@@ -277,13 +274,13 @@ export function LimitsSection(props: { form: UseProviderEditorFormReturn }) {
         </div>
 
         <div>
-          <h4 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+          <h4 className="mb-2.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
             其他限制
           </h4>
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid gap-3 sm:grid-cols-2">
             <LimitCard
-              icon={<Gauge className="h-5 w-5 text-rose-600" />}
-              iconBgClass="bg-rose-50 dark:bg-rose-900/30"
+              icon={<Gauge className="h-4 w-4 text-rose-600 dark:text-rose-400" />}
+              iconBgClass="border border-rose-500/20 bg-rose-500/10"
               label="总消费上限"
               hint="达到后需手动调整/清除"
               value={limitTotalUsd}

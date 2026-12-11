@@ -3,9 +3,11 @@ import { Copy, Eye, EyeOff, RefreshCw } from "lucide-react";
 import { observerLanConfigure, observerLanStatus, observerLanToken, type ObserverLanStatus } from "../../services/observer";
 import { writeDesktopClipboardText } from "../../services/desktop/clipboard";
 import { Button } from "../../ui/Button";
+import { Card } from "../../ui/Card";
 import { Input } from "../../ui/Input";
 import { Switch } from "../../ui/Switch";
 import { SettingsRow } from "../../ui/SettingsRow";
+import { cn } from "../../utils/cn";
 import { formatUnknownError } from "../../utils/errors";
 
 export function ObserverLanSettings() {
@@ -37,23 +39,127 @@ export function ObserverLanSettings() {
     const next = await observerLanConfigure(enabled, value);
     if (next) { setStatus(next); setPort(String(next.port)); }
   }
-  return <section className="border-t border-line-subtle pt-5" aria-label="局域网观察">
-    <div className="mb-3 flex items-center justify-between">
-      <h2 className="text-sm font-semibold">局域网观察</h2>
-      <span className="text-xs text-muted-foreground">{status?.running ? "运行中" : "未运行"}</span>
-    </div>
-    <SettingsRow label="允许局域网观察"><Switch checked={status?.enabled ?? false} disabled={busy || !status} onCheckedChange={(enabled) => { void action(() => save(enabled)); }} /></SettingsRow>
-    <SettingsRow label="观察端口"><div className="flex items-center gap-2">
-      <Input aria-label="观察端口" type="number" min={1024} max={65535} value={port} disabled={busy} onChange={(event) => setPort(event.target.value)} className="w-28" />
-      <Button disabled={busy || !status} onClick={() => { void action(() => save(status?.enabled ?? false)); }}>保存</Button>
-    </div></SettingsRow>
-    <SettingsRow label="连接地址"><div className="break-all text-sm">{status?.addresses.map((ip) => `${ip}:${status.port}`).join(" / ") || "暂无局域网地址"}</div></SettingsRow>
-    <SettingsRow label="访问令牌"><div className="flex min-w-0 items-center gap-2">
-      <Input aria-label="访问令牌" readOnly value={token ?? ""} type={token ? "text" : "password"} className="min-w-0 font-mono" />
-      <Button title={token ? "隐藏令牌" : "查看令牌"} aria-label={token ? "隐藏令牌" : "查看令牌"} disabled={busy || !status} onClick={() => { void action(async () => setToken(token ? null : await observerLanToken(false))); }}>{token ? <EyeOff size={16} /> : <Eye size={16} />}</Button>
-      <Button title="复制令牌" aria-label="复制令牌" disabled={busy || !status} onClick={() => { void action(async () => { const value = token ?? await observerLanToken(false); if (value) await writeDesktopClipboardText(value); }); }}><Copy size={16} /></Button>
-      <Button title="重置令牌" aria-label="重置令牌" disabled={busy || !status} onClick={() => { void action(async () => setToken(await observerLanToken(true))); }}><RefreshCw size={16} /></Button>
-    </div></SettingsRow>
-    {error || status?.error ? <p role="alert" className="mt-2 text-sm text-red-600">{error ?? status?.error}</p> : null}
-  </section>;
+  return (
+    <Card>
+      <section aria-label="局域网观察">
+        <div className="mb-3 flex items-center justify-between border-b border-line-subtle pb-3">
+          <h2 className="text-sm font-semibold text-foreground">局域网观察</h2>
+          <span
+            className={cn(
+              "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium",
+              status?.running
+                ? "border-emerald-500/20 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"
+                : "border-line-subtle bg-surface-inset text-muted-foreground"
+            )}
+          >
+            <span
+              aria-hidden="true"
+              className={cn(
+                "h-1.5 w-1.5 rounded-full",
+                status?.running ? "bg-emerald-500" : "bg-line-strong"
+              )}
+            />
+            {status?.running ? "运行中" : "未运行"}
+          </span>
+        </div>
+        <div className="divide-y divide-line-subtle">
+          <SettingsRow label="允许局域网观察">
+            <Switch
+              checked={status?.enabled ?? false}
+              disabled={busy || !status}
+              onCheckedChange={(enabled) => {
+                void action(() => save(enabled));
+              }}
+            />
+          </SettingsRow>
+          <SettingsRow label="观察端口">
+            <div className="flex items-center gap-2">
+              <Input
+                aria-label="观察端口"
+                type="number"
+                mono
+                min={1024}
+                max={65535}
+                value={port}
+                disabled={busy}
+                onChange={(event) => setPort(event.target.value)}
+                className="w-28 tabular-nums"
+              />
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={busy || !status}
+                onClick={() => {
+                  void action(() => save(status?.enabled ?? false));
+                }}
+              >
+                保存
+              </Button>
+            </div>
+          </SettingsRow>
+          <SettingsRow label="连接地址">
+            <div className="break-all font-mono text-xs tabular-nums text-foreground">
+              {status?.addresses.map((ip) => `${ip}:${status.port}`).join(" / ") || "暂无局域网地址"}
+            </div>
+          </SettingsRow>
+          <SettingsRow label="访问令牌">
+            <div className="flex min-w-0 items-center gap-1.5">
+              <Input
+                aria-label="访问令牌"
+                readOnly
+                value={token ?? ""}
+                type={token ? "text" : "password"}
+                mono
+                className="min-w-0 text-xs"
+              />
+              <Button
+                size="icon"
+                variant="secondary"
+                title={token ? "隐藏令牌" : "查看令牌"}
+                aria-label={token ? "隐藏令牌" : "查看令牌"}
+                disabled={busy || !status}
+                onClick={() => {
+                  void action(async () => setToken(token ? null : await observerLanToken(false)));
+                }}
+              >
+                {token ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              </Button>
+              <Button
+                size="icon"
+                variant="secondary"
+                title="复制令牌"
+                aria-label="复制令牌"
+                disabled={busy || !status}
+                onClick={() => {
+                  void action(async () => {
+                    const value = token ?? (await observerLanToken(false));
+                    if (value) await writeDesktopClipboardText(value);
+                  });
+                }}
+              >
+                <Copy className="h-4 w-4" />
+              </Button>
+              <Button
+                size="icon"
+                variant="secondary"
+                title="重置令牌"
+                aria-label="重置令牌"
+                disabled={busy || !status}
+                onClick={() => {
+                  void action(async () => setToken(await observerLanToken(true)));
+                }}
+              >
+                <RefreshCw className="h-4 w-4" />
+              </Button>
+            </div>
+          </SettingsRow>
+        </div>
+        {error || status?.error ? (
+          <p role="alert" className="mt-2 text-xs text-rose-600 dark:text-rose-400">
+            {error ?? status?.error}
+          </p>
+        ) : null}
+      </section>
+    </Card>
+  );
 }

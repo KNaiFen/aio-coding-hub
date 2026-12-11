@@ -379,16 +379,16 @@ function CodexHeader({
 }) {
   return (
     <div className="flex flex-col items-start justify-between gap-4 md:flex-row md:items-center">
-      <div className="flex items-center gap-4">
-        <div className="flex h-14 w-14 items-center justify-center rounded-xl bg-card/5 text-secondary-foreground dark:bg-secondary">
-          <Terminal className="h-8 w-8" />
+      <div className="flex items-center gap-3.5">
+        <div className="flex h-12 w-12 items-center justify-center rounded-xl border border-line-subtle bg-surface-inset text-foreground">
+          <Terminal className="h-6 w-6" />
         </div>
         <div>
           <h2 className="text-base font-semibold text-foreground">Codex</h2>
-          <div className="mt-1 flex items-center gap-2">
+          <div className="mt-1 flex flex-wrap items-center gap-2">
             {codexAvailable === "available" && codexInfo?.found ? (
               <>
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-green-50 px-2.5 py-0.5 text-xs font-medium text-green-700 ring-1 ring-inset ring-green-600/20 dark:bg-green-900/30 dark:text-green-400">
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-0.5 font-mono text-xs font-medium tabular-nums text-emerald-700 dark:text-emerald-400">
                   <CheckCircle2 className="h-3 w-3" />
                   已安装 {codexInfo.version}
                 </span>
@@ -400,12 +400,12 @@ function CodexHeader({
                 />
               </>
             ) : codexAvailable === "checking" || loading ? (
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-blue-50 px-2.5 py-0.5 text-xs font-medium text-blue-700 ring-1 ring-inset ring-blue-600/20 dark:bg-blue-900/30 dark:text-blue-400">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-sky-500/25 bg-sky-500/10 px-2.5 py-0.5 text-xs font-medium text-sky-700 dark:text-sky-400">
                 <RefreshCw className="h-3 w-3 animate-spin" />
                 加载中...
               </span>
             ) : (
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-secondary px-2.5 py-0.5 text-xs font-medium text-muted-foreground ring-1 ring-inset ring-border">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-line-subtle bg-surface-inset px-2.5 py-0.5 text-xs font-medium text-muted-foreground">
                 未检测到
               </span>
             )}
@@ -418,7 +418,7 @@ function CodexHeader({
         variant="secondary"
         size="sm"
         disabled={loading || saving}
-        className="gap-2"
+        className="gap-1.5"
       >
         <RefreshCw className={cn("h-3.5 w-3.5", loading && "animate-spin")} />
         刷新
@@ -440,14 +440,14 @@ function CodexInfoGrid({
 }) {
   return (
     <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-4">
-      <div className="rounded-lg border border-border bg-secondary p-3">
+      <div className="rounded-xl border border-line-subtle bg-surface-inset/60 p-3">
         <div className="mb-1.5 flex items-center gap-1.5 text-xs text-muted-foreground">
           <FolderOpen className="h-3 w-3" />
           当前 .codex 目录
         </div>
         <div className="flex items-center gap-1.5">
           <div
-            className="flex-1 truncate font-mono text-xs text-secondary-foreground"
+            className="flex-1 truncate font-mono text-xs text-foreground"
             title={codexConfig.config_dir}
           >
             {codexConfig.config_dir}
@@ -470,13 +470,13 @@ function CodexInfoGrid({
         <div className="mt-1 text-[11px] text-muted-foreground">{activeConfigDirSummaryText}</div>
       </div>
 
-      <div className="rounded-lg border border-border bg-secondary p-3">
+      <div className="rounded-xl border border-line-subtle bg-surface-inset/60 p-3">
         <div className="mb-1.5 flex items-center gap-1.5 text-xs text-muted-foreground">
           <FileJson className="h-3 w-3" />
           config.toml
         </div>
         <div
-          className="truncate font-mono text-xs text-secondary-foreground"
+          className="truncate font-mono text-xs text-foreground"
           title={codexConfig.config_path}
         >
           {codexConfig.config_path}
@@ -486,31 +486,31 @@ function CodexInfoGrid({
         </div>
       </div>
 
-      <div className="rounded-lg border border-border bg-secondary p-3">
+      <div className="rounded-xl border border-line-subtle bg-surface-inset/60 p-3">
         <div className="mb-1.5 flex items-center gap-1.5 text-xs text-muted-foreground">
           <Terminal className="h-3 w-3" />
           可执行文件
         </div>
         <div
-          className="truncate font-mono text-xs text-secondary-foreground"
+          className="truncate font-mono text-xs text-foreground"
           title={codexInfo?.executable_path ?? "—"}
         >
           {codexInfo?.executable_path ?? "—"}
         </div>
       </div>
 
-      <div className="rounded-lg border border-border bg-secondary p-3">
+      <div className="rounded-xl border border-line-subtle bg-surface-inset/60 p-3">
         <div className="mb-1.5 flex items-center gap-1.5 text-xs text-muted-foreground">
           <Settings className="h-3 w-3" />
           解析方式
         </div>
         <div
-          className="truncate font-mono text-xs text-secondary-foreground"
+          className="truncate font-mono text-xs text-foreground"
           title={codexInfo?.resolved_via ?? "—"}
         >
           {codexInfo?.resolved_via ?? "—"}
         </div>
-        <div className="mt-1 text-[11px] text-muted-foreground">
+        <div className="mt-1 font-mono text-[11px] text-muted-foreground">
           SHELL: {codexInfo?.shell ?? "—"}
         </div>
       </div>
@@ -520,15 +520,15 @@ function CodexInfoGrid({
 
 function CodexRetryGatewayRecommendation() {
   return (
-    <Card className="border-sky-200 bg-sky-50/70 dark:border-sky-900 dark:bg-sky-950/30">
+    <Card className="border-sky-500/25 bg-sky-500/10">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex min-w-0 items-center gap-3">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md border border-sky-200 bg-white text-sky-700 dark:border-sky-800 dark:bg-sky-950 dark:text-sky-300">
-            <ShieldCheck className="h-5 w-5" aria-hidden="true" />
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-sky-500/25 bg-surface-panel text-sky-600 dark:text-sky-400">
+            <ShieldCheck className="h-4 w-4" aria-hidden="true" />
           </div>
           <div className="min-w-0">
             <h3 className="text-sm font-semibold text-foreground">降智拦截网关推荐</h3>
-            <p className="mt-1 break-words text-xs text-muted-foreground">
+            <p className="mt-0.5 break-words font-mono text-xs text-muted-foreground">
               nonononull/codex-retry-gateway
             </p>
           </div>
@@ -598,19 +598,19 @@ function CodexConfigLocationSection({
   handlePickCustomHome: () => Promise<void>;
 }) {
   return (
-    <div className="rounded-xl border border-border/80 bg-white/80 p-4 dark:border-border dark:bg-card/20">
+    <div className="rounded-2xl border border-line-subtle bg-surface-panel p-4 shadow-card">
       <div className="flex flex-col gap-4">
-        <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
+        <div className="flex flex-col gap-3 border-b border-line-subtle pb-3 md:flex-row md:items-start md:justify-between">
           <div className="min-w-0">
             <div className="text-sm font-semibold text-foreground">Windows 本机配置</div>
-            <div className="mt-1 text-xs leading-relaxed text-muted-foreground">
+            <div className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
               仅影响 Windows 本机上的 Codex 用户级 <span className="font-mono">.codex</span>{" "}
               目录，不改写 WSL 内各 distro 的目标路径。
             </div>
           </div>
 
           <div className="flex items-center gap-2">
-            <span className="inline-flex items-center rounded-full border border-border bg-secondary px-2.5 py-1 text-[11px] font-medium text-secondary-foreground">
+            <span className="inline-flex items-center rounded-full border border-line-subtle bg-surface-inset px-2.5 py-0.5 text-[11px] font-medium text-foreground">
               {activeConfigModeBadgeText}
             </span>
             <Button
@@ -628,14 +628,14 @@ function CodexConfigLocationSection({
           </div>
         </div>
 
-        <div className="rounded-lg border border-border/70 bg-secondary/80 p-3">
+        <div className="rounded-xl border border-line-subtle bg-surface-inset/60 p-3">
           <div className="flex flex-col gap-2 md:flex-row md:items-start md:justify-between">
             <div className="min-w-0">
               <div className="text-[11px] uppercase tracking-wide text-muted-foreground">
                 当前会使用
               </div>
               <div
-                className="mt-1 break-all font-mono text-xs text-secondary-foreground"
+                className="mt-1 break-all font-mono text-xs text-foreground"
                 title={activeConfigDirPrimaryText}
               >
                 {activeConfigDirPrimaryText}
@@ -650,7 +650,7 @@ function CodexConfigLocationSection({
                 config.toml
               </div>
               <div
-                className="mt-1 break-all font-mono text-xs text-secondary-foreground"
+                className="mt-1 break-all font-mono text-xs text-foreground"
                 title={codexConfig.config_path}
               >
                 {codexConfig.config_path}
@@ -662,7 +662,7 @@ function CodexConfigLocationSection({
           </div>
         </div>
 
-        <div className="rounded-lg border border-border/70 bg-white/70 p-3 dark:bg-card/20">
+        <div className="rounded-xl border border-line-subtle bg-surface-inset/40 p-3">
           <div className="text-[11px] uppercase tracking-wide text-muted-foreground">
             {CODEX_CONFIG_LOCATION_MODE_LABEL}
           </div>
@@ -705,7 +705,7 @@ function CodexConfigLocationSection({
         </div>
 
         {configLocationMode === "custom" ? (
-          <div className="rounded-lg border border-border/70 bg-secondary/80 p-3">
+          <div className="rounded-xl border border-line-subtle bg-surface-inset/60 p-3">
             <label
               htmlFor={customHomeInputId}
               className="text-xs font-medium text-secondary-foreground"
@@ -774,7 +774,7 @@ function CodexConfigLocationSection({
             </div>
           </div>
         ) : (
-          <div className="rounded-lg border border-dashed border-border/80 bg-secondary/50 px-3 py-2 text-[11px] leading-relaxed text-muted-foreground">
+          <div className="rounded-xl border border-dashed border-line bg-surface-inset/40 px-3 py-2 text-[11px] leading-relaxed text-muted-foreground">
             {configLocationMode === "follow_codex_home"
               ? `当前为跟随模式，手动目录选择器已收起；现在会使用 ${followCodexHomeResolvedDir}。`
               : `当前为默认模式，手动目录选择器已收起；固定使用 ${userDefaultResolvedHomeDir}。`}
@@ -803,7 +803,7 @@ function CodexGatewayCompatibilitySection({
   persistCodexResponsesOverloadErrorRewrite?: (enabled: boolean) => Promise<boolean> | boolean;
 }) {
   return (
-    <div className="divide-y divide-border/80 rounded-xl border border-border/80 bg-white/80 px-4 dark:border-border dark:bg-card/20">
+    <div className="divide-y divide-line-subtle rounded-2xl border border-line-subtle bg-surface-panel px-4 shadow-card">
       <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
         <div className="min-w-0 py-4">
           <div className="text-sm font-semibold text-foreground">OAuth 兼容代理模式</div>
@@ -983,12 +983,12 @@ function CodexBasicConfigSection({
   );
 
   return (
-    <div className="rounded-lg border border-border bg-white p-5 dark:bg-secondary">
-      <h3 className="mb-3 flex items-center gap-2 text-sm font-semibold text-foreground">
+    <div className="rounded-2xl border border-line-subtle bg-surface-panel p-4 shadow-card">
+      <h3 className="mb-3 flex items-center gap-2 border-b border-line-subtle pb-3 text-sm font-semibold text-foreground">
         <Settings className="h-4 w-4 text-muted-foreground" />
         基础配置
       </h3>
-      <div className="divide-y divide-border">
+      <div className="divide-y divide-line-subtle">
         <SettingItem
           label="默认模型 (model)"
           subtitle="设置 Codex 默认使用的模型。留空表示不设置，交由 Codex 默认或上层配置决定。"
@@ -1274,12 +1274,12 @@ function CodexProviderSection({
   syncCodexProvider?: () => Promise<void> | void;
 }) {
   return (
-    <div className="rounded-lg border border-border bg-white p-5 dark:bg-secondary">
-      <h3 className="mb-3 flex items-center gap-2 text-sm font-semibold text-foreground">
+    <div className="rounded-2xl border border-line-subtle bg-surface-panel p-4 shadow-card">
+      <h3 className="mb-3 flex items-center gap-2 border-b border-line-subtle pb-3 text-sm font-semibold text-foreground">
         <Settings className="h-4 w-4 text-muted-foreground" />
         AIO Provider
       </h3>
-      <div className="divide-y divide-border">
+      <div className="divide-y divide-line-subtle">
         <SettingItem
           label="供应商测试默认模型"
           subtitle={`Codex 供应商做可用性测试时使用的全局模型。Provider 页未单独填写时，会回退到这里；默认值是 ${DEFAULT_CODEX_PROVIDER_TEST_MODEL}。`}
@@ -1326,12 +1326,12 @@ function CodexSandboxSection({
   persistCodexConfig: CliManagerCodexTabProps["persistCodexConfig"];
 }) {
   return (
-    <div className="rounded-lg border border-border bg-white p-5 dark:bg-secondary">
-      <h3 className="mb-3 flex items-center gap-2 text-sm font-semibold text-foreground">
+    <div className="rounded-2xl border border-line-subtle bg-surface-panel p-4 shadow-card">
+      <h3 className="mb-3 flex items-center gap-2 border-b border-line-subtle pb-3 text-sm font-semibold text-foreground">
         <Settings className="h-4 w-4 text-muted-foreground" />
         Sandbox（workspace-write）
       </h3>
-      <div className="divide-y divide-border">
+      <div className="divide-y divide-line-subtle">
         <SettingItem
           label="允许联网 (sandbox_workspace_write.network_access)"
           subtitle="仅在 sandbox_mode=workspace-write 时生效。开启写入 network_access=true；关闭删除该项。"
@@ -1346,7 +1346,7 @@ function CodexSandboxSection({
         </SettingItem>
       </div>
       {effectiveSandboxMode !== "workspace-write" ? (
-        <div className="mt-3 flex items-start gap-2 rounded-lg bg-amber-50 p-3 text-xs text-amber-700 dark:bg-amber-900/30 dark:text-amber-400">
+        <div className="mt-3 flex items-start gap-2 rounded-lg border border-amber-500/25 bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-300">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
           <div>
             当前 sandbox_mode 不是 <span className="font-mono">workspace-write</span>
@@ -1370,12 +1370,12 @@ function CodexFeaturesSection({
   persistCodexConfig: CliManagerCodexTabProps["persistCodexConfig"];
 }) {
   return (
-    <div className="rounded-lg border border-border bg-white p-5 dark:bg-secondary">
-      <h3 className="mb-3 flex items-center gap-2 text-sm font-semibold text-foreground">
+    <div className="rounded-2xl border border-line-subtle bg-surface-panel p-4 shadow-card">
+      <h3 className="mb-3 flex items-center gap-2 border-b border-line-subtle pb-3 text-sm font-semibold text-foreground">
         <Settings className="h-4 w-4 text-muted-foreground" />
         Features（实验 / 可选能力）
       </h3>
-      <div className="divide-y divide-border">
+      <div className="divide-y divide-line-subtle">
         <SettingItem
           label="remote_compaction"
           subtitle="实验性：启用 remote compaction（需要 ChatGPT 身份验证）。"
@@ -1466,7 +1466,7 @@ function CodexTomlAdvancedSection({
   saveTomlDraft: () => Promise<void>;
 }) {
   return (
-    <div className="rounded-lg border border-border bg-white p-5 dark:bg-secondary">
+    <div className="rounded-2xl border border-line-subtle bg-surface-panel p-4 shadow-card">
       <details
         className="group"
         open={tomlAdvancedOpen}
@@ -1587,14 +1587,14 @@ function CodexTomlAdvancedSection({
             )}
 
             {tomlValidation?.ok === false && tomlValidation.error ? (
-              <div className="flex items-start gap-2 rounded-lg bg-rose-50 p-3 text-xs text-rose-700 dark:bg-rose-900/30 dark:text-rose-400">
+              <div className="flex items-start gap-2 rounded-lg border border-rose-500/25 bg-rose-500/10 p-3 text-xs text-rose-700 dark:text-rose-400">
                 <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
                 <div className="min-w-0">
                   <div className="font-semibold">TOML 校验失败</div>
                   <div className="mt-1 break-words">
                     {tomlValidation.error.message}
                     {tomlValidation.error.line ? (
-                      <span className="ml-2 font-mono text-rose-600">
+                      <span className="ml-2 font-mono text-rose-700 dark:text-rose-300">
                         (line {tomlValidation.error.line}
                         {tomlValidation.error.column
                           ? `, column ${tomlValidation.error.column}`
@@ -2144,7 +2144,7 @@ export function CliManagerCodexTab(props: CliManagerCodexTabProps) {
   } = props;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <Card className="space-y-4">
         <CodexHeader
           codexAvailable={codexAvailable}
@@ -2282,8 +2282,8 @@ export function CliManagerCodexTab(props: CliManagerCodexTabProps) {
       ) : null}
 
       {codexInfo?.error ? (
-        <div className="mt-4 flex items-start gap-2 rounded-lg bg-rose-50 p-4 text-sm text-rose-600 dark:bg-rose-900/30 dark:text-rose-400">
-          <AlertTriangle className="h-5 w-5 shrink-0" />
+        <div className="mt-4 flex items-start gap-2 rounded-xl border border-rose-500/25 bg-rose-500/10 p-3.5 text-xs text-rose-700 dark:text-rose-400">
+          <AlertTriangle className="h-4 w-4 shrink-0" />
           <div>
             <span className="font-semibold">检测失败：</span>
             {codexInfo.error}

@@ -33,25 +33,25 @@ const ProviderOrderItem = memo(function ProviderOrderItem({
   return (
     <div
       className={cn(
-        "flex items-center gap-2 rounded-md border border-border bg-card px-2.5 py-2 text-sm shadow-sm transition-shadow duration-200",
+        "flex items-center gap-2 rounded-lg border border-line-subtle bg-surface-inset/50 px-2.5 py-1.5 text-sm transition-colors hover:border-line hover:bg-state-hover/40",
         className
       )}
     >
       {dragProps ? (
         <div
-          className="inline-flex h-7 w-7 shrink-0 cursor-grab items-center justify-center rounded-md text-muted-foreground hover:bg-secondary active:cursor-grabbing"
+          className="inline-flex h-6 w-6 shrink-0 cursor-grab items-center justify-center rounded text-muted-foreground transition-colors hover:bg-state-hover hover:text-foreground active:cursor-grabbing"
           title="拖拽调整顺序"
           aria-label={`拖拽调整 ${label} 顺序`}
           {...dragProps}
         >
-          <GripVertical className="h-4 w-4" aria-hidden="true" />
+          <GripVertical className="h-3.5 w-3.5" aria-hidden="true" />
         </div>
       ) : null}
       <div className="min-w-0 flex-1">
-        <div className="truncate text-sm font-medium text-foreground">{label}</div>
+        <div className="truncate text-[13px] font-medium text-foreground">{label}</div>
       </div>
       {showProviderDisabledBadge && provider && !provider.enabled ? (
-        <span className="shrink-0 rounded-full bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+        <span className="shrink-0 rounded border border-line-subtle bg-surface-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
           关闭
         </span>
       ) : null}
@@ -99,8 +99,8 @@ export const SortableProviderOrderItem = memo(function SortableProviderOrderItem
         trailing={trailing}
         showProviderDisabledBadge={showProviderDisabledBadge}
         className={cn(
-          isDragging && "z-10 scale-[1.02] opacity-95 shadow-lg ring-2 ring-ring/30",
-          disabled && "opacity-70"
+          isDragging && "z-10 opacity-95 shadow-panel ring-2 ring-ring/30",
+          disabled && "opacity-65"
         )}
         dragProps={dragProps}
       >

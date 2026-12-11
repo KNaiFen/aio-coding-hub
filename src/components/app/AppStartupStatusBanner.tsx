@@ -59,12 +59,12 @@ export function AppStartupStatusBanner() {
   return (
     <div
       role="alert"
-      className="mb-4 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-900/30 dark:text-amber-200"
+      className="mb-4 rounded-xl border border-amber-500/25 bg-amber-500/10 px-4 py-3 text-sm text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200"
     >
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+      <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
         <div className="min-w-0">
-          <div className="font-semibold">启动没有完成，当前功能处于降级状态</div>
-          <div className="mt-1 break-words text-amber-800 dark:text-amber-300">
+          <div className="text-[13.5px] font-semibold">启动没有完成，当前功能处于降级状态</div>
+          <div className="mt-0.5 break-words text-xs text-amber-800/90 dark:text-amber-300/90">
             {failedStageLabel}失败：{detail}
           </div>
         </div>

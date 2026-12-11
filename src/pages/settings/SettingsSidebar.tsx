@@ -18,7 +18,7 @@ export function SettingsSidebar({
 
   return (
     <>
-      <div className="space-y-6 lg:col-span-4">
+      <div className="space-y-4 lg:col-span-4">
         <SettingsAboutCard {...sidebar.aboutCardProps} />
 
         <SettingsDataManagementCard {...sidebar.dataManagementCardProps} />

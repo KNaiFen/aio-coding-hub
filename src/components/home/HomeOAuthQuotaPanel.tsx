@@ -57,7 +57,7 @@ function OAuthQuotaProviderCard({
   };
 
   return (
-    <div className="rounded-lg border border-border bg-white px-3 py-2.5 shadow-sm dark:border-border dark:bg-secondary">
+    <div className="rounded-lg border border-line-subtle bg-surface-inset/50 px-3 py-2.5 transition-colors hover:border-line hover:bg-state-hover/40">
       <div className="flex flex-col gap-2">
         <div className="flex items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-2 text-xs text-secondary-foreground">
@@ -70,12 +70,12 @@ function OAuthQuotaProviderCard({
                 className="h-3.5 w-3.5 rounded-[3px] object-contain"
               />
             </span>
-            <span className="truncate font-medium">{row.providerName}</span>
+            <span className="truncate font-medium text-foreground">{row.providerName}</span>
           </div>
 
           <div className="flex shrink-0 items-center gap-1">
             {!row.enabled ? (
-              <span className="whitespace-nowrap rounded-full bg-secondary px-1.5 py-0.5 text-[10px] text-muted-foreground dark:bg-secondary dark:text-muted-foreground">
+              <span className="whitespace-nowrap rounded bg-surface-muted px-1.5 py-0.5 text-[10.5px] font-medium leading-4 text-muted-foreground">
                 已禁用
               </span>
             ) : null}
@@ -84,7 +84,7 @@ function OAuthQuotaProviderCard({
                 type="button"
                 onClick={() => onRefreshRow(row.providerId)}
                 disabled={row.state === "loading"}
-                className="rounded-md p-1 text-muted-foreground transition-colors hover:bg-secondary hover:text-indigo-600 disabled:cursor-not-allowed disabled:opacity-50 dark:hover:bg-secondary dark:hover:text-indigo-400"
+                className="rounded-md p-1 text-muted-foreground transition-colors hover:bg-state-hover hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
                 title={`刷新 ${row.providerName} OAuth 配额`}
                 aria-label={`刷新 ${row.providerName} OAuth 配额`}
               >
@@ -117,12 +117,12 @@ function OAuthQuotaProviderCard({
                   resetCreditLoading={row.resetting}
                   onResetCreditClick={showResetCredit && onRequestReset ? requestReset : undefined}
                 />
-                <span className="shrink-0 whitespace-nowrap rounded-full bg-rose-50 px-1.5 py-0.5 text-[10px] text-rose-700 dark:bg-rose-900/30 dark:text-rose-400">
+                <span className="shrink-0 whitespace-nowrap rounded border border-rose-500/25 bg-rose-500/10 px-1.5 py-0.5 text-[10.5px] font-medium leading-4 text-rose-700 dark:border-rose-400/25 dark:bg-rose-500/15 dark:text-rose-300">
                   刷新失败
                 </span>
               </div>
             ) : (
-              <span className="inline-flex shrink-0 whitespace-nowrap rounded-full bg-rose-50 px-1.5 py-0.5 text-[10px] text-rose-700 dark:bg-rose-900/30 dark:text-rose-400">
+              <span className="inline-flex shrink-0 whitespace-nowrap rounded border border-rose-500/25 bg-rose-500/10 px-1.5 py-0.5 text-[10.5px] font-medium leading-4 text-rose-700 dark:border-rose-400/25 dark:bg-rose-500/15 dark:text-rose-300">
                 刷新失败
               </span>
             )}
@@ -145,7 +145,7 @@ function OAuthQuotaProviderCard({
               onResetCreditClick={showResetCredit && onRequestReset ? requestReset : undefined}
             />
             {showInsufficientQuota ? (
-              <span className="shrink-0 rounded-full bg-amber-50 px-1.5 py-0.5 text-[10px] text-amber-700 dark:bg-amber-900/30 dark:text-amber-300">
+              <span className="shrink-0 rounded border border-amber-500/25 bg-amber-500/10 px-1.5 py-0.5 text-[10.5px] font-medium leading-4 text-amber-700 dark:border-amber-400/25 dark:bg-amber-500/15 dark:text-amber-300">
                 配额不足
               </span>
             ) : null}
@@ -195,7 +195,7 @@ export function HomeOAuthQuotaPanelContent({
             type="button"
             onClick={onRefresh}
             disabled={refreshing}
-            className="rounded-md p-1 text-muted-foreground transition-colors hover:bg-secondary hover:text-indigo-600 disabled:cursor-not-allowed disabled:opacity-50 dark:hover:bg-secondary dark:hover:text-indigo-400"
+            className="rounded-md p-1 text-muted-foreground transition-colors hover:bg-state-hover hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
             title="刷新 OAuth 配额"
             aria-label="刷新 OAuth 配额"
           >
@@ -206,7 +206,7 @@ export function HomeOAuthQuotaPanelContent({
 
       <>
         {showNoQuotaNotice ? (
-          <div className="rounded-lg border border-dashed border-border bg-secondary/80 px-3 py-2 text-xs text-muted-foreground dark:border-border dark:bg-secondary/40 dark:text-muted-foreground">
+          <div className="rounded-lg border border-dashed border-line bg-surface-inset/50 px-3 py-2 text-xs text-muted-foreground">
             当前暂无 OAuth 配额信息
           </div>
         ) : null}

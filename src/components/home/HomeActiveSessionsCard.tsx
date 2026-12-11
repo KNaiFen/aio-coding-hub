@@ -55,41 +55,49 @@ export function HomeActiveSessionsCardContent({
         return (
           <div
             key={`${row.cli_key}:${row.session_id}`}
-            className="flex-1 rounded-lg border border-border bg-white dark:bg-secondary px-3 py-2.5 shadow-sm transition-all duration-200 hover:bg-secondary dark:hover:bg-secondary hover:border-indigo-200 dark:hover:border-indigo-700 hover:shadow-md"
+            className="flex-1 rounded-lg border border-line-subtle bg-surface-inset/50 px-3 py-2.5 transition-colors hover:border-line hover:bg-state-hover/40"
           >
             <div className="flex flex-col gap-2">
               <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 text-xs text-secondary-foreground">
+                <div className="flex min-w-0 items-center gap-2 text-xs text-secondary-foreground">
                   <span
                     className={cn(
-                      "shrink-0 rounded-md px-1.5 py-0.5 text-[10px] font-medium",
+                      "shrink-0 rounded px-1.5 py-0.5 text-[10.5px] font-medium leading-4",
                       cliBadgeTone(row.cli_key)
                     )}
                   >
                     {cliShortLabel(row.cli_key)}
                   </span>
-                  <span className="font-mono text-xs text-muted-foreground">
+                  <span className="font-mono text-xs tabular-nums text-muted-foreground">
                     {row.session_suffix}
                   </span>
-                  <span className="truncate max-w-[150px]">{providerLabel}</span>
+                  <span className="truncate max-w-[150px] font-medium text-foreground">
+                    {providerLabel}
+                  </span>
                 </div>
 
-                <div className="flex items-center rounded-md border border-border bg-white dark:bg-secondary px-1.5 py-0.5 text-[10px] text-muted-foreground shadow-sm">
-                  <span className="font-mono font-medium text-secondary-foreground">
-                    {formatUsd(row.total_cost_usd)}
-                  </span>
+                <div className="flex shrink-0 items-center rounded border border-line-subtle bg-surface-panel px-1.5 py-0.5 text-[11px] font-mono font-semibold tabular-nums text-foreground">
+                  <span>{formatUsd(row.total_cost_usd)}</span>
                 </div>
               </div>
 
-              <div className="grid grid-cols-4 gap-x-4 text-[10px] font-mono text-muted-foreground">
+              <div className="grid grid-cols-4 gap-x-4 text-[10.5px] font-mono text-muted-foreground">
                 <span>请求</span>
                 <span>输入</span>
                 <span>输出</span>
                 <span>耗时</span>
-                <span className="tabular-nums">{formatInteger(row.request_count)}</span>
-                <span className="tabular-nums">{formatInteger(row.total_input_tokens)}</span>
-                <span className="tabular-nums">{formatInteger(row.total_output_tokens)}</span>
-                <span className="tabular-nums">{formatDurationMs(row.total_duration_ms)}</span>
+                <span className="tabular-nums text-foreground">
+                  {formatInteger(row.request_count)}
+                </span>
+                <span className="tabular-nums text-foreground">
+                  {formatInteger(row.total_input_tokens)}
+                </span>
+                <span className="tabular-nums text-foreground">
+                  {formatInteger(row.total_output_tokens)}
+                </span>
+                <span className="tabular-nums text-foreground">
+                  {formatDurationMs(row.total_duration_ms)}
+                </span>
               </div>
             </div>
           </div>

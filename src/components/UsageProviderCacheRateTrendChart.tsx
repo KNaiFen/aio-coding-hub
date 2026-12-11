@@ -121,15 +121,23 @@ function UsageProviderCacheRateTooltip({
     >
       <div style={{ marginBottom: 6, fontWeight: 600 }}>{label}</div>
       {warnItems.length > 0 ? (
-        <div style={{ marginBottom: 6, color: "#b91c1c" }}>预警（&lt;60%）: {warnItems.length}</div>
+        <div style={{ marginBottom: 6, color: isDark ? "#f87171" : "#b91c1c" }}>
+          预警（&lt;60%）: {warnItems.length}
+        </div>
       ) : (
-        <div style={{ marginBottom: 6, color: isDark ? "#94a3b8" : "#64748b" }}>
+        <div style={{ marginBottom: 6, color: isDark ? "#9ca3af" : "#64748b" }}>
           供应商: {items.length}
         </div>
       )}
       {sliced.map((item: TooltipItem) => {
         const isWarn = item.value < WARN_THRESHOLD;
-        const valueColor = isWarn ? "#b91c1c" : isDark ? "#e2e8f0" : "#0f172a";
+        const valueColor = isWarn
+          ? isDark
+            ? "#f87171"
+            : "#b91c1c"
+          : isDark
+            ? "#eceef2"
+            : "#171b24";
 
         return (
           <div key={item.name}>
@@ -166,8 +174,9 @@ function UsageProviderCacheRateTooltip({
             <div
               style={{
                 margin: "2px 0 8px 16px",
-                color: isDark ? "#94a3b8" : "#64748b",
+                color: isDark ? "#9ca3af" : "#64748b",
                 fontSize: 12,
+                fontVariantNumeric: "tabular-nums",
               }}
             >
               denom {formatInteger(item.denomTokens)} · read {formatInteger(item.cacheReadTokens)} ·
@@ -177,7 +186,7 @@ function UsageProviderCacheRateTooltip({
         );
       })}
       {hidden > 0 && (
-        <div style={{ marginTop: 4, color: isDark ? "#94a3b8" : "#64748b" }}>
+        <div style={{ marginTop: 4, color: isDark ? "#9ca3af" : "#64748b" }}>
           ... +{hidden}（可通过图例过滤）
         </div>
       )}

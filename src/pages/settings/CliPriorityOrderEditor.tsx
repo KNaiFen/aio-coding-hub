@@ -82,13 +82,13 @@ export function CliPriorityOrderEditor({
   }
 
   return (
-    <div className="inline-block max-w-full rounded-xl border border-line-subtle bg-surface-inset p-1.5">
+    <div className="inline-block max-w-full rounded-lg border border-line-subtle bg-surface-inset/50 p-1">
       <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
         <SortableContext
           items={orderedClis.map((item) => item.key)}
           strategy={horizontalListSortingStrategy}
         >
-          <div className="flex gap-1 overflow-x-auto pb-0.5">
+          <div className="flex gap-1 overflow-x-auto">
             {orderedClis.map((item) => (
               <SortableCliButton key={item.key} item={item} />
             ))}

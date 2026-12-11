@@ -112,11 +112,11 @@ function getLimitDisplays(row: ProviderLimitUsageRow): LimitDisplay[] {
 function ProgressBar({ percent, warning }: { percent: number; warning: boolean }) {
   const width = Math.min(100, Math.max(0, percent * 100));
   return (
-    <div className="h-1.5 w-full rounded-full bg-muted dark:bg-secondary overflow-hidden">
+    <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-muted">
       <div
         className={cn(
           "h-full rounded-full transition-all duration-300",
-          warning ? "bg-amber-500" : "bg-indigo-500"
+          warning ? "bg-amber-500" : "bg-primary"
         )}
         style={{ width: `${width}%` }}
       />
@@ -132,17 +132,21 @@ function LimitItem({ display }: { display: LimitDisplay }) {
 
   return (
     <div className="flex flex-col gap-1">
-      <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-[10px]">
+      <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-[10.5px]">
         <div className="flex flex-wrap items-center gap-1.5">
-          <span className="text-muted-foreground font-medium">{display.label}</span>
-          {windowLabel && <span className="text-muted-foreground font-mono">{windowLabel}</span>}
+          <span className="font-medium text-muted-foreground">{display.label}</span>
+          {windowLabel && (
+            <span className="font-mono tabular-nums text-muted-foreground">{windowLabel}</span>
+          )}
         </div>
         <div className="flex items-center gap-1">
           {display.warning && <AlertTriangle className="h-3 w-3 text-amber-500" />}
-          <span className="font-mono text-secondary-foreground">
+          <span className="font-mono tabular-nums text-foreground">
             {formatUsdRaw(display.usage)} / {formatUsdRaw(display.limit)}
           </span>
-          <span className="text-muted-foreground">({formatPercent(display.percent, 0)})</span>
+          <span className="font-mono tabular-nums text-muted-foreground">
+            ({formatPercent(display.percent, 0)})
+          </span>
         </div>
       </div>
       <ProgressBar percent={display.percent} warning={display.warning} />
@@ -157,10 +161,10 @@ function ProviderCard({ row }: { row: ProviderLimitUsageRow }) {
   return (
     <div
       className={cn(
-        "rounded-lg border bg-white dark:bg-secondary px-3 py-2.5 shadow-sm transition-all duration-200 hover:shadow-md",
+        "rounded-lg border px-3 py-2.5 transition-colors",
         hasWarning
-          ? "border-amber-200 hover:border-amber-300 dark:border-amber-700 dark:hover:border-amber-600"
-          : "border-border hover:border-indigo-200 dark:border-border dark:hover:border-indigo-700"
+          ? "border-amber-500/35 bg-amber-500/[0.05] hover:border-amber-500/50"
+          : "border-line-subtle bg-surface-inset/50 hover:border-line hover:bg-state-hover/40"
       )}
     >
       <div className="flex flex-col gap-2">
@@ -168,22 +172,24 @@ function ProviderCard({ row }: { row: ProviderLimitUsageRow }) {
           <div className="flex items-center gap-2 text-xs text-secondary-foreground">
             <span
               className={cn(
-                "shrink-0 rounded-md px-1.5 py-0.5 text-[10px] font-medium",
+                "shrink-0 rounded px-1.5 py-0.5 text-[10.5px] font-medium leading-4",
                 cliBadgeTone(row.cli_key)
               )}
             >
               {cliShortLabel(row.cli_key)}
             </span>
-            <span className="truncate max-w-[180px] font-medium">{row.provider_name}</span>
+            <span className="max-w-[180px] truncate font-medium text-foreground">
+              {row.provider_name}
+            </span>
           </div>
           <div className="flex items-center gap-1">
             {!row.enabled && (
-              <span className="text-[10px] text-muted-foreground bg-secondary px-1.5 py-0.5 rounded">
+              <span className="rounded bg-surface-muted px-1.5 py-0.5 text-[10.5px] font-medium leading-4 text-muted-foreground">
                 已禁用
               </span>
             )}
             {hasWarning && (
-              <span className="text-[10px] text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-900/30 px-1.5 py-0.5 rounded">
+              <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10.5px] font-medium leading-4 text-amber-700 dark:text-amber-300">
                 接近限额
               </span>
             )}
@@ -250,7 +256,7 @@ export function HomeProviderLimitPanelContent({
             type="button"
             onClick={onRefresh}
             disabled={refreshing}
-            className="rounded-md p-1 text-muted-foreground transition-colors hover:bg-secondary hover:text-indigo-600 disabled:cursor-not-allowed disabled:opacity-50 dark:hover:bg-secondary dark:hover:text-indigo-400"
+            className="rounded-md p-1 text-muted-foreground transition-colors hover:bg-state-hover hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
             title="刷新供应商限额"
           >
             <RefreshCw className={cn("h-3.5 w-3.5", refreshing && "animate-spin")} />
@@ -293,10 +299,10 @@ export function HomeProviderLimitPanel({
             onClick={onRefresh}
             disabled={refreshing}
             className={cn(
-              "flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium transition-all",
+              "flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium transition-colors",
               refreshing
-                ? "bg-secondary text-muted-foreground cursor-not-allowed"
-                : "bg-indigo-50 dark:bg-indigo-900/30 text-indigo-600 dark:text-indigo-400 hover:bg-indigo-100 dark:hover:bg-indigo-900/50"
+                ? "cursor-not-allowed bg-surface-muted text-muted-foreground"
+                : "bg-state-selected text-state-selected-foreground hover:bg-state-selected/80"
             )}
           >
             <RefreshCw className={cn("h-3 w-3", refreshing && "animate-spin")} />

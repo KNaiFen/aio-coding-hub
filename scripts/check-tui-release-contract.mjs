@@ -23,7 +23,8 @@ function requireText(label, content, expected) {
 
 requireText("CI", files.ci, "build-tui-release-candidate:");
 requireText("CI", files.ci, "--package aio-tui");
-requireText("CI", files.ci, "--target-ids windows-x64,macos-arm64");
+requireText("CI", files.ci, "windows-x64,macos-arm64");
+requireText("CI", files.ci, '--target-ids "${{ needs.candidate-plan.outputs.updater_targets }}"');
 requireText("release workflow", files.release, "workflow_dispatch:");
 requireText("release workflow", files.release, "TAG_NAME: ${{ inputs.tag || github.ref_name }}");
 requireText("release workflow", files.release, 'tag_ref="refs/tags/$TAG_NAME"');

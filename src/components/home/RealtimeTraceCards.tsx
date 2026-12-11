@@ -66,12 +66,12 @@ export function CodexContextCompactionBadge({
   const badge = (
     <span
       className={cn(
-        "inline-flex shrink-0 cursor-help items-center whitespace-nowrap rounded-md border px-1.5 py-0.5 text-[10px] font-semibold leading-4 shadow-pill-subtle",
+        "inline-flex shrink-0 cursor-help items-center whitespace-nowrap rounded border px-1.5 py-0.5 text-[10.5px] font-medium leading-4",
         marker.mode === "local"
-          ? "border-emerald-500/20 bg-emerald-50/80 text-emerald-700 dark:border-emerald-400/20 dark:bg-emerald-500/15 dark:text-emerald-300"
+          ? "border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:border-emerald-400/25 dark:bg-emerald-500/15 dark:text-emerald-300"
           : marker.mode === "remote"
-            ? "border-cyan-500/20 bg-cyan-50/80 text-cyan-700 dark:border-cyan-400/20 dark:bg-cyan-500/15 dark:text-cyan-300"
-            : "border-border/50 bg-muted/65 text-muted-foreground dark:border-border/30 dark:bg-muted/40"
+            ? "border-cyan-500/25 bg-cyan-500/10 text-cyan-700 dark:border-cyan-400/25 dark:bg-cyan-500/15 dark:text-cyan-300"
+            : "border-line-subtle bg-surface-inset text-muted-foreground"
       )}
       title={showCustomTooltip ? undefined : tooltip}
     >
@@ -104,7 +104,7 @@ export function UpstreamErrorResponseRuleBadge({
   const tooltip = formatUpstreamErrorResponseRuleTooltip(marker);
   const badge = (
     <span
-      className="inline-flex max-w-44 shrink-0 cursor-help items-center rounded-md border border-amber-500/20 bg-amber-50/80 px-1.5 py-0.5 text-[10px] font-semibold leading-4 text-amber-700 shadow-pill-subtle dark:border-amber-400/20 dark:bg-amber-500/15 dark:text-amber-300"
+      className="inline-flex max-w-44 shrink-0 cursor-help items-center rounded border border-amber-500/25 bg-amber-500/10 px-1.5 py-0.5 text-[10.5px] font-medium leading-4 text-amber-700 dark:border-amber-400/25 dark:bg-amber-500/15 dark:text-amber-300"
       title={showCustomTooltip ? undefined : tooltip}
     >
       <span className="truncate">响应规则 · {marker.ruleName}</span>
@@ -135,15 +135,13 @@ function sessionFolderLookupKey(cliKey: string, sessionId: string | null | undef
  */
 const BATCH_EXIT_WINDOW_MS = 500;
 const LIVE_METRIC_CARD_BASE =
-  "h-full min-w-0 rounded-lg border px-2.5 py-1.5 transition-all duration-300 hover:scale-[1.01] hover:shadow-trace-card-hover";
-const LIVE_METRIC_CARD_SURFACE =
-  "border-trace-metric-border bg-trace-metric-surface shadow-trace-card";
+  "h-full min-w-0 rounded-lg border px-2.5 py-1.5 transition-colors duration-150";
+const LIVE_METRIC_CARD_SURFACE = "border-line-subtle bg-surface-inset";
 const LIVE_METRIC_LABEL =
-  "leading-3 text-[10px] font-bold uppercase tracking-wider text-muted-foreground";
+  "leading-3 text-[10px] font-medium tracking-wide text-muted-foreground";
 const LIVE_METRIC_VALUE =
-  "mt-1.5 truncate leading-none font-bold font-mono tracking-tight text-foreground";
-const LIVE_METRIC_STAGE_VALUE =
-  "mt-1.5 truncate font-extrabold leading-none text-page-accent drop-shadow-page-accent";
+  "mt-1 truncate leading-none text-xs font-semibold font-mono tabular-nums tracking-tight text-foreground";
+const LIVE_METRIC_STAGE_VALUE = "mt-1 truncate text-xs font-semibold leading-none text-primary";
 
 export const RealtimeTraceCards = memo(function RealtimeTraceCards({
   folderLookupBySessionKey,
@@ -382,44 +380,32 @@ export const RealtimeTraceCards = memo(function RealtimeTraceCards({
           >
             <div
               className={cn(
-                "group/item relative rounded-lg border transition-all duration-300 ease-out",
+                "group/item relative rounded-lg border transition-colors duration-150",
                 isInProgress
-                  ? "border-border/80 bg-gradient-to-br from-trace-live-from to-trace-live-to shadow-sm hover:scale-[1.005] hover:shadow-trace-panel-live-hover hover:border-border/60"
-                  : "bg-secondary/35 border-border/40 shadow-sm dark:bg-secondary/45 dark:border-border/40 hover:shadow-trace-panel-hover hover:border-border/60 dark:hover:border-border/80 hover:bg-secondary/65 dark:hover:bg-secondary/80 hover:scale-[1.002]"
+                  ? "border-primary/35 bg-surface-panel shadow-card hover:border-primary/50"
+                  : "border-line-subtle bg-surface-panel/75 hover:border-line hover:bg-state-hover/35"
               )}
             >
+              {isInProgress ? (
+                <div
+                  aria-hidden="true"
+                  className="absolute bottom-2 left-0 top-2 w-[2.5px] rounded-full bg-primary"
+                />
+              ) : null}
               <div className="px-3 py-2.5">
-                <div className="mb-1.5 flex min-w-0 items-center gap-2">
+                <div className="mb-1.5 flex min-w-0 items-center gap-1.5">
                   <span
                     className={cn(
-                      "inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium",
+                      "inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-[10.5px] font-medium leading-4",
                       statusBadge.tone
                     )}
                     title={statusBadge.title}
                   >
                     {isInProgress ? (
-                      <div className="h-3 w-3 shrink-0 animate-spin will-change-transform">
-                        <svg
-                          className="h-full w-full text-current"
-                          xmlns="http://www.w3.org/2000/svg"
-                          fill="none"
-                          viewBox="0 0 24 24"
-                        >
-                          <circle
-                            className="opacity-25"
-                            cx="12"
-                            cy="12"
-                            r="10"
-                            stroke="currentColor"
-                            strokeWidth="3"
-                          />
-                          <path
-                            className="opacity-75"
-                            fill="currentColor"
-                            d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
-                          />
-                        </svg>
-                      </div>
+                      <span
+                        aria-hidden="true"
+                        className="h-1.5 w-1.5 shrink-0 rounded-full bg-current animate-pulse"
+                      />
                     ) : statusBadge.isError ? (
                       <XCircle className="h-3 w-3 shrink-0" />
                     ) : (
@@ -430,18 +416,18 @@ export const RealtimeTraceCards = memo(function RealtimeTraceCards({
 
                   <span
                     className={cn(
-                      "inline-flex min-w-0 items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium shadow-pill-subtle",
+                      "inline-flex min-w-0 items-center gap-1 rounded border px-1.5 py-0.5 text-[10.5px] font-medium leading-4",
                       isSevereRouteMismatch
-                        ? "bg-rose-50/80 text-rose-700 ring-1 ring-inset ring-rose-500/15 border border-rose-500/10 dark:bg-rose-500/15 dark:text-rose-200 dark:ring-rose-400/25 dark:border-rose-400/10"
+                        ? "border-rose-500/25 bg-rose-500/10 text-rose-700 dark:border-rose-400/25 dark:bg-rose-500/15 dark:text-rose-200"
                         : modelDisplayMeta.isExpectedAutoReviewRoute
-                          ? "bg-sky-50/80 text-sky-700 ring-1 ring-inset ring-sky-500/10 border border-sky-500/10 dark:bg-sky-500/15 dark:text-sky-200 dark:ring-sky-400/20 dark:border-sky-400/10"
-                          : "bg-muted/65 text-muted-foreground border border-border/40 dark:bg-muted/40 dark:border-border/20"
+                          ? "border-sky-500/25 bg-sky-500/10 text-sky-700 dark:border-sky-400/25 dark:bg-sky-500/15 dark:text-sky-200"
+                          : "border-line-subtle bg-surface-inset text-muted-foreground"
                     )}
                     title={modelTitle}
                   >
                     <CliBrandIcon
                       cliKey={trace.cli_key as CliKey}
-                      className="h-2.5 w-2.5 shrink-0 rounded-[3px] object-contain opacity-80"
+                      className="h-2.5 w-2.5 shrink-0 rounded-[3px] object-contain opacity-85"
                     />
                     <span className="shrink-0">{cliLabel} /</span>
                     <span
@@ -458,7 +444,7 @@ export const RealtimeTraceCards = memo(function RealtimeTraceCards({
 
                   {modelDisplayMeta.isConfiguredRoute ? (
                     <span
-                      className="inline-flex shrink-0 cursor-help items-center whitespace-nowrap rounded-md border border-teal-500/20 bg-teal-50/80 px-1.5 py-0.5 text-[10px] font-semibold leading-4 text-teal-700 shadow-pill-subtle dark:border-teal-400/20 dark:bg-teal-500/15 dark:text-teal-300"
+                      className="inline-flex shrink-0 cursor-help items-center whitespace-nowrap rounded border border-teal-500/25 bg-teal-500/10 px-1.5 py-0.5 text-[10.5px] font-medium leading-4 text-teal-700 dark:border-teal-400/25 dark:bg-teal-500/15 dark:text-teal-300"
                       title={modelDisplayMeta.title}
                     >
                       模型路由
@@ -486,7 +472,7 @@ export const RealtimeTraceCards = memo(function RealtimeTraceCards({
                   {isFree && <FreeBadge />}
 
                   {summaryErrorCode && (
-                    <span className="shrink-0 rounded-md bg-amber-50/80 px-2 py-0.5 text-[11px] font-semibold text-amber-600 ring-1 ring-inset ring-amber-500/10 dark:bg-amber-500/15 dark:text-amber-300 dark:ring-amber-400/20 shadow-pill-subtle border border-amber-500/10 dark:border-amber-400/10">
+                    <span className="shrink-0 rounded border border-amber-500/25 bg-amber-500/10 px-1.5 py-0.5 text-[10.5px] font-medium leading-4 text-amber-700 dark:border-amber-400/25 dark:bg-amber-500/15 dark:text-amber-300">
                       {getErrorCodeLabel(summaryErrorCode)}
                     </span>
                   )}
@@ -496,7 +482,7 @@ export const RealtimeTraceCards = memo(function RealtimeTraceCards({
                       {hasSessionReuse && (
                         <SessionReuseBadge showCustomTooltip={showCustomTooltip} />
                       )}
-                      <span className="flex items-center gap-1 w-[64px] justify-end shrink-0 select-none">
+                      <span className="flex items-center gap-1 w-[64px] justify-end shrink-0 font-mono tabular-nums select-none">
                         <Clock className="h-3 w-3 shrink-0" />
                         <span>{formatUnixSeconds(Math.floor(trace.first_seen_ms / 1000))}</span>
                       </span>
@@ -507,7 +493,7 @@ export const RealtimeTraceCards = memo(function RealtimeTraceCards({
                         <SessionReuseBadge showCustomTooltip={showCustomTooltip} />
                       )}
                       <span className="flex items-center gap-1 w-[64px] justify-end shrink-0 text-xs font-mono font-semibold tabular-nums text-muted-foreground select-none">
-                        <Clock className="h-3 w-3 shrink-0 text-page-accent/80" />
+                        <Clock className="h-3 w-3 shrink-0 text-primary" />
                         <span>{formatDurationMs(runningMs)}</span>
                       </span>
                     </span>
@@ -520,7 +506,7 @@ export const RealtimeTraceCards = memo(function RealtimeTraceCards({
                       className={cn(
                         LIVE_METRIC_CARD_BASE,
                         LIVE_METRIC_CARD_SURFACE,
-                        "sm:col-span-3 border-page-accent/20 shadow-trace-metric"
+                        "sm:col-span-3 border-primary/25"
                       )}
                     >
                       <div className={LIVE_METRIC_LABEL}>当前阶段</div>
@@ -561,8 +547,8 @@ export const RealtimeTraceCards = memo(function RealtimeTraceCards({
                       title={providerTitle}
                     >
                       <div className="flex items-center gap-1 h-4">
-                        <Server className="h-3 w-3 text-muted-foreground/80 dark:text-muted-foreground/80 shrink-0" />
-                        <span className="truncate font-semibold text-muted-foreground dark:text-secondary-foreground">
+                        <Server className="h-3 w-3 text-muted-foreground/75 shrink-0" />
+                        <span className="truncate font-semibold text-foreground/90">
                           {providerText}
                         </span>
                       </div>
@@ -570,14 +556,14 @@ export const RealtimeTraceCards = memo(function RealtimeTraceCards({
                         <div className="flex min-w-0 w-full items-center gap-1">
                           {routeLabel && routeTooltipText ? (
                             <span
-                              className="cursor-help text-[11px] text-muted-foreground"
+                              className="cursor-help text-[11px] font-mono tabular-nums text-muted-foreground"
                               title={routeTooltipText}
                             >
                               {routeLabel}
                             </span>
                           ) : null}
                           {showCostMultiplier ? (
-                            <span className="inline-flex shrink-0 items-center text-[11px] font-medium text-muted-foreground">
+                            <span className="inline-flex shrink-0 items-center font-mono text-[11px] font-medium tabular-nums text-muted-foreground">
                               {costMultiplierText}
                             </span>
                           ) : null}
@@ -585,70 +571,70 @@ export const RealtimeTraceCards = memo(function RealtimeTraceCards({
                       </div>
                     </div>
 
-                    <div className="grid flex-1 grid-cols-4 gap-x-3 gap-y-0.5 text-slate-500 dark:text-slate-400">
+                    <div className="grid flex-1 grid-cols-4 gap-x-3 gap-y-0.5 text-muted-foreground">
                       <div className="flex items-center gap-1 h-4" title="Input Tokens">
-                        <span className="text-slate-400 dark:text-slate-500 font-medium shrink-0">
+                        <span className="text-[10.5px] font-medium text-muted-foreground/80 shrink-0">
                           未缓存输入
                         </span>
-                        <span className="font-mono tabular-nums text-slate-700 dark:text-slate-200 font-semibold truncate">
+                        <span className="font-mono tabular-nums text-foreground font-semibold truncate">
                           {formatInteger(displayInputTokens)}
                         </span>
                       </div>
                       <div className="flex items-center gap-1 h-4" title="Cache Write">
-                        <span className="text-slate-400 dark:text-slate-500 font-medium shrink-0">
+                        <span className="text-[10.5px] font-medium text-muted-foreground/80 shrink-0">
                           缓存写入
                         </span>
-                        <span className="font-mono tabular-nums text-slate-700 dark:text-slate-200 font-semibold truncate">
+                        <span className="font-mono tabular-nums text-foreground font-semibold truncate">
                           {cacheWrite ? formatInteger(cacheWrite.tokens) : "—"}
                         </span>
                         {cacheWrite?.ttl && cacheWrite.tokens > 0 ? (
-                          <span className="text-slate-400/70 dark:text-slate-500/70 text-[10px]">
+                          <span className="font-mono text-muted-foreground/70 text-[10px]">
                             ({cacheWrite.ttl})
                           </span>
                         ) : null}
                       </div>
                       <div className="flex items-center gap-1 h-4" title="TTFB">
-                        <span className="text-slate-400 dark:text-slate-500 font-medium shrink-0">
+                        <span className="text-[10.5px] font-medium text-muted-foreground/80 shrink-0">
                           首字
                         </span>
-                        <span className="font-mono tabular-nums text-slate-700 dark:text-slate-200 font-semibold truncate">
+                        <span className="font-mono tabular-nums text-foreground font-semibold truncate">
                           {ttfbMs != null ? formatDurationMs(ttfbMs) : "—"}
                         </span>
                       </div>
                       <div className="flex items-center gap-1 h-4" title="Cost">
-                        <span className="text-slate-400 dark:text-slate-500 font-medium shrink-0">
+                        <span className="text-[10.5px] font-medium text-muted-foreground/80 shrink-0">
                           花费
                         </span>
-                        <span className="font-mono tabular-nums text-slate-800 dark:text-slate-100 font-bold truncate">
+                        <span className="font-mono tabular-nums text-foreground font-semibold truncate">
                           {displayCostText}
                         </span>
                       </div>
 
                       <div className="flex items-center gap-1 h-4" title="Output Tokens">
-                        <span className="text-slate-400 dark:text-slate-500 font-medium shrink-0">
+                        <span className="text-[10.5px] font-medium text-muted-foreground/80 shrink-0">
                           输出
                         </span>
-                        <span className="font-mono tabular-nums text-slate-700 dark:text-slate-200 font-semibold truncate">
+                        <span className="font-mono tabular-nums text-foreground font-semibold truncate">
                           {formatInteger(displayOutputTokens)}
                         </span>
                       </div>
                       <div className="flex items-center gap-1 h-4" title="Cache Read">
-                        <span className="text-slate-400 dark:text-slate-500 font-medium shrink-0">
+                        <span className="text-[10.5px] font-medium text-muted-foreground/80 shrink-0">
                           缓存读取
                         </span>
                         {displayCacheReadTokens != null ? (
-                          <span className="font-mono tabular-nums text-slate-700 dark:text-slate-200 font-semibold truncate">
+                          <span className="font-mono tabular-nums text-foreground font-semibold truncate">
                             {formatInteger(displayCacheReadTokens)}
                           </span>
                         ) : (
-                          <span className="text-slate-300 dark:text-slate-700">—</span>
+                          <span className="font-mono text-muted-foreground/40">—</span>
                         )}
                       </div>
                       <div className="flex items-center gap-1 h-4" title="Duration">
-                        <span className="text-slate-400 dark:text-slate-500 font-medium shrink-0">
+                        <span className="text-[10.5px] font-medium text-muted-foreground/80 shrink-0">
                           耗时
                         </span>
-                        <span className="font-mono tabular-nums text-slate-500 dark:text-slate-400 font-medium truncate">
+                        <span className="font-mono tabular-nums text-secondary-foreground font-medium truncate">
                           {formatDurationMs(runningMs)}
                         </span>
                       </div>
@@ -660,15 +646,15 @@ export const RealtimeTraceCards = memo(function RealtimeTraceCards({
                             : undefined
                         }
                       >
-                        <span className="text-slate-400 dark:text-slate-500 font-medium shrink-0">
+                        <span className="text-[10.5px] font-medium text-muted-foreground/80 shrink-0">
                           速率
                         </span>
                         {displayOutputTokensPerSecond != null ? (
-                          <span className="font-mono tabular-nums text-slate-700 dark:text-slate-200 font-semibold truncate">
+                          <span className="font-mono tabular-nums text-foreground font-semibold truncate">
                             {formatTokensPerSecondShort(displayOutputTokensPerSecond)}
                           </span>
                         ) : (
-                          <span className="text-slate-300 dark:text-slate-700">—</span>
+                          <span className="font-mono text-muted-foreground/40">—</span>
                         )}
                       </div>
                     </div>

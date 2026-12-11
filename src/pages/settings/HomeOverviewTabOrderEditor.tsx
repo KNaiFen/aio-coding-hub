@@ -88,7 +88,7 @@ export function HomeOverviewTabOrderEditor() {
   }
 
   return (
-    <div className="inline-block max-w-full rounded-xl border border-line-subtle bg-surface-inset p-1.5">
+    <div className="inline-block max-w-full rounded-lg border border-line-subtle bg-surface-inset/50 p-1">
       <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
         <SortableContext
           items={orderedTabs.map((item) => item.key)}

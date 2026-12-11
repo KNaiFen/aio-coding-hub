@@ -402,7 +402,7 @@ function ClaudeHooksToolbar({
   onRefresh: () => void;
 }) {
   return (
-    <div className="mb-4 flex items-center justify-between gap-3">
+    <div className="mb-3 flex items-center justify-between gap-3 border-b border-line-subtle pb-3">
       <h3 className="flex items-center gap-2 text-sm font-semibold text-foreground">
         <Zap className="h-4 w-4 text-muted-foreground" />
         Claude Code Hooks ({count})
@@ -447,15 +447,15 @@ function ClaudeHooksList({
       {groups.map((group, index) => (
         <div
           key={`${group.event}-${group.matcher}-${index}`}
-          className="flex items-start justify-between gap-3 rounded-lg border border-border bg-white p-3 dark:border-border dark:bg-secondary"
+          className="flex items-start justify-between gap-3 rounded-xl border border-line-subtle bg-surface-inset/60 p-3"
         >
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="inline-flex items-center rounded-md bg-blue-50 px-2 py-0.5 text-xs font-medium text-blue-700 dark:bg-blue-900/30 dark:text-blue-300">
+              <span className="inline-flex items-center rounded-md border border-primary/20 bg-primary/10 px-2 py-0.5 font-mono text-xs font-medium text-primary">
                 {group.event}
               </span>
               {group.matcher ? (
-                <span className="inline-flex items-center rounded-md bg-secondary px-2 py-0.5 text-xs text-muted-foreground dark:bg-secondary dark:text-secondary-foreground">
+                <span className="inline-flex items-center rounded-md border border-line-subtle bg-surface-panel px-2 py-0.5 font-mono text-xs text-muted-foreground">
                   {group.matcher}
                 </span>
               ) : null}
@@ -681,17 +681,17 @@ function ClaudeHeader({
   onRefresh: () => void;
 }) {
   return (
-    <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
-      <div className="flex items-center gap-4">
-        <div className="h-14 w-14 rounded-xl bg-[#D97757]/10 flex items-center justify-center text-[#D97757]">
-          <Bot className="h-8 w-8" />
+    <div className="flex flex-col items-start justify-between gap-4 md:flex-row md:items-center">
+      <div className="flex items-center gap-3.5">
+        <div className="flex h-12 w-12 items-center justify-center rounded-xl border border-[#D97757]/20 bg-[#D97757]/10 text-[#D97757]">
+          <Bot className="h-6 w-6" />
         </div>
         <div>
           <h2 className="text-base font-semibold text-foreground">Claude Code</h2>
-          <div className="flex items-center gap-2 mt-1">
+          <div className="mt-1 flex flex-wrap items-center gap-2">
             {claudeAvailable === "available" && claudeInfo?.found ? (
               <>
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-green-50 dark:bg-green-900/30 px-2.5 py-0.5 text-xs font-medium text-green-700 dark:text-green-400 ring-1 ring-inset ring-green-600/20">
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-0.5 font-mono text-xs font-medium tabular-nums text-emerald-700 dark:text-emerald-400">
                   <CheckCircle2 className="h-3 w-3" />
                   已安装 {claudeInfo.version}
                 </span>
@@ -703,12 +703,12 @@ function ClaudeHeader({
                 />
               </>
             ) : claudeAvailable === "checking" || loading ? (
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-blue-50 dark:bg-blue-900/30 px-2.5 py-0.5 text-xs font-medium text-blue-700 dark:text-blue-400 ring-1 ring-inset ring-blue-600/20">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-sky-500/25 bg-sky-500/10 px-2.5 py-0.5 text-xs font-medium text-sky-700 dark:text-sky-400">
                 <RefreshCw className="h-3 w-3 animate-spin" />
                 加载中...
               </span>
             ) : (
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-secondary px-2.5 py-0.5 text-xs font-medium text-muted-foreground ring-1 ring-inset ring-border">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-line-subtle bg-surface-inset px-2.5 py-0.5 text-xs font-medium text-muted-foreground">
                 未检测到
               </span>
             )}
@@ -721,7 +721,7 @@ function ClaudeHeader({
         variant="secondary"
         size="sm"
         disabled={loading}
-        className="gap-2"
+        className="gap-1.5"
       >
         <RefreshCw className={cn("h-3.5 w-3.5", loading && "animate-spin")} />
         刷新
@@ -746,15 +746,15 @@ function ClaudeInfoGrid({
   if (!configDir && !settingsPath && !claudeInfo) return null;
 
   return (
-    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3 mt-2">
-      <div className="bg-secondary rounded-lg p-3 border border-border">
-        <div className="flex items-center gap-1.5 text-xs text-muted-foreground mb-1.5">
+    <div className="mt-2 grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-4">
+      <div className="rounded-xl border border-line-subtle bg-surface-inset/60 p-3">
+        <div className="mb-1.5 flex items-center gap-1.5 text-xs text-muted-foreground">
           <FolderOpen className="h-3 w-3" />
           配置目录
         </div>
         <div className="flex items-center gap-1.5">
           <div
-            className="font-mono text-xs text-secondary-foreground truncate flex-1"
+            className="flex-1 truncate font-mono text-xs text-foreground"
             title={configDir ?? undefined}
           >
             {configDir ?? "—"}
@@ -764,7 +764,7 @@ function ClaudeInfoGrid({
             disabled={!configDir}
             size="sm"
             variant="ghost"
-            className="shrink-0 h-6 w-6 p-0 hover:bg-muted dark:hover:bg-secondary"
+            className="h-6 w-6 shrink-0 p-0"
             title="打开配置目录"
           >
             <ExternalLink className="h-3 w-3" />
@@ -772,13 +772,13 @@ function ClaudeInfoGrid({
         </div>
       </div>
 
-      <div className="bg-secondary rounded-lg p-3 border border-border">
-        <div className="flex items-center gap-1.5 text-xs text-muted-foreground mb-1.5">
+      <div className="rounded-xl border border-line-subtle bg-surface-inset/60 p-3">
+        <div className="mb-1.5 flex items-center gap-1.5 text-xs text-muted-foreground">
           <FileJson className="h-3 w-3" />
           settings.json
         </div>
         <div
-          className="font-mono text-xs text-secondary-foreground truncate"
+          className="truncate font-mono text-xs text-foreground"
           title={settingsPath ?? "—"}
         >
           {settingsPath ?? "—"}
@@ -790,31 +790,31 @@ function ClaudeInfoGrid({
         ) : null}
       </div>
 
-      <div className="bg-secondary rounded-lg p-3 border border-border">
-        <div className="flex items-center gap-1.5 text-xs text-muted-foreground mb-1.5">
+      <div className="rounded-xl border border-line-subtle bg-surface-inset/60 p-3">
+        <div className="mb-1.5 flex items-center gap-1.5 text-xs text-muted-foreground">
           <Terminal className="h-3 w-3" />
           可执行文件
         </div>
         <div
-          className="font-mono text-xs text-secondary-foreground truncate"
+          className="truncate font-mono text-xs text-foreground"
           title={claudeInfo?.executable_path ?? "—"}
         >
           {claudeInfo?.executable_path ?? "—"}
         </div>
       </div>
 
-      <div className="bg-secondary rounded-lg p-3 border border-border">
-        <div className="flex items-center gap-1.5 text-xs text-muted-foreground mb-1.5">
+      <div className="rounded-xl border border-line-subtle bg-surface-inset/60 p-3">
+        <div className="mb-1.5 flex items-center gap-1.5 text-xs text-muted-foreground">
           <Settings className="h-3 w-3" />
           解析方式
         </div>
         <div
-          className="font-mono text-xs text-secondary-foreground truncate"
+          className="truncate font-mono text-xs text-foreground"
           title={claudeInfo?.resolved_via ?? "—"}
         >
           {claudeInfo?.resolved_via ?? "—"}
         </div>
-        <div className="mt-1 text-[11px] text-muted-foreground">
+        <div className="mt-1 font-mono text-[11px] text-muted-foreground">
           SHELL: {claudeInfo?.shell ?? "—"}
         </div>
       </div>
@@ -836,12 +836,12 @@ function ClaudeBasicSettingsSection({
   setDraftValue: (key: ClaudeDraftKey, value: string) => void;
 }) {
   return (
-    <div className="rounded-lg border border-border bg-white dark:bg-secondary p-5">
-      <h3 className="text-sm font-semibold text-foreground flex items-center gap-2 mb-3">
+    <div className="rounded-xl border border-line-subtle bg-surface-panel p-4 shadow-card">
+      <h3 className="mb-3 flex items-center gap-2 border-b border-line-subtle pb-3 text-sm font-semibold text-foreground">
         <Settings className="h-4 w-4 text-muted-foreground" />
         基础配置
       </h3>
-      <div className="divide-y divide-border">
+      <div className="divide-y divide-line-subtle">
         <SettingItem
           label="默认模型 (model)"
           subtitle="覆盖 Claude Code 默认使用的模型。留空表示不设置（交由 Claude Code 默认/上层配置决定）。"
@@ -910,12 +910,12 @@ function ClaudeInteractionSettingsSection({
   persistClaudeSettings: (patch: ClaudeSettingsPatch) => Promise<void> | void;
 }) {
   return (
-    <div className="rounded-lg border border-border bg-white dark:bg-secondary p-5">
-      <h3 className="text-sm font-semibold text-foreground flex items-center gap-2 mb-3">
+    <div className="rounded-xl border border-line-subtle bg-surface-panel p-4 shadow-card">
+      <h3 className="mb-3 flex items-center gap-2 border-b border-line-subtle pb-3 text-sm font-semibold text-foreground">
         <Settings className="h-4 w-4 text-muted-foreground" />
         交互与显示
       </h3>
-      <div className="divide-y divide-border">
+      <div className="divide-y divide-line-subtle">
         <SettingItem
           label="显示耗时 (showTurnDuration)"
           subtitle="显示 turn duration（默认开启）。"
@@ -997,12 +997,12 @@ function ClaudePermissionsSection({
   setDraftValue: (key: ClaudeDraftKey, value: string) => void;
 }) {
   return (
-    <div className="rounded-lg border border-border bg-white dark:bg-secondary p-5">
-      <h3 className="text-sm font-semibold text-foreground flex items-center gap-2 mb-3">
+    <div className="rounded-xl border border-line-subtle bg-surface-panel p-4 shadow-card">
+      <h3 className="mb-3 flex items-center gap-2 border-b border-line-subtle pb-3 text-sm font-semibold text-foreground">
         <Shield className="h-4 w-4 text-muted-foreground" />
         Permissions
       </h3>
-      <div className="divide-y divide-border">
+      <div className="divide-y divide-line-subtle">
         <PermissionTextareaItem
           label="permissions.allow"
           subtitle="允许的工具规则（每行一条）。留空表示不设置。"
@@ -1053,15 +1053,17 @@ function ClaudeExperimentalSection({
   setMaxMcpOutputTokensText: (value: string) => void;
 }) {
   return (
-    <div className="rounded-lg border border-amber-200 dark:border-amber-700 bg-amber-50/50 dark:bg-amber-900/20 p-5">
-      <h3 className="text-sm font-semibold text-amber-900 dark:text-amber-400 flex items-center gap-2 mb-1">
-        <AlertTriangle className="h-4 w-4 text-amber-500" />
-        实验性功能
-      </h3>
-      <p className="text-xs text-amber-700 dark:text-amber-400 mb-3">
-        以下功能为实验性质，可能随时变更或移除。
-      </p>
-      <div className="divide-y divide-amber-100 dark:divide-amber-800">
+    <div className="rounded-xl border border-amber-500/25 bg-amber-500/10 p-4">
+      <div className="mb-3 border-b border-amber-500/20 pb-3">
+        <h3 className="flex items-center gap-2 text-sm font-semibold text-amber-800 dark:text-amber-300">
+          <AlertTriangle className="h-4 w-4 text-amber-600 dark:text-amber-400" />
+          实验性功能
+        </h3>
+        <p className="mt-1 text-xs text-amber-700 dark:text-amber-400">
+          以下功能为实验性质，可能随时变更或移除。
+        </p>
+      </div>
+      <div className="divide-y divide-amber-500/15">
         <SettingItem
           label="ENABLE_EXPERIMENTAL_MCP_CLI"
           subtitle="启用 MCP-CLI 模式，按需加载工具以节省上下文（可节省约 95% 上下文）。⚠️ 与 ENABLE_TOOL_SEARCH 互斥。"
@@ -1145,12 +1147,12 @@ function ClaudeEnvironmentSection({
   setDraftValue: (key: ClaudeDraftKey, value: string) => void;
 }) {
   return (
-    <div className="rounded-lg border border-border bg-white dark:bg-secondary p-5">
-      <h3 className="text-sm font-semibold text-foreground flex items-center gap-2 mb-3">
+    <div className="rounded-xl border border-line-subtle bg-surface-panel p-4 shadow-card">
+      <h3 className="mb-3 flex items-center gap-2 border-b border-line-subtle pb-3 text-sm font-semibold text-foreground">
         <FileJson className="h-4 w-4 text-muted-foreground" />
         环境配置（env / 白名单）
       </h3>
-      <div className="divide-y divide-border">
+      <div className="divide-y divide-line-subtle">
         <SettingItem
           label="CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS"
           subtitle="启用 Agent Teams 功能，允许多个 Agent 协作完成任务。"
@@ -1443,7 +1445,7 @@ function ClaudeHooksSection() {
   }
 
   return (
-    <div className="rounded-lg border border-border bg-white p-5 dark:border-border dark:bg-secondary">
+    <div className="rounded-xl border border-line-subtle bg-surface-panel p-4 shadow-card">
       <ClaudeHooksToolbar
         count={groups.length}
         loading={loading}
@@ -1615,10 +1617,10 @@ export function CliManagerClaudeTab({
   }
 
   return (
-    <div className="space-y-6">
-      <Card className="overflow-hidden">
-        <div className="border-b border-border">
-          <div className="flex flex-col gap-4 p-6">
+    <div className="space-y-4">
+      <Card padding="none" className="overflow-hidden">
+        <div className="border-b border-line-subtle">
+          <div className="flex flex-col gap-4 p-5">
             <ClaudeHeader
               claudeAvailable={claudeAvailable}
               claudeInfo={claudeInfo}
@@ -1637,15 +1639,15 @@ export function CliManagerClaudeTab({
         </div>
 
         {claudeAvailable === "unavailable" ? (
-          <div className="text-sm text-muted-foreground text-center py-8">数据不可用</div>
+          <div className="py-8 text-center text-sm text-muted-foreground">数据不可用</div>
         ) : !claudeSettings ? (
-          <div className="p-6 space-y-6">
-            <div className="text-sm text-muted-foreground text-center py-8">
+          <div className="space-y-4 p-4">
+            <div className="py-8 text-center text-sm text-muted-foreground">
               暂无配置，请尝试刷新
             </div>
           </div>
         ) : (
-          <div className="p-6 space-y-6">
+          <div className="space-y-4 p-4">
             <ClaudeBasicSettingsSection
               claudeSettings={claudeSettings}
               draftValues={effectiveDraftState.values}
@@ -1695,8 +1697,8 @@ export function CliManagerClaudeTab({
         )}
 
         {claudeInfo?.error && (
-          <div className="mt-4 rounded-lg bg-rose-50 dark:bg-rose-900/30 p-4 text-sm text-rose-600 dark:text-rose-400 flex items-start gap-2">
-            <AlertTriangle className="h-5 w-5 shrink-0" />
+          <div className="mx-4 mb-4 flex items-start gap-2 rounded-lg border border-rose-500/25 bg-rose-500/10 p-3 text-xs text-rose-700 dark:text-rose-400">
+            <AlertTriangle className="h-4 w-4 shrink-0" />
             <div>
               <span className="font-semibold">检测失败：</span>
               {claudeInfo.error}

@@ -122,15 +122,9 @@ jobs:
             aio-coding-hub-win64.msi \
             aio-coding-hub-win64.msi.sig \
             aio-coding-hub-win64-portable.zip \
-            aio-coding-hub-macos-arm.tar.gz \
-            aio-coding-hub-macos-arm.tar.gz.sig \
-            aio-coding-hub-macos-arm.zip \
             aio-tui-win64.zip \
-            aio-tui-macos-intel.tar.gz \
-            aio-tui-macos-arm.tar.gz \
             aio-tui-linux-x64.tar.gz \
             aio-float-windows-x64.exe \
-            aio-float-macos-arm64.zip \
             latest.json \
             SHA256SUMS.txt; do
             [[ -s "release-assets/$file" ]] || {
@@ -138,6 +132,29 @@ jobs:
               exit 1
             }
           done
+          macos_files=(
+            aio-coding-hub-macos-arm.tar.gz
+            aio-coding-hub-macos-arm.tar.gz.sig
+            aio-coding-hub-macos-arm.zip
+            aio-tui-macos-intel.tar.gz
+            aio-tui-macos-arm.tar.gz
+            aio-float-macos-arm64.zip
+          )
+          has_any_macos=false
+          for file in "${macos_files[@]}"; do
+            if [[ -e "release-assets/$file" ]]; then
+              has_any_macos=true
+              break
+            fi
+          done
+          if [[ "$has_any_macos" == "true" ]]; then
+            for file in "${macos_files[@]}"; do
+              [[ -s "release-assets/$file" ]] || {
+                echo "Missing macOS release candidate file: $file" >&2
+                exit 1
+              }
+            done
+          fi
           (cd release-assets && sha256sum --check SHA256SUMS.txt)
           node -e "JSON.parse(require('fs').readFileSync('release-assets/latest.json', 'utf8'))"
 

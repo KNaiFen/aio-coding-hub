@@ -10,7 +10,7 @@ const SESSION_REUSE_TOOLTIP =
 
 export function SessionReuseBadge({ showCustomTooltip }: { showCustomTooltip: boolean }) {
   const className =
-    "inline-flex shrink-0 items-center whitespace-nowrap rounded-md bg-blue-50/85 px-2 py-0.5 text-[11px] font-semibold text-blue-600 ring-1 ring-inset ring-blue-400/35 dark:bg-blue-500/15 dark:text-blue-300 dark:ring-blue-400/20 cursor-help";
+    "inline-flex shrink-0 cursor-help items-center whitespace-nowrap rounded bg-blue-500/10 px-1.5 py-0.5 text-[10.5px] font-medium leading-4 text-blue-700 ring-1 ring-inset ring-blue-400/35 dark:bg-blue-500/15 dark:text-blue-300 dark:ring-blue-400/25";
   return showCustomTooltip ? (
     <Tooltip content={SESSION_REUSE_TOOLTIP}>
       <span className={className}>会话复用</span>
@@ -24,7 +24,7 @@ export function SessionReuseBadge({ showCustomTooltip }: { showCustomTooltip: bo
 
 export function FreeBadge() {
   return (
-    <span className="inline-flex shrink-0 items-center whitespace-nowrap rounded-md bg-emerald-50/80 px-2 py-0.5 text-[11px] font-semibold text-emerald-600 ring-1 ring-inset ring-emerald-500/10 dark:bg-emerald-500/15 dark:text-emerald-300 dark:ring-emerald-400/20">
+    <span className="inline-flex shrink-0 items-center whitespace-nowrap rounded bg-emerald-500/10 px-1.5 py-0.5 text-[10.5px] font-medium leading-4 text-emerald-700 ring-1 ring-inset ring-emerald-500/20 dark:bg-emerald-500/15 dark:text-emerald-300 dark:ring-emerald-400/25">
       免费
     </span>
   );
@@ -34,7 +34,7 @@ const FAST_MODE_TOOLTIP = "Codex 优先服务层 (fast mode) - 使用更高优�
 
 export function FastModeBadge({ showCustomTooltip }: { showCustomTooltip: boolean }) {
   const className =
-    "inline-flex shrink-0 items-center whitespace-nowrap rounded-md bg-orange-50/80 px-2 py-0.5 text-[11px] font-semibold text-orange-600 ring-1 ring-inset ring-orange-500/10 dark:bg-orange-500/15 dark:text-orange-300 dark:ring-orange-400/20 cursor-help";
+    "inline-flex shrink-0 cursor-help items-center whitespace-nowrap rounded bg-orange-500/10 px-1.5 py-0.5 text-[10.5px] font-medium leading-4 text-orange-700 ring-1 ring-inset ring-orange-500/20 dark:bg-orange-500/15 dark:text-orange-300 dark:ring-orange-400/25";
 
   return showCustomTooltip ? (
     <Tooltip content={FAST_MODE_TOOLTIP}>
@@ -58,10 +58,10 @@ export function FolderBadge({
 }) {
   return (
     <span
-      className="inline-flex min-w-0 items-center gap-1 rounded-md bg-muted/65 px-2 py-0.5 text-[11px] font-medium text-muted-foreground border border-border/45 dark:bg-muted/40 dark:border-border/30 shadow-[0_1px_2px_rgba(0,0,0,0.01)]"
+      className="inline-flex min-w-0 items-center gap-1 rounded border border-border/45 bg-surface-inset px-1.5 py-0.5 text-[10.5px] font-medium leading-4 text-muted-foreground"
       title={folderPath}
     >
-      <FolderOpen className="h-3 w-3 shrink-0 text-muted-foreground/60" />
+      <FolderOpen className="h-3 w-3 shrink-0 text-muted-foreground/70" />
       <span className={allowWrap ? "whitespace-normal break-all" : "truncate"}>{folderName}</span>
     </span>
   );

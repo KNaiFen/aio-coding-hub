@@ -30,7 +30,7 @@ export function Dialog({
   return (
     <DialogRoot open={open} onOpenChange={onOpenChange}>
       <DialogContent className={cn(className)} {...contentProps}>
-        <div className="flex items-start justify-between gap-3 border-b border-border px-4 py-3 sm:gap-4 sm:px-5 sm:py-4">
+        <div className="flex items-start justify-between gap-3 border-b border-line-subtle px-5 py-3.5">
           <div className="min-w-0">
             <DialogTitle>{title}</DialogTitle>
             {description ? (
@@ -45,7 +45,7 @@ export function Dialog({
           </DialogClose>
         </div>
 
-        <div className="min-h-0 flex-1 overflow-y-auto scrollbar-overlay px-4 py-3 sm:px-5 sm:py-4">
+        <div className="min-h-0 flex-1 overflow-y-auto scrollbar-overlay px-5 py-4">
           {children}
         </div>
       </DialogContent>

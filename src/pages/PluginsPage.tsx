@@ -68,10 +68,10 @@ const INSTALL_SOURCE_LABELS: Record<string, string> = {
 };
 
 const RISK_CLASS: Record<PluginPermissionRisk, string> = {
-  low: "border-success/30 bg-success/10 text-success",
-  medium: "border-warning/30 bg-warning/10 text-warning",
-  high: "border-destructive/30 bg-destructive/10 text-destructive",
-  critical: "border-destructive bg-destructive text-destructive-foreground",
+  low: "border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
+  medium: "border-amber-500/25 bg-amber-500/10 text-amber-800 dark:text-amber-300",
+  high: "border-rose-500/25 bg-rose-500/10 text-rose-700 dark:text-rose-300",
+  critical: "border-rose-500/40 bg-rose-500/15 text-rose-700 dark:text-rose-300",
 };
 
 function canEnableStatus(status: PluginStatus) {
@@ -81,7 +81,7 @@ function canEnableStatus(status: PluginStatus) {
 function riskPill(risk: PluginPermissionRisk) {
   return (
     <span
-      className={`inline-flex rounded-md border px-2 py-0.5 text-xs font-semibold ${RISK_CLASS[risk]}`}
+      className={`inline-flex items-center rounded-md border px-1.5 py-0.5 text-[11px] font-medium ${RISK_CLASS[risk]}`}
     >
       {pluginRiskLabel(risk)}
     </span>
@@ -236,43 +236,49 @@ function PluginListRow({
   const runtime = describePluginRuntime(plugin.runtime);
   return (
     <article
-      className={`rounded-lg border p-3 ${
-        active ? "border-primary bg-primary/5" : "border-border bg-card"
+      className={`rounded-xl border p-3 transition-colors ${
+        active
+          ? "border-state-selected-border bg-state-selected/50 shadow-card"
+          : "border-line-subtle bg-surface-panel hover:border-line hover:bg-state-hover"
       }`}
     >
-      <div className="flex flex-wrap items-start justify-between gap-3">
+      <div className="flex flex-wrap items-start justify-between gap-2.5">
         <button className="min-w-0 text-left" onClick={onSelect} type="button">
-          <div className="truncate text-sm font-semibold text-foreground">{plugin.name}</div>
-          <div className="truncate font-mono text-xs text-muted-foreground">{plugin.plugin_id}</div>
+          <div className="truncate text-[13.5px] font-semibold text-foreground">{plugin.name}</div>
+          <div className="truncate font-mono text-[11px] text-muted-foreground">
+            {plugin.plugin_id}
+          </div>
         </button>
-        <div className="flex items-center gap-2">
-          <span className="rounded-md border border-border px-2 py-0.5 text-xs">
+        <div className="flex items-center gap-1.5">
+          <span className="inline-flex items-center rounded-md border border-line-subtle bg-surface-inset px-1.5 py-0.5 text-[11px] font-medium text-secondary-foreground">
             {pluginStatusLabel(plugin.status)}
           </span>
           {riskPill(plugin.permission_risk)}
         </div>
       </div>
 
-      <div className="mt-3 grid grid-cols-2 gap-2 text-xs text-muted-foreground sm:grid-cols-4">
+      <div className="mt-2.5 grid grid-cols-2 gap-2 text-xs text-muted-foreground sm:grid-cols-4">
         <div>
-          <div className="text-[11px] uppercase">版本</div>
-          <div className="text-foreground">{plugin.current_version ?? "-"}</div>
+          <div className="text-[11px] uppercase tracking-wider">版本</div>
+          <div className="font-mono tabular-nums text-foreground">
+            {plugin.current_version ?? "-"}
+          </div>
         </div>
         <div>
-          <div className="text-[11px] uppercase">运行方式</div>
+          <div className="text-[11px] uppercase tracking-wider">运行方式</div>
           <div className="text-foreground">{runtime.label}</div>
         </div>
         <div>
-          <div className="text-[11px] uppercase">更新</div>
+          <div className="text-[11px] uppercase tracking-wider">更新</div>
           <div className="text-foreground">{plugin.update_available ? "可更新" : "-"}</div>
         </div>
         <div>
-          <div className="text-[11px] uppercase">错误</div>
+          <div className="text-[11px] uppercase tracking-wider">错误</div>
           <div className="truncate text-foreground">{plugin.last_error ?? "-"}</div>
         </div>
       </div>
 
-      <div className="mt-3 flex flex-wrap gap-2">
+      <div className="mt-2.5 flex flex-wrap gap-1.5">
         <Button size="sm" variant="secondary" onClick={onSelect}>
           查看详情
         </Button>
@@ -282,7 +288,7 @@ function PluginListRow({
             禁用
           </Button>
         ) : canEnable ? (
-          <Button size="sm" onClick={onEnable} disabled={busy}>
+          <Button size="sm" variant="primary" onClick={onEnable} disabled={busy}>
             <Power className="h-3.5 w-3.5" />
             启用
           </Button>
@@ -300,7 +306,7 @@ function PermissionList({ detail }: { detail: PluginDetail }) {
   const permissions = effectiveDataAccessPermissions(detail);
   if (permissions.length === 0) {
     return (
-      <div className="rounded-md border border-dashed border-border px-3 py-3 text-sm text-muted-foreground">
+      <div className="rounded-xl border border-dashed border-line bg-surface-inset/50 px-3 py-3 text-xs text-muted-foreground">
         插件未声明网关数据访问
       </div>
     );
@@ -313,14 +319,14 @@ function PermissionList({ detail }: { detail: PluginDetail }) {
         return (
           <div
             key={permission}
-            className="flex flex-wrap items-start justify-between gap-2 rounded-md border border-border px-3 py-2 text-sm"
+            className="flex flex-wrap items-start justify-between gap-2 rounded-xl border border-line-subtle bg-surface-inset/60 px-3 py-2 text-sm"
           >
             <div>
               <div className="font-medium text-foreground">{copy.label}</div>
               <div className="mt-0.5 text-xs text-muted-foreground">{copy.detail}</div>
               <div className="mt-1 font-mono text-[11px] text-muted-foreground">{permission}</div>
             </div>
-            <span className="rounded-md border border-border px-2 py-0.5 text-xs">
+            <span className="inline-flex items-center rounded-md border border-line-subtle bg-surface-panel px-2 py-0.5 text-[11px] font-medium text-secondary-foreground">
               {pluginRiskLabel(copy.risk)}
             </span>
           </div>
@@ -381,16 +387,16 @@ function PluginDetailPanel({
   const gatewayHooks = detail.manifest.contributes?.gatewayHooks ?? detail.manifest.hooks ?? [];
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
           {detail.summary.update_available ? (
-            <span className="rounded-md border border-warning/30 bg-warning/10 px-2 py-0.5 text-xs font-semibold text-warning">
+            <span className="inline-flex items-center rounded-md border border-amber-500/25 bg-amber-500/10 px-2 py-0.5 text-xs font-medium text-amber-800 dark:text-amber-300">
               可更新
             </span>
           ) : null}
           {unsigned ? (
-            <span className="rounded-md border border-destructive/30 bg-destructive/10 px-2 py-0.5 text-xs font-semibold text-destructive">
+            <span className="inline-flex items-center rounded-md border border-rose-500/25 bg-rose-500/10 px-2 py-0.5 text-xs font-medium text-rose-700 dark:text-rose-300">
               未签名
             </span>
           ) : null}
@@ -414,7 +420,7 @@ function PluginDetailPanel({
       />
 
       <Section title="这个插件会做什么">
-        <div className="rounded-md border border-border px-3 py-2 text-sm">
+        <div className="rounded-xl border border-line-subtle bg-surface-inset/60 px-3 py-2.5 text-sm">
           <div className="font-medium text-foreground">
             {detail.manifest.description ?? detail.summary.name}
           </div>
@@ -425,8 +431,8 @@ function PluginDetailPanel({
       <Section title="数据访问">
         {detail.summary.permission_risk === "high" ||
         detail.summary.permission_risk === "critical" ? (
-          <div className="flex items-center gap-2 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-            <ShieldAlert className="h-4 w-4" />
+          <div className="flex items-center gap-2 rounded-xl border border-rose-500/25 bg-rose-500/10 px-3 py-2 text-sm text-rose-700 dark:text-rose-300">
+            <ShieldAlert className="h-4 w-4 shrink-0" />
             高危数据访问需要确认插件来源和用途。
           </div>
         ) : null}
@@ -448,12 +454,15 @@ function PluginDetailPanel({
       <Section title="开发者信息">
         <div className="grid gap-2 text-sm sm:grid-cols-2">
           {detailRows(detail).map(([label, value]) => (
-            <div key={label} className="rounded-md border border-border px-3 py-2">
+            <div
+              key={label}
+              className="rounded-xl border border-line-subtle bg-surface-inset/60 px-3 py-2"
+            >
               <div className="text-xs text-muted-foreground">{label}</div>
-              <div className="break-words text-foreground">{value}</div>
+              <div className="break-words font-mono text-xs text-foreground">{value}</div>
             </div>
           ))}
-          <div className="rounded-md border border-border px-3 py-2 sm:col-span-2">
+          <div className="rounded-xl border border-line-subtle bg-surface-inset/60 px-3 py-2 sm:col-span-2">
             <div className="text-xs text-muted-foreground">运行方式</div>
             <div className="break-words text-foreground">{runtimeCopy.label}</div>
             <div className="mt-1 break-words font-mono text-xs text-muted-foreground">
@@ -462,11 +471,14 @@ function PluginDetailPanel({
           </div>
         </div>
 
-        <div className="mt-3 grid gap-2">
+        <div className="mt-2.5 grid gap-2">
           {gatewayHooks.map((hook) => (
-            <div key={hook.name} className="rounded-md border border-border px-3 py-2 text-sm">
-              <div className="font-mono text-xs">{hook.name}</div>
-              <div className="mt-1 text-xs text-muted-foreground">
+            <div
+              key={hook.name}
+              className="rounded-xl border border-line-subtle bg-surface-inset/60 px-3 py-2 text-sm"
+            >
+              <div className="font-mono text-xs text-foreground">{hook.name}</div>
+              <div className="mt-1 font-mono text-xs text-muted-foreground">
                 priority {hook.priority ?? 0}
                 {hook.failurePolicy ? ` · ${hook.failurePolicy}` : ""}
                 {hook.timeoutMs ? ` · timeout ${hook.timeoutMs}ms` : ""}
@@ -608,18 +620,18 @@ export function PluginsPage() {
 
   return (
     <>
-      <div className="flex h-full flex-col gap-5 overflow-hidden">
+      <div className="flex h-full flex-col gap-4 overflow-hidden">
         <PageHeader
           title="插件"
           subtitle="为 AIO Coding Hub 增加本地能力。插件可以在请求发送前、响应返回后或日志保存前处理内容。"
           actions={
             <>
-              <Button variant="secondary" onClick={openPluginDocs}>
-                <BookOpen className="h-4 w-4" />
+              <Button size="sm" variant="secondary" onClick={openPluginDocs}>
+                <BookOpen className="h-3.5 w-3.5" />
                 插件文档
               </Button>
-              <Button onClick={handleImport} disabled={busy}>
-                <Download className="h-4 w-4" />
+              <Button size="sm" variant="primary" onClick={handleImport} disabled={busy}>
+                <Download className="h-3.5 w-3.5" />
                 导入 .aio-plugin
               </Button>
             </>
@@ -627,7 +639,7 @@ export function PluginsPage() {
         />
 
         {listQuery.error ? (
-          <div className="rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+          <div className="rounded-xl border border-rose-500/25 bg-rose-500/10 px-4 py-2.5 text-sm text-rose-700 dark:text-rose-300">
             插件列表加载失败：{formatUnknownError(listQuery.error)}
           </div>
         ) : null}
@@ -648,16 +660,16 @@ export function PluginsPage() {
         </div>
 
         {plugins.length === 0 && !listQuery.error ? (
-          <div className="rounded-lg border border-dashed border-border px-4 py-10 text-center">
+          <div className="rounded-2xl border border-dashed border-line bg-surface-inset/50 px-4 py-10 text-center">
             <div className="text-sm font-semibold text-foreground">还没有安装插件</div>
-            <div className="mt-1 text-sm text-muted-foreground">
+            <div className="mt-1 text-xs text-muted-foreground">
               可以安装官方 Privacy Filter，或导入 .aio-plugin 插件包。
             </div>
           </div>
         ) : (
-          <div className="grid min-h-0 flex-1 gap-4 lg:grid-cols-[minmax(360px,0.9fr)_minmax(0,1.1fr)]">
+          <div className="grid min-h-0 flex-1 gap-3.5 lg:grid-cols-[minmax(340px,0.88fr)_minmax(0,1.12fr)]">
             <div className="min-h-0 overflow-y-auto pr-1 scrollbar-overlay">
-              <div className="space-y-3">
+              <div className="space-y-2">
                 {plugins.map((plugin) => (
                   <PluginListRow
                     key={plugin.plugin_id}
@@ -685,8 +697,8 @@ export function PluginsPage() {
               </div>
             </div>
 
-            <div className="min-h-0 overflow-y-auto rounded-lg border border-border bg-card p-4 scrollbar-overlay">
-              <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+            <div className="min-h-0 overflow-y-auto rounded-2xl border border-line-subtle bg-surface-panel p-4 shadow-card scrollbar-overlay">
+              <div className="mb-3.5 flex flex-wrap items-center justify-between gap-2 border-b border-line-subtle pb-3">
                 <div>
                   <div className="text-sm font-semibold text-foreground">
                     {selectedSummary?.name ?? "插件详情"}

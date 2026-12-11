@@ -49,7 +49,10 @@ function buildResumeCommand(source: CliSessionsSource, sessionId: string) {
 function renderBlock(block: CliSessionsDisplayContentBlock, key: string) {
   if (block.type === "text") {
     return (
-      <pre key={key} className="whitespace-pre-wrap break-words text-sm leading-relaxed">
+      <pre
+        key={key}
+        className="whitespace-pre-wrap break-words font-sans text-[13.5px] leading-relaxed text-foreground"
+      >
         {block.text}
       </pre>
     );
@@ -57,11 +60,11 @@ function renderBlock(block: CliSessionsDisplayContentBlock, key: string) {
 
   if (block.type === "thinking") {
     return (
-      <details key={key} className="rounded-lg border border-border">
-        <summary className="cursor-pointer select-none px-3 py-2 text-xs font-semibold text-muted-foreground dark:text-secondary-foreground">
+      <details key={key} className="rounded-lg border border-line-subtle bg-surface-inset">
+        <summary className="cursor-pointer select-none px-3 py-1.5 text-xs font-medium text-secondary-foreground transition-colors hover:text-foreground">
           思考过程
         </summary>
-        <pre className="whitespace-pre-wrap break-words px-3 pb-3 text-xs text-muted-foreground dark:text-secondary-foreground">
+        <pre className="overflow-x-auto whitespace-pre-wrap break-words border-t border-line-subtle/70 px-3 py-2 font-mono text-xs leading-relaxed text-muted-foreground">
           {block.thinking}
         </pre>
       </details>
@@ -70,11 +73,11 @@ function renderBlock(block: CliSessionsDisplayContentBlock, key: string) {
 
   if (block.type === "reasoning") {
     return (
-      <details key={key} className="rounded-lg border border-border">
-        <summary className="cursor-pointer select-none px-3 py-2 text-xs font-semibold text-muted-foreground dark:text-secondary-foreground">
+      <details key={key} className="rounded-lg border border-line-subtle bg-surface-inset">
+        <summary className="cursor-pointer select-none px-3 py-1.5 text-xs font-medium text-secondary-foreground transition-colors hover:text-foreground">
           推理过程
         </summary>
-        <pre className="whitespace-pre-wrap break-words px-3 pb-3 text-xs text-muted-foreground dark:text-secondary-foreground">
+        <pre className="overflow-x-auto whitespace-pre-wrap break-words border-t border-line-subtle/70 px-3 py-2 font-mono text-xs leading-relaxed text-muted-foreground">
           {block.text}
         </pre>
       </details>
@@ -83,11 +86,11 @@ function renderBlock(block: CliSessionsDisplayContentBlock, key: string) {
 
   if (block.type === "tool_use") {
     return (
-      <details key={key} className="rounded-lg border border-border">
-        <summary className="cursor-pointer select-none px-3 py-2 text-xs font-semibold text-muted-foreground dark:text-secondary-foreground">
+      <details key={key} className="rounded-lg border border-line-subtle bg-surface-inset">
+        <summary className="cursor-pointer select-none px-3 py-1.5 font-mono text-xs font-medium text-secondary-foreground transition-colors hover:text-foreground">
           Tool 调用：{block.name}
         </summary>
-        <pre className="whitespace-pre-wrap break-words px-3 pb-3 text-xs text-muted-foreground dark:text-secondary-foreground">
+        <pre className="overflow-x-auto whitespace-pre-wrap break-words border-t border-line-subtle/70 px-3 py-2 font-mono text-xs leading-relaxed text-secondary-foreground">
           {block.input}
         </pre>
       </details>
@@ -96,11 +99,24 @@ function renderBlock(block: CliSessionsDisplayContentBlock, key: string) {
 
   if (block.type === "tool_result") {
     return (
-      <details key={key} className="rounded-lg border border-border">
-        <summary className="cursor-pointer select-none px-3 py-2 text-xs font-semibold text-muted-foreground dark:text-secondary-foreground">
+      <details
+        key={key}
+        className={cn(
+          "rounded-lg border bg-surface-inset",
+          block.is_error ? "border-rose-500/30" : "border-line-subtle"
+        )}
+      >
+        <summary
+          className={cn(
+            "cursor-pointer select-none px-3 py-1.5 text-xs font-medium transition-colors",
+            block.is_error
+              ? "text-rose-700 dark:text-rose-300"
+              : "text-secondary-foreground hover:text-foreground"
+          )}
+        >
           Tool 结果{block.is_error ? "（错误）" : ""}
         </summary>
-        <pre className="whitespace-pre-wrap break-words px-3 pb-3 text-xs text-muted-foreground dark:text-secondary-foreground">
+        <pre className="overflow-x-auto whitespace-pre-wrap break-words border-t border-line-subtle/70 px-3 py-2 font-mono text-xs leading-relaxed text-secondary-foreground">
           {block.content}
         </pre>
       </details>
@@ -109,11 +125,11 @@ function renderBlock(block: CliSessionsDisplayContentBlock, key: string) {
 
   if (block.type === "function_call") {
     return (
-      <details key={key} className="rounded-lg border border-border">
-        <summary className="cursor-pointer select-none px-3 py-2 text-xs font-semibold text-muted-foreground dark:text-secondary-foreground">
+      <details key={key} className="rounded-lg border border-line-subtle bg-surface-inset">
+        <summary className="cursor-pointer select-none px-3 py-1.5 font-mono text-xs font-medium text-secondary-foreground transition-colors hover:text-foreground">
           Function 调用：{block.name}
         </summary>
-        <pre className="whitespace-pre-wrap break-words px-3 pb-3 text-xs text-muted-foreground dark:text-secondary-foreground">
+        <pre className="overflow-x-auto whitespace-pre-wrap break-words border-t border-line-subtle/70 px-3 py-2 font-mono text-xs leading-relaxed text-secondary-foreground">
           {block.arguments}
         </pre>
       </details>
@@ -122,11 +138,11 @@ function renderBlock(block: CliSessionsDisplayContentBlock, key: string) {
 
   if (block.type === "function_call_output") {
     return (
-      <details key={key} className="rounded-lg border border-border">
-        <summary className="cursor-pointer select-none px-3 py-2 text-xs font-semibold text-muted-foreground dark:text-secondary-foreground">
+      <details key={key} className="rounded-lg border border-line-subtle bg-surface-inset">
+        <summary className="cursor-pointer select-none px-3 py-1.5 text-xs font-medium text-secondary-foreground transition-colors hover:text-foreground">
           Function 输出
         </summary>
-        <pre className="whitespace-pre-wrap break-words px-3 pb-3 text-xs text-muted-foreground dark:text-secondary-foreground">
+        <pre className="overflow-x-auto whitespace-pre-wrap break-words border-t border-line-subtle/70 px-3 py-2 font-mono text-xs leading-relaxed text-secondary-foreground">
           {block.output}
         </pre>
       </details>
@@ -207,13 +223,13 @@ function SessionsMessagesInfoPanel({
 
   return (
     <Card
-      padding="md"
-      className="flex flex-col gap-4 lg:min-h-0 lg:overflow-auto scrollbar-overlay"
+      padding="sm"
+      className="flex flex-col gap-3 lg:min-h-0 lg:overflow-auto scrollbar-overlay"
     >
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <div className="text-sm font-semibold text-foreground">会话信息</div>
-          <div className="mt-1 text-xs text-muted-foreground">
+          <div className="mt-1 font-mono tabular-nums text-xs text-muted-foreground">
             {range.total > 0 ? (
               <span>
                 {range.loadedRangeText}
@@ -225,22 +241,17 @@ function SessionsMessagesInfoPanel({
           </div>
         </div>
 
-        <Button
-          size="sm"
-          variant="secondary"
-          onClick={onScrollToBottom}
-          className="h-9"
-          title={jumpBottomTitle}
-        >
-          <ArrowDown className="h-4 w-4" />
+        <Button size="sm" variant="secondary" onClick={onScrollToBottom} title={jumpBottomTitle}>
+          <ArrowDown className="h-3.5 w-3.5" />
           {jumpBottomLabel}
         </Button>
       </div>
 
-      <div className="rounded-2xl border border-border bg-white p-4 dark:border-border dark:bg-card/40">
-        <div className="text-sm font-semibold text-foreground">快速操作</div>
-        <div className="mt-3 flex flex-wrap gap-2">
+      <div className="rounded-xl border border-line-subtle bg-surface-panel p-3.5">
+        <div className="text-xs font-semibold text-foreground">快速操作</div>
+        <div className="mt-2.5 flex flex-wrap gap-2">
           <Button
+            size="sm"
             variant="primary"
             disabled={!canCopyResume}
             onClick={async () => {
@@ -251,11 +262,12 @@ function SessionsMessagesInfoPanel({
             }}
             title="复制恢复命令"
           >
-            <Copy className="h-4 w-4" />
+            <Copy className="h-3.5 w-3.5" />
             复制恢复命令
           </Button>
           {session.session_id ? (
             <Button
+              size="sm"
               variant="secondary"
               onClick={() => void copyText(session.session_id)}
               title="复制 Session ID"
@@ -264,27 +276,30 @@ function SessionsMessagesInfoPanel({
             </Button>
           ) : null}
           {filePath ? (
-            <Button variant="ghost" onClick={() => void copyText(filePath)} title="复制文件路径">
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => void copyText(filePath)}
+              title="复制文件路径"
+            >
               复制文件路径
             </Button>
           ) : null}
         </div>
       </div>
 
-      <div className="rounded-2xl border border-border bg-white p-4 dark:border-border dark:bg-card/40">
-        <div className="text-sm font-semibold text-foreground">显示选项</div>
-        <div className="mt-3 space-y-3 text-xs text-muted-foreground">
+      <div className="rounded-xl border border-line-subtle bg-surface-panel p-3.5">
+        <div className="text-xs font-semibold text-foreground">显示选项</div>
+        <div className="mt-2.5 space-y-2.5 text-xs text-muted-foreground">
           <div className="flex items-center justify-between gap-3">
             <div className="min-w-0">
               <label
                 htmlFor="switch-show-timestamp"
-                className="font-semibold text-secondary-foreground dark:text-foreground cursor-pointer"
+                className="font-medium text-foreground cursor-pointer"
               >
                 显示时间
               </label>
-              <div className="mt-0.5 text-[11px] text-muted-foreground dark:text-muted-foreground">
-                消息头部展示时间戳
-              </div>
+              <div className="mt-0.5 text-[11px] text-muted-foreground">消息头部展示时间戳</div>
             </div>
             <Switch
               id="switch-show-timestamp"
@@ -297,13 +312,11 @@ function SessionsMessagesInfoPanel({
             <div className="min-w-0">
               <label
                 htmlFor="switch-show-model"
-                className="font-semibold text-secondary-foreground dark:text-foreground cursor-pointer"
+                className="font-medium text-foreground cursor-pointer"
               >
                 显示模型
               </label>
-              <div className="mt-0.5 text-[11px] text-muted-foreground dark:text-muted-foreground">
-                消息头部展示模型名
-              </div>
+              <div className="mt-0.5 text-[11px] text-muted-foreground">消息头部展示模型名</div>
             </div>
             <Switch
               id="switch-show-model"
@@ -337,9 +350,9 @@ function SessionsMessagesMetaCard({
   filePath: string;
 }) {
   return (
-    <div className="rounded-2xl border border-border bg-white p-4 dark:border-border dark:bg-card/40">
-      <div className="text-sm font-semibold text-foreground">元信息</div>
-      <div className="mt-3 space-y-2 text-xs text-muted-foreground">
+    <div className="rounded-xl border border-line-subtle bg-surface-panel p-3.5">
+      <div className="text-xs font-semibold text-foreground">元信息</div>
+      <div className="mt-2.5 space-y-2 text-xs text-muted-foreground">
         <div className="flex items-start justify-between gap-3">
           <span className="shrink-0 text-muted-foreground dark:text-muted-foreground">来源</span>
           <span className="font-mono text-[11px] text-secondary-foreground">{source}</span>
@@ -451,25 +464,35 @@ function SessionMessageBubble({
   const avatarText = avatarTextForRole(role);
   const avatarClass =
     side === "right"
-      ? "border-border bg-white text-foreground dark:border-border dark:bg-secondary dark:text-foreground"
+      ? "border-state-selected-border bg-state-selected text-state-selected-foreground"
       : side === "left"
-        ? "bg-card text-white dark:bg-secondary dark:text-foreground"
-        : "border-fuchsia-200 bg-fuchsia-50 text-fuchsia-700 dark:border-fuchsia-700 dark:bg-fuchsia-900/30 dark:text-fuchsia-300";
+        ? role.toLowerCase().startsWith("tool")
+          ? "border-amber-500/25 bg-amber-500/10 text-amber-700 dark:text-amber-300"
+          : "border-line bg-surface-inset text-foreground"
+        : "border-fuchsia-500/25 bg-fuchsia-500/10 text-fuchsia-700 dark:text-fuchsia-300";
   const bubbleClass =
     side === "right"
-      ? "border-accent/20 bg-gradient-to-br from-accent/10 to-accent-secondary/5 text-foreground dark:border-accent/30 dark:from-accent/20 dark:to-accent-secondary/10 dark:text-foreground"
+      ? "border-state-selected-border/75 bg-state-selected/45 text-foreground"
       : side === "center"
-        ? "border-fuchsia-200 bg-fuchsia-50 text-fuchsia-800 dark:border-fuchsia-700 dark:bg-fuchsia-900/30 dark:text-fuchsia-200"
+        ? "border-fuchsia-500/25 bg-fuchsia-500/10 text-foreground"
         : role.toLowerCase().startsWith("tool")
-          ? "border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-700 dark:bg-amber-900/30 dark:text-amber-200"
-          : "border-border bg-white text-foreground dark:border-border dark:bg-card/40 dark:text-foreground";
+          ? "border-amber-500/25 bg-amber-500/10 text-foreground"
+          : "border-line-subtle bg-surface-panel text-foreground";
+  const roleTagClass =
+    side === "right"
+      ? "border-state-selected-border bg-state-selected text-state-selected-foreground"
+      : side === "center"
+        ? "border-fuchsia-500/25 bg-fuchsia-500/10 text-fuchsia-700 dark:text-fuchsia-300"
+        : role.toLowerCase().startsWith("tool")
+          ? "border-amber-500/25 bg-amber-500/10 text-amber-700 dark:text-amber-300"
+          : "border-line-subtle bg-surface-inset text-secondary-foreground";
 
   return (
-    <div className={cn("flex gap-3", side === "right" ? "justify-end" : "justify-start")}>
+    <div className={cn("flex gap-2.5", side === "right" ? "justify-end" : "justify-start")}>
       {side === "left" ? (
         <div
           className={cn(
-            "inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border text-[10px] font-extrabold shadow-sm",
+            "inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border text-[10px] font-bold shadow-card",
             avatarClass
           )}
           aria-hidden="true"
@@ -482,28 +505,32 @@ function SessionMessageBubble({
       <div className={cn("min-w-0", side === "center" ? "w-full max-w-3xl" : "max-w-[85%]")}>
         <div
           className={cn(
-            "rounded-2xl border px-4 py-3 shadow-card",
+            "rounded-xl border px-3.5 py-2.5 shadow-card",
             bubbleClass,
             side === "center" ? "mx-auto" : null
           )}
         >
-          <div
-            className={cn(
-              "mb-2 flex flex-wrap items-center justify-between gap-2 text-[11px]",
-              side === "right"
-                ? "text-muted-foreground dark:text-secondary-foreground"
-                : "text-muted-foreground"
-            )}
-          >
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
             <div className="flex min-w-0 items-center gap-2">
-              <span className="shrink-0 font-mono text-[10px] opacity-70">#{globalIndex}</span>
-              <span className="truncate font-semibold">{sender}</span>
+              <span className="shrink-0 font-mono text-[10px] tabular-nums opacity-75">
+                #{globalIndex}
+              </span>
+              <span
+                className={cn(
+                  "inline-flex items-center rounded border px-1.5 py-0.5 text-[10.5px] font-semibold leading-none",
+                  roleTagClass
+                )}
+              >
+                {sender}
+              </span>
               {modelText ? (
-                <span className="truncate font-mono text-[10px] opacity-70">{modelText}</span>
+                <span className="truncate font-mono text-[10px] opacity-80">{modelText}</span>
               ) : null}
             </div>
             {timeText ? (
-              <span className="shrink-0 font-mono text-[10px] opacity-70">{timeText}</span>
+              <span className="shrink-0 font-mono text-[10px] tabular-nums opacity-75">
+                {timeText}
+              </span>
             ) : null}
           </div>
 
@@ -518,7 +545,7 @@ function SessionMessageBubble({
       {side === "right" ? (
         <div
           className={cn(
-            "inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border text-[11px] font-extrabold shadow-sm",
+            "inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border text-[10px] font-bold shadow-card",
             avatarClass
           )}
           aria-hidden="true"
@@ -572,8 +599,8 @@ function SessionsMessagesListCard({
 
   return (
     <Card padding="none" className="flex min-h-0 flex-1 flex-col">
-      <div className="flex flex-col gap-2 border-b border-border px-4 py-3 text-xs text-muted-foreground sm:flex-row sm:items-center sm:justify-between dark:border-border dark:text-muted-foreground">
-        <div>
+      <div className="flex flex-col gap-2 border-b border-line-subtle px-4 py-2.5 text-xs text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
+        <div className="font-mono tabular-nums">
           {range.total > 0 ? (
             <span>
               {loadedWindowStatus(range)} · {range.loadedRangeText}
@@ -582,7 +609,7 @@ function SessionsMessagesListCard({
             <span>—</span>
           )}
         </div>
-        <div className="flex flex-wrap items-center justify-end gap-2 sm:shrink-0">
+        <div className="flex flex-wrap items-center justify-end gap-1.5 sm:shrink-0">
           <Button
             size="sm"
             variant="secondary"
@@ -590,12 +617,11 @@ function SessionsMessagesListCard({
             onClick={onFetchPreviousPage}
             title="加载更早消息"
             aria-label="加载更早消息"
-            className="h-9"
           >
             {loadingPrevious ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
             ) : (
-              <ChevronUp className="h-4 w-4" />
+              <ChevronUp className="h-3.5 w-3.5" />
             )}
             <span className="hidden xl:inline">加载更早</span>
           </Button>
@@ -606,30 +632,29 @@ function SessionsMessagesListCard({
             onClick={onFetchNextPage}
             title="加载更晚消息"
             aria-label="加载更晚消息"
-            className="h-9"
           >
             {loadingNext ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
             ) : (
-              <ChevronDown className="h-4 w-4" />
+              <ChevronDown className="h-3.5 w-3.5" />
             )}
             <span className="hidden xl:inline">加载更晚</span>
           </Button>
           <Button
-            size="sm"
+            size="icon"
             variant="ghost"
             onClick={onScrollToBottom}
-            className="h-9"
+            className="h-7 w-7"
             title={jumpBottomTitle}
           >
-            <ArrowDown className="h-4 w-4" />
+            <ArrowDown className="h-3.5 w-3.5" />
           </Button>
         </div>
       </div>
 
       <div
         ref={containerRef}
-        className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6 scrollbar-overlay"
+        className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-5 scrollbar-overlay"
         style={{ overflowAnchor: "none" }}
       >
         {loading ? (
@@ -805,13 +830,13 @@ export function SessionsMessagesPage() {
   };
 
   return (
-    <div className="flex min-h-0 flex-col gap-6 h-full overflow-hidden">
+    <div className="flex min-h-0 flex-col gap-4 h-full overflow-hidden">
       <PageHeader
         title={title}
         subtitle={subtitle}
         actions={
-          <Button variant="secondary" onClick={() => navigate(backUrl)}>
-            <ArrowLeft className="h-4 w-4" />
+          <Button size="sm" variant="secondary" onClick={() => navigate(backUrl)}>
+            <ArrowLeft className="h-3.5 w-3.5" />
             返回会话
           </Button>
         }
@@ -825,7 +850,7 @@ export function SessionsMessagesPage() {
         />
       ) : null}
 
-      <div className="grid gap-4 lg:flex-1 lg:min-h-0 lg:grid-cols-[360px_1fr] lg:items-stretch lg:overflow-hidden">
+      <div className="grid gap-3.5 lg:flex-1 lg:min-h-0 lg:grid-cols-[336px_1fr] lg:items-stretch lg:overflow-hidden">
         <SessionsMessagesInfoPanel
           source={source}
           distro={distro}

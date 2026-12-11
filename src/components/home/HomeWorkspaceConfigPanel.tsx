@@ -66,8 +66,8 @@ export function HomeWorkspaceConfigPanel({
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-3">
-      <div className="flex flex-wrap gap-2">
+    <div className="flex h-full min-h-0 flex-col gap-2.5">
+      <div className="flex flex-wrap gap-1.5">
         {configs.map((config) => {
           const active = config.cliKey === selectedConfig.cliKey;
 
@@ -78,10 +78,10 @@ export function HomeWorkspaceConfigPanel({
               aria-pressed={active}
               onClick={() => onSelectCliKey(config.cliKey)}
               className={cn(
-                "inline-flex items-center rounded-full border px-3 py-1.5 text-xs font-medium transition-colors",
+                "inline-flex items-center rounded-md border px-2.5 py-1 text-xs font-medium transition-colors",
                 active
-                  ? "border-indigo-200 bg-indigo-50 text-indigo-700 dark:border-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-300"
-                  : "border-border bg-white text-muted-foreground hover:bg-secondary dark:border-border dark:bg-secondary dark:text-foreground dark:hover:bg-muted"
+                  ? "border-state-selected-border bg-state-selected font-semibold text-state-selected-foreground"
+                  : "border-line-subtle bg-surface-panel text-muted-foreground hover:bg-state-hover hover:text-foreground"
               )}
             >
               <CliBrandIcon
@@ -94,10 +94,10 @@ export function HomeWorkspaceConfigPanel({
         })}
       </div>
 
-      <div className="grid grid-cols-1 gap-2">
+      <div className="grid grid-cols-1 gap-1.5">
         <div
           className={cn(
-            "flex min-w-0 items-center gap-1.5 rounded-lg border border-border bg-secondary/70 px-2.5 py-1 text-sm dark:border-border dark:bg-secondary/50",
+            "flex min-w-0 items-center gap-1.5 rounded-md border border-line-subtle bg-surface-inset px-2.5 py-1 text-xs",
             headerAddon == null && "w-full"
           )}
         >
@@ -113,7 +113,7 @@ export function HomeWorkspaceConfigPanel({
               if (nextWorkspaceId === selectedWorkspaceId) return;
               onSwitchWorkspace?.(selectedConfig.cliKey, nextWorkspaceId);
             }}
-            className="h-7 min-w-0 flex-1 border-0 bg-transparent px-0 py-0 text-sm font-semibold text-secondary-foreground shadow-none outline-none focus:border-transparent focus:bg-transparent focus:ring-0 focus:ring-offset-0 disabled:bg-transparent dark:bg-transparent dark:text-foreground dark:disabled:bg-transparent"
+            className="h-7 min-w-0 flex-1 border-0 bg-transparent pl-0 pr-6 py-0 text-xs font-semibold text-foreground shadow-none outline-none focus:border-transparent focus:bg-transparent focus:ring-0 focus:ring-offset-0 disabled:bg-transparent dark:bg-transparent dark:text-foreground dark:disabled:bg-transparent"
           >
             {workspaceOptions.length === 0 ? (
               <option value={selectedWorkspaceValue}>
@@ -140,21 +140,21 @@ export function HomeWorkspaceConfigPanel({
         ) : selectedConfig.items.length === 0 ? (
           <EmptyState title="当前工作区暂无配置信息" />
         ) : (
-          <div className="space-y-2">
+          <div className="space-y-1.5">
             {selectedConfig.items.map((item) => {
               const Icon = ICON_BY_TYPE[item.type];
 
               return (
                 <div
                   key={item.id}
-                  className="flex items-center gap-3 rounded-lg border border-border bg-secondary/70 px-3 py-2 dark:border-border dark:bg-secondary/50"
+                  className="flex items-center gap-2.5 rounded-lg border border-line-subtle bg-surface-inset/50 px-3 py-2 transition-colors hover:border-line hover:bg-state-hover/40"
                 >
-                  <span className="shrink-0 inline-flex items-center gap-1 rounded-full bg-white/80 px-2 py-0.5 text-[11px] font-medium text-muted-foreground dark:bg-white/10 dark:text-foreground">
+                  <span className="inline-flex shrink-0 items-center gap-1 rounded border border-line-subtle bg-surface-panel px-1.5 py-0.5 text-[10.5px] font-medium leading-4 text-muted-foreground">
                     <Icon className="h-3 w-3" />
                     {item.label}
                   </span>
                   <div
-                    className="min-w-0 flex-1 truncate text-sm text-secondary-foreground dark:text-foreground"
+                    className="min-w-0 flex-1 truncate text-xs font-medium text-foreground"
                     title={item.name}
                   >
                     {item.name}

@@ -148,14 +148,14 @@ function SessionsOverviewCard({
   const envLabel = activeDistro ? `WSL: ${activeDistro}` : "Windows";
 
   return (
-    <Card padding="md" className="flex flex-col gap-4 lg:min-h-0">
+    <Card padding="sm" className="flex flex-col gap-3 lg:min-h-0">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <div className="text-sm font-semibold text-foreground">概览</div>
           <div className="mt-1 text-xs text-muted-foreground">
-            当前来源：<span className="font-semibold">{source}</span>
+            当前来源：<span className="font-mono font-semibold text-foreground">{source}</span>
             {activeDistro ? (
-              <span className="ml-2 rounded-full border border-border bg-secondary px-2 py-0.5 text-[11px] font-medium text-muted-foreground dark:border-border dark:bg-secondary dark:text-secondary-foreground">
+              <span className="ml-2 inline-flex items-center rounded-md border border-line-subtle bg-surface-inset px-1.5 py-0.5 font-mono text-[11px] font-medium text-secondary-foreground">
                 {envLabel}
               </span>
             ) : null}
@@ -165,25 +165,28 @@ function SessionsOverviewCard({
           size="sm"
           variant="ghost"
           onClick={() => void copyText(sourceDirHint(source, activeDistro))}
-          className="h-9"
           title="复制数据源路径提示"
         >
           复制路径提示
         </Button>
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-3">
-        <div className="rounded-2xl border border-border bg-secondary p-3 dark:border-border dark:bg-card/30">
-          <div className="text-[11px] font-semibold text-muted-foreground">项目</div>
-          <div className="mt-1 text-lg font-semibold text-foreground">{stats.totalProjects}</div>
+      <div className="grid gap-2.5 sm:grid-cols-3">
+        <div className="rounded-xl border border-line-subtle bg-surface-inset p-3">
+          <div className="text-[11px] font-medium text-muted-foreground">项目</div>
+          <div className="mt-1 font-mono tabular-nums text-[17px] font-semibold text-foreground">
+            {stats.totalProjects}
+          </div>
         </div>
-        <div className="rounded-2xl border border-border bg-secondary p-3 dark:border-border dark:bg-card/30">
-          <div className="text-[11px] font-semibold text-muted-foreground">会话总数</div>
-          <div className="mt-1 text-lg font-semibold text-foreground">{stats.totalSessions}</div>
+        <div className="rounded-xl border border-line-subtle bg-surface-inset p-3">
+          <div className="text-[11px] font-medium text-muted-foreground">会话总数</div>
+          <div className="mt-1 font-mono tabular-nums text-[17px] font-semibold text-foreground">
+            {stats.totalSessions}
+          </div>
         </div>
-        <div className="rounded-2xl border border-border bg-secondary p-3 dark:border-border dark:bg-card/30">
-          <div className="text-[11px] font-semibold text-muted-foreground">最近更新</div>
-          <div className="mt-1 text-lg font-semibold text-foreground">
+        <div className="rounded-xl border border-line-subtle bg-surface-inset p-3">
+          <div className="text-[11px] font-medium text-muted-foreground">最近更新</div>
+          <div className="mt-1 font-mono tabular-nums text-[17px] font-semibold text-foreground">
             {stats.lastModified != null
               ? formatRelativeTimeFromUnixSeconds(stats.lastModified)
               : "—"}
@@ -191,11 +194,11 @@ function SessionsOverviewCard({
         </div>
       </div>
 
-      <div className="rounded-2xl border border-border bg-white p-4 dark:border-border dark:bg-card/40">
-        <div className="text-sm font-semibold text-foreground">数据源</div>
+      <div className="rounded-xl border border-line-subtle bg-surface-panel p-3.5">
+        <div className="text-xs font-semibold text-foreground">数据源</div>
         <div className="mt-2 text-xs text-muted-foreground">
           <div className="flex items-start justify-between gap-2">
-            <span className="shrink-0 text-muted-foreground dark:text-muted-foreground">目录</span>
+            <span className="shrink-0 text-muted-foreground">目录</span>
             <span className="min-w-0 text-right font-mono text-[11px] text-secondary-foreground">
               {sourceDirHint(source, activeDistro)}
             </span>
@@ -203,9 +206,9 @@ function SessionsOverviewCard({
         </div>
       </div>
 
-      <div className="rounded-2xl border border-border bg-white p-4 dark:border-border dark:bg-card/40">
-        <div className="text-sm font-semibold text-foreground">操作提示</div>
-        <ul className="mt-2 space-y-1 text-xs text-muted-foreground">
+      <div className="rounded-xl border border-line-subtle bg-surface-panel p-3.5">
+        <div className="text-xs font-semibold text-foreground">操作提示</div>
+        <ul className="mt-2 space-y-1 text-xs leading-relaxed text-muted-foreground">
           <li>1) 选择项目进入会话列表</li>
           <li>2) 在会话列表中复制恢复命令或查看消息</li>
           <li>3) 消息页支持"加载更多"</li>
@@ -244,16 +247,16 @@ function SessionsProjectListCard({
 
   return (
     <Card padding="sm" className="flex flex-col lg:h-full">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+      <div className="flex flex-col gap-2.5 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0">
           <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
             <FolderOpen className="h-4 w-4 shrink-0 text-accent" />
             <span className="shrink-0">项目</span>
-            <span className="shrink-0 text-xs font-medium text-muted-foreground">
+            <span className="shrink-0 font-mono tabular-nums text-xs font-medium text-muted-foreground">
               {filteredProjects.length}/{projects.length}
             </span>
           </div>
-          <div className="mt-1 text-xs text-muted-foreground">
+          <div className="mt-0.5 text-xs text-muted-foreground">
             在左侧查看数据源与统计;点击项目进入会话列表。
           </div>
         </div>
@@ -262,7 +265,7 @@ function SessionsProjectListCard({
           <Select
             value={sortKey}
             onChange={(e) => setSortKey(e.currentTarget.value as ProjectSortKey)}
-            className="h-9 w-32 text-xs"
+            className="w-32 text-xs"
             aria-label="排序"
           >
             <option value="recent">最近更新</option>
@@ -275,7 +278,7 @@ function SessionsProjectListCard({
         </div>
       </div>
 
-      <div className="mt-3">
+      <div className="mt-2.5">
         <div className="relative">
           <div className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-muted-foreground">
             <Search className="h-4 w-4" aria-hidden="true" />
@@ -333,42 +336,41 @@ function SessionsProjectListCard({
                   type="button"
                   onClick={() => onOpenProject(project)}
                   className={cn(
-                    "w-full rounded-2xl border border-border bg-white px-3 py-3 text-left shadow-card transition",
-                    "hover:border-border hover:bg-secondary",
-                    "dark:border-border dark:bg-card/40 dark:hover:border-border dark:hover:bg-card/60"
+                    "w-full rounded-xl border border-line-subtle bg-surface-panel px-3 py-2.5 text-left shadow-card transition-colors",
+                    "hover:border-line hover:bg-state-hover"
                   )}
                 >
                   <div className="grid gap-2 sm:grid-cols-[1fr_110px_140px] sm:items-center sm:gap-3">
                     <div className="min-w-0">
                       <div className="flex items-center gap-2">
-                        <div className="truncate text-sm font-semibold text-foreground">
+                        <div className="truncate text-[13.5px] font-semibold text-foreground">
                           {projectDisplayName(project)}
                         </div>
                         {project.model_provider ? (
-                          <span className="shrink-0 rounded-full border border-border bg-white px-2 py-0.5 text-[11px] font-medium text-muted-foreground dark:border-border dark:bg-secondary dark:text-secondary-foreground">
+                          <span className="inline-flex shrink-0 items-center rounded-md border border-line-subtle bg-surface-inset px-1.5 py-0.5 font-mono text-[10.5px] font-medium text-secondary-foreground">
                             {project.model_provider}
                           </span>
                         ) : null}
                       </div>
                       <div
-                        className="mt-1 truncate text-xs text-muted-foreground"
+                        className="mt-0.5 truncate font-mono text-[11px] text-muted-foreground"
                         title={project.display_path}
                       >
                         {project.display_path}
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-1 text-xs text-muted-foreground dark:text-secondary-foreground sm:justify-end">
+                    <div className="flex items-center gap-1 font-mono text-xs tabular-nums text-secondary-foreground sm:justify-end">
                       <Hash className="h-3.5 w-3.5 text-muted-foreground" />
                       <span className="font-semibold">{project.session_count}</span>
                     </div>
 
                     <div
-                      className="flex items-center gap-1 text-xs text-muted-foreground dark:text-secondary-foreground sm:justify-end"
+                      className="flex items-center gap-1 font-mono text-xs tabular-nums text-secondary-foreground sm:justify-end"
                       title={modifiedTitle}
                     >
                       <Clock className="h-3.5 w-3.5 text-muted-foreground" />
-                      <span className="font-semibold">{modifiedLabel}</span>
+                      <span className="font-medium">{modifiedLabel}</span>
                     </div>
                   </div>
                 </button>
@@ -482,7 +484,7 @@ export function SessionsPage() {
   }
 
   return (
-    <div className="flex flex-col gap-6 h-full overflow-hidden">
+    <div className="flex flex-col gap-4 h-full overflow-hidden">
       <PageHeader
         title="Session 会话"
         actions={
@@ -521,7 +523,7 @@ export function SessionsPage() {
           variant="dashed"
         />
       ) : (
-        <div className="grid gap-4 lg:flex-1 lg:min-h-0 lg:grid-cols-[360px_1fr] lg:items-stretch lg:overflow-hidden">
+        <div className="grid gap-3.5 lg:flex-1 lg:min-h-0 lg:grid-cols-[336px_1fr] lg:items-stretch lg:overflow-hidden">
           <SessionsOverviewCard source={source} activeDistro={activeDistro} stats={stats} />
           <SessionsProjectListCard
             projects={projects}

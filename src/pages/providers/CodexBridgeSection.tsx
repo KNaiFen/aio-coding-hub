@@ -49,7 +49,7 @@ export function CodexBridgeSection({ form }: { form: UseProviderEditorFormReturn
         }}
       </FormField>
 
-      <div className="space-y-4 rounded-lg border border-border bg-secondary/40 p-4">
+      <div className="space-y-3.5 rounded-xl border border-line-subtle bg-surface-inset/45 p-3.5">
         <FormField label="上游端点" group>
           <TabList<CodexBridgeTarget>
             ariaLabel="上游端点"
@@ -102,7 +102,7 @@ export function CodexBridgeSection({ form }: { form: UseProviderEditorFormReturn
             <div className="text-sm font-medium text-foreground">精确模型映射</div>
             <button
               type="button"
-              className="inline-flex h-8 items-center gap-1 rounded-md border border-border bg-background px-2 text-xs font-medium text-foreground transition-colors hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex h-7 items-center gap-1 rounded-md border border-line bg-surface-panel px-2.5 text-xs font-medium text-foreground shadow-elevated transition-colors hover:bg-state-hover disabled:cursor-not-allowed disabled:opacity-50"
               onClick={() => addModelMappingRow(form)}
               disabled={saving}
             >
@@ -113,14 +113,14 @@ export function CodexBridgeSection({ form }: { form: UseProviderEditorFormReturn
 
           <div className="space-y-2">
             {exactEntries.length === 0 ? (
-              <div className="rounded-md border border-dashed border-border bg-background/50 px-3 py-3 text-sm text-muted-foreground">
+              <div className="rounded-lg border border-dashed border-line bg-surface-panel/50 px-3 py-3 text-sm text-muted-foreground">
                 可按 Codex 请求模型精确映射到上游模型，例如 gpt-5.5 到 deepseek-chat。
               </div>
             ) : (
               exactEntries.map(([sourceModel, targetModel], index) => (
                 <div
                   key={`${sourceModel}-${index}`}
-                  className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_2rem]"
+                  className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_2.25rem]"
                 >
                   <Input
                     aria-label={`Codex 模型 ${index + 1}`}
@@ -129,6 +129,7 @@ export function CodexBridgeSection({ form }: { form: UseProviderEditorFormReturn
                       updateModelMappingSource(form, index, event.currentTarget.value)
                     }
                     placeholder="gpt-5.5"
+                    mono
                     disabled={saving}
                   />
                   <Input
@@ -138,11 +139,12 @@ export function CodexBridgeSection({ form }: { form: UseProviderEditorFormReturn
                       updateModelMappingTarget(form, sourceModel, event.currentTarget.value)
                     }
                     placeholder="deepseek-chat"
+                    mono
                     disabled={saving}
                   />
                   <button
                     type="button"
-                    className="inline-flex h-10 w-10 items-center justify-center rounded-md border border-border bg-background text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
+                    className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-line bg-surface-panel text-muted-foreground transition-colors hover:bg-state-hover hover:text-destructive disabled:cursor-not-allowed disabled:opacity-50"
                     onClick={() => removeModelMappingRow(form, sourceModel)}
                     disabled={saving}
                     aria-label={`删除模型映射 ${index + 1}`}

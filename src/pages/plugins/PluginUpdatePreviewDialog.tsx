@@ -65,8 +65,8 @@ function NoticeList({
   if (notices.length === 0) return null;
   const className =
     variant === "destructive"
-      ? "rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive"
-      : "rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-sm text-warning";
+      ? "rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+      : "rounded-lg border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-sm text-amber-800 dark:text-amber-300";
   return (
     <div className="grid gap-2">
       {notices.map((notice) => (
@@ -250,16 +250,16 @@ export function PluginUpdatePreviewDialog({
                 {diff.fromVersion} -&gt; {diff.toVersion}
               </div>
             </div>
-            <div className="flex flex-wrap gap-2">
-              <span className="rounded-md border border-border px-2 py-0.5 text-xs">
+            <div className="flex flex-wrap gap-1.5">
+              <span className="inline-flex items-center rounded-md border border-line-subtle bg-surface-inset px-2 py-0.5 font-mono text-xs text-secondary-foreground">
                 {diff.versionDirection}
               </span>
               {diff.trust.unsigned ? (
-                <span className="rounded-md border border-destructive/30 bg-destructive/10 px-2 py-0.5 text-xs font-semibold text-destructive">
+                <span className="inline-flex items-center rounded-md border border-rose-500/25 bg-rose-500/10 px-2 py-0.5 text-xs font-medium text-rose-700 dark:text-rose-300">
                   未签名
                 </span>
               ) : (
-                <span className="rounded-md border border-success/30 bg-success/10 px-2 py-0.5 text-xs font-semibold text-success">
+                <span className="inline-flex items-center rounded-md border border-emerald-500/25 bg-emerald-500/10 px-2 py-0.5 text-xs font-medium text-emerald-700 dark:text-emerald-300">
                   签名已验证
                 </span>
               )}
@@ -267,13 +267,13 @@ export function PluginUpdatePreviewDialog({
           </div>
 
           <div className="grid gap-2 text-sm sm:grid-cols-2">
-            <div className="rounded-md border border-border px-3 py-2">
+            <div className="rounded-xl border border-line-subtle bg-surface-inset/60 px-3 py-2">
               <div className="text-xs text-muted-foreground">兼容性</div>
               <div className="mt-1 flex items-center gap-2 text-foreground">
                 {diff.compatibility.compatible ? (
-                  <CheckCircle2 className="h-4 w-4 text-success" />
+                  <CheckCircle2 className="h-4 w-4 text-emerald-500" />
                 ) : (
-                  <AlertTriangle className="h-4 w-4 text-warning" />
+                  <AlertTriangle className="h-4 w-4 text-amber-500" />
                 )}
                 {diff.compatibility.compatible ? "可更新" : "需要处理阻断项"}
               </div>
@@ -281,14 +281,14 @@ export function PluginUpdatePreviewDialog({
                 app {diff.compatibility.appRange} / api {diff.compatibility.pluginApiRange}
               </div>
             </div>
-            <div className="rounded-md border border-border px-3 py-2">
+            <div className="rounded-xl border border-line-subtle bg-surface-inset/60 px-3 py-2">
               <div className="text-xs text-muted-foreground">回滚</div>
               <div className="mt-1 flex items-center gap-2 text-foreground">
                 <RotateCcw className="h-4 w-4" />
                 {diff.rollbackAvailable ? "可回滚到当前版本" : "当前版本不可回滚"}
               </div>
             </div>
-            <div className="rounded-md border border-border px-3 py-2 sm:col-span-2">
+            <div className="rounded-xl border border-line-subtle bg-surface-inset/60 px-3 py-2 sm:col-span-2">
               <div className="text-xs text-muted-foreground">Checksum</div>
               <div className="mt-1 break-all font-mono text-xs text-foreground">
                 {diff.trust.checksum}
@@ -375,7 +375,7 @@ export function PluginUpdatePreviewDialog({
             <Button variant="secondary" onClick={onClose} disabled={confirming}>
               取消
             </Button>
-            <Button onClick={onConfirm} disabled={!canConfirm || confirming}>
+            <Button variant="primary" onClick={onConfirm} disabled={!canConfirm || confirming}>
               {confirming ? "更新中..." : "确认更新"}
             </Button>
           </div>

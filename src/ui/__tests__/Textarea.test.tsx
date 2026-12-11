@@ -9,7 +9,7 @@ describe("ui/Textarea", () => {
     const ta = screen.getByLabelText("notes");
     expect(ta).toBeInTheDocument();
     expect(ta.tagName).toBe("TEXTAREA");
-    expect(ta).toHaveClass("bg-surface-inset", "border-line", "rounded-lg");
+    expect(ta).toHaveClass("bg-surface-inset", "border-line", "rounded-md");
   });
 
   it("forwards value and onChange", () => {

@@ -39,7 +39,7 @@ const STATUS_FILTER_OPTIONS: { value: ImageGenStatusFilter; label: string }[] = 
 export function ImageGenElapsed({ startedAt }: { startedAt: number }) {
   const nowMs = useNowMs(true, 1000);
   return (
-    <span className="text-xs tabular-nums text-muted-foreground">
+    <span className="font-mono text-xs tabular-nums text-muted-foreground">
       {formatDurationMs(nowMs - startedAt)}
     </span>
   );
@@ -60,7 +60,7 @@ export function ImageGenImage({
     return (
       <div
         className={cn(
-          "flex items-center justify-center rounded bg-muted text-xs text-muted-foreground",
+          "flex items-center justify-center rounded-lg border border-line-subtle bg-surface-inset text-xs text-muted-foreground",
           className
         )}
       >
@@ -74,10 +74,10 @@ export function ImageGenImage({
 function TaskChips({ task }: { task: ImageGenTask }) {
   return (
     <div className="flex flex-wrap gap-1.5">
-      <span className="rounded bg-secondary px-1.5 py-0.5 text-xs text-muted-foreground">
+      <span className="rounded-md border border-line-subtle bg-surface-inset px-1.5 py-0.5 font-mono text-[11px] text-secondary-foreground">
         {task.request.size}
       </span>
-      <span className="rounded bg-secondary px-1.5 py-0.5 text-xs text-muted-foreground">
+      <span className="rounded-md border border-line-subtle bg-surface-inset px-1.5 py-0.5 font-mono text-[11px] text-secondary-foreground">
         {task.request.options.quality}
       </span>
     </div>
@@ -98,7 +98,7 @@ function ImageGenTaskCard({
   onCancel: () => void;
 }) {
   return (
-    <article className="rounded-lg border border-line p-3">
+    <article className="rounded-xl border border-line-subtle bg-surface-panel p-3 transition-colors hover:border-line hover:bg-state-hover/40">
       <button
         type="button"
         aria-label={`查看任务详情：${task.prompt.slice(0, 30)}`}
@@ -111,16 +111,16 @@ function ImageGenTaskCard({
               key={taskImageThumbSrc(task.images[0])}
               src={taskImageThumbSrc(task.images[0])}
               alt={`任务缩略图：${task.prompt.slice(0, 30)}`}
-              className="h-24 w-24 rounded object-cover"
+              className="h-24 w-24 rounded-lg border border-line-subtle object-cover"
             />
             {task.images.length > 1 ? (
-              <span className="absolute right-1 top-1 rounded bg-black/60 px-1 text-xs tabular-nums text-white">
+              <span className="absolute right-1 top-1 rounded-md bg-black/65 px-1.5 py-0.5 font-mono text-[11px] tabular-nums text-white backdrop-blur-sm">
                 +{task.images.length - 1}
               </span>
             ) : null}
           </div>
         ) : (
-          <div className="flex h-24 w-24 shrink-0 flex-col items-center justify-center gap-1 rounded bg-muted">
+          <div className="flex h-24 w-24 shrink-0 flex-col items-center justify-center gap-1 rounded-lg border border-line-subtle bg-surface-inset">
             {task.status === "loading" ? (
               <>
                 <Spinner size="sm" />
@@ -132,13 +132,15 @@ function ImageGenTaskCard({
           </div>
         )}
         <div className="min-w-0 flex-1 space-y-1.5">
-          <div className="line-clamp-2 break-words text-sm text-foreground">{task.prompt}</div>
+          <div className="line-clamp-2 break-words text-[13.5px] leading-snug text-foreground">
+            {task.prompt}
+          </div>
           <TaskChips task={task} />
           {task.status === "error" ? (
             <div className="truncate text-xs text-destructive">{task.error ?? "生成失败"}</div>
           ) : null}
           {task.status === "done" && task.elapsedMs != null ? (
-            <div className="text-xs tabular-nums text-muted-foreground">
+            <div className="font-mono text-[11px] tabular-nums text-muted-foreground">
               耗时 {formatDurationMs(task.elapsedMs)}
             </div>
           ) : null}
@@ -198,7 +200,7 @@ export function ImageGenTaskPanel({ controller, className }: ImageGenTaskPanelPr
 
   return (
     <Card padding="sm" className={cn("lg:flex lg:flex-col", className)}>
-      <div className="flex flex-col gap-4 lg:min-h-0 lg:flex-1">
+      <div className="flex flex-col gap-3 lg:min-h-0 lg:flex-1">
         {tasks.length > 0 || searchQuery ? (
           <div className="flex items-center gap-2">
             <Input
@@ -232,7 +234,7 @@ export function ImageGenTaskPanel({ controller, className }: ImageGenTaskPanelPr
         ) : null}
 
         {/* 任务区独占剩余高度并独立滚动（lg 起），输入栏因此常驻底部。 */}
-        <div className="scrollbar-overlay flex flex-col gap-4 lg:min-h-0 lg:flex-1 lg:overflow-y-auto">
+        <div className="scrollbar-overlay flex flex-col gap-3 lg:min-h-0 lg:flex-1 lg:overflow-y-auto">
           {tasks.length === 0 ? (
             <EmptyState
               variant="dashed"
@@ -242,7 +244,7 @@ export function ImageGenTaskPanel({ controller, className }: ImageGenTaskPanelPr
           ) : visibleTasks.length === 0 ? (
             <EmptyState variant="dashed" title="没有匹配的任务" />
           ) : (
-            <div className="grid grid-cols-1 gap-3 xl:grid-cols-2">
+            <div className="grid grid-cols-1 gap-2.5 xl:grid-cols-2">
               {visibleTasks.map((task) => (
                 <ImageGenTaskCard
                   key={task.id}
@@ -274,8 +276,8 @@ export function ImageGenTaskPanel({ controller, className }: ImageGenTaskPanelPr
         <div
           data-testid="image-gen-drop-zone"
           className={cn(
-            "space-y-2 border-t border-line pt-3",
-            isDragOver && "rounded-lg ring-1 ring-primary"
+            "space-y-2 border-t border-line-subtle pt-3",
+            isDragOver && "rounded-xl ring-1 ring-primary"
           )}
           onDragOver={(event) => {
             event.preventDefault();

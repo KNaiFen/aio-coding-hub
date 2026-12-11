@@ -12,7 +12,7 @@ function DialogOverlay({
   return (
     <DialogPrimitive.Overlay
       ref={ref}
-      className={cn("fixed inset-0 z-50 bg-black/30 backdrop-blur-[2px]", className)}
+      className={cn("fixed inset-0 z-50 bg-black/30 dark:bg-black/55 backdrop-blur-[2px]", className)}
       {...props}
     />
   );
@@ -58,7 +58,7 @@ export function DialogTitle({
   return (
     <DialogPrimitive.Title
       ref={ref}
-      className={cn("truncate text-base font-semibold text-foreground", className)}
+      className={cn("truncate text-[15px] font-semibold tracking-tight text-foreground", className)}
       {...props}
     />
   );

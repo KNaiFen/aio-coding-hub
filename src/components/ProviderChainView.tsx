@@ -207,23 +207,25 @@ export function ProviderChainView({
   return (
     <div className="mt-4 space-y-4">
       <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-        <span className="rounded-full bg-secondary px-2.5 py-1">
+        <span className="rounded-md border border-line-subtle bg-surface-inset px-2 py-0.5">
           起始供应商：
           <span className="font-medium text-foreground">{startProviderLabel}</span>
         </span>
         <span className="text-muted-foreground">→</span>
-        <span className="rounded-full bg-secondary px-2.5 py-1">
+        <span className="rounded-md border border-line-subtle bg-surface-inset px-2 py-0.5">
           最终供应商：
           <span className="font-medium text-foreground">{finalProviderLabel}</span>
         </span>
-        <span className="rounded-full bg-secondary px-2.5 py-1">共尝试 {attempts.length} 次</span>
+        <span className="rounded-md border border-line-subtle bg-surface-inset px-2 py-0.5 font-mono tabular-nums">
+          共尝试 {attempts.length} 次
+        </span>
         {finalAttempt ? (
           <span
             className={cn(
-              "rounded-full px-2.5 py-1 font-medium",
+              "rounded-md border px-2 py-0.5 font-medium",
               finalSuccess
-                ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400"
-                : "bg-rose-50 text-rose-700 dark:bg-rose-900/30 dark:text-rose-400"
+                ? "border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:border-emerald-400/25 dark:bg-emerald-500/15 dark:text-emerald-300"
+                : "border-rose-500/25 bg-rose-500/10 text-rose-700 dark:border-rose-400/25 dark:bg-rose-500/15 dark:text-rose-300"
             )}
           >
             {finalSuccess ? "最终成功" : "最终失败"}
@@ -231,19 +233,19 @@ export function ProviderChainView({
         ) : null}
         <span className="text-muted-foreground">{dataSourceLabel}</span>
         {attemptLogs.length === 0 && parsedAttemptsJson.ok ? (
-          <span className="rounded-full bg-secondary px-2.5 py-1 font-medium text-secondary-foreground">
+          <span className="rounded-md border border-line-subtle bg-surface-inset px-2 py-0.5 font-medium text-secondary-foreground">
             当前显示的是摘要链路，未拿到逐次尝试日志
           </span>
         ) : null}
         {attemptsJson && !parsedAttemptsJson.ok ? (
-          <span className="rounded-full bg-amber-50 dark:bg-amber-900/30 px-2.5 py-1 font-medium text-amber-700 dark:text-amber-400">
+          <span className="rounded-md border border-amber-500/25 bg-amber-500/10 px-2 py-0.5 font-medium text-amber-700 dark:border-amber-400/25 dark:bg-amber-500/15 dark:text-amber-300">
             尝试 JSON 解析失败
           </span>
         ) : null}
       </div>
 
       <div className="relative pl-8">
-        <div className="absolute left-[15px] top-2 bottom-2 w-px bg-muted dark:bg-secondary" />
+        <div className="absolute left-[15px] top-2 bottom-2 w-px bg-line-subtle" />
         <div className="space-y-4">
           {attempts.map((attempt) => (
             <AttemptCard
@@ -282,12 +284,12 @@ function AttemptCard({
     <div className="relative">
       <div
         className={cn(
-          "absolute -left-8 top-4 flex h-8 w-8 items-center justify-center rounded-full border-2 bg-white text-sm font-semibold shadow-sm dark:bg-card",
+          "absolute -left-8 top-4 flex h-7 w-7 items-center justify-center rounded-full border bg-surface-panel font-mono text-xs font-semibold tabular-nums shadow-card",
           success
-            ? "border-emerald-300 text-emerald-600 dark:border-emerald-700 dark:text-emerald-400"
+            ? "border-emerald-500/40 text-emerald-600 dark:border-emerald-400/40 dark:text-emerald-400"
             : skipped
-              ? "border-border text-muted-foreground dark:border-border dark:text-secondary-foreground"
-              : "border-rose-300 text-rose-600 dark:border-rose-700 dark:text-rose-400"
+              ? "border-line text-muted-foreground"
+              : "border-rose-500/40 text-rose-600 dark:border-rose-400/40 dark:text-rose-400"
         )}
       >
         {attempt.attempt_index}
@@ -295,24 +297,24 @@ function AttemptCard({
 
       <div
         className={cn(
-          "rounded-2xl border bg-white shadow-sm dark:bg-secondary/90 overflow-hidden",
+          "overflow-hidden rounded-xl border bg-surface-panel shadow-card",
           isFinal
             ? success
-              ? "border-emerald-200 bg-emerald-50/50 dark:border-emerald-700 dark:bg-emerald-900/20"
+              ? "border-emerald-500/30 bg-emerald-500/[0.04]"
               : skipped
-                ? "border-border bg-secondary/50 dark:border-border dark:bg-secondary/20"
-                : "border-rose-200 bg-rose-50/50 dark:border-rose-700 dark:bg-rose-900/20"
-            : "border-border"
+                ? "border-line-subtle bg-surface-inset/45"
+                : "border-rose-500/30 bg-rose-500/[0.04]"
+            : "border-line-subtle"
         )}
       >
         {/* Header */}
         <button
           type="button"
-          className="w-full text-left px-4 py-3 flex items-center justify-between gap-2 hover:bg-secondary/50 dark:hover:bg-secondary/30 transition-colors"
+          className="flex w-full items-center justify-between gap-2 px-4 py-2.5 text-left transition-colors hover:bg-state-hover/40"
           onClick={() => setExpanded((prev) => !prev)}
         >
-          <div className="flex flex-wrap items-center gap-2 min-w-0">
-            <span className="text-base font-semibold text-foreground">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <span className="text-sm font-semibold text-foreground">
               {success
                 ? `请求成功`
                 : skipped
@@ -325,14 +327,14 @@ function AttemptCard({
               {providerIdentity}
             </span>
             {attempt.attempt_duration_ms != null ? (
-              <span className="text-xs text-muted-foreground">
+              <span className="font-mono text-xs tabular-nums text-muted-foreground">
                 +{attempt.attempt_duration_ms}ms
               </span>
             ) : null}
             {attempt.status != null ? (
               <span
                 className={cn(
-                  "text-xs font-medium",
+                  "font-mono text-xs font-medium tabular-nums",
                   attempt.status >= 400
                     ? "text-rose-600 dark:text-rose-400"
                     : "text-muted-foreground"
@@ -352,7 +354,7 @@ function AttemptCard({
 
         {/* Detail body */}
         {expanded && (
-          <div className="px-4 pb-4 space-y-3 border-t border-border/50 pt-3">
+          <div className="space-y-3 border-t border-line-subtle px-4 pb-4 pt-3">
             <div className="text-sm text-muted-foreground">
               供应商：
               <span className="font-semibold text-foreground">{providerIdentity}</span>
@@ -390,23 +392,23 @@ function AttemptCard({
             ) : null}
 
             {skipped && attempt.reason ? (
-              <div className="rounded-lg border border-border bg-secondary/50 px-3 py-2">
+              <div className="rounded-lg border border-line-subtle bg-surface-inset px-3 py-2">
                 <div className="mb-1 text-xs font-medium text-muted-foreground">跳过原因</div>
-                <pre className="whitespace-pre-wrap break-all text-xs font-mono text-secondary-foreground leading-relaxed">
+                <pre className="whitespace-pre-wrap break-all text-xs font-mono text-foreground/90 leading-relaxed">
                   {attempt.reason}
                 </pre>
               </div>
             ) : null}
 
             {!success && !skipped && attempt.reason ? (
-              <div className="rounded-lg border border-rose-200/60 bg-rose-50/50 px-3 py-3 dark:border-rose-500/20 dark:bg-rose-950/20">
-                <div className="flex items-center gap-1.5 mb-2">
-                  <AlertTriangle className="h-4 w-4 text-rose-500 dark:text-rose-400 shrink-0" />
-                  <span className="text-sm font-semibold text-rose-600 dark:text-rose-400">
+              <div className="rounded-lg border border-rose-500/25 bg-rose-500/10 px-3 py-2.5">
+                <div className="mb-2 flex items-center gap-1.5">
+                  <AlertTriangle className="h-4 w-4 text-rose-600 dark:text-rose-400 shrink-0" />
+                  <span className="text-sm font-semibold text-rose-700 dark:text-rose-300">
                     错误
                   </span>
                   {attempt.reason_code && attempt.reason_code !== attempt.reason ? (
-                    <span className="rounded-full bg-rose-100 px-2 py-0.5 text-xs font-medium text-rose-600 dark:bg-rose-900/30 dark:text-rose-300">
+                    <span className="rounded border border-rose-500/25 bg-rose-500/15 px-1.5 py-0.5 font-mono text-xs font-medium text-rose-700 dark:text-rose-200">
                       {attempt.reason_code}
                     </span>
                   ) : null}
@@ -529,7 +531,7 @@ function StreamInternalErrorDetails({ evidence }: { evidence: StreamInternalErro
         ) : null}
       </div>
       {evidence.message ? (
-        <pre className="mb-2 max-h-40 overflow-auto whitespace-pre-wrap break-all rounded-md bg-white/70 px-2.5 py-2 text-xs font-mono leading-relaxed text-amber-950 dark:bg-black/15 dark:text-amber-100">
+        <pre className="mb-2 max-h-40 overflow-auto whitespace-pre-wrap break-all rounded-md border border-amber-500/20 bg-surface-inset px-2.5 py-2 text-xs font-mono leading-relaxed text-foreground">
           {evidence.message}
         </pre>
       ) : null}
@@ -551,9 +553,12 @@ function StreamInternalErrorDetails({ evidence }: { evidence: StreamInternalErro
 // --- Helper components for AttemptCard ---
 
 const DECISION_BADGE_TONES: Record<string, string> = {
-  switch: "bg-amber-50 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300",
-  retry: "bg-blue-50 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300",
-  abort: "bg-rose-50 text-rose-700 dark:bg-rose-900/30 dark:text-rose-300",
+  switch:
+    "border border-amber-500/25 bg-amber-500/10 text-amber-700 dark:border-amber-400/25 dark:bg-amber-500/15 dark:text-amber-300",
+  retry:
+    "border border-blue-500/25 bg-blue-500/10 text-blue-700 dark:border-blue-400/25 dark:bg-blue-500/15 dark:text-blue-300",
+  abort:
+    "border border-rose-500/25 bg-rose-500/10 text-rose-700 dark:border-rose-400/25 dark:bg-rose-500/15 dark:text-rose-300",
 };
 
 function DecisionTags({ attempt }: { attempt: ProviderChainAttempt }) {
@@ -563,7 +568,7 @@ function DecisionTags({ attempt }: { attempt: ProviderChainAttempt }) {
     tags.push({
       label: "选择",
       value: attempt.selection_method,
-      tone: "bg-blue-50 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300",
+      tone: "border border-blue-500/25 bg-blue-500/10 text-blue-700 dark:border-blue-400/25 dark:bg-blue-500/15 dark:text-blue-300",
     });
   }
   if (attempt.decision) {
@@ -572,21 +577,21 @@ function DecisionTags({ attempt }: { attempt: ProviderChainAttempt }) {
       value: attempt.decision,
       tone:
         DECISION_BADGE_TONES[attempt.decision] ??
-        "bg-secondary text-secondary-foreground dark:bg-secondary dark:text-secondary-foreground",
+        "border border-line-subtle bg-surface-inset text-secondary-foreground",
     });
   }
   if (attempt.error_code) {
     tags.push({
       label: "错误码",
       value: getGatewayErrorShortLabel(attempt.error_code),
-      tone: "bg-rose-50 text-rose-700 dark:bg-rose-900/30 dark:text-rose-300",
+      tone: "border border-rose-500/25 bg-rose-500/10 text-rose-700 dark:border-rose-400/25 dark:bg-rose-500/15 dark:text-rose-300",
     });
   }
   if (attempt.error_category) {
     tags.push({
       label: "分类",
       value: attempt.error_category,
-      tone: "bg-secondary text-muted-foreground dark:bg-secondary dark:text-secondary-foreground",
+      tone: "border border-line-subtle bg-surface-inset text-muted-foreground",
     });
   }
 
@@ -597,7 +602,7 @@ function DecisionTags({ attempt }: { attempt: ProviderChainAttempt }) {
       {tags.map((tag) => (
         <span
           key={tag.label}
-          className={cn("rounded-full px-2 py-0.5 text-xs font-medium", tag.tone)}
+          className={cn("rounded px-1.5 py-0.5 text-[11px] font-medium leading-4", tag.tone)}
           title={tag.label}
         >
           {tag.value}

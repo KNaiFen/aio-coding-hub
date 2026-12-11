@@ -331,7 +331,8 @@ jobs:
       always() &&
       needs.change-scope.result == 'success' &&
       needs.contracts.result == 'success' &&
-      needs.change-scope.outputs.rust_ci == 'true'
+      needs.change-scope.outputs.rust_ci == 'true' &&
+      vars.ENABLE_MACOS_CI == 'true'
     runs-on: macos-latest
     timeout-minutes: 30
     steps:
@@ -375,6 +376,9 @@ jobs:
       should_build: ${{ steps.plan.outputs.should_build }}
       version: ${{ steps.plan.outputs.version }}
       tag: ${{ steps.plan.outputs.tag }}
+      desktop_matrix: ${{ steps.plan.outputs.desktop_matrix }}
+      tui_matrix: ${{ steps.plan.outputs.tui_matrix }}
+      updater_targets: ${{ steps.plan.outputs.updater_targets }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -393,6 +397,7 @@ jobs:
           EVENT_REF: ${{ github.ref }}
           BEFORE_SHA: ${{ github.event.before }}
           MANUAL_BUILD: ${{ inputs.build_release_candidate == true }}
+          ENABLE_MACOS_CI: ${{ vars.ENABLE_MACOS_CI == 'true' }}
         run: |
           set -euo pipefail
           version="$(node -p "JSON.parse(require('fs').readFileSync('package.json', 'utf8')).version")"
@@ -410,6 +415,67 @@ jobs:
           fi
 
           node scripts/support-matrix.mjs validate-release-version --tag "$tag"
+          node -e '
+            const includeMacos = process.env.ENABLE_MACOS_CI === "true";
+            const desktop = [
+              {
+                target_id: "windows-x64",
+                runner: "windows-latest",
+                target: "x86_64-pc-windows-msvc",
+                bundles: "msi",
+                updater_platform: "windows-x86_64",
+                stable_label: "win64",
+                portable_asset_name: "aio-coding-hub-win64-portable.zip",
+              },
+            ];
+            if (includeMacos) {
+              desktop.push({
+                target_id: "macos-arm64",
+                runner: "macos-latest",
+                target: "aarch64-apple-darwin",
+                bundles: "app",
+                updater_platform: "darwin-aarch64",
+                stable_label: "macos-arm",
+                portable_asset_name: "aio-coding-hub-macos-arm.zip",
+              });
+            }
+            const tui = [
+              {
+                target_id: "windows-x64",
+                runner: "windows-latest",
+                target: "x86_64-pc-windows-msvc",
+                asset_name: "aio-tui-win64.zip",
+              },
+              {
+                target_id: "linux-x64",
+                runner: "ubuntu-22.04",
+                target: "x86_64-unknown-linux-gnu",
+                asset_name: "aio-tui-linux-x64.tar.gz",
+              },
+            ];
+            if (includeMacos) {
+              tui.push(
+                {
+                  target_id: "macos-x64",
+                  runner: "macos-latest",
+                  target: "x86_64-apple-darwin",
+                  asset_name: "aio-tui-macos-intel.tar.gz",
+                },
+                {
+                  target_id: "macos-arm64",
+                  runner: "macos-latest",
+                  target: "aarch64-apple-darwin",
+                  asset_name: "aio-tui-macos-arm.tar.gz",
+                }
+              );
+            }
+            const updaterTargets = includeMacos ? "windows-x64,macos-arm64" : "windows-x64";
+            const fs = require("node:fs");
+            fs.appendFileSync(
+              process.env.GITHUB_OUTPUT,
+              `desktop_matrix=${JSON.stringify(desktop)}\ntui_matrix=${JSON.stringify(tui)}\nupdater_targets=${updaterTargets}\n`
+            );
+          '
           echo "should_build=$should_build" >> "$GITHUB_OUTPUT"
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
@@ -426,21 +492,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - target_id: windows-x64
-            runner: windows-latest
-            target: x86_64-pc-windows-msvc
-            bundles: msi
-            updater_platform: windows-x86_64
-            stable_label: win64
-            portable_asset_name: aio-coding-hub-win64-portable.zip
-          - target_id: macos-arm64
-            runner: macos-latest
-            target: aarch64-apple-darwin
-            bundles: app
-            updater_platform: darwin-aarch64
-            stable_label: macos-arm
-            portable_asset_name: aio-coding-hub-macos-arm.zip
+        include: ${{ fromJSON(needs.candidate-plan.outputs.desktop_matrix || '[{"target_id":"windows-x64","runner":"windows-latest","target":"x86_64-pc-windows-msvc","bundles":"msi","updater_platform":"windows-x86_64","stable_label":"win64","portable_asset_name":"aio-coding-hub-win64-portable.zip"}]') }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     environment: release-signing
@@ -613,23 +665,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - target_id: windows-x64
-            runner: windows-latest
-            target: x86_64-pc-windows-msvc
-            asset_name: aio-tui-win64.zip
-          - target_id: macos-x64
-            runner: macos-latest
-            target: x86_64-apple-darwin
-            asset_name: aio-tui-macos-intel.tar.gz
-          - target_id: macos-arm64
-            runner: macos-latest
-            target: aarch64-apple-darwin
-            asset_name: aio-tui-macos-arm.tar.gz
-          - target_id: linux-x64
-            runner: ubuntu-22.04
-            target: x86_64-unknown-linux-gnu
-            asset_name: aio-tui-linux-x64.tar.gz
+        include: ${{ fromJSON(needs.candidate-plan.outputs.tui_matrix || '[{"target_id":"windows-x64","runner":"windows-latest","target":"x86_64-pc-windows-msvc","asset_name":"aio-tui-win64.zip"}]') }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     permissions:
@@ -732,7 +768,7 @@ jobs:
             --repo "$GITHUB_REPOSITORY" \
             --pub-date "$(date -u +'%Y-%m-%dT%H:%M:%SZ')" \
             --stable-assets-dir release-assets \
-            --target-ids windows-x64,macos-arm64 \
+            --target-ids "${{ needs.candidate-plan.outputs.updater_targets }}" \
             --output release-assets/latest.json
           cd release-assets
           find . -maxdepth 1 -type f ! -name SHA256SUMS.txt -printf '%f\n' \
@@ -783,6 +819,7 @@ jobs:
           FRONTEND_RESULT: ${{ needs.frontend.result }}
           RUST_RESULT: ${{ needs.rust.result }}
           OBSERVER_MACOS_RESULT: ${{ needs.observer-macos.result }}
+          ENABLE_MACOS_CI: ${{ vars.ENABLE_MACOS_CI == 'true' }}
           FLOAT_RESULT: ${{ needs.float.result }}
           PLAN_RESULT: ${{ needs.candidate-plan.result }}
           SHOULD_BUILD: ${{ needs.candidate-plan.outputs.should_build }}
@@ -810,7 +847,7 @@ jobs:
           fi
           [[ "$SHARED_CI" == "true" || "$SHARED_CI" == "false" ]]
           [[ "$DOCS_CHECKS" == "true" || "$DOCS_CHECKS" == "false" ]]
-          if [[ "$RUST_CI" == "true" ]]; then
+          if [[ "$RUST_CI" == "true" && "$ENABLE_MACOS_CI" == "true" ]]; then
             [[ "$OBSERVER_MACOS_RESULT" == "success" ]]
           else
             [[ "$OBSERVER_MACOS_RESULT" == "skipped" ]]

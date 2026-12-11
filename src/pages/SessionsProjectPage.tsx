@@ -103,12 +103,17 @@ function SessionsProjectHeaderActions({
 }) {
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <Button variant="secondary" onClick={() => onBack(backUrl)}>
-        <ArrowLeft className="h-4 w-4" />
+      <Button size="sm" variant="secondary" onClick={() => onBack(backUrl)}>
+        <ArrowLeft className="h-3.5 w-3.5" />
         返回项目
       </Button>
       {projectPath ? (
-        <Button variant="ghost" onClick={() => void copyText(projectPath)} title="复制项目路径">
+        <Button
+          size="sm"
+          variant="ghost"
+          onClick={() => void copyText(projectPath)}
+          title="复制项目路径"
+        >
           复制路径
         </Button>
       ) : null}
@@ -128,90 +133,94 @@ function SessionsProjectOverviewCard({
   onRefresh: () => void;
 }) {
   return (
-    <Card padding="md" className="flex flex-col gap-4 lg:min-h-0">
+    <Card padding="sm" className="flex flex-col gap-3 lg:min-h-0">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <div className="text-sm font-semibold text-foreground">项目概览</div>
           <div className="mt-1 text-xs text-muted-foreground">
-            来源：<span className="font-semibold">{source}</span>
+            来源：<span className="font-mono font-semibold text-foreground">{source}</span>
             {distro ? (
-              <span className="ml-2 rounded-full border border-border bg-secondary px-2 py-0.5 text-[11px] font-medium text-muted-foreground dark:border-border dark:bg-secondary dark:text-secondary-foreground">
+              <span className="ml-2 inline-flex items-center rounded-md border border-line-subtle bg-surface-inset px-1.5 py-0.5 font-mono text-[11px] font-medium text-secondary-foreground">
                 WSL: {distro}
               </span>
             ) : null}
           </div>
         </div>
-        <Button size="sm" variant="secondary" onClick={onRefresh} className="h-9">
+        <Button size="sm" variant="secondary" onClick={onRefresh}>
           刷新
         </Button>
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-2">
-        <div className="rounded-2xl border border-border bg-secondary p-3 dark:border-border dark:bg-card/30">
-          <div className="text-[11px] font-semibold text-muted-foreground">会话</div>
-          <div className="mt-1 text-lg font-semibold text-foreground">{overview.totalSessions}</div>
+      <div className="grid gap-2.5 sm:grid-cols-2">
+        <div className="rounded-xl border border-line-subtle bg-surface-inset p-3">
+          <div className="text-[11px] font-medium text-muted-foreground">会话</div>
+          <div className="mt-1 font-mono tabular-nums text-[17px] font-semibold text-foreground">
+            {overview.totalSessions}
+          </div>
         </div>
-        <div className="rounded-2xl border border-border bg-secondary p-3 dark:border-border dark:bg-card/30">
-          <div className="text-[11px] font-semibold text-muted-foreground">消息总数</div>
-          <div className="mt-1 text-lg font-semibold text-foreground">{overview.totalMessages}</div>
+        <div className="rounded-xl border border-line-subtle bg-surface-inset p-3">
+          <div className="text-[11px] font-medium text-muted-foreground">消息总数</div>
+          <div className="mt-1 font-mono tabular-nums text-[17px] font-semibold text-foreground">
+            {overview.totalMessages}
+          </div>
         </div>
-        <div className="rounded-2xl border border-border bg-secondary p-3 dark:border-border dark:bg-card/30">
-          <div className="text-[11px] font-semibold text-muted-foreground">最近更新</div>
-          <div className="mt-1 text-lg font-semibold text-foreground">
+        <div className="rounded-xl border border-line-subtle bg-surface-inset p-3">
+          <div className="text-[11px] font-medium text-muted-foreground">最近更新</div>
+          <div className="mt-1 font-mono tabular-nums text-[17px] font-semibold text-foreground">
             {overview.lastModified != null
               ? formatRelativeTimeFromUnixSeconds(overview.lastModified)
               : "—"}
           </div>
         </div>
-        <div className="rounded-2xl border border-border bg-secondary p-3 dark:border-border dark:bg-card/30">
-          <div className="text-[11px] font-semibold text-muted-foreground">Sidechain</div>
-          <div className="mt-1 text-lg font-semibold text-foreground">{overview.sidechains}</div>
+        <div className="rounded-xl border border-line-subtle bg-surface-inset p-3">
+          <div className="text-[11px] font-medium text-muted-foreground">Sidechain</div>
+          <div className="mt-1 font-mono tabular-nums text-[17px] font-semibold text-foreground">
+            {overview.sidechains}
+          </div>
         </div>
       </div>
 
-      <div className="rounded-2xl border border-border bg-white p-4 dark:border-border dark:bg-card/40">
-        <div className="text-sm font-semibold text-foreground">分支与 Provider</div>
+      <div className="rounded-xl border border-line-subtle bg-surface-panel p-3.5">
+        <div className="text-xs font-semibold text-foreground">分支与 Provider</div>
         <div className="mt-2 space-y-2 text-xs text-muted-foreground">
           {overview.topBranches.length > 0 ? (
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap gap-1.5">
               {overview.topBranches.map(([branch, count]) => (
                 <span
                   key={branch}
-                  className="inline-flex items-center gap-1 rounded-full border border-border bg-white px-2 py-0.5 text-[11px] font-medium text-muted-foreground dark:border-border dark:bg-secondary dark:text-secondary-foreground"
+                  className="inline-flex items-center gap-1 rounded-md border border-line-subtle bg-surface-inset px-2 py-0.5 font-mono text-[11px] font-medium text-secondary-foreground"
                   title={`${count} 个会话`}
                 >
-                  <GitBranch className="h-3.5 w-3.5 text-muted-foreground" />
+                  <GitBranch className="h-3 w-3 text-muted-foreground" />
                   {branch}
-                  <span className="text-muted-foreground">{count}</span>
+                  <span className="tabular-nums text-muted-foreground">{count}</span>
                 </span>
               ))}
             </div>
           ) : (
-            <div className="text-muted-foreground dark:text-muted-foreground">暂无分支信息</div>
+            <div className="text-muted-foreground">暂无分支信息</div>
           )}
 
           {overview.providerList.length > 0 ? (
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap gap-1.5">
               {overview.providerList.map((provider) => (
                 <span
                   key={provider}
-                  className="inline-flex items-center rounded-full border border-border bg-white px-2 py-0.5 text-[11px] font-medium text-muted-foreground dark:border-border dark:bg-secondary dark:text-secondary-foreground"
+                  className="inline-flex items-center rounded-md border border-line-subtle bg-surface-inset px-2 py-0.5 font-mono text-[11px] font-medium text-secondary-foreground"
                 >
                   {provider}
                 </span>
               ))}
             </div>
           ) : (
-            <div className="text-muted-foreground dark:text-muted-foreground">
-              暂无 Provider 信息
-            </div>
+            <div className="text-muted-foreground">暂无 Provider 信息</div>
           )}
         </div>
       </div>
 
-      <div className="rounded-2xl border border-border bg-white p-4 dark:border-border dark:bg-card/40">
-        <div className="text-sm font-semibold text-foreground">提示</div>
-        <ul className="mt-2 space-y-1 text-xs text-muted-foreground">
+      <div className="rounded-xl border border-line-subtle bg-surface-panel p-3.5">
+        <div className="text-xs font-semibold text-foreground">提示</div>
+        <ul className="mt-2 space-y-1 text-xs leading-relaxed text-muted-foreground">
           <li>点击右侧会话即可进入消息阅览</li>
           <li>每条会话都支持复制恢复命令</li>
           <li>消息页支持分页加载更多内容</li>
@@ -237,16 +246,16 @@ function SessionsProjectToolbar({
   onRequestDeleteSelected: () => void;
 }) {
   return (
-    <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+    <div className="flex flex-col gap-2.5 sm:flex-row sm:items-start sm:justify-between">
       <div className="min-w-0">
         <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
           <MessageSquare className="h-4 w-4 shrink-0 text-accent" />
           <span className="shrink-0">会话</span>
-          <span className="shrink-0 text-xs font-medium text-muted-foreground">
+          <span className="shrink-0 font-mono tabular-nums text-xs font-medium text-muted-foreground">
             {filteredCount}/{totalCount}
           </span>
         </div>
-        <div className="mt-1 text-xs text-muted-foreground">
+        <div className="mt-0.5 text-xs text-muted-foreground">
           支持按标题 / 分支 / Provider / 版本搜索。
         </div>
       </div>
@@ -254,14 +263,14 @@ function SessionsProjectToolbar({
       <div className="flex items-center gap-2">
         {selectedCount > 0 && (
           <Button size="sm" variant="danger" onClick={onRequestDeleteSelected} className="h-9">
-            <Trash2 className="h-4 w-4" />
+            <Trash2 className="h-3.5 w-3.5" />
             删除 ({selectedCount})
           </Button>
         )}
         <Select
           value={sortKey}
           onChange={(e) => setSortKey(e.currentTarget.value as SessionSortKey)}
-          className="h-9 w-32 text-xs"
+          className="w-32 text-xs"
           aria-label="排序"
         >
           <option value="recent">最近更新</option>
@@ -299,15 +308,14 @@ function SessionsProjectRow({
   return (
     <div
       className={cn(
-        "relative w-full cursor-pointer text-left rounded-2xl border border-border bg-white px-3 py-3 shadow-card transition",
-        "hover:border-border hover:bg-secondary",
-        "dark:border-border dark:bg-card/40 dark:hover:border-border dark:hover:bg-card/60",
-        selected && "border-accent/40 bg-accent/5 dark:border-accent/30 dark:bg-accent/5"
+        "relative w-full cursor-pointer text-left rounded-xl border border-line-subtle bg-surface-panel px-3 py-2.5 shadow-card transition-colors",
+        "hover:border-line hover:bg-state-hover",
+        selected && "border-state-selected-border bg-state-selected/50"
       )}
     >
       <button
         type="button"
-        className="absolute inset-0 z-0 rounded-2xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/35"
+        className="absolute inset-0 z-0 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/35"
         aria-label={`打开会话 ${title}`}
         onClick={() => onOpen(navUrl, session)}
       />
@@ -317,39 +325,41 @@ function SessionsProjectRow({
             type="checkbox"
             checked={selected}
             onChange={() => onToggleSelect(session.file_path)}
-            className="h-4 w-4 rounded border border-input bg-card accent-accent focus:ring-2 focus:ring-ring/30"
+            className="h-3.5 w-3.5 rounded border border-input bg-surface-panel accent-accent focus:ring-2 focus:ring-ring/30"
             aria-label={`选择会话 ${title}`}
           />
         </div>
 
         <div className="min-w-0">
-          <div className="line-clamp-2 text-sm font-semibold text-foreground">{title}</div>
-          <div className="mt-1 flex flex-wrap items-center gap-3 text-[11px] text-muted-foreground">
+          <div className="line-clamp-2 text-[13.5px] font-semibold text-foreground">{title}</div>
+          <div className="mt-1 flex flex-wrap items-center gap-2.5 text-[11px] text-muted-foreground">
             {session.git_branch ? (
-              <span className="inline-flex items-center gap-1">
-                <GitBranch className="h-3.5 w-3.5" />
+              <span className="inline-flex items-center gap-1 font-mono">
+                <GitBranch className="h-3 w-3" />
                 {session.git_branch}
               </span>
             ) : null}
             {session.model_provider ? (
-              <span className="inline-flex items-center gap-1">
-                <span className="font-semibold">{session.model_provider}</span>
+              <span className="inline-flex items-center gap-1 font-mono font-medium text-secondary-foreground">
+                {session.model_provider}
               </span>
             ) : null}
-            <span className="text-muted-foreground">创建于 {createdText}</span>
+            <span className="font-mono tabular-nums text-muted-foreground">
+              创建于 {createdText}
+            </span>
           </div>
         </div>
 
-        <div className="flex items-center justify-end gap-1 text-xs text-muted-foreground dark:text-secondary-foreground">
+        <div className="flex items-center justify-end gap-1 font-mono text-xs tabular-nums text-secondary-foreground">
           <span className="font-semibold">{session.message_count}</span>
         </div>
 
         <div
-          className="flex items-center justify-end gap-1 text-xs text-muted-foreground dark:text-secondary-foreground"
+          className="flex items-center justify-end gap-1 font-mono text-xs tabular-nums text-secondary-foreground"
           title={modifiedTitle}
         >
           <Clock className="h-3.5 w-3.5 text-muted-foreground" />
-          <span className="font-semibold">{modifiedLabel}</span>
+          <span className="font-medium">{modifiedLabel}</span>
         </div>
 
         <div className="pointer-events-auto flex items-center justify-end gap-1">
@@ -367,17 +377,16 @@ function SessionsProjectRow({
               toast("已复制恢复命令");
             }}
             title="复制恢复命令"
-            className="h-8"
           >
             <Copy className="h-3.5 w-3.5" />
             复制
           </Button>
           <Button
-            size="sm"
+            size="icon"
             variant="ghost"
             onClick={(event) => onSingleDelete(event, session.file_path)}
             title="删除会话"
-            className="h-8 text-muted-foreground hover:text-rose-500 dark:text-muted-foreground dark:hover:text-rose-400"
+            className="h-7 w-7 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
           >
             <Trash2 className="h-3.5 w-3.5" />
           </Button>
@@ -694,7 +703,7 @@ export function SessionsProjectPage() {
   }
 
   return (
-    <div className="flex flex-col gap-6 h-full overflow-hidden">
+    <div className="flex flex-col gap-4 h-full overflow-hidden">
       <PageHeader
         title={project?.short_name || projectId}
         subtitle={project?.display_path}
@@ -707,7 +716,7 @@ export function SessionsProjectPage() {
         }
       />
 
-      <div className="grid gap-4 lg:flex-1 lg:min-h-0 lg:grid-cols-[360px_1fr] lg:items-stretch lg:overflow-hidden">
+      <div className="grid gap-3.5 lg:flex-1 lg:min-h-0 lg:grid-cols-[336px_1fr] lg:items-stretch lg:overflow-hidden">
         <SessionsProjectOverviewCard
           source={source}
           distro={distro}

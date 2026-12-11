@@ -127,7 +127,9 @@ function PriceRulesContent({ onClose }: { onClose: () => void }) {
       {!source || (rules === null && query.isFetching) ? <p role="status">加载中...</p> : (
         <>
           <div className="flex items-center justify-between gap-3">
-            <span className="text-sm text-muted-foreground">{source.rules.length} 条规则</span>
+            <span className="font-mono text-xs tabular-nums text-muted-foreground">
+              {source.rules.length} 条规则
+            </span>
             <Button variant="secondary" size="sm" disabled={blocked || saving || draft !== null} onClick={() => edit(null)}>
               <Plus size={16} />新增规则
             </Button>
@@ -135,13 +137,13 @@ function PriceRulesContent({ onClose }: { onClose: () => void }) {
           <div className="divide-y divide-line-subtle">
             {source.rules.length === 0 && !draft ? <p className="py-4 text-sm text-muted-foreground">暂无自定义定价</p> : null}
             {source.rules.map((rule, index) => (
-              <div key={JSON.stringify([rule.cli_key, rule.model])} className="flex min-w-0 items-center gap-2 py-2">
+              <div key={JSON.stringify([rule.cli_key, rule.model])} className="flex min-w-0 items-center gap-2 rounded-lg px-2 py-2 transition-colors hover:bg-state-hover/40">
                 <Switch checked={rule.enabled} disabled={blocked || saving || draft !== null}
                   aria-label={`启用 ${rule.model}`} onCheckedChange={(enabled) => {
                     setRules({ ...source, rules: source.rules.map((item, i) => i === index ? { ...item, enabled } : item) });
                   }} />
-                <span className="text-xs text-muted-foreground">{rule.cli_key}</span>
-                <span className="min-w-0 flex-1 break-all text-sm">{rule.model}</span>
+                <span className="rounded border border-line-subtle bg-surface-inset px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">{rule.cli_key}</span>
+                <span className="min-w-0 flex-1 break-all font-mono text-xs text-foreground">{rule.model}</span>
                 <Tooltip content="编辑"><Button variant="secondary" size="sm" aria-label={`编辑 ${rule.model}`}
                   disabled={blocked || saving || draft !== null} onClick={() => edit(index)}><Pencil size={16} /></Button></Tooltip>
                 <Tooltip content="删除"><Button variant="danger" size="sm" aria-label={`删除 ${rule.model}`}
@@ -159,7 +161,7 @@ function PriceRulesContent({ onClose }: { onClose: () => void }) {
                   </Select>
                 </label>
                 <label className="min-w-0 text-sm" htmlFor={`${id}-model`}>完整模型名称
-                  <Input id={`${id}-model`} list={`${id}-models`} value={draft.model} onChange={(event) => setDraft({ ...draft, model: event.currentTarget.value })} />
+                  <Input id={`${id}-model`} mono list={`${id}-models`} value={draft.model} onChange={(event) => setDraft({ ...draft, model: event.currentTarget.value })} />
                 </label>
                 <datalist id={`${id}-models`}>{models.data?.filter((row) => row.cli_key === cliKey).map((row) => <option key={row.model} value={row.model} />)}</datalist>
               </div>
@@ -168,7 +170,7 @@ function PriceRulesContent({ onClose }: { onClose: () => void }) {
               <div className="flex flex-wrap items-center gap-4">
                 <Switch checked={draft.enabled} aria-label="启用当前规则" onCheckedChange={(enabled) => setDraft({ ...draft, enabled })} />
                 <label className="text-sm" htmlFor={`${id}-multiplier`}>整体倍率
-                  <Input id={`${id}-multiplier`} className="max-w-40" inputMode="decimal" placeholder="1"
+                  <Input id={`${id}-multiplier`} mono className="max-w-40 tabular-nums" inputMode="decimal" placeholder="1"
                     value={draft.multiplier} onChange={(event) => setDraft({ ...draft, multiplier: event.currentTarget.value })} />
                 </label>
                 <span className="text-xs text-muted-foreground">USD / 百万 Token</span>
@@ -197,30 +199,30 @@ function PriceRulesContent({ onClose }: { onClose: () => void }) {
                   return (
                     <div key={key} className="grid min-w-0 gap-2 py-3 sm:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_minmax(0,1fr)]">
                       <div className="min-w-0 text-sm">{LABELS[key]}
-                        <p className="break-words text-xs text-muted-foreground">参考：{reference.isFetching ? "加载中..." : reference.isError ? "读取失败" : references.map(([label, value]) => `${label} ${value}`).join(" / ") || "未定价"}</p>
-                        <p className="break-words text-xs text-muted-foreground">生效：{effective}</p>
+                        <p className="break-words font-mono text-xs tabular-nums text-muted-foreground">参考：{reference.isFetching ? "加载中..." : reference.isError ? "读取失败" : references.map(([label, value]) => `${label} ${value}`).join(" / ") || "未定价"}</p>
+                        <p className="break-words font-mono text-xs tabular-nums text-muted-foreground">生效：{effective}</p>
                       </div>
                       <label className="min-w-0 text-xs" htmlFor={`${id}-${key}-price`}>自定义单价
-                        <Input id={`${id}-${key}-price`} inputMode="decimal" placeholder="继承" value={item.price}
+                        <Input id={`${id}-${key}-price`} mono className="tabular-nums" inputMode="decimal" placeholder="继承" value={item.price}
                           onChange={(event) => setDraft({ ...draft, items: { ...draft.items, [key]: { ...item, price: event.currentTarget.value } } })} />
                       </label>
                       <label className="min-w-0 text-xs" htmlFor={`${id}-${key}-factor`}>分项倍率
-                        <Input id={`${id}-${key}-factor`} inputMode="decimal" placeholder="1" value={item.multiplier}
+                        <Input id={`${id}-${key}-factor`} mono className="tabular-nums" inputMode="decimal" placeholder="1" value={item.multiplier}
                           onChange={(event) => setDraft({ ...draft, items: { ...draft.items, [key]: { ...item, multiplier: event.currentTarget.value } } })} />
                       </label>
                     </div>
                   );
                 })}
               </div>
-              {conflict ? <p role="alert" className="text-sm text-rose-600">整体倍率与分项倍率不能同时设置</p> : validationError ? <p role="alert" className="text-sm text-rose-600">{validationError}</p> : null}
+              {conflict ? <p role="alert" className="text-xs text-rose-600 dark:text-rose-400">整体倍率与分项倍率不能同时设置</p> : validationError ? <p role="alert" className="text-xs text-rose-600 dark:text-rose-400">{validationError}</p> : null}
               {reference.isSuccess && reference.data === null && (draft.items.input.price.trim() === "" || draft.items.output.price.trim() === "") ?
-                <p className="text-sm text-amber-600">未定价：缺少普通输入或输出单价</p> : null}
+                <p className="text-xs text-amber-600 dark:text-amber-400">未定价：缺少普通输入或输出单价</p> : null}
               <Button variant="secondary" size="sm" onClick={() => setDraft(null)}>取消编辑</Button>
             </fieldset>
           ) : null}
         </>
       )}
-      {saveError ? <p role="alert" className="break-words text-sm text-rose-600">{saveError}</p> : null}
+      {saveError ? <p role="alert" className="break-words text-xs text-rose-600 dark:text-rose-400">{saveError}</p> : null}
       <div className="flex justify-end gap-2 border-t border-line-subtle pt-3">
         <Button variant="secondary" disabled={saving} onClick={onClose}>取消</Button>
         <Button disabled={blocked || saving || validationError !== null} onClick={() => void save()}>

@@ -52,7 +52,7 @@ export function CliManagerPage() {
   );
 
   return (
-    <div className="flex h-full flex-col gap-6 overflow-hidden">
+    <div className="flex h-full flex-col gap-4 overflow-hidden">
       <PageHeader
         title="CLI 管理"
         actions={

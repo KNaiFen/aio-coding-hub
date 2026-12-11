@@ -195,10 +195,10 @@ export function ProvidersView({
             <button
               type="button"
               onClick={() => setSelectedTags(new Set())}
-              className={`inline-flex h-9 items-center rounded-full border px-3.5 text-xs font-medium transition-colors ${
+              className={`inline-flex h-8 items-center rounded-full border px-3 text-xs transition-colors ${
                 selectedTags.size === 0
-                  ? "border-accent bg-accent text-white shadow-sm"
-                  : "border-border bg-white text-muted-foreground hover:border-border hover:bg-secondary dark:border-border dark:bg-secondary dark:text-secondary-foreground dark:hover:border-border dark:hover:bg-secondary"
+                  ? "border-state-selected-border bg-state-selected font-semibold text-state-selected-foreground"
+                  : "border-line-subtle bg-surface-panel font-medium text-muted-foreground hover:bg-state-hover hover:text-foreground"
               }`}
             >
               全部({providers.length})
@@ -222,10 +222,10 @@ export function ProvidersView({
                           return next;
                         });
                       }}
-                      className={`inline-flex h-9 items-center rounded-full border px-3.5 text-xs font-medium transition-colors ${
+                      className={`inline-flex h-8 items-center rounded-full border px-3 text-xs transition-colors ${
                         isSelected
-                          ? "border-accent bg-accent text-white shadow-sm"
-                          : "border-border bg-white text-muted-foreground hover:border-border hover:bg-secondary dark:border-border dark:bg-secondary dark:text-secondary-foreground dark:hover:border-border dark:hover:bg-secondary"
+                          ? "border-state-selected-border bg-state-selected font-semibold text-state-selected-foreground"
+                          : "border-line-subtle bg-surface-panel font-medium text-muted-foreground hover:bg-state-hover hover:text-foreground"
                       }`}
                     >
                       {tag}({count})
@@ -235,7 +235,7 @@ export function ProvidersView({
               </>
             )}
             <span className="text-[11px] text-muted-foreground">资源池展示顺序：左侧拖拽保存</span>
-            <span className="text-[11px] text-muted-foreground">
+            <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
               共 {filteredProviders.length} / {providers.length} 条
             </span>
           </div>
@@ -244,8 +244,7 @@ export function ProvidersView({
               <Button
                 onClick={() => void resetCircuitAll(activeCli)}
                 variant="secondary"
-                size="sm"
-                className="h-9"
+                size="md"
                 disabled={circuitResettingAll || circuitLoading || providers.length === 0}
               >
                 {circuitResettingAll
@@ -256,13 +255,13 @@ export function ProvidersView({
               </Button>
             ) : null}
 
-            <div className="relative w-full sm:w-72">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+            <div className="relative w-full sm:w-64">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
               <Input
                 value={providerSearch}
                 onChange={(e) => setProviderSearch(e.currentTarget.value)}
                 placeholder="搜索当前 CLI 下的供应商名称"
-                className="h-9 pl-8 text-sm"
+                className="h-8 pl-8 text-xs"
                 aria-label="搜索供应商名称"
               />
             </div>
@@ -270,18 +269,16 @@ export function ProvidersView({
             <Button
               onClick={() => setImportDialogOpen(true)}
               variant="secondary"
-              size="sm"
-              className="h-9"
+              size="md"
             >
-              <Upload className="h-4 w-4" aria-hidden="true" />
+              <Upload className="h-3.5 w-3.5" aria-hidden="true" />
               导入
             </Button>
 
             <Button
               onClick={() => void refreshProviders()}
               variant="secondary"
-              size="sm"
-              className="h-9"
+              size="md"
               disabled={providersRefreshing}
             >
               {providersRefreshing ? "刷新中…" : "刷新"}
@@ -292,8 +289,7 @@ export function ProvidersView({
                 openCreateDialog(activeCli);
               }}
               variant="secondary"
-              size="sm"
-              className="h-9"
+              size="md"
             >
               添加
             </Button>
@@ -331,7 +327,7 @@ export function ProvidersView({
                   items={filteredProviders.map((provider) => provider.id)}
                   strategy={verticalListSortingStrategy}
                 >
-                  <div className="space-y-3">
+                  <div className="space-y-2.5">
                     {filteredProviders.map((provider) => {
                       const joined = routeProviderIdSet.has(provider.id);
                       return (
@@ -401,27 +397,27 @@ export function ProvidersView({
           {providers.length > 0 ? (
             <aside
               aria-label="供应商调用顺序"
-              className="flex flex-col rounded-lg border border-border bg-card p-3 lg:min-h-0"
+              className="flex flex-col rounded-2xl border border-line-subtle bg-surface-panel p-3.5 shadow-card lg:min-h-0"
             >
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
-                  <div className="text-sm font-semibold text-foreground">调用顺序</div>
-                  <div className="mt-1 text-xs text-muted-foreground">
+                  <div className="text-sm font-semibold tracking-tight text-foreground">调用顺序</div>
+                  <div className="mt-0.5 text-xs text-muted-foreground">
                     {selectedRouteLabel} 按照从上到下依次调用
                   </div>
                 </div>
-                <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 font-mono text-[10px] text-muted-foreground">
+                <span className="shrink-0 rounded border border-line-subtle bg-surface-inset px-2 py-0.5 font-mono text-[11px] tabular-nums text-muted-foreground">
                   {callableRouteCount}/{routeRows.length}
                 </span>
               </div>
 
-              <div className="mt-3 space-y-2">
+              <div className="mt-2.5 space-y-2">
                 <Select
                   value={routeDraftValue}
                   onChange={(event) => selectRouteDraft(event.currentTarget.value)}
                   disabled={sortModesLoading || routeSaving}
                   aria-label="选择调用顺序"
-                  className="h-9"
+                  className="h-8 text-xs"
                 >
                   <option value="default">Default{activeModeId == null ? "（当前）" : ""}</option>
                   {sortModes.map((mode) => (
@@ -431,12 +427,11 @@ export function ProvidersView({
                     </option>
                   ))}
                 </Select>
-                <div className="flex flex-wrap items-center gap-2">
-                  <div className="flex flex-wrap items-center gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
                     <Button
                       variant="secondary"
                       size="sm"
-                      className="h-8"
                       onClick={() => setCreateModeDialogOpen(true)}
                     >
                       新建模板
@@ -444,7 +439,6 @@ export function ProvidersView({
                     <Button
                       variant="secondary"
                       size="sm"
-                      className="h-8"
                       disabled={!selectedSortMode}
                       onClick={() => setRenameModeDialogOpen(true)}
                     >
@@ -453,7 +447,6 @@ export function ProvidersView({
                     <Button
                       variant="danger"
                       size="sm"
-                      className="h-8"
                       disabled={!selectedSortMode}
                       onClick={() => {
                         if (selectedSortMode) setDeleteModeTarget(selectedSortMode);
@@ -465,7 +458,7 @@ export function ProvidersView({
                   <Button
                     variant={currentRouteActive ? "secondary" : "primary"}
                     size="sm"
-                    className="ml-auto h-8"
+                    className="ml-auto"
                     disabled={currentRouteActive || activatingRoute || sortModesLoading}
                     onClick={setCurrentRouteActive}
                     title={currentRouteActive ? "当前路由策略" : "设为当前路由策略"}
@@ -475,14 +468,14 @@ export function ProvidersView({
                 </div>
               </div>
 
-              <div className="mt-3 lg:min-h-0 lg:flex-1 lg:overflow-auto lg:pr-1 scrollbar-overlay">
+              <div className="mt-2.5 lg:min-h-0 lg:flex-1 lg:overflow-auto lg:pr-1 scrollbar-overlay">
                 {routeLoading ? (
                   <div className="flex items-center gap-2 text-sm text-muted-foreground">
                     <Spinner size="sm" />
                     加载调用顺序…
                   </div>
                 ) : routeRows.length === 0 ? (
-                  <div className="rounded-md border border-dashed border-border px-3 py-4 text-sm text-muted-foreground">
+                  <div className="rounded-lg border border-dashed border-line bg-surface-inset/40 px-3 py-4 text-xs text-muted-foreground">
                     当前方案没有供应商，请从左侧资源池加入。
                   </div>
                 ) : (
@@ -495,7 +488,7 @@ export function ProvidersView({
                       items={routeRows.map((row) => row.provider_id)}
                       strategy={verticalListSortingStrategy}
                     >
-                      <div className="space-y-2">
+                      <div className="space-y-1.5">
                         {routeRows.map((row, index) => {
                           const provider = providersById[row.provider_id] ?? null;
                           const providerLabel = provider?.name?.trim()
@@ -513,7 +506,7 @@ export function ProvidersView({
                               index={index}
                               disabled={routeSaving || provider?.enabled === false}
                               trailing={
-                                <div className="flex shrink-0 items-center gap-2">
+                                <div className="flex shrink-0 items-center gap-1.5">
                                   <SessionReusePriorityInput
                                     value={sessionReusePriority}
                                     providerLabel={providerLabel}
@@ -656,7 +649,7 @@ export function ProvidersView({
         className="max-w-lg"
       >
         <div className="space-y-3">
-          <label className="flex items-start gap-2 rounded-lg border border-border bg-muted p-3">
+          <label className="flex items-start gap-2 rounded-lg border border-line-subtle bg-surface-inset/60 p-3">
             <input
               type="checkbox"
               aria-label="同时删除该 Provider 的用量统计和请求日志"

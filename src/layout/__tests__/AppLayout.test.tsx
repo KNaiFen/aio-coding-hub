@@ -1,6 +1,6 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AppLayout } from "../AppLayout";
 
 vi.mock("../../components/UpdateDialog", () => ({
@@ -12,10 +12,38 @@ vi.mock("../../components/app/AppStartupStatusBanner", () => ({
 }));
 
 vi.mock("../../ui/Sidebar", () => ({
-  Sidebar: () => <aside data-testid="sidebar">sidebar</aside>,
+  Sidebar: ({ collapsed }: { collapsed?: boolean }) => (
+    <aside data-testid="sidebar" data-collapsed={collapsed ? "true" : "false"}>
+      sidebar
+    </aside>
+  ),
+}));
+
+vi.mock("../../ui/TitleBar", () => ({
+  TitleBar: ({
+    sidebarCollapsed,
+    onToggleSidebar,
+  }: {
+    sidebarCollapsed?: boolean;
+    onToggleSidebar?: () => void;
+  }) => (
+    <header
+      data-testid="titlebar"
+      data-tauri-drag-region
+      data-sidebar-collapsed={sidebarCollapsed ? "true" : "false"}
+    >
+      <button type="button" onClick={onToggleSidebar}>
+        toggle-sidebar
+      </button>
+    </header>
+  ),
 }));
 
 describe("layout/AppLayout", () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+  });
+
   function renderAt(pathname: string) {
     render(
       <MemoryRouter initialEntries={[pathname]}>
@@ -28,9 +56,10 @@ describe("layout/AppLayout", () => {
     );
   }
 
-  it("renders sidebar, main content area (Outlet), and UpdateDialog", () => {
+  it("renders titlebar, sidebar, main content area (Outlet), and UpdateDialog", () => {
     renderAt("/");
 
+    expect(screen.getByTestId("titlebar")).toBeInTheDocument();
     expect(screen.getByTestId("sidebar")).toBeInTheDocument();
     expect(screen.getByTestId("update-dialog")).toBeInTheDocument();
     expect(document.querySelector("[data-tauri-drag-region]")).toBeInTheDocument();
@@ -42,29 +71,23 @@ describe("layout/AppLayout", () => {
     const main = document.querySelector("#main-content");
     const outletContainer = screen.getByTestId("outlet-content").parentElement;
 
-    expect(main).toHaveClass("flex", "flex-col", "min-h-0");
+    expect(main).toHaveClass("flex", "flex-col", "min-h-0", "min-w-0", "flex-1");
     expect(screen.getByTestId("startup-banner").parentElement).toBe(main);
     expect(outletContainer?.parentElement).toBe(main);
     expect(outletContainer).toHaveClass("min-h-0", "flex-1");
   });
 
-  it.each([
-    ["/", "theme-blue"],
-    ["/providers/1", "theme-cyan"],
-    ["/sessions/active", "theme-violet"],
-    ["/workspaces/current", "theme-emerald"],
-    ["/prompts/library", "theme-amber"],
-    ["/mcp/servers", "theme-indigo"],
-    ["/skills/local", "theme-pink"],
-    ["/usage", "theme-orange"],
-    ["/logs", "theme-slate"],
-    ["/cli-manager", "theme-sky"],
-    ["/console", "theme-rose"],
-    ["/settings", "theme-slate"],
-    ["/unknown", "theme-blue"],
-  ])("applies route theme %s -> %s", (pathname, expectedClass) => {
-    renderAt(pathname);
+  it("toggles sidebar collapse state and persists it to localStorage", () => {
+    window.localStorage.setItem("aio-sidebar-collapsed", "true");
+    renderAt("/");
 
-    expect(document.querySelector(".bg-grid-pattern")).toHaveClass(expectedClass);
+    expect(screen.getByTestId("sidebar")).toHaveAttribute("data-collapsed", "true");
+    expect(screen.getByTestId("titlebar")).toHaveAttribute("data-sidebar-collapsed", "true");
+
+    fireEvent.click(screen.getByRole("button", { name: "toggle-sidebar" }));
+
+    expect(screen.getByTestId("sidebar")).toHaveAttribute("data-collapsed", "false");
+    expect(screen.getByTestId("titlebar")).toHaveAttribute("data-sidebar-collapsed", "false");
+    expect(window.localStorage.getItem("aio-sidebar-collapsed")).toBe("false");
   });
 });

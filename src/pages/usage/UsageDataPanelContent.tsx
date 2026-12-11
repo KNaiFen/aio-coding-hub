@@ -13,7 +13,7 @@ function UsageScopeGroup({
   loading,
 }: Pick<UsageDataPanelProps, "scope" | "onChangeScope" | "loading">) {
   return (
-    <fieldset className="flex items-center gap-1.5 border-0 p-0">
+    <fieldset className="flex items-center gap-1 border-0 p-0">
       <legend className="sr-only">维度筛选</legend>
       {SCOPE_ITEMS.map((item) => (
         <Button
@@ -65,7 +65,7 @@ function UsageProviderFilterSelect({
 }) {
   return (
     <label className="flex items-center gap-2">
-      <span className="text-xs font-medium text-muted-foreground whitespace-nowrap">供应商</span>
+      <span className="whitespace-nowrap text-xs font-medium text-muted-foreground">供应商</span>
       <select
         value={providerSelectValue}
         aria-label="供应商筛选"
@@ -74,7 +74,7 @@ function UsageProviderFilterSelect({
           onProviderIdChange(next === PROVIDER_FILTER_ALL ? null : Number(next));
         }}
         disabled={loading}
-        className="h-8 min-w-44 rounded-md border border-border bg-white dark:bg-secondary px-2 text-xs text-foreground outline-none transition focus:border-accent focus:ring-2 focus:ring-accent/20 disabled:cursor-not-allowed disabled:bg-secondary dark:disabled:bg-card"
+        className="h-8 min-w-44 appearance-none rounded-md border border-line bg-surface-inset pl-2.5 pr-8 text-xs text-foreground outline-none transition-colors ui-select-chevron focus:border-ring focus:bg-surface-panel focus:ring-2 focus:ring-ring/20 disabled:cursor-not-allowed disabled:bg-surface-muted disabled:opacity-60"
       >
         <option value={PROVIDER_FILTER_ALL}>全部</option>
         {providerOptions.map((option) => (
@@ -120,8 +120,8 @@ function UsageDataPanelHeader({
   });
 
   return (
-    <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 px-6 pb-0 pt-5">
-      <div className="flex items-center gap-4">
+    <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-line-subtle px-5 pb-3 pt-3.5">
+      <div className="flex flex-wrap items-center gap-3">
         <TabList
           ariaLabel="用量数据视图"
           items={USAGE_TABLE_TAB_ITEMS}
@@ -135,7 +135,9 @@ function UsageDataPanelHeader({
         )}
       </div>
       <div className="flex items-center gap-3">
-        {titleText ? <div className="text-xs text-muted-foreground">{titleText}</div> : null}
+        {titleText ? (
+          <div className="font-mono text-xs tabular-nums text-muted-foreground">{titleText}</div>
+        ) : null}
         <UsageProviderFilterSelect
           providerSelectValue={providerSelectValue}
           providerOptions={providerOptions}
@@ -150,8 +152,8 @@ function UsageDataPanelHeader({
 function UsageStaleBar({ active }: { active: boolean }) {
   if (!active) return null;
   return (
-    <div className="h-0.5 w-full overflow-hidden bg-secondary">
-      <div className="h-full w-1/3 animate-[loading_1.5s_ease-in-out_infinite] bg-accent" />
+    <div className="h-0.5 w-full overflow-hidden bg-surface-inset">
+      <div className="h-full w-1/3 animate-[loading_1.5s_ease-in-out_infinite] bg-primary" />
     </div>
   );
 }
@@ -165,7 +167,7 @@ function UsageDataPanelScrollArea({
 }) {
   return (
     <div
-      className={`mt-4 min-h-0 flex-1 lg:overflow-y-auto scrollbar-overlay transition-opacity ${
+      className={`min-h-0 flex-1 scrollbar-overlay transition-opacity lg:overflow-y-auto ${
         activeStale ? "opacity-60" : ""
       }`}
     >
@@ -193,7 +195,7 @@ function CacheTrendPanelBody({
 > & { activeStale: boolean }) {
   return (
     <UsageDataPanelScrollArea activeStale={activeStale}>
-      <div className="px-6 pb-6">
+      <div className="px-5 pb-5 pt-4">
         <CacheTrendBody
           cacheTrendLoading={cacheTrendLoading}
           cacheTrendRows={cacheTrendRows}
@@ -226,7 +228,7 @@ function MetricsTrendPanelBody({
 > & { activeStale: boolean }) {
   return (
     <UsageDataPanelScrollArea activeStale={activeStale}>
-      <div className="px-6 pb-6">
+      <div className="px-5 pb-5 pt-4">
         <MetricsTrendBody
           metricsTrendLoading={metricsTrendLoading}
           metricsTrendRows={metricsTrendRows}

@@ -726,15 +726,12 @@ export function LogsPage() {
   }
 
   return (
-    <div className="flex h-full flex-col gap-6 overflow-hidden">
-      <PageHeader title="代理记录" />
-
-      <Card padding="sm" className="overflow-visible flex flex-col gap-4">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="text-sm font-semibold text-foreground">筛选条件</div>
-
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="flex items-center gap-2 text-xs text-muted-foreground">
+    <div className="flex h-full flex-col gap-4 overflow-hidden">
+      <PageHeader
+        title="代理记录"
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex h-8 items-center gap-2 rounded-lg border border-line-subtle bg-surface-panel px-2.5 text-xs text-muted-foreground shadow-elevated">
               <span>自动刷新</span>
               <Switch
                 checked={autoRefresh}
@@ -747,18 +744,25 @@ export function LogsPage() {
             </div>
             <Button
               variant="secondary"
-              size="sm"
+              size="md"
               onClick={resetFilters}
               disabled={activeFilterCount === 0}
             >
               清空筛选
+              {activeFilterCount > 0 ? (
+                <span className="rounded bg-surface-inset px-1.5 py-0.5 font-mono text-[11px] tabular-nums text-foreground">
+                  {activeFilterCount}
+                </span>
+              ) : null}
             </Button>
           </div>
-        </div>
+        }
+      />
 
-        <div className="grid items-start gap-4 md:grid-cols-2 xl:grid-cols-[1.35fr_1fr_1fr]">
-          <div className="space-y-2">
-            <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+      <Card padding="sm" className="flex shrink-0 flex-col gap-2.5 overflow-visible">
+        <div className="grid items-end gap-2.5 md:grid-cols-2 xl:grid-cols-[1.35fr_1fr_1fr]">
+          <div className="space-y-1">
+            <div className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
               CLI
             </div>
             <TabList
@@ -771,12 +775,12 @@ export function LogsPage() {
               onChange={(nextCliKey) => dispatch({ type: "setCliKey", cliKey: nextCliKey })}
               size="sm"
               className="w-full"
-              buttonClassName="shrink-0 px-3 py-1.5 whitespace-nowrap"
+              buttonClassName="h-[26px] shrink-0 px-2.5 py-0 whitespace-nowrap"
             />
           </div>
 
-          <div className="space-y-2">
-            <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+          <div className="space-y-1">
+            <div className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
               错误范围
             </div>
             <TabList
@@ -791,31 +795,31 @@ export function LogsPage() {
               }
               size="sm"
               className="w-full"
-              buttonClassName="shrink-0 px-3 py-1.5 whitespace-nowrap"
+              buttonClassName="h-[26px] shrink-0 px-2.5 py-0 whitespace-nowrap"
             />
           </div>
 
-          <div className="space-y-2">
-            <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+          <div className="space-y-1">
+            <div className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
               时间
             </div>
             <Popover
               disabled={requestLogsAvailable === false}
-              className="h-9 w-full items-center justify-between rounded-md border border-input bg-background px-3 text-sm font-medium text-foreground shadow-sm transition-colors hover:bg-state-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
+              className="h-8 w-full items-center justify-between rounded-md border border-line bg-surface-inset px-2.5 text-xs font-medium text-foreground transition-colors hover:bg-state-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
               trigger={
                 <>
                   <span className="inline-flex items-center gap-2">
-                    <CalendarClock className="h-4 w-4 text-muted-foreground" />
+                    <CalendarClock className="h-3.5 w-3.5 text-muted-foreground" />
                     <span>{hasAppliedTimeRange ? "已设置范围" : "全部时间"}</span>
                   </span>
-                  <span className="text-xs text-muted-foreground">分钟</span>
+                  <span className="font-mono text-[11px] text-muted-foreground">分钟</span>
                 </>
               }
               align="start"
               contentClassName="w-[min(22rem,calc(100vw-2rem))] p-4"
             >
-              <div className="flex flex-col gap-4">
-                <div className="grid grid-cols-3 gap-2">
+              <div className="flex flex-col gap-3">
+                <div className="grid grid-cols-3 gap-1.5">
                   <Button
                     variant="secondary"
                     size="sm"
@@ -853,6 +857,8 @@ export function LogsPage() {
                     aria-describedby={!timeRangeValid ? "logs-time-range-error" : undefined}
                     type="datetime-local"
                     step={60}
+                    mono
+                    className="h-8 text-xs"
                     value={timeFromDraft}
                     onChange={(event) =>
                       dispatch({ type: "setTimeFromDraft", value: event.target.value })
@@ -867,6 +873,8 @@ export function LogsPage() {
                     aria-describedby={!timeRangeValid ? "logs-time-range-error" : undefined}
                     type="datetime-local"
                     step={60}
+                    mono
+                    className="h-8 text-xs"
                     value={timeToDraft}
                     onChange={(event) =>
                       dispatch({ type: "setTimeToDraft", value: event.target.value })
@@ -882,7 +890,7 @@ export function LogsPage() {
                     结束时间必须晚于开始时间
                   </div>
                 ) : null}
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center justify-between gap-2 pt-1">
                   <Button
                     variant="ghost"
                     size="sm"
@@ -892,6 +900,7 @@ export function LogsPage() {
                     清除
                   </Button>
                   <Button
+                    variant="primary"
                     size="sm"
                     onClick={() => dispatch({ type: "applyTimeRange", range: timeDraft })}
                     disabled={!timeRangeValid}
@@ -904,9 +913,9 @@ export function LogsPage() {
           </div>
         </div>
 
-        <div className="grid items-start gap-4 md:grid-cols-2 xl:grid-cols-3">
-          <div className="space-y-2">
-            <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+        <div className="grid items-start gap-2.5 md:grid-cols-3">
+          <div className="space-y-1">
+            <div className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
               Status
             </div>
             <Input
@@ -916,6 +925,7 @@ export function LogsPage() {
               }
               placeholder="例：499 / 524 / !200 / >=400"
               mono
+              className="h-8 text-xs"
               disabled={requestLogsAvailable === false}
             />
             {!statusFilterValid ? (
@@ -925,8 +935,8 @@ export function LogsPage() {
             ) : null}
           </div>
 
-          <div className="space-y-2">
-            <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+          <div className="space-y-1">
+            <div className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
               error_code
             </div>
             <Input
@@ -936,12 +946,13 @@ export function LogsPage() {
               }
               placeholder={`例：${GatewayErrorCodes.UPSTREAM_TIMEOUT}`}
               mono
+              className="h-8 text-xs"
               disabled={requestLogsAvailable === false}
             />
           </div>
 
-          <div className="space-y-2">
-            <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+          <div className="space-y-1">
+            <div className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
               Path
             </div>
             <Input
@@ -951,108 +962,9 @@ export function LogsPage() {
               }
               placeholder="例：/v1/messages"
               mono
+              className="h-8 text-xs"
               disabled={requestLogsAvailable === false}
             />
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-3">
-          <label className="flex items-center gap-2 text-xs text-muted-foreground">
-            <span>每页</span>
-            <Select
-              aria-label="每页条数"
-              value={String(pageSize)}
-              onChange={(event) => {
-                const nextPageSize = Number(event.target.value);
-                if (isLogsPageSize(nextPageSize)) {
-                  dispatch({ type: "setPageSize", pageSize: nextPageSize });
-                }
-              }}
-              className="h-8 w-24 rounded-md px-2"
-              mono
-              disabled={requestLogsAvailable === false}
-            >
-              {LOGS_PAGE_SIZE_OPTIONS.map((option) => (
-                <option key={option} value={option}>
-                  {option}
-                </option>
-              ))}
-            </Select>
-            <span>条</span>
-          </label>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              variant="secondary"
-              size="icon"
-              aria-label="刷新并重建分页"
-              title="刷新并重建分页"
-              onClick={refreshSnapshotManually}
-              disabled={requestLogsPageFetching || requestLogsAvailable === false}
-            >
-              <RefreshCw className="h-4 w-4" />
-            </Button>
-            <Button
-              variant="secondary"
-              size="icon"
-              aria-label="上一页"
-              title="上一页"
-              onClick={() => goToPage(displayedPage - 1)}
-              disabled={
-                displayedPage <= 1 || requestLogsPageFetching || requestLogsAvailable === false
-              }
-            >
-              <ChevronLeft className="h-4 w-4" />
-            </Button>
-            <label className="flex items-center gap-1 text-xs tabular-nums text-muted-foreground">
-              <span>第</span>
-              <Input
-                aria-label="跳转页码"
-                type="number"
-                min={1}
-                max={totalPageCount}
-                list="request-log-page-options"
-                value={pageInput}
-                onChange={(event) =>
-                  dispatch({ type: "setPageInput", pageInput: event.target.value })
-                }
-                onKeyDown={(event) => {
-                  if (event.key === "Enter") goToPage(pageInputTarget);
-                }}
-                className="h-8 w-20 text-center"
-                disabled={requestLogsPageFetching || requestLogsAvailable === false}
-              />
-              <datalist id="request-log-page-options">
-                {pageOptions.map((option) => (
-                  <option key={option} value={option} />
-                ))}
-              </datalist>
-              <span>/ {totalPageCount} 页</span>
-            </label>
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => goToPage(pageInputTarget)}
-              disabled={
-                pageInputTarget == null || requestLogsPageFetching || requestLogsAvailable === false
-              }
-            >
-              跳转
-            </Button>
-            <Button
-              variant="secondary"
-              size="icon"
-              aria-label="下一页"
-              title="下一页"
-              onClick={() => goToPage(displayedPage + 1)}
-              disabled={
-                displayedPage >= totalPageCount ||
-                requestLogsPageFetching ||
-                requestLogsAvailable === false
-              }
-            >
-              <ChevronRight className="h-4 w-4" />
-            </Button>
           </div>
         </div>
       </Card>
@@ -1084,6 +996,116 @@ export function LogsPage() {
         selectedLogId={selectedLogId}
         onSelectLogId={setSelectedLogId}
       />
+
+      <Card
+        padding="none"
+        className="flex shrink-0 flex-wrap items-center justify-between gap-3 px-3.5 py-2"
+      >
+        <div className="flex flex-wrap items-center gap-3">
+          <span className="font-mono text-xs tabular-nums text-muted-foreground">
+            共 {totalLogCount} 条 · 本页 {displayedPresentation.requestLogs.length} 条
+          </span>
+          <div className="hidden h-4 w-px bg-line-subtle sm:block" />
+          <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
+            <span>每页</span>
+            <Select
+              aria-label="每页条数"
+              value={String(pageSize)}
+              onChange={(event) => {
+                const nextPageSize = Number(event.target.value);
+                if (isLogsPageSize(nextPageSize)) {
+                  dispatch({ type: "setPageSize", pageSize: nextPageSize });
+                }
+              }}
+              className="h-8 w-20 rounded-md pl-2.5 pr-7 text-xs"
+              mono
+              disabled={requestLogsAvailable === false}
+            >
+              {LOGS_PAGE_SIZE_OPTIONS.map((option) => (
+                <option key={option} value={option}>
+                  {option}
+                </option>
+              ))}
+            </Select>
+            <span>条</span>
+          </label>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Button
+            variant="secondary"
+            size="icon"
+            aria-label="刷新并重建分页"
+            title="刷新并重建分页"
+            onClick={refreshSnapshotManually}
+            disabled={requestLogsPageFetching || requestLogsAvailable === false}
+          >
+            <RefreshCw className="h-3.5 w-3.5" />
+          </Button>
+          <Button
+            variant="secondary"
+            size="icon"
+            aria-label="上一页"
+            title="上一页"
+            onClick={() => goToPage(displayedPage - 1)}
+            disabled={
+              displayedPage <= 1 || requestLogsPageFetching || requestLogsAvailable === false
+            }
+          >
+            <ChevronLeft className="h-4 w-4" />
+          </Button>
+          <label className="flex items-center gap-1.5 px-1 font-mono text-xs tabular-nums text-muted-foreground">
+            <span>第</span>
+            <Input
+              aria-label="跳转页码"
+              type="number"
+              min={1}
+              max={totalPageCount}
+              list="request-log-page-options"
+              value={pageInput}
+              onChange={(event) =>
+                dispatch({ type: "setPageInput", pageInput: event.target.value })
+              }
+              onKeyDown={(event) => {
+                if (event.key === "Enter") goToPage(pageInputTarget);
+              }}
+              mono
+              className="h-8 w-16 px-2 text-center text-xs tabular-nums"
+              disabled={requestLogsPageFetching || requestLogsAvailable === false}
+            />
+            <datalist id="request-log-page-options">
+              {pageOptions.map((option) => (
+                <option key={option} value={option} />
+              ))}
+            </datalist>
+            <span>/ {totalPageCount} 页</span>
+          </label>
+          <Button
+            variant="secondary"
+            size="md"
+            onClick={() => goToPage(pageInputTarget)}
+            disabled={
+              pageInputTarget == null || requestLogsPageFetching || requestLogsAvailable === false
+            }
+          >
+            跳转
+          </Button>
+          <Button
+            variant="secondary"
+            size="icon"
+            aria-label="下一页"
+            title="下一页"
+            onClick={() => goToPage(displayedPage + 1)}
+            disabled={
+              displayedPage >= totalPageCount ||
+              requestLogsPageFetching ||
+              requestLogsAvailable === false
+            }
+          >
+            <ChevronRight className="h-4 w-4" />
+          </Button>
+        </div>
+      </Card>
 
       <RequestLogDetailDialog selectedLogId={selectedLogId} onSelectLogId={setSelectedLogId} />
     </div>

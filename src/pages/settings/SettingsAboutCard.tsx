@@ -11,36 +11,40 @@ type SettingsAboutCardProps = {
 export function SettingsAboutCard({ about, checkingUpdate, checkUpdate }: SettingsAboutCardProps) {
   return (
     <Card>
-      <div className="mb-4 font-semibold text-foreground">关于应用</div>
+      <div className="mb-3 border-b border-line-subtle pb-3 text-sm font-semibold text-foreground">
+        关于应用
+      </div>
       {about ? (
-        <div className="grid gap-2 text-sm text-secondary-foreground">
-          <div className="flex items-center justify-between gap-4">
+        <div className="divide-y divide-line-subtle text-sm text-secondary-foreground">
+          <div className="flex items-center justify-between gap-4 py-2 first:pt-0">
             <span className="text-muted-foreground">版本</span>
-            <span className="font-mono">{about.app_version}</span>
+            <span className="font-mono text-xs tabular-nums text-foreground">
+              {about.app_version}
+            </span>
           </div>
-          <div className="flex items-center justify-between gap-4">
+          <div className="flex items-center justify-between gap-4 py-2">
             <span className="text-muted-foreground">构建</span>
-            <span className="font-mono">{about.profile}</span>
+            <span className="font-mono text-xs text-foreground">{about.profile}</span>
           </div>
-          <div className="flex items-center justify-between gap-4">
+          <div className="flex items-center justify-between gap-4 py-2">
             <span className="text-muted-foreground">平台</span>
-            <span className="font-mono">
+            <span className="font-mono text-xs text-foreground">
               {about.os}/{about.arch}
             </span>
           </div>
           {about.bundle_type ? (
-            <div className="flex items-center justify-between gap-4">
+            <div className="flex items-center justify-between gap-4 py-2">
               <span className="text-muted-foreground">Bundle</span>
-              <span className="font-mono">{about.bundle_type}</span>
+              <span className="font-mono text-xs text-foreground">{about.bundle_type}</span>
             </div>
           ) : null}
           {about.run_mode !== "unknown" ? (
-            <div className="flex items-center justify-between gap-4">
+            <div className="flex items-center justify-between gap-4 py-2">
               <span className="text-muted-foreground">运行模式</span>
-              <span className="font-mono">{about.run_mode}</span>
+              <span className="font-mono text-xs text-foreground">{about.run_mode}</span>
             </div>
           ) : null}
-          <div className="flex items-center justify-between gap-4">
+          <div className="flex items-center justify-between gap-4 pt-2">
             <span className="text-muted-foreground">
               {about.run_mode === "portable" ? "获取新版本" : "检查更新"}
             </span>

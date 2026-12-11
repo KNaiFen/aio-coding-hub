@@ -125,7 +125,7 @@ const RequestLogCard = memo(function RequestLogCard({
     ? {
         text: "未完成",
         semanticText: "请求未完成",
-        tone: "bg-amber-50 text-amber-600 ring-1 ring-inset ring-amber-500/15 dark:bg-amber-500/15 dark:text-amber-400 dark:ring-amber-400/25",
+        tone: "bg-amber-500/10 text-amber-700 ring-1 ring-inset ring-amber-500/20 dark:bg-amber-500/15 dark:text-amber-300 dark:ring-amber-400/25",
         title: "请求未完成：历史日志缺少终态，当前网关没有对应的进行中请求",
         isError: false,
         isClientAbort: false,
@@ -217,21 +217,19 @@ const RequestLogCard = memo(function RequestLogCard({
     >
       <div
         className={cn(
-          "relative transition-all duration-300 ease-out group/item mx-2 my-1.5 rounded-lg border",
+          "relative mx-2 my-1.5 rounded-lg border transition-colors duration-150 group/item",
           isSelected
-            ? "bg-state-selected/65 border-state-selected-border/80 shadow-request-log-selected"
+            ? "border-state-selected-border bg-state-selected/45"
             : auditMeta.muted
-              ? "bg-surface-inset/60 border-border/30 opacity-75 hover:opacity-100 hover:bg-surface-inset/90 hover:border-border/60 dark:bg-surface-inset/40 dark:border-border/30"
-              : "bg-secondary/35 border-border/40 hover:bg-secondary/65 hover:-translate-y-[0.5px] hover:shadow-request-log-hover dark:bg-secondary/45 dark:border-border/40 dark:hover:bg-secondary/80 dark:hover:border-border/60 dark:hover:shadow-request-log-hover-dark"
+              ? "border-line-subtle bg-surface-inset/50 opacity-75 hover:border-line hover:bg-surface-inset/80 hover:opacity-100"
+              : "border-line-subtle bg-surface-panel/70 hover:border-line hover:bg-state-hover/40"
         )}
       >
         {/* Selection indicator */}
         <div
           className={cn(
-            "absolute left-0 top-3 bottom-3 w-[2.5px] rounded-full transition-all duration-300",
-            isSelected
-              ? "bg-gradient-to-b from-page-accent to-page-secondary shadow-page-accent-soft opacity-100"
-              : "bg-muted opacity-0 group-hover/item:opacity-30 dark:bg-muted"
+            "absolute bottom-2.5 left-0 top-2.5 w-[2.5px] rounded-full transition-opacity duration-150",
+            isSelected ? "bg-primary opacity-100" : "bg-line-strong opacity-0 group-hover/item:opacity-40"
           )}
         />
 
@@ -240,18 +238,18 @@ const RequestLogCard = memo(function RequestLogCard({
             className={cn(
               compactMode
                 ? "grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-2 gap-y-1"
-                : "flex items-center gap-2 min-w-0 mb-1.5"
+                : "mb-1.5 flex min-w-0 items-center gap-1.5"
             )}
           >
             <div
               className={cn(
                 "min-w-0",
-                compactMode ? "flex flex-wrap items-start gap-2" : "contents"
+                compactMode ? "flex flex-wrap items-start gap-1.5" : "contents"
               )}
             >
               <span
                 className={cn(
-                  "inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-1.5 py-0.5 text-[11px] font-medium",
+                  "inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded px-1.5 py-0.5 text-[10.5px] font-medium leading-4",
                   statusBadge.tone
                 )}
                 title={statusBadge.title}
@@ -268,11 +266,11 @@ const RequestLogCard = memo(function RequestLogCard({
 
               <span
                 className={cn(
-                  "inline-flex min-w-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium",
+                  "inline-flex min-w-0 items-center gap-1 rounded px-1.5 py-0.5 text-[10.5px] font-medium leading-4",
                   isSevereRouteMismatch
-                    ? "bg-rose-50/80 text-rose-700 ring-1 ring-inset ring-rose-500/15 dark:bg-rose-500/15 dark:text-rose-200 dark:ring-rose-400/25"
+                    ? "bg-rose-500/10 text-rose-700 ring-1 ring-inset ring-rose-500/20 dark:bg-rose-500/15 dark:text-rose-200 dark:ring-rose-400/25"
                     : modelDisplayMeta.isExpectedAutoReviewRoute
-                      ? "bg-sky-50/80 text-sky-700 ring-1 ring-inset ring-sky-500/10 dark:bg-sky-500/15 dark:text-sky-200 dark:ring-sky-400/20"
+                      ? "bg-sky-500/10 text-sky-700 ring-1 ring-inset ring-sky-500/20 dark:bg-sky-500/15 dark:text-sky-200 dark:ring-sky-400/25"
                       : cliTone
                 )}
                 title={modelTitle}
@@ -296,7 +294,7 @@ const RequestLogCard = memo(function RequestLogCard({
 
               {modelDisplayMeta.isConfiguredRoute ? (
                 <span
-                  className="inline-flex shrink-0 cursor-help items-center whitespace-nowrap rounded-md border border-teal-500/20 bg-teal-50/80 px-1.5 py-0.5 text-[10px] font-semibold leading-4 text-teal-700 shadow-pill-subtle dark:border-teal-400/20 dark:bg-teal-500/15 dark:text-teal-300"
+                  className="inline-flex shrink-0 cursor-help items-center whitespace-nowrap rounded border border-teal-500/25 bg-teal-500/10 px-1.5 py-0.5 text-[10.5px] font-medium leading-4 text-teal-700 dark:border-teal-400/25 dark:bg-teal-500/15 dark:text-teal-300"
                   title={modelDisplayMeta.title}
                 >
                   模型路由
@@ -315,7 +313,7 @@ const RequestLogCard = memo(function RequestLogCard({
               />
 
               {isCodexSystemRequest ? (
-                <span className="shrink-0 whitespace-nowrap rounded-md border border-border/60 bg-muted px-2 py-0.5 text-[11px] font-semibold text-foreground">
+                <span className="shrink-0 whitespace-nowrap rounded border border-line-subtle bg-surface-inset px-1.5 py-0.5 text-[10.5px] font-medium leading-4 text-foreground">
                   Codex 系统请求
                 </span>
               ) : null}
@@ -330,10 +328,10 @@ const RequestLogCard = memo(function RequestLogCard({
 
               {compactMode && (
                 <span
-                  className="inline-flex min-w-0 items-center gap-1 rounded-md bg-muted/65 px-2 py-0.5 text-[11px] font-medium text-muted-foreground border border-border/40 dark:bg-muted/40 dark:border-border/20 shadow-pill-subtle"
+                  className="inline-flex min-w-0 items-center gap-1 rounded border border-line-subtle bg-surface-inset px-1.5 py-0.5 text-[10.5px] font-medium leading-4 text-muted-foreground"
                   title={providerTitle}
                 >
-                  <Server className="h-3 w-3 shrink-0 text-muted-foreground/60" />
+                  <Server className="h-3 w-3 shrink-0 text-muted-foreground/70" />
                   <span className={compactTextClass}>{providerText}</span>
                 </span>
               )}
@@ -341,7 +339,7 @@ const RequestLogCard = memo(function RequestLogCard({
               {isFree && <FreeBadge />}
 
               {log.error_code && (
-                <span className="shrink-0 whitespace-nowrap rounded-md bg-amber-50/80 px-2 py-0.5 text-[11px] font-semibold text-amber-600 ring-1 ring-inset ring-amber-500/10 dark:bg-amber-500/15 dark:text-amber-300 dark:ring-amber-400/20">
+                <span className="shrink-0 whitespace-nowrap rounded bg-amber-500/10 px-1.5 py-0.5 text-[10.5px] font-medium leading-4 text-amber-700 ring-1 ring-inset ring-amber-500/20 dark:bg-amber-500/15 dark:text-amber-300 dark:ring-amber-400/25">
                   {getErrorCodeLabel(log.error_code)}
                 </span>
               )}
@@ -350,7 +348,7 @@ const RequestLogCard = memo(function RequestLogCard({
                 <span
                   key={tag.label}
                   className={cn(
-                    "shrink-0 whitespace-nowrap rounded-md px-2 py-0.5 text-[11px] font-semibold",
+                    "shrink-0 whitespace-nowrap rounded px-1.5 py-0.5 text-[10.5px] font-medium leading-4",
                     tag.className
                   )}
                   title={tag.title}
@@ -362,12 +360,12 @@ const RequestLogCard = memo(function RequestLogCard({
 
             <span
               className={cn(
-                "flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground whitespace-nowrap",
+                "flex shrink-0 items-center gap-1.5 whitespace-nowrap text-xs text-muted-foreground",
                 compactMode ? "self-start" : "ml-auto w-[150px] justify-end"
               )}
             >
               {log.session_reuse && <SessionReuseBadge showCustomTooltip={showCustomTooltip} />}
-              <span className="flex items-center gap-1 w-[64px] justify-end shrink-0 select-none">
+              <span className="flex w-[64px] shrink-0 select-none items-center justify-end gap-1 font-mono tabular-nums">
                 <Clock className="h-3 w-3 shrink-0" />
                 <span>{formatUnixSeconds(log.created_at)}</span>
               </span>
@@ -399,7 +397,7 @@ const RequestLogCard = memo(function RequestLogCard({
                           collisionPadding={12}
                         >
                           <span
-                            className="block min-w-0 max-w-full cursor-help truncate whitespace-nowrap text-[11px] tabular-nums text-muted-foreground hover:text-indigo-600 dark:hover:text-indigo-400"
+                            className="block min-w-0 max-w-full cursor-help truncate whitespace-nowrap font-mono text-[11px] tabular-nums text-muted-foreground hover:text-foreground"
                             aria-label={routeMeta.summary}
                           >
                             {routeMeta.label}
@@ -407,7 +405,7 @@ const RequestLogCard = memo(function RequestLogCard({
                         </Tooltip>
                       ) : (
                         <span
-                          className="block min-w-0 flex-1 truncate whitespace-nowrap text-[11px] tabular-nums text-muted-foreground cursor-help"
+                          className="block min-w-0 flex-1 cursor-help truncate whitespace-nowrap font-mono text-[11px] tabular-nums text-muted-foreground"
                           aria-label={routeMeta.summary}
                           title={`${routeMeta.summary}；${routeMeta.tooltipText}`}
                         >
@@ -417,7 +415,7 @@ const RequestLogCard = memo(function RequestLogCard({
                     ) : null}
 
                     {showCostMultiplier ? (
-                      <span className="inline-flex items-center text-[11px] font-medium text-muted-foreground shrink-0">
+                      <span className="inline-flex items-center font-mono text-[11px] font-medium tabular-nums text-muted-foreground shrink-0">
                         {costMultiplierText}
                       </span>
                     ) : null}
@@ -430,10 +428,10 @@ const RequestLogCard = memo(function RequestLogCard({
                   className="col-start-1 row-start-1 flex items-center gap-1 h-4"
                   title="Input Tokens"
                 >
-                  <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/75 select-none shrink-0">
+                  <span className="text-[10.5px] font-medium text-muted-foreground/80 select-none shrink-0">
                     未缓存输入
                   </span>
-                  <span className="font-mono tabular-nums text-xs font-semibold text-foreground/90 truncate">
+                  <span className="font-mono tabular-nums text-[11.5px] font-semibold text-foreground truncate">
                     {effectiveInputTokens != null ? formatInteger(effectiveInputTokens) : "—"}
                   </span>
                 </div>
@@ -441,23 +439,23 @@ const RequestLogCard = memo(function RequestLogCard({
                   className="col-start-2 row-start-1 flex items-center gap-1 h-4"
                   title="Cache Write"
                 >
-                  <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/75 select-none shrink-0">
+                  <span className="text-[10.5px] font-medium text-muted-foreground/80 select-none shrink-0">
                     缓存写入
                   </span>
-                  <span className="font-mono tabular-nums text-xs font-semibold text-foreground/90 truncate">
+                  <span className="font-mono tabular-nums text-[11.5px] font-semibold text-foreground truncate">
                     {cacheWrite ? formatInteger(cacheWrite.tokens) : "—"}
                   </span>
                   {cacheWrite?.ttl && cacheWrite.tokens > 0 ? (
-                    <span className="text-[10px] font-medium text-muted-foreground/60">
+                    <span className="font-mono text-[10px] font-medium text-muted-foreground/70">
                       ({cacheWrite.ttl})
                     </span>
                   ) : null}
                 </div>
                 <div className="col-start-3 row-start-1 flex items-center gap-1 h-4" title="TTFB">
-                  <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/75 select-none shrink-0">
+                  <span className="text-[10.5px] font-medium text-muted-foreground/80 select-none shrink-0">
                     首字
                   </span>
-                  <span className="font-mono tabular-nums text-xs font-semibold text-foreground/90 truncate">
+                  <span className="font-mono tabular-nums text-[11.5px] font-semibold text-foreground truncate">
                     {ttfbMs != null ? formatDurationMs(ttfbMs) : "—"}
                   </span>
                 </div>
@@ -465,10 +463,10 @@ const RequestLogCard = memo(function RequestLogCard({
                   className="col-start-4 row-start-1 flex items-center gap-1 h-4"
                   title={costUsdText === "—" ? undefined : costUsdText}
                 >
-                  <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/75 select-none shrink-0">
+                  <span className="text-[10.5px] font-medium text-muted-foreground/80 select-none shrink-0">
                     花费
                   </span>
-                  <span className="font-mono tabular-nums text-xs font-semibold text-foreground/90 truncate">
+                  <span className="font-mono tabular-nums text-[11.5px] font-semibold text-foreground truncate">
                     {costUsdText}
                   </span>
                   {isPriorityServiceTier && <FastModeBadge showCustomTooltip={showCustomTooltip} />}
@@ -478,10 +476,10 @@ const RequestLogCard = memo(function RequestLogCard({
                   className="col-start-1 row-start-2 flex items-center gap-1 h-4"
                   title="Output Tokens"
                 >
-                  <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/75 select-none shrink-0">
+                  <span className="text-[10.5px] font-medium text-muted-foreground/80 select-none shrink-0">
                     输出
                   </span>
-                  <span className="font-mono tabular-nums text-xs font-semibold text-foreground/90 truncate">
+                  <span className="font-mono tabular-nums text-[11.5px] font-semibold text-foreground truncate">
                     {log.output_tokens != null ? formatInteger(log.output_tokens) : "—"}
                   </span>
                 </div>
@@ -489,10 +487,10 @@ const RequestLogCard = memo(function RequestLogCard({
                   className="col-start-2 row-start-2 flex items-center gap-1 h-4"
                   title="Cache Read"
                 >
-                  <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/75 select-none shrink-0">
+                  <span className="text-[10.5px] font-medium text-muted-foreground/80 select-none shrink-0">
                     缓存读取
                   </span>
-                  <span className="font-mono tabular-nums text-xs font-semibold text-foreground/90 truncate">
+                  <span className="font-mono tabular-nums text-[11.5px] font-semibold text-foreground truncate">
                     {log.cache_read_input_tokens != null
                       ? formatInteger(log.cache_read_input_tokens)
                       : "—"}
@@ -502,10 +500,10 @@ const RequestLogCard = memo(function RequestLogCard({
                   className="col-start-3 row-start-2 flex items-center gap-1 h-4"
                   title="Duration"
                 >
-                  <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/75 select-none shrink-0">
+                  <span className="text-[10.5px] font-medium text-muted-foreground/80 select-none shrink-0">
                     耗时
                   </span>
-                  <span className="font-mono tabular-nums text-xs font-semibold text-foreground/90 truncate">
+                  <span className="font-mono tabular-nums text-[11.5px] font-semibold text-foreground truncate">
                     {formatDurationMs(log.duration_ms)}
                   </span>
                 </div>
@@ -519,11 +517,11 @@ const RequestLogCard = memo(function RequestLogCard({
                       : undefined
                   }
                 >
-                  <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/75 select-none shrink-0">
+                  <span className="text-[10.5px] font-medium text-muted-foreground/80 select-none shrink-0">
                     速率
                   </span>
                   {outputTokensPerSecond != null || estimatedOutputTokensPerSecond != null ? (
-                    <span className="font-mono tabular-nums text-xs font-semibold text-foreground/90 truncate">
+                    <span className="font-mono tabular-nums text-[11.5px] font-semibold text-foreground truncate">
                       {outputTokensPerSecond != null
                         ? formatTokensPerSecondShort(outputTokensPerSecond)
                         : formatTokensPerSecondShort(estimatedOutputTokensPerSecond!, true)}
@@ -782,7 +780,7 @@ export function HomeRequestLogsPanel({
               onClick={() => navigate("/logs")}
               variant="ghost"
               size="sm"
-              className="h-8 gap-1 px-2 text-muted-foreground hover:text-indigo-600 dark:hover:text-indigo-400"
+              className="h-7 gap-1 px-2 text-muted-foreground hover:text-foreground"
               disabled={requestLogsAvailable === false}
               title="打开代理记录页"
             >
@@ -795,7 +793,7 @@ export function HomeRequestLogsPanel({
               onClick={onRefreshRequestLogs}
               variant="ghost"
               size="sm"
-              className="h-8 gap-1 px-2 text-muted-foreground hover:text-indigo-600 dark:hover:text-indigo-400"
+              className="h-7 gap-1 px-2 text-muted-foreground hover:text-foreground"
               disabled={
                 requestLogsAvailable === false || requestLogsLoading || requestLogsRefreshing
               }
@@ -971,7 +969,7 @@ const RequestLogsList = memo(function RequestLogsList({
             type="button"
             variant="secondary"
             size="sm"
-            className="pointer-events-auto h-8 gap-1.5 border border-indigo-500/25 bg-surface shadow-lg hover:border-indigo-500/40"
+            className="pointer-events-auto h-7 gap-1.5 border border-state-selected-border bg-surface-raised text-state-selected-foreground shadow-panel hover:bg-state-selected/60"
             onClick={showNewRequestLogs}
           >
             <ArrowUp className="h-3.5 w-3.5" />有 {pendingNewRequestCount} 条新请求

@@ -102,19 +102,17 @@ function WslSettingsHeader({
   onRefresh: () => void;
 }) {
   return (
-    <div className="mb-4 border-b border-border pb-4 flex items-start justify-between gap-3">
-      <div>
-        <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
-          <Boxes className="h-5 w-5 text-blue-500" />
-          WSL 配置
-        </div>
+    <div className="mb-3 flex items-center justify-between gap-3 border-b border-line-subtle pb-3">
+      <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
+        <Boxes className="h-4 w-4 text-primary" />
+        WSL 配置
       </div>
       <Button
         variant="secondary"
         size="sm"
         onClick={onRefresh}
         disabled={!available || loading}
-        className="gap-2"
+        className="gap-1.5"
       >
         <RefreshCw className={cn("h-3.5 w-3.5", loading && "animate-spin")} />
         刷新
@@ -125,7 +123,7 @@ function WslSettingsHeader({
 
 function WslUnavailableMessage({ children }: { children: string }) {
   return (
-    <div className="text-sm font-medium text-secondary-foreground dark:text-foreground bg-secondary p-4 rounded-lg">
+    <div className="rounded-lg border border-line-subtle bg-surface-inset p-4 text-sm font-medium text-muted-foreground">
       {children}
     </div>
   );
@@ -145,16 +143,16 @@ function WslDetectionSummary({
   wslDetected: boolean;
 }) {
   return (
-    <>
+    <div className="divide-y divide-line-subtle">
       <SettingsRow label="WSL 状态">
         <div className="flex items-center gap-2">
           <span
             className={cn(
-              "inline-block h-2.5 w-2.5 rounded-full",
-              wslDetected ? "bg-emerald-500" : checkedOnce ? "bg-muted" : "bg-muted"
+              "inline-block h-2 w-2 rounded-full",
+              wslDetected ? "bg-emerald-500" : "bg-line-strong"
             )}
           />
-          <span className="text-sm text-secondary-foreground">
+          <span className="text-sm text-foreground">
             {!checkedOnce
               ? loading
                 ? "检测中..."
@@ -164,18 +162,20 @@ function WslDetectionSummary({
                 : "未检测到 WSL"}
           </span>
           {checkedOnce && detectionPresent ? (
-            <span className="text-xs text-muted-foreground">({distros.length} 个发行版)</span>
+            <span className="font-mono text-xs tabular-nums text-muted-foreground">
+              ({distros.length} 个发行版)
+            </span>
           ) : null}
         </div>
       </SettingsRow>
 
       {wslDetected && distros.length > 0 ? (
         <SettingsRow label="发行版">
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap gap-1.5">
             {distros.map((d) => (
               <span
                 key={d}
-                className="rounded-full bg-secondary px-2.5 py-1 text-xs text-secondary-foreground border border-border/60 dark:border-border"
+                className="rounded-md border border-line-subtle bg-surface-inset px-2 py-0.5 font-mono text-xs text-foreground"
               >
                 {d}
               </span>
@@ -183,7 +183,7 @@ function WslDetectionSummary({
           </div>
         </SettingsRow>
       ) : null}
-    </>
+    </div>
   );
 }
 
@@ -215,21 +215,21 @@ function WslStatusCell({
           aria-hidden="true"
           className={cn(
             "inline-block h-2 w-2 rounded-full",
-            auth ? "bg-emerald-500" : "bg-muted dark:bg-secondary"
+            auth ? "bg-emerald-500" : "bg-line-strong/50"
           )}
         />
         <span
           aria-hidden="true"
           className={cn(
             "inline-block h-2 w-2 rounded-full",
-            mcp ? "bg-blue-500" : "bg-muted dark:bg-secondary"
+            mcp ? "bg-sky-500" : "bg-line-strong/50"
           )}
         />
         <span
           aria-hidden="true"
           className={cn(
             "inline-block h-2 w-2 rounded-full",
-            prompt ? "bg-violet-500" : "bg-muted dark:bg-secondary"
+            prompt ? "bg-violet-500" : "bg-line-strong/50"
           )}
         />
       </div>
@@ -242,23 +242,23 @@ function WslStatusTable({ statusRows }: { statusRows: WslStatusRow[] | null }) {
 
   return (
     <div className="mt-3">
-      <div className="mb-2 text-sm font-semibold text-foreground">配置状态</div>
-      <div className="rounded-lg border border-border overflow-hidden">
-        <table className="w-full text-sm">
+      <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+        配置状态
+      </div>
+      <div className="overflow-hidden rounded-xl border border-line-subtle">
+        <table className="w-full border-collapse text-sm">
           <thead>
-            <tr className="bg-secondary text-muted-foreground">
-              <th className="text-left px-3 py-2 font-medium">发行版</th>
-              <th className="text-center px-3 py-2 font-medium">Claude Code</th>
-              <th className="text-center px-3 py-2 font-medium">Codex</th>
-              <th className="text-center px-3 py-2 font-medium">Gemini</th>
+            <tr className="border-b border-line-subtle bg-surface-inset/75 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+              <th className="px-3 py-2 text-left">发行版</th>
+              <th className="px-3 py-2 text-center">Claude Code</th>
+              <th className="px-3 py-2 text-center">Codex</th>
+              <th className="px-3 py-2 text-center">Gemini</th>
             </tr>
           </thead>
-          <tbody>
+          <tbody className="divide-y divide-line-subtle">
             {statusRows.map((row) => (
-              <tr key={row.distro} className="border-t border-border">
-                <td className="px-3 py-2 text-secondary-foreground font-mono text-xs">
-                  {row.distro}
-                </td>
+              <tr key={row.distro} className="transition-colors hover:bg-state-hover/50">
+                <td className="px-3 py-2 font-mono text-xs text-foreground">{row.distro}</td>
                 <WslStatusCell
                   cliKey="claude"
                   auth={row.claude}
@@ -282,18 +282,18 @@ function WslStatusTable({ statusRows }: { statusRows: WslStatusRow[] | null }) {
           </tbody>
         </table>
       </div>
-      <div className="mt-1.5 flex items-center gap-3 text-[11px] text-muted-foreground px-1">
+      <div className="mt-1.5 flex items-center gap-3 px-1 text-[11px] text-muted-foreground">
         <span className="flex items-center gap-1">
           <span className="inline-block h-2 w-2 rounded-full bg-emerald-500" /> Auth
         </span>
         <span className="flex items-center gap-1">
-          <span className="inline-block h-2 w-2 rounded-full bg-blue-500" /> MCP
+          <span className="inline-block h-2 w-2 rounded-full bg-sky-500" /> MCP
         </span>
         <span className="flex items-center gap-1">
           <span className="inline-block h-2 w-2 rounded-full bg-violet-500" /> Prompt
         </span>
         <span className="flex items-center gap-1">
-          <span className="inline-block h-2 w-2 rounded-full bg-muted dark:bg-secondary" /> 未配置
+          <span className="inline-block h-2 w-2 rounded-full bg-line-strong/50" /> 未配置
         </span>
       </div>
     </div>
@@ -353,9 +353,9 @@ function WslCodexSyncTarget({
   codexWslSyncEnabled: boolean;
 }) {
   return (
-    <div className="mt-3 rounded-lg border border-border/70 bg-secondary/70 p-3 dark:border-border dark:bg-secondary/40">
-      <div className="text-sm font-medium text-secondary-foreground">WSL 中的 Codex 同步目标</div>
-      <div className="mt-2 font-mono text-xs text-secondary-foreground break-all">
+    <div className="mt-3 rounded-xl border border-line-subtle bg-surface-inset/50 p-3.5">
+      <div className="text-xs font-semibold text-foreground">WSL 中的 Codex 同步目标</div>
+      <div className="mt-1.5 break-all font-mono text-xs text-foreground">
         $CODEX_HOME/config.toml
       </div>
       <div className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
@@ -391,7 +391,7 @@ function WslConfigureActions({
   return (
     <>
       <div className="mt-3 flex items-center justify-between gap-3">
-        <div className="text-xs text-muted-foreground">
+        <div className="font-mono text-xs tabular-nums text-muted-foreground">
           {statusRows ? (
             <span>
               已检测到至少一个 CLI 已配置：
@@ -438,24 +438,24 @@ function WslAdvancedAddressOptions({
   onCustomHostAddressChange: (value: string) => void;
 }) {
   return (
-    <details className="mt-3 rounded-lg border border-border bg-secondary/60 dark:bg-secondary/40">
-      <summary className="cursor-pointer select-none px-3 py-2 text-sm font-medium text-secondary-foreground">
+    <details className="mt-3 rounded-xl border border-line-subtle bg-surface-inset/40">
+      <summary className="cursor-pointer select-none px-3.5 py-2.5 text-xs font-semibold text-foreground">
         高级选项（地址兜底）
       </summary>
-      <div className="px-3 pb-3 space-y-2">
-        <div className="text-xs text-muted-foreground">
+      <div className="divide-y divide-line-subtle border-t border-line-subtle px-3.5 pb-3 pt-2">
+        <div className="pb-2 text-xs text-muted-foreground">
           当自动检测到的宿主机地址不可用（WSL 无法访问网关）时，可手动指定一个可用的
           host/IP；修改后通常需要重启应用/网关后生效。
         </div>
 
         <SettingsRow label="生效宿主机地址">
-          <div className="font-mono text-xs text-secondary-foreground bg-white/60 dark:bg-card/20 px-2 py-1 rounded border border-border/60 dark:border-border break-all">
+          <div className="break-all rounded-md border border-line-subtle bg-surface-panel px-2.5 py-1 font-mono text-xs tabular-nums text-foreground">
             {effectiveHost}
           </div>
         </SettingsRow>
 
         <SettingsRow label="自动检测地址">
-          <div className="font-mono text-xs text-secondary-foreground bg-white/60 dark:bg-card/20 px-2 py-1 rounded border border-border/60 dark:border-border break-all">
+          <div className="break-all rounded-md border border-line-subtle bg-surface-panel px-2.5 py-1 font-mono text-xs tabular-nums text-foreground">
             {hostIp ?? "（未检测到）"}
           </div>
         </SettingsRow>
@@ -476,7 +476,7 @@ function WslAdvancedAddressOptions({
               onChange={(e) => onCustomHostAddressChange(e.currentTarget.value)}
               onBlur={onCommitCustomHostAddress}
               disabled={disabled}
-              className="font-mono"
+              mono
             />
           </SettingsRow>
         ) : null}
@@ -491,10 +491,10 @@ function WslConfigureReportBanner({ report }: { report: WslConfigureReport | nul
   return (
     <div
       className={cn(
-        "mt-3 rounded-lg p-3 text-sm border",
+        "mt-3 rounded-lg border p-3 text-xs font-medium",
         report.ok
-          ? "bg-emerald-50 text-emerald-800 border-emerald-100 dark:bg-emerald-900/30 dark:text-emerald-400 dark:border-emerald-800"
-          : "bg-rose-50 text-rose-800 border-rose-100 dark:bg-rose-900/30 dark:text-rose-400 dark:border-rose-800"
+          ? "border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"
+          : "border-rose-500/25 bg-rose-500/10 text-rose-700 dark:text-rose-400"
       )}
     >
       {report.message}

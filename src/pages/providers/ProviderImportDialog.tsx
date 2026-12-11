@@ -203,43 +203,45 @@ export function ProviderImportDialog({
       className="max-w-2xl"
     >
       <div className="space-y-4">
-        <div className="flex items-start gap-3 rounded-md border border-amber-300 bg-amber-50 p-3 text-amber-950 dark:border-amber-700 dark:bg-amber-950/30 dark:text-amber-100">
-          <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+        <div className="flex items-start gap-3 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-amber-950 dark:border-amber-400/30 dark:bg-amber-500/15 dark:text-amber-100">
+          <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden="true" />
           <div className="min-w-0 text-sm leading-6">
             分享内容包含凭据。只导入来自可信来源的文件或内容，预览不会显示 API Key、Token、URL
             或本机路径。
           </div>
         </div>
 
-        <div className="inline-grid h-9 grid-cols-2 rounded-md border border-border bg-muted p-0.5">
+        <div className="inline-grid h-9 grid-cols-2 rounded-lg border border-line-subtle bg-surface-inset p-0.5">
           <button
             type="button"
             aria-pressed={mode === "file"}
             onClick={() => switchMode("file")}
-            className={`inline-flex min-w-28 items-center justify-center gap-1.5 rounded px-3 text-sm transition-colors ${
-              mode === "file" ? "bg-background text-foreground shadow-sm" : "text-muted-foreground"
+            className={`inline-flex min-w-28 items-center justify-center gap-1.5 rounded-md border px-3 text-xs font-medium transition-colors ${
+              mode === "file"
+                ? "border-line-subtle bg-surface-panel text-foreground shadow-elevated"
+                : "border-transparent text-muted-foreground hover:text-foreground"
             }`}
           >
-            <FileJson className="h-4 w-4" aria-hidden="true" />
+            <FileJson className="h-3.5 w-3.5" aria-hidden="true" />
             文件
           </button>
           <button
             type="button"
             aria-pressed={mode === "content"}
             onClick={() => switchMode("content")}
-            className={`inline-flex min-w-28 items-center justify-center gap-1.5 rounded px-3 text-sm transition-colors ${
+            className={`inline-flex min-w-28 items-center justify-center gap-1.5 rounded-md border px-3 text-xs font-medium transition-colors ${
               mode === "content"
-                ? "bg-background text-foreground shadow-sm"
-                : "text-muted-foreground"
+                ? "border-line-subtle bg-surface-panel text-foreground shadow-elevated"
+                : "border-transparent text-muted-foreground hover:text-foreground"
             }`}
           >
-            <ClipboardPaste className="h-4 w-4" aria-hidden="true" />
+            <ClipboardPaste className="h-3.5 w-3.5" aria-hidden="true" />
             内容
           </button>
         </div>
 
         {mode === "file" ? (
-          <div className="flex items-center gap-3 rounded-md border border-dashed border-border px-3 py-4">
+          <div className="flex items-center gap-3 rounded-lg border border-dashed border-line bg-surface-inset/45 px-3 py-4">
             <div className="min-w-0 flex-1 text-sm text-muted-foreground">
               选择 `.json` 分享文件后，后端会读取并生成脱敏预览。
             </div>
@@ -293,7 +295,7 @@ export function ProviderImportDialog({
 
         {preview ? <ProviderImportPreviewDetails preview={preview} /> : null}
 
-        <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border pt-4">
+        <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line-subtle pt-4">
           <Button
             variant="secondary"
             onClick={() => handleOpenChange(false)}
@@ -316,7 +318,7 @@ export function ProviderImportDialog({
 
 function ProviderImportPreviewDetails({ preview }: { preview: ProviderShareImportPreview }) {
   return (
-    <section aria-label="供应商导入预览" className="space-y-3 border-t border-border pt-4">
+    <section aria-label="供应商导入预览" className="space-y-3 border-t border-line-subtle pt-4">
       <div className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
         <PreviewRow label="CLI" value={preview.cliKey} />
         <PreviewRow label="认证" value={preview.authMode === "oauth" ? "OAuth" : "API Key"} />
@@ -333,7 +335,7 @@ function ProviderImportPreviewDetails({ preview }: { preview: ProviderShareImpor
           {preview.extensions.map((extension) => (
             <div
               key={`${extension.pluginId}:${extension.namespace}`}
-              className="flex flex-col gap-1 rounded-md border border-border px-3 py-2 text-xs sm:flex-row sm:items-center sm:justify-between"
+              className="flex flex-col gap-1 rounded-lg border border-line-subtle bg-surface-inset/50 px-3 py-2 text-xs sm:flex-row sm:items-center sm:justify-between"
             >
               <div className="min-w-0">
                 <div className="truncate font-medium text-foreground">{extension.pluginId}</div>

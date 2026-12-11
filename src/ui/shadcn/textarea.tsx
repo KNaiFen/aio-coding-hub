@@ -9,9 +9,9 @@ export function Textarea({ className, mono, ref, ...props }: TextareaProps) {
     <textarea
       ref={ref}
       className={cn(
-        "w-full resize-y rounded-lg border border-line bg-surface-inset px-3 py-2 text-sm text-foreground outline-none transition-colors",
+        "w-full resize-y rounded-md border border-line bg-surface-inset px-2.5 py-2 text-sm text-foreground outline-none transition-colors",
         "placeholder:text-muted-foreground",
-        "focus:border-ring focus:bg-surface-panel focus:ring-2 focus:ring-ring/30 focus:ring-offset-2 focus:ring-offset-background",
+        "focus:border-ring focus:bg-surface-panel focus:ring-2 focus:ring-ring/20",
         "disabled:cursor-not-allowed disabled:bg-surface-muted disabled:opacity-60",
         mono ? "font-mono" : null,
         className

@@ -982,18 +982,18 @@ function InstalledSkillsCard({
   onDelete,
 }: InstalledSkillsCardProps) {
   return (
-    <Card className="flex min-h-[240px] flex-col lg:min-h-0" padding="md">
-      <div className="flex shrink-0 items-start justify-between gap-3">
-        <div className="text-sm font-semibold">通用技能</div>
+    <Card className="flex min-h-[240px] flex-col lg:min-h-0" padding="sm">
+      <div className="flex shrink-0 items-center justify-between gap-3 border-b border-line-subtle pb-2.5">
+        <div className="text-sm font-semibold text-foreground">通用技能</div>
         <div className="flex flex-wrap items-center justify-end gap-2">
           {installed.length > 0 ? (
-            <label className="inline-flex items-center gap-2 text-xs text-muted-foreground">
+            <label className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
               <input
                 type="checkbox"
                 checked={allInstalledSelected}
                 onChange={onToggleAll}
                 disabled={deletingInstalled || togglePending || returnPending}
-                className="h-4 w-4 rounded border border-input bg-card accent-accent focus:ring-2 focus:ring-ring/30"
+                className="h-3.5 w-3.5 rounded border border-input bg-surface-panel accent-accent focus:ring-2 focus:ring-ring/30"
                 aria-label="全选通用技能"
               />
               <span>全选</span>
@@ -1029,13 +1029,13 @@ function InstalledSkillsCard({
           >
             {loading ? "刷新中…" : "刷新"}
           </Button>
-          <span className="rounded-full bg-secondary px-2 py-1 text-xs font-medium text-secondary-foreground dark:bg-secondary dark:text-secondary-foreground">
+          <span className="inline-flex items-center rounded-md border border-line-subtle bg-surface-inset px-2 py-0.5 font-mono text-xs font-medium tabular-nums text-secondary-foreground">
             {installed.length}
           </span>
         </div>
       </div>
 
-      <div className="mt-4 min-h-0 flex-1 space-y-2 lg:overflow-y-auto lg:pr-1 scrollbar-overlay">
+      <div className="mt-3 min-h-0 flex-1 space-y-2 lg:overflow-y-auto lg:pr-1 scrollbar-overlay">
         {loading ? (
           <div className="flex items-center gap-2 text-sm text-muted-foreground">
             <Spinner size="sm" />
@@ -1104,8 +1104,8 @@ function InstalledSkillRow({
   const hasUpdate = updateInfo?.has_update ?? false;
 
   return (
-    <div className="rounded-lg border border-line-subtle bg-card p-3">
-      <div className="flex items-start gap-3">
+    <div className="rounded-xl border border-line-subtle bg-surface-panel p-3 transition-colors hover:border-line">
+      <div className="flex items-start gap-2.5">
         <input
           type="checkbox"
           checked={selected}
@@ -1113,23 +1113,23 @@ function InstalledSkillRow({
           disabled={
             deletingInstalled || togglingSkillId === skill.id || returningLocalSkillId === skill.id
           }
-          className="mt-0.5 h-4 w-4 rounded border border-input bg-card accent-accent focus:ring-2 focus:ring-ring/30"
+          className="mt-1 h-3.5 w-3.5 rounded border border-input bg-surface-panel accent-accent focus:ring-2 focus:ring-ring/30"
           aria-label={`选择通用技能 ${skill.name}`}
         />
 
-        <div className="flex min-w-0 flex-1 flex-col gap-2">
+        <div className="flex min-w-0 flex-1 flex-col gap-1.5">
           <div className="min-w-0">
             {repoPrefix ? (
-              <div className="mb-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+              <div className="mb-0.5 font-mono text-[10.5px] font-medium uppercase tracking-wider text-muted-foreground">
                 {repoPrefix}
               </div>
             ) : null}
             <div className="flex min-w-0 items-center gap-2">
-              <span className="min-w-0 truncate text-sm font-semibold">
+              <span className="min-w-0 truncate text-[13.5px] font-semibold text-foreground">
                 {displaySkillName(skill.name, skill.source_git_url)}
               </span>
               {hasUpdate ? (
-                <span className="shrink-0 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-700 dark:bg-amber-900/30 dark:text-amber-400">
+                <span className="inline-flex shrink-0 items-center rounded-md border border-amber-500/25 bg-amber-500/10 px-1.5 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300">
                   有更新
                 </span>
               ) : null}
@@ -1148,22 +1148,24 @@ function InstalledSkillRow({
           </div>
 
           {skill.description ? (
-            <div className="text-xs text-muted-foreground">{skill.description}</div>
+            <div className="text-xs leading-relaxed text-muted-foreground">{skill.description}</div>
           ) : null}
 
-          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 pt-0.5">
             <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
               <span
                 className={cn(
-                  "rounded-full px-2 py-1 font-medium",
+                  "inline-flex items-center rounded-md border px-1.5 py-0.5 text-[11px] font-medium",
                   skill.enabled
-                    ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400"
-                    : "bg-secondary text-muted-foreground"
+                    ? "border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                    : "border-line-subtle bg-surface-inset text-muted-foreground"
                 )}
               >
                 {skill.enabled ? "已启用" : "未启用"}
               </span>
-              <span>更新 {formatUnixSeconds(skill.updated_at)}</span>
+              <span className="font-mono text-[11px] tabular-nums">
+                更新 {formatUnixSeconds(skill.updated_at)}
+              </span>
             </div>
 
             <div className="flex shrink-0 items-center gap-2">
@@ -1268,18 +1270,18 @@ function LocalSkillsCard({
   onOpenDir,
 }: LocalSkillsCardProps) {
   return (
-    <Card className="flex min-h-[240px] flex-col lg:min-h-0" padding="md">
-      <div className="flex shrink-0 items-start justify-between gap-3">
-        <div className="text-sm font-semibold">本机已安装</div>
+    <Card className="flex min-h-[240px] flex-col lg:min-h-0" padding="sm">
+      <div className="flex shrink-0 items-center justify-between gap-3 border-b border-line-subtle pb-2.5">
+        <div className="text-sm font-semibold text-foreground">本机已安装</div>
         <div className="flex flex-wrap items-center justify-end gap-2">
           {canOperateLocal && localSkills.length > 0 ? (
-            <label className="inline-flex items-center gap-2 text-xs text-muted-foreground">
+            <label className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
               <input
                 type="checkbox"
                 checked={allLocalSelected}
                 onChange={onToggleAll}
                 disabled={deletingLocal || importingLocal}
-                className="h-4 w-4 rounded border border-input bg-card accent-accent focus:ring-2 focus:ring-ring/30"
+                className="h-3.5 w-3.5 rounded border border-input bg-surface-panel accent-accent focus:ring-2 focus:ring-ring/30"
                 aria-label="全选本机技能"
               />
               <span>全选</span>
@@ -1304,13 +1306,13 @@ function LocalSkillsCard({
           >
             {localLoading ? "刷新中…" : "刷新"}
           </Button>
-          <span className="rounded-full bg-secondary px-2 py-1 text-xs font-medium text-secondary-foreground dark:bg-secondary dark:text-secondary-foreground">
+          <span className="inline-flex items-center rounded-md border border-line-subtle bg-surface-inset px-2 py-0.5 font-mono text-xs font-medium tabular-nums text-secondary-foreground">
             {canOperateLocal ? (localLoading ? "扫描中…" : `${localSkills.length}`) : "—"}
           </span>
         </div>
       </div>
 
-      <div className="mt-4 min-h-0 flex-1 space-y-2 lg:overflow-y-auto lg:pr-1 scrollbar-overlay">
+      <div className="mt-3 min-h-0 flex-1 space-y-2 lg:overflow-y-auto lg:pr-1 scrollbar-overlay">
         {!canOperateLocal ? (
           <EmptyState
             title={`仅当前工作区可扫描/导入本机 Skill（因为会直接读取/写入 ${cliKey} 的真实目录）。`}
@@ -1373,26 +1375,28 @@ function LocalSkillRow({
   const repoPrefix = repoPrefixFromGitUrl(skill.source_git_url ?? "");
 
   return (
-    <div className="rounded-lg border border-line-subtle bg-card p-3">
-      <div className="flex items-start gap-3">
+    <div className="rounded-xl border border-line-subtle bg-surface-panel p-3 transition-colors hover:border-line">
+      <div className="flex items-start gap-2.5">
         <input
           type="checkbox"
           checked={selected}
           onChange={() => onToggleSelection(skill.dir_name)}
           disabled={deletingLocal || importingLocal}
-          className="mt-0.5 h-4 w-4 rounded border border-input bg-card accent-accent focus:ring-2 focus:ring-ring/30"
+          className="mt-1 h-3.5 w-3.5 rounded border border-input bg-surface-panel accent-accent focus:ring-2 focus:ring-ring/30"
           aria-label={`选择本机技能 ${label}`}
         />
 
-        <div className="flex min-w-0 flex-1 flex-col gap-2">
+        <div className="flex min-w-0 flex-1 flex-col gap-1.5">
           <div className="min-w-0">
             {repoPrefix ? (
-              <div className="mb-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+              <div className="mb-0.5 font-mono text-[10.5px] font-medium uppercase tracking-wider text-muted-foreground">
                 {repoPrefix}
               </div>
             ) : null}
             <div className="flex min-w-0 items-center gap-2">
-              <span className="min-w-0 truncate text-sm font-semibold">{displayLabel}</span>
+              <span className="min-w-0 truncate text-[13.5px] font-semibold text-foreground">
+                {displayLabel}
+              </span>
               {repoUrl ? (
                 <a
                   href={repoUrl}
@@ -1408,11 +1412,11 @@ function LocalSkillRow({
           </div>
 
           {skill.description ? (
-            <div className="text-xs text-muted-foreground">{skill.description}</div>
+            <div className="text-xs leading-relaxed text-muted-foreground">{skill.description}</div>
           ) : null}
 
-          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
-            <span className="min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground">
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 pt-0.5">
+            <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-muted-foreground">
               {skill.path}
             </span>
 
@@ -1516,7 +1520,10 @@ function SkillsDeleteDialogs({
       >
         <div className="max-h-48 space-y-2 overflow-auto text-xs text-muted-foreground">
           {localDeleteTargets.slice(0, 10).map((skill) => (
-            <div key={skill.path} className="rounded-lg border border-line-subtle bg-secondary p-3">
+            <div
+              key={skill.path}
+              className="rounded-lg border border-line-subtle bg-surface-inset p-3"
+            >
               <div className="font-medium text-foreground">{skill.name || skill.dir_name}</div>
               <div className="mt-1 break-all font-mono">{skill.path}</div>
             </div>

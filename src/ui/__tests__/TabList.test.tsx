@@ -51,15 +51,24 @@ describe("ui/TabList", () => {
   it("applies active and inactive tab classes", () => {
     render(<TabList ariaLabel="tabs" items={[...defaultItems]} value="tab1" onChange={() => {}} />);
     const tabs = screen.getAllByRole("tab");
-    expect(tabs[0]).toHaveClass("bg-primary");
-    expect(tabs[1]).not.toHaveClass("bg-primary");
+    expect(tabs[0]).toHaveClass("bg-surface-panel", "text-foreground", "border-line-subtle");
+    expect(tabs[1]).not.toHaveClass("bg-surface-panel");
   });
 
   it("keeps the default size compact and uses semantic container tokens", () => {
     render(<TabList ariaLabel="tabs" items={[...defaultItems]} value="tab1" onChange={() => {}} />);
 
-    expect(screen.getByRole("tablist")).toHaveClass("rounded-lg", "border-border", "bg-secondary");
-    expect(screen.getByRole("tab", { name: "Tab One" })).toHaveClass("text-sm", "px-3", "py-1.5");
+    expect(screen.getByRole("tablist")).toHaveClass(
+      "rounded-lg",
+      "border-line-subtle",
+      "bg-surface-inset"
+    );
+    expect(screen.getByRole("tab", { name: "Tab One" })).toHaveClass(
+      "text-xs",
+      "px-2.5",
+      "py-1",
+      "rounded-md"
+    );
     expect(screen.getByRole("tab", { name: "Tab One" })).not.toHaveClass("text-base");
   });
 
@@ -77,13 +86,16 @@ describe("ui/TabList", () => {
     expect(screen.getByRole("tablist")).toHaveClass(
       "grid",
       "rounded-lg",
-      "border-border",
-      "bg-secondary"
+      "border-line-subtle",
+      "bg-surface-inset"
     );
     expect(screen.getByRole("tablist")).toHaveStyle({
       gridTemplateColumns: "repeat(3, 1fr)",
     });
-    expect(screen.getByRole("tab", { name: "Tab One" })).toHaveClass("border-border");
+    expect(screen.getByRole("tab", { name: "Tab One" })).toHaveClass(
+      "border-line-subtle",
+      "bg-surface-panel"
+    );
   });
 
   it("supports keyboard tab navigation", () => {

@@ -43,13 +43,13 @@ const CustomTooltip = ({ active, payload, label }: ChartTooltipProps) => {
     const value = typeof payload[0]?.value === "number" ? payload[0].value : 0;
 
     return (
-      <div className="rounded-2xl border border-glass-border bg-glass backdrop-blur-md px-3.5 py-2.5 shadow-2xl transition-all duration-150">
-        <p className="text-[10px] font-bold text-muted-foreground/80 uppercase tracking-wider mb-1">
+      <div className="rounded-lg border border-line bg-surface-panel px-3 py-2 shadow-panel">
+        <p className="mb-1 font-mono text-[11px] font-medium tabular-nums text-muted-foreground">
           {label}
         </p>
         <div className="flex items-center gap-2">
-          <div className="h-1.5 w-1.5 rounded-full bg-page-accent animate-pulse" />
-          <span className="text-xs font-semibold text-foreground">
+          <div className="h-1.5 w-1.5 rounded-full bg-page-accent" />
+          <span className="font-mono text-xs font-semibold tabular-nums text-foreground">
             {formatTokensMillions(value)}
           </span>
           <span className="text-[10px] font-medium text-muted-foreground">Tokens</span>
@@ -124,7 +124,7 @@ export function UsageTokensChart({
           <AreaChart data={chartData} margin={{ left: 0, right: 16, top: 8, bottom: 0 }}>
             <defs>
               <linearGradient id="tokenAreaGradient" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="hsl(var(--page-accent-color))" stopOpacity={0.25} />
+                <stop offset="0%" stopColor="hsl(var(--page-accent-color))" stopOpacity={0.18} />
                 <stop offset="100%" stopColor="hsl(var(--page-accent-color))" stopOpacity={0} />
               </linearGradient>
             </defs>
@@ -158,15 +158,14 @@ export function UsageTokensChart({
               type="monotone"
               dataKey="tokens"
               stroke="hsl(var(--page-accent-color))"
-              strokeWidth={3.5}
+              strokeWidth={2}
               fill="url(#tokenAreaGradient)"
               animationDuration={CHART_ANIMATION.animationDuration}
               activeDot={{
-                r: 5,
+                r: 4,
                 stroke: "hsl(var(--page-accent-color))",
                 strokeWidth: 2,
                 fill: "hsl(var(--chart-active-dot-fill))",
-                className: "animate-pulse",
               }}
             />
           </AreaChart>

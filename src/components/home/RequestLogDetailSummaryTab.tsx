@@ -84,7 +84,7 @@ export function RequestLogDetailSummaryTab({
               {auditMeta.tags.map((tag) => (
                 <span
                   key={tag.label}
-                  className={cn("rounded-full px-2.5 py-1 text-xs font-medium", tag.className)}
+                  className={cn("rounded-md px-2 py-0.5 text-xs font-medium", tag.className)}
                   title={tag.title}
                 >
                   {tag.label}
@@ -109,7 +109,7 @@ export function RequestLogDetailSummaryTab({
               {isPriorityServiceTier ? <FastModeBadge showCustomTooltip={false} /> : null}
               {statusBadge ? (
                 <span
-                  className={cn("rounded-full px-2.5 py-1 text-xs font-medium", statusBadge.tone)}
+                  className={cn("rounded-md px-2 py-0.5 text-xs font-medium", statusBadge.tone)}
                   title={statusBadge.title}
                 >
                   {statusBadge.text}
@@ -201,19 +201,19 @@ function MetricCard({
   return (
     <div
       className={cn(
-        "rounded-xl border px-3 py-3",
+        "rounded-lg border px-3 py-2.5",
         tone === "danger"
-          ? "border-rose-500/25 bg-rose-50/80 dark:border-rose-400/25 dark:bg-rose-500/15"
+          ? "border-rose-500/25 bg-rose-500/10"
           : tone === "info"
-            ? "border-sky-500/25 bg-sky-50/80 dark:border-sky-400/25 dark:bg-sky-500/15"
-            : "border-border/80 bg-secondary/80 dark:border-border dark:bg-secondary/70"
+            ? "border-sky-500/25 bg-sky-500/10"
+            : "border-line-subtle bg-surface-inset/70"
       )}
       title={title}
     >
-      <div className="text-xs text-muted-foreground">{label}</div>
+      <div className="text-[11px] font-medium text-muted-foreground">{label}</div>
       <div
         className={cn(
-          "mt-1 break-words text-base font-semibold leading-snug text-foreground",
+          "mt-1 break-words font-mono text-[15px] font-semibold tabular-nums leading-snug text-foreground",
           tone === "danger" && "break-all text-rose-700 dark:text-rose-200",
           tone === "info" && "break-all text-sky-700 dark:text-sky-200"
         )}

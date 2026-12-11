@@ -103,11 +103,11 @@ function ModelPriceAliasesToolbar({
   return (
     <div className="flex flex-wrap items-center justify-between gap-3">
       <div className="flex items-center gap-2 text-xs text-muted-foreground">
-        <span className="inline-flex items-center rounded-md border border-line-subtle bg-surface-inset px-2 py-1 font-medium">
+        <span className="inline-flex items-center rounded-md border border-line-subtle bg-surface-inset px-2 py-1 font-mono font-medium tabular-nums">
           启用 {enabledRuleCount} 条
         </span>
-        <span className="text-muted-foreground">|</span>
-        <span>
+        <span className="text-line-strong">|</span>
+        <span className="font-mono tabular-nums">
           模型数：Claude {modelCountsByCli.claude} · Codex {modelCountsByCli.codex} · Gemini{" "}
           {modelCountsByCli.gemini} · Grok {modelCountsByCli.grok}
         </span>

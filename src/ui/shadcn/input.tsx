@@ -9,9 +9,9 @@ export function Input({ className, mono, ref, ...props }: InputProps) {
     <input
       ref={ref}
       className={cn(
-        "h-10 w-full rounded-lg border border-line bg-surface-inset px-3 text-sm text-foreground outline-none transition-colors",
+        "h-9 w-full rounded-md border border-line bg-surface-inset px-2.5 text-sm text-foreground outline-none transition-colors",
         "placeholder:text-muted-foreground",
-        "focus:border-ring focus:bg-surface-panel focus:ring-2 focus:ring-ring/30 focus:ring-offset-2 focus:ring-offset-background",
+        "focus:border-ring focus:bg-surface-panel focus:ring-2 focus:ring-ring/20",
         "disabled:cursor-not-allowed disabled:bg-surface-muted disabled:opacity-60",
         mono ? "font-mono" : null,
         className

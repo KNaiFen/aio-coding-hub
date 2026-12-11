@@ -39,7 +39,7 @@ function FilterButtonGroup<T extends string>({
   loading: boolean;
 }) {
   return (
-    <fieldset className="flex items-center gap-1.5 border-0 p-0">
+    <fieldset className="flex items-center gap-1 border-0 p-0">
       <legend className="sr-only">{ariaLabel}</legend>
       {items.map((item) => (
         <Button
@@ -79,13 +79,13 @@ function CustomDateRangeForm({
   | "loading"
 >) {
   return (
-    <div className="flex w-full items-end gap-2 pt-2 sm:w-auto sm:pt-0">
+    <div className="flex w-full flex-wrap items-center gap-1.5 pt-2 sm:w-auto sm:pt-0">
       <input
         type="date"
         value={customStartDate}
         onChange={(e) => onCustomStartDateChange(e.currentTarget.value)}
         aria-label="开始日期"
-        className="h-8 rounded-md border border-border bg-white dark:bg-secondary px-2 text-xs text-foreground outline-none transition focus:border-accent focus:ring-2 focus:ring-accent/20"
+        className="h-7 rounded-md border border-line bg-surface-inset px-2 font-mono text-xs tabular-nums text-foreground outline-none transition-colors focus:border-ring focus:bg-surface-panel focus:ring-2 focus:ring-ring/20"
       />
       <span className="text-xs text-muted-foreground">→</span>
       <input
@@ -93,7 +93,7 @@ function CustomDateRangeForm({
         value={customEndDate}
         onChange={(e) => onCustomEndDateChange(e.currentTarget.value)}
         aria-label="结束日期"
-        className="h-8 rounded-md border border-border bg-white dark:bg-secondary px-2 text-xs text-foreground outline-none transition focus:border-accent focus:ring-2 focus:ring-accent/20"
+        className="h-7 rounded-md border border-line bg-surface-inset px-2 font-mono text-xs tabular-nums text-foreground outline-none transition-colors focus:border-ring focus:bg-surface-panel focus:ring-2 focus:ring-ring/20"
       />
       <Button size="sm" variant="primary" onClick={onApplyCustomRange} disabled={loading}>
         应用
@@ -102,7 +102,7 @@ function CustomDateRangeForm({
         清空
       </Button>
       {customApplied ? (
-        <span className="text-xs font-medium text-muted-foreground">
+        <span className="rounded-md border border-line-subtle bg-surface-inset px-2 py-0.5 font-mono text-[11px] tabular-nums text-muted-foreground">
           {customApplied.startDate} → {customApplied.endDate}
         </span>
       ) : null}
@@ -138,7 +138,7 @@ export function UsageFilters({
       />
 
       {/* 分隔 */}
-      <div className="hidden h-5 w-px bg-muted dark:bg-secondary sm:block" />
+      <div className="hidden h-4 w-px bg-line-subtle sm:block" />
 
       {/* 时间窗筛选 */}
       <FilterButtonGroup
