@@ -129,44 +129,46 @@ export function PluginLifecyclePanel({
       </div>
 
       <div className="grid gap-2 text-sm sm:grid-cols-2">
-        <div className="rounded-md border border-border px-3 py-2">
+        <div className="rounded-xl border border-line-subtle bg-surface-inset/60 px-3 py-2">
           <div className="text-xs text-muted-foreground">状态</div>
           <div className="mt-1 text-foreground">{pluginStatusLabel(detail.summary.status)}</div>
         </div>
-        <div className="rounded-md border border-border px-3 py-2">
+        <div className="rounded-xl border border-line-subtle bg-surface-inset/60 px-3 py-2">
           <div className="text-xs text-muted-foreground">当前版本</div>
-          <div className="mt-1 text-foreground">{currentVersion}</div>
+          <div className="mt-1 font-mono tabular-nums text-foreground">{currentVersion}</div>
         </div>
-        <div className="rounded-md border border-border px-3 py-2">
+        <div className="rounded-xl border border-line-subtle bg-surface-inset/60 px-3 py-2">
           <div className="text-xs text-muted-foreground">更新状态</div>
           <div className="mt-1 text-foreground">{updateState}</div>
         </div>
-        <div className="rounded-md border border-border px-3 py-2">
+        <div className="rounded-xl border border-line-subtle bg-surface-inset/60 px-3 py-2">
           <div className="text-xs text-muted-foreground">最后更新</div>
-          <div className="mt-1 text-foreground">{formatUnixSeconds(detail.summary.updated_at)}</div>
+          <div className="mt-1 font-mono tabular-nums text-foreground">
+            {formatUnixSeconds(detail.summary.updated_at)}
+          </div>
         </div>
-        <div className="rounded-md border border-border px-3 py-2">
+        <div className="rounded-xl border border-line-subtle bg-surface-inset/60 px-3 py-2">
           <div className="text-xs text-muted-foreground">来源</div>
           <div className="mt-1 text-foreground">{sourceLabel}</div>
         </div>
-        <div className="rounded-md border border-border px-3 py-2">
+        <div className="rounded-xl border border-line-subtle bg-surface-inset/60 px-3 py-2">
           <div className="text-xs text-muted-foreground">信任</div>
           <div className="mt-1 text-foreground">{trust}</div>
         </div>
-        <div className="rounded-md border border-border px-3 py-2">
+        <div className="rounded-xl border border-line-subtle bg-surface-inset/60 px-3 py-2">
           <div className="text-xs text-muted-foreground">回滚</div>
           <div className="mt-1 text-foreground">
             {rollbackVersion ? `可回滚到 ${rollbackVersion}` : "暂无可回滚版本"}
           </div>
         </div>
-        <div className="rounded-md border border-border px-3 py-2 sm:col-span-2">
+        <div className="rounded-xl border border-line-subtle bg-surface-inset/60 px-3 py-2 sm:col-span-2">
           <div className="text-xs text-muted-foreground">Checksum</div>
           <div className="mt-1 break-all font-mono text-xs text-foreground">{checksum ?? "-"}</div>
         </div>
       </div>
 
       {detail.summary.status === "quarantined" || reason ? (
-        <div className="flex items-start gap-2 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+        <div className="flex items-start gap-2 rounded-xl border border-rose-500/25 bg-rose-500/10 px-3 py-2 text-sm text-rose-700 dark:text-rose-300">
           <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" />
           <div>
             <div className="font-medium">隔离原因</div>

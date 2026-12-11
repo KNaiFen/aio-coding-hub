@@ -124,18 +124,27 @@ function GatewayServiceCard({
 }) {
   return (
     <Card>
-      <div className="mb-4 flex items-center justify-between border-b border-line-subtle pb-4">
-        <div className="font-semibold text-foreground">网关服务</div>
+      <div className="mb-3 flex items-center justify-between border-b border-line-subtle pb-3">
+        <div className="text-sm font-semibold text-foreground">网关服务</div>
         <span
           className={cn(
-            "rounded-full px-2.5 py-0.5 text-xs font-medium",
+            "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium",
             gatewayAvailable === "checking" || gatewayAvailable === "unavailable"
-              ? "bg-secondary text-muted-foreground"
+              ? "border-line-subtle bg-surface-inset text-muted-foreground"
               : gateway?.running
-                ? "bg-emerald-50 text-emerald-700"
-                : "bg-secondary text-muted-foreground"
+                ? "border-emerald-500/20 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"
+                : "border-line-subtle bg-surface-inset text-muted-foreground"
           )}
         >
+          <span
+            aria-hidden="true"
+            className={cn(
+              "h-1.5 w-1.5 rounded-full",
+              gatewayAvailable === "available" && gateway?.running
+                ? "bg-emerald-500"
+                : "bg-line-strong"
+            )}
+          />
           {gatewayAvailable === "checking"
             ? "检查中"
             : gatewayAvailable === "unavailable"
@@ -146,7 +155,7 @@ function GatewayServiceCard({
         </span>
       </div>
 
-      <div className="space-y-1">
+      <div className="divide-y divide-line-subtle">
         <SettingsRow label="服务状态">
           <div className="flex gap-2">
             <Button
@@ -206,6 +215,7 @@ function GatewayServiceCard({
         <SettingsRow label="监听端口">
           <Input
             type="number"
+            mono
             value={port}
             onChange={(e) => {
               const next = e.currentTarget.valueAsNumber;
@@ -221,7 +231,7 @@ function GatewayServiceCard({
               })
             }
             onKeyDown={blurOnEnter}
-            className="w-28 font-mono"
+            className="w-28 font-mono tabular-nums"
             min={1024}
             max={65535}
             disabled={settingsInputsDisabled}
@@ -297,11 +307,11 @@ function SystemSettingsPanel({
   settingsInputsDisabled: boolean;
 }) {
   return (
-    <div className="rounded-2xl border border-line-subtle bg-surface-inset p-4">
-      <h3 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+    <div className="rounded-xl border border-line-subtle bg-surface-inset/60 p-4">
+      <h3 className="mb-2 border-b border-line-subtle pb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
         系统设置
       </h3>
-      <div className="space-y-1">
+      <div className="divide-y divide-line-subtle">
         <BooleanSettingsSwitchRow
           label="开机自启"
           persistKey="auto_start"
@@ -340,6 +350,7 @@ function SystemSettingsPanel({
           <div className="flex items-center gap-2">
             <Input
               type="number"
+              mono
               value={logRetentionDays}
               onChange={(e) => {
                 const next = e.currentTarget.valueAsNumber;
@@ -355,18 +366,19 @@ function SystemSettingsPanel({
                 })
               }
               onKeyDown={blurOnEnter}
-              className="h-8 w-16 text-xs"
+              className="h-8 w-16 text-xs tabular-nums"
               min={1}
               max={3650}
               disabled={settingsInputsDisabled}
             />
-            <span className="text-sm text-muted-foreground">天</span>
+            <span className="font-mono text-xs text-muted-foreground">天</span>
           </div>
         </SettingsRow>
         <SettingsRow label="请求记录保留">
           <div className="flex items-center gap-2">
             <Input
               type="number"
+              mono
               value={requestLogRetentionDays}
               onChange={(e) => {
                 const next = e.currentTarget.valueAsNumber;
@@ -382,12 +394,12 @@ function SystemSettingsPanel({
                 })
               }
               onKeyDown={blurOnEnter}
-              className="h-8 w-16 text-xs"
+              className="h-8 w-16 text-xs tabular-nums"
               min={1}
               max={3650}
               disabled={settingsInputsDisabled}
             />
-            <span className="text-sm text-muted-foreground">天</span>
+            <span className="font-mono text-xs text-muted-foreground">天</span>
           </div>
         </SettingsRow>
       </div>
@@ -410,20 +422,20 @@ function NotificationSettingsPanel({
   | "sendSystemNotificationTest"
 >) {
   return (
-    <div className="rounded-2xl border border-line-subtle bg-surface-inset p-4">
-      <h3 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+    <div className="rounded-xl border border-line-subtle bg-surface-inset/60 p-4">
+      <h3 className="mb-2 border-b border-line-subtle pb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
         系统通知
       </h3>
-      <div className="space-y-1">
+      <div className="divide-y divide-line-subtle">
         <SettingsRow label="权限状态">
           <span
             className={cn(
-              "rounded-full px-2.5 py-0.5 text-xs font-medium",
+              "rounded-full border px-2.5 py-0.5 text-xs font-medium",
               noticePermissionStatus === "granted"
-                ? "bg-emerald-50 text-emerald-700"
+                ? "border-emerald-500/20 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"
                 : noticePermissionStatus === "checking" || noticePermissionStatus === "unknown"
-                  ? "bg-surface-muted text-muted-foreground"
-                  : "bg-amber-50 text-amber-700"
+                  ? "border-line-subtle bg-surface-panel text-muted-foreground"
+                  : "border-amber-500/25 bg-amber-500/10 text-amber-700 dark:text-amber-400"
             )}
           >
             {noticePermissionStatus === "checking"
@@ -471,16 +483,16 @@ function ThemeSelector({
 }) {
   return (
     <SettingsRow label="主题">
-      <div className="flex items-center gap-1 rounded-xl border border-line bg-surface-inset p-1">
+      <div className="flex items-center gap-0.5 rounded-lg border border-line-subtle bg-surface-inset p-0.5">
         {THEME_OPTIONS.map((value) => (
           <button
             key={value}
             type="button"
             className={cn(
-              "flex items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold border border-transparent transition-all",
+              "flex items-center justify-center gap-1.5 rounded-md border px-2.5 py-1 text-xs transition-colors",
               theme === value
-                ? "bg-primary text-primary-foreground shadow-sm shadow-primary/15 border-primary cursor-default"
-                : "text-muted-foreground hover:text-foreground hover:bg-state-hover/50 dark:hover:bg-state-hover/20 cursor-pointer"
+                ? "cursor-default border-line-subtle bg-surface-panel font-semibold text-foreground shadow-elevated"
+                : "cursor-pointer border-transparent font-medium text-muted-foreground hover:bg-state-hover/60 hover:text-foreground"
             )}
             onClick={() => setTheme(value)}
           >
@@ -502,16 +514,16 @@ function HomeUsagePeriodSelector({
 }) {
   return (
     <SettingsRow label="首页用量范围">
-      <div className="flex flex-wrap items-center gap-1 rounded-xl border border-line bg-surface-inset p-1">
+      <div className="flex flex-wrap items-center gap-0.5 rounded-lg border border-line-subtle bg-surface-inset p-0.5">
         {HOME_USAGE_PERIOD_OPTIONS.map((option) => (
           <button
             key={option.value}
             type="button"
             className={cn(
-              "flex items-center justify-center rounded-lg px-3 py-1.5 text-xs font-bold border border-transparent transition-all",
+              "flex items-center justify-center rounded-md border px-2.5 py-1 text-xs transition-colors",
               homeUsagePeriod === option.value
-                ? "bg-primary text-primary-foreground shadow-sm shadow-primary/15 border-primary cursor-default"
-                : "text-muted-foreground hover:text-foreground hover:bg-state-hover/50 dark:hover:bg-state-hover/20 cursor-pointer"
+                ? "cursor-default border-line-subtle bg-surface-panel font-semibold text-foreground shadow-elevated"
+                : "cursor-pointer border-transparent font-medium text-muted-foreground hover:bg-state-hover/60 hover:text-foreground"
             )}
             onClick={() => {
               setHomeUsagePeriod(option.value);
@@ -540,16 +552,16 @@ function ProviderAvailabilityHoursSelector({
 }) {
   return (
     <SettingsRow label="供应商可用性范围">
-      <div className="flex max-w-full flex-wrap items-center gap-1 rounded-xl border border-line bg-surface-inset p-1">
+      <div className="flex max-w-full flex-wrap items-center gap-0.5 rounded-lg border border-line-subtle bg-surface-inset p-0.5">
         {PROVIDER_AVAILABILITY_HOUR_OPTIONS.map((hours) => (
           <button
             key={hours}
             type="button"
             className={cn(
-              "flex shrink-0 items-center justify-center rounded-lg border border-transparent px-3 py-1.5 text-xs font-bold transition-all",
+              "flex shrink-0 items-center justify-center rounded-md border px-2.5 py-1 font-mono text-xs tabular-nums transition-colors",
               providerAvailabilityHours === hours
-                ? "cursor-default border-primary bg-primary text-primary-foreground shadow-sm shadow-primary/15"
-                : "cursor-pointer text-muted-foreground hover:bg-state-hover/50 hover:text-foreground dark:hover:bg-state-hover/20"
+                ? "cursor-default border-line-subtle bg-surface-panel font-semibold text-foreground shadow-elevated"
+                : "cursor-pointer border-transparent font-medium text-muted-foreground hover:bg-state-hover/60 hover:text-foreground"
             )}
             aria-pressed={providerAvailabilityHours === hours}
             disabled={settingsInputsDisabled}
@@ -600,11 +612,11 @@ function UiPreferencesPanel({
   settingsInputsDisabled: boolean;
 }) {
   return (
-    <div className="rounded-2xl border border-line-subtle bg-surface-inset p-4">
-      <h3 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+    <div className="rounded-xl border border-line-subtle bg-surface-inset/60 p-4">
+      <h3 className="mb-2 border-b border-line-subtle pb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
         UI 偏好
       </h3>
-      <div className="space-y-1">
+      <div className="divide-y divide-line-subtle">
         <ThemeSelector theme={theme} setTheme={setTheme} />
         <HomeUsagePeriodSelector
           homeUsagePeriod={homeUsagePeriod}
@@ -676,12 +688,12 @@ function SettingsConfigCard({
 }) {
   return (
     <Card>
-      <div className="mb-4 border-b border-line-subtle pb-4">
-        <div className="font-semibold text-foreground">参数配置</div>
+      <div className="mb-3 border-b border-line-subtle pb-3">
+        <div className="text-sm font-semibold text-foreground">参数配置</div>
       </div>
 
-      <div className="space-y-8">
-        <div className="grid gap-6 lg:grid-cols-2 lg:items-start">
+      <div className="space-y-4">
+        <div className="grid gap-4 lg:grid-cols-2 lg:items-start">
           <SystemSettingsPanel {...systemSettingsProps} />
           <NotificationSettingsPanel {...notificationSettingsProps} />
         </div>
@@ -741,11 +753,11 @@ export function SettingsMainColumn({
     gatewayAvailable !== "available" || !gateway?.running || settingsSaving;
 
   return (
-    <div className="space-y-6 lg:col-span-8">
+    <div className="space-y-4 lg:col-span-8">
       {settingsReadErrorMessage ? (
         <div
           role="alert"
-          className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800"
+          className="rounded-xl border border-amber-500/25 bg-amber-500/10 px-4 py-3 text-xs text-amber-800 dark:text-amber-300"
         >
           {settingsReadErrorMessage}
         </div>

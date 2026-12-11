@@ -14,7 +14,7 @@ export type EmptyStateProps = {
 
 const VARIANT_CLASS: Record<EmptyStateVariant, string> = {
   default: "",
-  dashed: "rounded-xl border border-dashed border-border bg-muted p-6",
+  dashed: "rounded-xl border border-dashed border-line bg-surface-inset/60 p-6",
 };
 
 export function EmptyState({

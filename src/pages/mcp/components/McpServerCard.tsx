@@ -28,30 +28,30 @@ export const McpServerCard = memo(function McpServerCard({
   const serverDescription = describeServer(server);
 
   return (
-    <Card padding="md">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-start gap-4 min-w-0">
-          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-secondary text-muted-foreground ring-1 ring-border dark:ring-border">
+    <Card padding="sm" className="transition-colors hover:border-line">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-line-subtle bg-surface-inset text-muted-foreground">
             {server.transport === "http" ? (
-              <Globe className="h-6 w-6" />
+              <Globe className="h-4 w-4" />
             ) : (
-              <Terminal className="h-6 w-6" />
+              <Terminal className="h-4 w-4" />
             )}
           </div>
 
           <div className="min-w-0 space-y-1">
             <div className="flex items-center gap-2">
-              <div className="truncate text-base font-semibold text-foreground leading-tight">
+              <div className="truncate text-[13.5px] font-semibold text-foreground leading-tight">
                 {server.name}
               </div>
-              <span className="inline-flex items-center gap-1 rounded-md bg-secondary px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground border border-border dark:border-border uppercase tracking-wider">
+              <span className="inline-flex items-center rounded-md border border-line-subtle bg-surface-inset px-1.5 py-0.5 font-mono text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
                 {server.transport}
               </span>
             </div>
 
-            <div className="flex items-center gap-3 text-xs text-muted-foreground">
+            <div className="flex items-center gap-2 font-mono text-xs text-muted-foreground">
               <div
-                className="flex items-center gap-1 truncate max-w-[200px] sm:max-w-xs"
+                className="flex items-center gap-1.5 truncate max-w-[240px] sm:max-w-md"
                 title={serverDescription}
               >
                 {server.transport === "http" ? (
@@ -65,41 +65,45 @@ export const McpServerCard = memo(function McpServerCard({
           </div>
         </div>
 
-        <div className="flex items-center justify-between gap-4 sm:justify-end">
+        <div className="flex items-center justify-between gap-3 sm:justify-end">
           <div className="flex items-center gap-2">
-            <div className="flex items-center gap-2">
-              <Switch
-                checked={server.enabled}
-                disabled={toggling}
-                onCheckedChange={() => onToggleEnabled(server)}
-                className="scale-90"
-              />
-              <span className="text-xs font-medium text-muted-foreground">
-                {server.enabled ? "已启用" : "未启用"}
-              </span>
-            </div>
+            <Switch
+              checked={server.enabled}
+              disabled={toggling}
+              onCheckedChange={() => onToggleEnabled(server)}
+              className="scale-90"
+            />
+            <span
+              className={
+                server.enabled
+                  ? "inline-flex items-center rounded-md border border-emerald-500/25 bg-emerald-500/10 px-1.5 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-300"
+                  : "inline-flex items-center rounded-md border border-line-subtle bg-surface-inset px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground"
+              }
+            >
+              {server.enabled ? "已启用" : "未启用"}
+            </span>
           </div>
 
-          <div className="h-8 w-px bg-muted dark:bg-secondary" />
+          <div className="h-5 w-px bg-line-subtle" />
 
           <div className="flex items-center gap-1">
             <Button
               onClick={() => onEdit(server)}
-              size="sm"
+              size="icon"
               variant="ghost"
-              className="h-8 w-8 p-0 text-muted-foreground hover:text-indigo-600 hover:bg-indigo-50 dark:text-muted-foreground dark:hover:text-indigo-400 dark:hover:bg-indigo-900/30"
+              className="h-7 w-7 p-0 text-muted-foreground hover:bg-state-hover hover:text-foreground"
               title="编辑"
             >
-              <Edit2 className="h-4 w-4" />
+              <Edit2 className="h-3.5 w-3.5" />
             </Button>
             <Button
               onClick={() => onDelete(server)}
-              size="sm"
+              size="icon"
               variant="ghost"
-              className="h-8 w-8 p-0 text-muted-foreground hover:text-rose-600 hover:bg-rose-50 dark:hover:text-rose-400 dark:hover:bg-rose-900/30"
+              className="h-7 w-7 p-0 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
               title="删除"
             >
-              <Trash2 className="h-4 w-4" />
+              <Trash2 className="h-3.5 w-3.5" />
             </Button>
           </div>
         </div>

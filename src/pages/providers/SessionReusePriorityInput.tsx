@@ -63,7 +63,7 @@ export function SessionReusePriorityInput({
         }}
         disabled={disabled}
         aria-label={`${providerLabel} 的会话复用优先级`}
-        className="h-7 w-16 px-1.5 text-center text-xs"
+        className="h-7 w-14 px-1.5 text-center font-mono text-xs tabular-nums"
       />
     </label>
   );

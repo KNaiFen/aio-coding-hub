@@ -100,10 +100,10 @@ const TOKEN_COST_RANGE_ITEMS = [
 ] as const satisfies ReadonlyArray<{ key: Exclude<TokenCostRange, "custom">; label: string }>;
 
 const TABLE_TH_CLASS =
-  "border-b border-border bg-secondary/70 dark:bg-secondary/70 px-3 py-2.5 text-left text-xs font-medium uppercase tracking-wide text-muted-foreground";
-const TABLE_TD_CLASS = "border-b border-border px-3 py-3";
+  "border-b border-line-subtle bg-surface-inset px-3 py-2 text-left text-[11px] font-medium tracking-wide text-muted-foreground";
+const TABLE_TD_CLASS = "border-b border-line-subtle px-3 py-2.5";
 const TABLE_MONO_TD_CLASS =
-  "border-b border-border px-3 py-3 font-mono text-xs tabular-nums text-secondary-foreground";
+  "border-b border-line-subtle px-3 py-2.5 font-mono text-xs tabular-nums text-foreground";
 
 const SUMMARY_SKELETON_KEYS = [0, 1, 2, 3, 4, 5, 6];
 const EMPTY_LEADERBOARD_ROWS: UsageLeaderboardRow[] = [];
@@ -870,7 +870,7 @@ function DayHourlyMiniBarChart({
           <div className="mt-0.5 text-xs text-muted-foreground">{activeRangeText}</div>
         </div>
       </div>
-      <figure className="flex h-28 items-end gap-1 rounded-md border border-border bg-white px-2 py-2 dark:border-border dark:bg-card/50">
+      <figure className="flex h-28 items-end gap-1 rounded-lg border border-line-subtle bg-surface-inset px-2 py-2">
         <figcaption className="sr-only">24 小时 Token 分布</figcaption>
         {displayHours.map((row) => {
           const ratio = maxTokens > 0 ? row.total_tokens / maxTokens : 0;
@@ -886,8 +886,8 @@ function DayHourlyMiniBarChart({
                 className={cn(
                   "w-full rounded-sm transition-colors",
                   row.total_tokens > 0
-                    ? "bg-sky-500 hover:bg-sky-600 dark:bg-sky-400 dark:hover:bg-sky-300"
-                    : "bg-muted dark:bg-secondary"
+                    ? "bg-primary hover:bg-primary/80"
+                    : "bg-surface-muted"
                 )}
                 style={{ height: `${height}%` }}
               />
@@ -1206,7 +1206,7 @@ function CustomRangeForm({
         value={customStartDate}
         onChange={(event) => onCustomStartDateChange(event.currentTarget.value)}
         aria-label="开始日期"
-        className="h-8 rounded-md border border-border bg-white px-2 text-xs text-foreground outline-none transition focus:border-accent focus:ring-2 focus:ring-accent/20 dark:border-border dark:bg-secondary dark:text-foreground"
+        className="h-8 rounded-md border border-line bg-surface-inset px-2 font-mono text-xs text-foreground outline-none transition focus:border-ring focus:bg-surface-panel focus:ring-2 focus:ring-ring/20"
       />
       <span className="text-xs text-muted-foreground">→</span>
       <input
@@ -1214,7 +1214,7 @@ function CustomRangeForm({
         value={customEndDate}
         onChange={(event) => onCustomEndDateChange(event.currentTarget.value)}
         aria-label="结束日期"
-        className="h-8 rounded-md border border-border bg-white px-2 text-xs text-foreground outline-none transition focus:border-accent focus:ring-2 focus:ring-accent/20 dark:border-border dark:bg-secondary dark:text-foreground"
+        className="h-8 rounded-md border border-line bg-surface-inset px-2 font-mono text-xs text-foreground outline-none transition focus:border-ring focus:bg-surface-panel focus:ring-2 focus:ring-ring/20"
       />
       <Button
         size="sm"
@@ -1273,7 +1273,7 @@ function FolderMultiSelect({
   const trigger = (
     <span
       className={cn(
-        "inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-card px-2.5 text-xs font-medium text-foreground transition hover:bg-secondary",
+        "inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-surface-panel px-2.5 text-xs font-medium text-foreground shadow-elevated transition hover:bg-state-hover",
         disabled && "cursor-not-allowed opacity-50"
       )}
     >
@@ -1634,8 +1634,8 @@ export function HomeTokenCostPanel({ devPreviewEnabled = false }: HomeTokenCostP
   }, [customPending, dayStartHour, displayLoading, displaySummary, scope, sortedDisplayRows]);
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-5 overflow-hidden">
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+    <div className="flex h-full min-h-0 flex-col gap-4 overflow-hidden">
+      <div className="flex flex-col gap-2.5 lg:flex-row lg:items-start lg:justify-between">
         <fieldset className="flex min-w-0 flex-col gap-2 border-0 p-0">
           <legend className="sr-only">用量筛选</legend>
           <div
@@ -1651,7 +1651,7 @@ export function HomeTokenCostPanel({ devPreviewEnabled = false }: HomeTokenCostP
               onToggleKey={handleToggleFolderKey}
               onClear={handleClearFolderKeys}
             />
-            <div className="flex h-8 items-center gap-1.5 rounded-md border border-border bg-white px-2.5 text-xs text-muted-foreground shadow-sm dark:border-border dark:bg-card dark:text-secondary-foreground">
+            <div className="flex h-8 items-center gap-1.5 rounded-lg border border-line-subtle bg-surface-panel px-2.5 text-xs text-muted-foreground shadow-elevated">
               <span className="whitespace-nowrap">转接去重</span>
               <Switch
                 checked={excludeCx2CcGatewayBridge}
@@ -1662,13 +1662,13 @@ export function HomeTokenCostPanel({ devPreviewEnabled = false }: HomeTokenCostP
                 aria-label="过滤转接重复用量"
               />
             </div>
-            <label className="flex h-8 items-center gap-1.5 rounded-md border border-border bg-white px-2.5 text-xs text-muted-foreground shadow-sm dark:border-border dark:bg-card dark:text-secondary-foreground">
+            <label className="flex h-8 items-center gap-1.5 rounded-lg border border-line-subtle bg-surface-panel px-2.5 text-xs text-muted-foreground shadow-elevated">
               <span className="whitespace-nowrap">统计日开始</span>
               <Select
                 aria-label="统计日开始"
                 value={String(dayStartHour)}
                 onChange={(event) => handleDayStartHourChange(Number(event.currentTarget.value))}
-                className="h-6 w-auto rounded border-0 bg-transparent px-1 py-0 text-xs shadow-none focus:bg-transparent focus:ring-0 focus:ring-offset-0"
+                className="h-6 w-auto rounded border-0 bg-transparent pl-1 pr-6 py-0 font-mono text-xs shadow-none focus:bg-transparent focus:ring-0 focus:ring-offset-0"
               >
                 {HOME_USAGE_DAY_START_HOUR_OPTIONS.map((hour) => (
                   <option key={hour} value={hour}>

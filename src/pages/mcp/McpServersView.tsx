@@ -124,16 +124,17 @@ export function McpServersView({ workspaceId }: McpServersViewProps) {
   }
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+    <div className="space-y-3">
+      <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="text-xs text-muted-foreground">
+          <span className="font-mono tabular-nums text-xs text-muted-foreground">
             {loading ? "加载中…" : `共 ${items.length} 条`}
           </span>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           <Button
+            size="sm"
             variant="secondary"
             onClick={() => void importFromCurrentCli()}
             disabled={importing}
@@ -141,6 +142,7 @@ export function McpServersView({ workspaceId }: McpServersViewProps) {
             {importing ? "导入中…" : "导入已有"}
           </Button>
           <Button
+            size="sm"
             onClick={() => {
               setEditTarget(null);
               setDialogOpen(true);
@@ -158,7 +160,11 @@ export function McpServersView({ workspaceId }: McpServersViewProps) {
           加载中…
         </div>
       ) : items.length === 0 ? (
-        <EmptyState title="暂无 MCP 服务" description="点击右上角「添加 MCP」创建第一条。" />
+        <EmptyState
+          title="暂无 MCP 服务"
+          description="点击右上角「添加 MCP」创建第一条。"
+          variant="dashed"
+        />
       ) : (
         <div className="space-y-2">
           {items.map((server) => (

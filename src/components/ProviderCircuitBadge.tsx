@@ -93,15 +93,15 @@ export function ProviderCircuitBadge({
       trigger={
         <span
           className={cn(
-            "inline-flex items-center rounded-lg px-3 py-2 text-sm font-semibold transition-colors duration-200",
+            "inline-flex h-8 items-center rounded-lg border px-2.5 text-xs font-semibold transition-colors",
             // 存在 open/cooldown 行时保持红色；仅剩半开行时整体转琥珀“试探恢复”。
             unavailableCount > 0
               ? popoverOpen
-                ? "bg-rose-600 text-white shadow-sm"
-                : "bg-rose-50 text-rose-700 border border-rose-200/60 hover:bg-rose-100 dark:bg-rose-900/30 dark:text-rose-400 dark:border-rose-700/60 dark:hover:bg-rose-900/50"
+                ? "border-rose-600 bg-rose-600 text-white shadow-sm"
+                : "border-rose-500/25 bg-rose-500/10 text-rose-700 hover:bg-rose-500/15 dark:border-rose-400/25 dark:bg-rose-500/15 dark:text-rose-300 dark:hover:bg-rose-500/25"
               : popoverOpen
-                ? "bg-amber-600 text-white shadow-sm"
-                : "bg-amber-50 text-amber-700 border border-amber-200/60 hover:bg-amber-100 dark:bg-amber-900/30 dark:text-amber-400 dark:border-amber-700/60 dark:hover:bg-amber-900/50"
+                ? "border-amber-600 bg-amber-600 text-white shadow-sm"
+                : "border-amber-500/25 bg-amber-500/10 text-amber-700 hover:bg-amber-500/15 dark:border-amber-400/25 dark:bg-amber-500/15 dark:text-amber-300 dark:hover:bg-amber-500/25"
           )}
         >
           {unavailableCount > 0
@@ -109,9 +109,9 @@ export function ProviderCircuitBadge({
             : `试探恢复 ${halfOpenCount}`}
         </span>
       }
-      contentClassName="w-[480px] overflow-hidden rounded-2xl border border-border bg-white dark:bg-secondary shadow-card"
+      contentClassName="w-[480px] overflow-hidden rounded-2xl border border-line bg-surface-panel shadow-panel"
     >
-      <div className="border-b border-border px-4 py-3">
+      <div className="border-b border-line-subtle px-4 py-3">
         <span className="text-sm font-semibold text-foreground">
           {/* 仅半开行时不再称"熔断"，与触发器状态词保持一致。 */}
           {unavailableCount > 0 ? `熔断列表 (${count})` : `试探恢复列表 (${count})`}
@@ -123,7 +123,7 @@ export function ProviderCircuitBadge({
             <div className="mb-2 flex items-center gap-2">
               <span
                 className={cn(
-                  "rounded px-1.5 py-0.5 text-xs font-bold uppercase tracking-wider",
+                  "rounded px-1.5 py-0.5 text-[10.5px] font-semibold uppercase tracking-wider",
                   cliBadgeTone(cliKey)
                 )}
               >
@@ -147,11 +147,11 @@ export function ProviderCircuitBadge({
                 return (
                   <div
                     key={`${row.cli_key}:${row.provider_id}`}
-                    className="flex items-center justify-between gap-3 rounded-lg border border-border bg-secondary/50 dark:bg-secondary/50 px-3 py-2 transition-colors hover:bg-secondary dark:hover:bg-secondary"
+                    className="flex items-center justify-between gap-3 rounded-lg border border-line-subtle bg-surface-inset/50 px-3 py-2 transition-colors hover:border-line hover:bg-state-hover/40"
                   >
                     <div className="min-w-0 flex-1">
                       <div
-                        className="truncate text-sm font-medium text-secondary-foreground"
+                        className="truncate text-sm font-medium text-foreground"
                         title={row.provider_name}
                       >
                         {row.provider_name || "未知"}
@@ -160,7 +160,9 @@ export function ProviderCircuitBadge({
                     <div className="shrink-0 text-xs">
                       <span className={cn("font-medium", status.className)}>{status.label}</span>
                       {remaining != null ? (
-                        <span className="ml-1 font-mono text-muted-foreground">{remaining}</span>
+                        <span className="ml-1.5 font-mono tabular-nums text-muted-foreground">
+                          {remaining}
+                        </span>
                       ) : null}
                     </div>
                     <Button

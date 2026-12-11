@@ -24,7 +24,7 @@ export function TooltipContent({
         ref={ref}
         sideOffset={sideOffset}
         className={cn(
-          "z-50 max-w-[280px] whitespace-normal rounded-lg text-xs leading-snug shadow-panel outline-none",
+          "z-50 max-w-[280px] whitespace-normal rounded-md text-xs leading-snug shadow-panel outline-none",
           surface === "panel"
             ? "border border-border bg-popover px-3 py-2 text-popover-foreground"
             : "bg-foreground px-2 py-1 text-background",

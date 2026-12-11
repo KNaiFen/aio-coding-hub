@@ -49,26 +49,26 @@ function levelText(level: ConsoleLogEntry["level"]) {
 function getLevelBadgeStyles(level: ConsoleLogEntry["level"]) {
   switch (level) {
     case "error":
-      return "bg-red-50 text-red-700 border-red-200 dark:bg-red-500/10 dark:text-red-400 dark:border-red-500/20";
+      return "border-rose-500/25 bg-rose-500/10 text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/15 dark:text-rose-300";
     case "warn":
-      return "bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-500/10 dark:text-amber-400 dark:border-amber-500/20";
+      return "border-amber-500/25 bg-amber-500/10 text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/15 dark:text-amber-300";
     case "debug":
-      return "bg-secondary text-muted-foreground border-border dark:bg-muted/10 dark:text-muted-foreground dark:border-border/20";
+      return "border-line-subtle bg-surface-panel text-muted-foreground";
     default:
-      return "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-400 dark:border-emerald-500/20";
+      return "border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-300";
   }
 }
 /** Left color bar indicator class based on event type and level */
 function getRowIndicatorClass(entry: ConsoleLogEntry): string | null {
   if (entry.eventType === gatewayEventNames.circuit) {
-    if (entry.level === "warn") return "border-l-2 border-red-500";
-    if (entry.level === "info") return "border-l-2 border-green-500";
+    if (entry.level === "warn") return "border-l-2 border-l-rose-500";
+    if (entry.level === "info") return "border-l-2 border-l-emerald-500";
   }
-  if (entry.level === "error") return "border-l-2 border-red-500 bg-red-50/80 dark:bg-red-500/5";
+  if (entry.level === "error") return "border-l-2 border-l-rose-500 bg-rose-500/5";
   return null;
 }
 
-const ROW_GRID_CLASS = "grid grid-cols-[150px_72px_1fr_20px] gap-2";
+const ROW_GRID_CLASS = "grid grid-cols-[136px_64px_1fr_20px] gap-2.5";
 
 const LEVEL_CHIPS: ConsoleLogLevel[] = ["error", "warn", "info", "debug"];
 const ALL_LEVELS = new Set<ConsoleLogLevel>(LEVEL_CHIPS);
@@ -158,26 +158,26 @@ function MetaTags({ meta }: { meta: ConsoleLogEntry["meta"] }) {
             e.stopPropagation();
             copyToClipboard(meta.trace_id!);
           }}
-          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-mono bg-blue-500/10 text-blue-400 border border-blue-500/20 hover:bg-blue-500/20 transition-colors cursor-pointer"
+          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-mono bg-sky-500/10 text-sky-700 dark:text-sky-300 border border-sky-500/25 hover:bg-sky-500/20 transition-colors cursor-pointer"
           title="点击复制 Trace ID"
         >
           trace:{meta.trace_id.slice(0, 8)}
         </button>
       ) : null}
       {meta.cli_key ? (
-        <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-mono bg-purple-500/10 text-purple-400 border border-purple-500/20">
+        <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-mono bg-purple-500/10 text-purple-700 dark:text-purple-300 border border-purple-500/25">
           cli:{meta.cli_key}
         </span>
       ) : null}
       {meta.error_code ? (
-        <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-mono bg-red-500/10 text-red-400 border border-red-500/20">
+        <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-mono bg-rose-500/10 text-rose-700 dark:text-rose-300 border border-rose-500/25">
           {meta.error_code}
         </span>
       ) : null}
       {meta.providers?.map((p) => (
         <span
           key={p}
-          className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-mono bg-emerald-500/10 text-emerald-400 border border-emerald-500/20"
+          className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-mono bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/25"
         >
           {p}
         </span>
@@ -209,16 +209,16 @@ const ConsoleLogRow = memo(function ConsoleLogRow({
     <div
       className={cn(
         ROW_GRID_CLASS,
-        "items-start px-4 py-3 group-hover:bg-secondary/80 dark:group-hover:bg-secondary/40 transition-colors duration-200"
+        "items-start px-3.5 py-2 group-hover:bg-state-hover/65 transition-colors duration-150"
       )}
     >
-      <span className="shrink-0 text-muted-foreground font-mono text-[11px] pt-0.5">
+      <span className="shrink-0 font-mono text-[11px] tabular-nums text-muted-foreground pt-0.5">
         {entry.tsText}
       </span>
       <div className="flex items-center pt-0.5">
         <span
           className={cn(
-            "shrink-0 font-medium text-[10px] px-1.5 py-0.5 rounded-md inline-flex items-center justify-center border",
+            "shrink-0 font-mono font-medium text-[10px] px-1.5 py-0.5 rounded border inline-flex items-center justify-center leading-none",
             getLevelBadgeStyles(entry.level)
           )}
         >
@@ -226,14 +226,14 @@ const ConsoleLogRow = memo(function ConsoleLogRow({
         </span>
       </div>
       <div className="min-w-0">
-        <span className="whitespace-pre-wrap break-words text-secondary-foreground text-[13px] leading-relaxed font-normal">
+        <span className="whitespace-pre-wrap break-words font-sans text-[12.5px] leading-relaxed text-foreground">
           {entry.title}
         </span>
         <MetaTags meta={entry.meta} />
       </div>
-      <span className="flex justify-end text-muted-foreground group-open:text-muted-foreground transition-colors duration-200 pt-0.5">
+      <span className="flex justify-end text-muted-foreground group-open:text-foreground transition-colors duration-150 pt-0.5">
         {hasDetails ? (
-          <ChevronRight className="h-4 w-4 transition-transform duration-200 group-open:rotate-90" />
+          <ChevronRight className="h-3.5 w-3.5 transition-transform duration-150 group-open:rotate-90" />
         ) : null}
       </span>
     </div>
@@ -245,7 +245,7 @@ const ConsoleLogRow = memo(function ConsoleLogRow({
         ref={measureRef}
         data-index={dataIndex}
         className={cn(
-          "group border-b border-white/5 transition-colors duration-200",
+          "group border-b border-line-subtle/60 transition-colors duration-150",
           indicatorClass
         )}
       >
@@ -258,7 +258,10 @@ const ConsoleLogRow = memo(function ConsoleLogRow({
     <details
       ref={measureRef}
       data-index={dataIndex}
-      className={cn("group border-b border-white/5 transition-colors duration-200", indicatorClass)}
+      className={cn(
+        "group border-b border-line-subtle/60 transition-colors duration-150",
+        indicatorClass
+      )}
       onToggle={(e) => {
         const nextOpen = e.currentTarget.open;
         setIsOpen(nextOpen);
@@ -273,24 +276,24 @@ const ConsoleLogRow = memo(function ConsoleLogRow({
     >
       <summary
         className={cn(
-          "block cursor-pointer select-none outline-none transition-colors duration-200",
+          "block cursor-pointer select-none outline-none transition-colors duration-150",
           "list-none [&::-webkit-details-marker]:hidden [&::marker]:content-none",
-          "focus-visible:ring-2 focus-visible:ring-blue-500/50 focus-visible:ring-inset"
+          "focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset"
         )}
       >
         {row}
       </summary>
       {isOpen ? (
-        <div className={cn(ROW_GRID_CLASS, "px-4 pb-4 pt-0")}>
+        <div className={cn(ROW_GRID_CLASS, "px-3.5 pb-3 pt-0.5")}>
           <div className="col-start-3 col-span-2 space-y-2">
-            <pre className="scrollbar-overlay max-h-60 overflow-auto rounded-md bg-secondary dark:bg-background p-3 text-[11px] leading-relaxed text-secondary-foreground dark:text-muted-foreground font-mono border border-border dark:border-white/5 mx-1 whitespace-pre-wrap">
+            <pre className="scrollbar-overlay max-h-60 overflow-auto rounded-lg border border-line-subtle bg-surface-panel p-3 font-mono text-[11px] leading-relaxed text-foreground whitespace-pre-wrap">
               {smartText == null ? "加载中…" : smartText ? smartText : "// 无可显示的详情"}
             </pre>
             <details className="group/raw">
-              <summary className="text-[10px] text-muted-foreground cursor-pointer hover:text-secondary-foreground dark:hover:text-muted-foreground select-none mx-1">
+              <summary className="text-[10.5px] text-muted-foreground cursor-pointer hover:text-foreground select-none">
                 原始数据
               </summary>
-              <pre className="scrollbar-overlay max-h-40 overflow-auto rounded-md bg-secondary dark:bg-background p-3 text-[11px] leading-relaxed text-muted-foreground dark:text-muted-foreground font-mono border border-border dark:border-white/5 mx-1 mt-1">
+              <pre className="scrollbar-overlay max-h-40 overflow-auto rounded-lg border border-line-subtle bg-surface-panel p-3 font-mono text-[11px] leading-relaxed text-secondary-foreground mt-1">
                 {rawText == null ? "加载中…" : rawText ? rawText : "// 无原始数据"}
               </pre>
             </details>
@@ -373,14 +376,14 @@ export function ConsolePage() {
   }, []);
 
   return (
-    <div className="flex h-full flex-col gap-6 overflow-hidden">
+    <div className="flex h-full flex-col gap-4 overflow-hidden">
       <div className="shrink-0">
         <PageHeader
           title="控制台"
           actions={
-            <div className="flex flex-wrap items-center gap-3">
-              <div className="flex items-center gap-2">
-                <span className="text-sm text-muted-foreground">自动滚动</span>
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="flex items-center gap-1.5 rounded-lg border border-line-subtle bg-surface-panel px-2.5 h-7">
+                <span className="text-xs text-muted-foreground">自动滚动</span>
                 <Switch
                   checked={autoScroll}
                   onCheckedChange={(next) => {
@@ -390,8 +393,8 @@ export function ConsolePage() {
                   size="sm"
                 />
               </div>
-              <div className="flex items-center gap-2">
-                <span className="text-sm text-muted-foreground">调试日志</span>
+              <div className="flex items-center gap-1.5 rounded-lg border border-line-subtle bg-surface-panel px-2.5 h-7">
+                <span className="text-xs text-muted-foreground">调试日志</span>
                 <Switch
                   checked={debugEnabled}
                   onCheckedChange={(next) => {
@@ -402,11 +405,16 @@ export function ConsolePage() {
                   size="sm"
                 />
               </div>
-              <Button onClick={() => dispatch({ type: "toggleFilters" })} variant="secondary">
-                <Filter className="h-3.5 w-3.5 mr-1.5" />
+              <Button
+                size="sm"
+                onClick={() => dispatch({ type: "toggleFilters" })}
+                variant={showFilters ? "primary" : "secondary"}
+              >
+                <Filter className="h-3.5 w-3.5" />
                 过滤
               </Button>
               <Button
+                size="sm"
                 onClick={async () => {
                   if (diagnosticsRunning) return;
                   dispatch({ type: "setDiagnosticsRunning", value: true });
@@ -422,10 +430,11 @@ export function ConsolePage() {
                 variant="secondary"
                 disabled={diagnosticsRunning}
               >
-                <Activity className="h-3.5 w-3.5 mr-1.5" />
+                <Activity className="h-3.5 w-3.5" />
                 内存诊断
               </Button>
               <Button
+                size="sm"
                 onClick={() => {
                   clearConsoleLogs();
                   toast("已清空控制台日志");
@@ -442,8 +451,8 @@ export function ConsolePage() {
       {/* Filter bar */}
       {showFilters ? (
         <Card padding="sm">
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="relative flex-1 min-w-[200px] max-w-[360px]">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="relative flex-1 min-w-[200px] max-w-[340px]">
               <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
               <input
                 type="text"
@@ -451,7 +460,7 @@ export function ConsolePage() {
                 onChange={(e) => dispatch({ type: "setSearchQuery", value: e.currentTarget.value })}
                 placeholder="搜索标题、trace_id、错误码..."
                 aria-label="搜索控制台日志"
-                className="h-8 w-full rounded-md border border-border bg-white pl-8 pr-3 text-xs text-secondary-foreground placeholder:text-muted-foreground outline-none focus:border-accent focus:ring-1 focus:ring-accent/30 dark:border-border dark:bg-secondary dark:text-foreground dark:placeholder:text-muted-foreground"
+                className="h-8 w-full rounded-lg border border-line bg-surface-inset pl-8 pr-3 text-xs text-foreground placeholder:text-muted-foreground outline-none transition-colors focus:border-ring focus:bg-surface-panel focus:ring-2 focus:ring-ring/20"
               />
             </div>
             <div className="flex items-center gap-1.5">
@@ -461,10 +470,10 @@ export function ConsolePage() {
                   type="button"
                   onClick={() => toggleLevel(level)}
                   className={cn(
-                    "px-2 py-1 rounded text-[10px] font-medium border transition-colors cursor-pointer",
+                    "px-2 py-1 rounded-md font-mono text-[10.5px] font-medium border transition-colors cursor-pointer",
                     levelFilter.has(level)
                       ? getLevelBadgeStyles(level)
-                      : "bg-secondary text-muted-foreground border-border opacity-70 dark:bg-secondary dark:text-muted-foreground dark:border-border dark:opacity-50"
+                      : "bg-surface-inset text-muted-foreground border-line-subtle opacity-60 hover:opacity-85"
                   )}
                 >
                   {levelText(level)}
@@ -476,18 +485,18 @@ export function ConsolePage() {
       ) : null}
 
       <Card padding="none" className="min-h-0 flex-1 flex flex-col overflow-hidden">
-        <div className="shrink-0 border-b border-border bg-gradient-to-r from-secondary to-secondary/50 dark:from-secondary dark:to-secondary/50 px-6 py-4">
+        <div className="shrink-0 px-4 py-2.5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3">
               <div className="text-sm font-semibold text-foreground">
                 日志{" "}
-                <span className="ml-1.5 inline-flex items-center rounded-full bg-accent/10 px-2.5 py-0.5 text-xs font-medium text-accent">
+                <span className="ml-1 inline-flex items-center rounded-md border border-state-selected-border bg-state-selected px-2 py-0.5 font-mono text-xs font-medium tabular-nums text-state-selected-foreground">
                   {visibleLogs.length}
                 </span>
               </div>
               {hiddenCount > 0 ? (
-                <div className="text-xs text-muted-foreground flex items-center gap-1.5">
-                  <span className="inline-block h-1 w-1 rounded-full bg-muted dark:bg-muted"></span>
+                <div className="font-mono text-xs tabular-nums text-muted-foreground flex items-center gap-1.5">
+                  <span className="inline-block h-1.5 w-1.5 rounded-full bg-line-strong" />
                   已隐藏 {hiddenCount} 条日志
                 </div>
               ) : null}
@@ -515,18 +524,17 @@ export function ConsolePage() {
           ref={logsContainerRef}
           onScroll={handleScroll}
           className={cn(
-            "scrollbar-overlay min-h-0 flex-1 overflow-auto",
-            "bg-gradient-to-b from-secondary to-white dark:from-background dark:to-secondary font-mono text-[12px] leading-relaxed text-secondary-foreground dark:text-foreground",
-            "shadow-inner"
+            "scrollbar-overlay mx-3 mb-3 min-h-0 flex-1 overflow-auto",
+            "rounded-xl border border-line-subtle bg-surface-inset font-mono text-[12px] leading-relaxed text-foreground"
           )}
         >
           {visibleLogs.length === 0 ? (
             <EmptyState
               className="px-4 py-16"
               icon={
-                <div className="rounded-full bg-secondary p-4 border border-border dark:bg-secondary/50 dark:border-border/50">
+                <div className="rounded-full bg-surface-panel p-3.5 border border-line-subtle">
                   <svg
-                    className="h-8 w-8 text-muted-foreground"
+                    className="h-7 w-7 text-muted-foreground"
                     fill="none"
                     viewBox="0 0 24 24"
                     strokeWidth="1.5"

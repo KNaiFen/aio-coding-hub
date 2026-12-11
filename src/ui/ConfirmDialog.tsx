@@ -43,7 +43,7 @@ export function ConfirmDialog({
     >
       <div className="space-y-3">
         {children}
-        <div className="flex items-center justify-end gap-2">
+        <div className="flex items-center justify-end gap-2 pt-1">
           <Button variant="secondary" onClick={onClose}>
             取消
           </Button>

@@ -54,7 +54,7 @@ export function RequestLogErrorObservationCard({
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
               {observation.displayErrorCode ? (
-                <span className="rounded-full bg-rose-50 px-2 py-0.5 text-xs font-semibold text-rose-700 dark:bg-rose-900/30 dark:text-rose-300">
+                <span className="rounded border border-rose-500/25 bg-rose-500/10 px-2 py-0.5 font-mono text-xs font-semibold text-rose-700 dark:border-rose-400/25 dark:bg-rose-500/15 dark:text-rose-300">
                   {shortLabel !== observation.displayErrorCode
                     ? `${shortLabel} (${observation.displayErrorCode})`
                     : observation.displayErrorCode}
@@ -75,7 +75,7 @@ export function RequestLogErrorObservationCard({
 
         {/* Suggestion */}
         {suggestion ? (
-          <div className="flex items-start gap-2 rounded-lg bg-amber-50/60 px-3 py-2 dark:bg-amber-900/15">
+          <div className="flex items-start gap-2 rounded-lg border border-amber-500/20 bg-amber-500/10 px-3 py-2">
             <Lightbulb className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
             <p className="text-xs text-amber-800 dark:text-amber-300">{suggestion}</p>
           </div>
@@ -103,7 +103,7 @@ export function RequestLogErrorObservationCard({
 
         {/* Dominant failure-code suggestion when it differs from the displayed terminal code */}
         {dominantSuggestion ? (
-          <div className="flex items-start gap-2 rounded-lg bg-amber-50/60 px-3 py-2 dark:bg-amber-900/15">
+          <div className="flex items-start gap-2 rounded-lg border border-amber-500/20 bg-amber-500/10 px-3 py-2">
             <Lightbulb className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
             <p className="text-xs text-amber-800 dark:text-amber-300">{dominantSuggestion}</p>
           </div>
@@ -124,7 +124,7 @@ export function RequestLogErrorObservationCard({
               {observation.upstreamBodyPreview ? (
                 <div>
                   <div className="mb-1 text-xs font-medium text-muted-foreground">上游响应预览</div>
-                  <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-all rounded-md bg-secondary px-2.5 py-2 text-xs font-mono text-secondary-foreground dark:bg-secondary dark:text-secondary-foreground">
+                  <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-all rounded-md border border-line-subtle bg-surface-inset px-2.5 py-2 text-xs font-mono text-foreground/90">
                     {observation.upstreamBodyPreview.length > 500
                       ? `${observation.upstreamBodyPreview.slice(0, 500)}…`
                       : observation.upstreamBodyPreview}
@@ -135,7 +135,7 @@ export function RequestLogErrorObservationCard({
               {observation.rawDetailsText && !observation.upstreamBodyPreview ? (
                 <div>
                   <div className="mb-1 text-xs font-medium text-muted-foreground">原始错误信息</div>
-                  <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-all rounded-md bg-secondary px-2.5 py-2 text-xs font-mono text-secondary-foreground dark:bg-secondary dark:text-secondary-foreground">
+                  <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-all rounded-md border border-line-subtle bg-surface-inset px-2.5 py-2 text-xs font-mono text-foreground/90">
                     {observation.rawDetailsText.length > 500
                       ? `${observation.rawDetailsText.slice(0, 500)}…`
                       : observation.rawDetailsText}
@@ -188,7 +188,7 @@ function StreamInternalErrorBlock({ evidence }: { evidence: StreamInternalErrorE
         ) : null}
       </div>
       {evidence.message ? (
-        <pre className="mb-2 max-h-40 overflow-auto whitespace-pre-wrap break-all rounded-md bg-white/70 px-2.5 py-2 text-xs font-mono leading-relaxed text-amber-950 dark:bg-black/15 dark:text-amber-100">
+        <pre className="mb-2 max-h-40 overflow-auto whitespace-pre-wrap break-all rounded-md border border-amber-500/20 bg-surface-inset px-2.5 py-2 text-xs font-mono leading-relaxed text-foreground">
           {evidence.message}
         </pre>
       ) : null}

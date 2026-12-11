@@ -42,7 +42,7 @@ export function PromptsPage() {
   }, [effectiveCli, workspacesQuery.error]);
 
   return (
-    <div className="flex h-full flex-col gap-6 overflow-hidden">
+    <div className="flex h-full flex-col gap-4 overflow-hidden">
       <PageHeader
         title="提示词"
         actions={
@@ -55,10 +55,10 @@ export function PromptsPage() {
         }
       />
 
-      <div className="shrink-0 rounded-xl border border-border bg-secondary px-3 py-2 text-sm text-secondary-foreground">
+      <div className="shrink-0 rounded-xl border border-line-subtle bg-surface-inset/80 px-3 py-2 text-xs text-secondary-foreground">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>这是高级入口：默认操作当前 workspace。推荐在「Workspaces」配置中心统一管理。</div>
-          <Button variant="secondary" onClick={() => navigate("/workspaces")}>
+          <Button size="sm" variant="secondary" onClick={() => navigate("/workspaces")}>
             打开 Workspaces
           </Button>
         </div>

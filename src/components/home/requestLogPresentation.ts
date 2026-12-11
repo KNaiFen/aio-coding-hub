@@ -507,7 +507,7 @@ export function buildRequestLogAuditMeta(log: RequestLogAuditInput): RequestLogA
     tags.push(
       auditTag(
         "Warmup",
-        "bg-sky-50/80 text-sky-700 ring-1 ring-inset ring-sky-500/10 dark:bg-sky-500/15 dark:text-sky-200 dark:ring-sky-400/20",
+        "bg-sky-500/10 text-sky-700 ring-1 ring-inset ring-sky-500/20 dark:bg-sky-500/15 dark:text-sky-200 dark:ring-sky-400/25",
         "Anthropic warmup 命中后直接由网关拦截"
       )
     );
@@ -517,7 +517,7 @@ export function buildRequestLogAuditMeta(log: RequestLogAuditInput): RequestLogA
     tags.push(
       auditTag(
         "代理守卫",
-        "bg-orange-50/80 text-orange-700 ring-1 ring-inset ring-orange-500/10 dark:bg-orange-500/15 dark:text-orange-200 dark:ring-orange-400/20",
+        "bg-orange-500/10 text-orange-700 ring-1 ring-inset ring-orange-500/20 dark:bg-orange-500/15 dark:text-orange-200 dark:ring-orange-400/25",
         "CLI 代理守卫提前处理了这次请求"
       )
     );
@@ -527,7 +527,7 @@ export function buildRequestLogAuditMeta(log: RequestLogAuditInput): RequestLogA
     tags.push(
       auditTag(
         "客户端中断",
-        "bg-amber-50/80 text-amber-700 ring-1 ring-inset ring-amber-500/10 dark:bg-amber-500/15 dark:text-amber-200 dark:ring-amber-400/20",
+        "bg-amber-500/10 text-amber-700 ring-1 ring-inset ring-amber-500/20 dark:bg-amber-500/15 dark:text-amber-200 dark:ring-amber-400/25",
         "请求已被客户端主动中断"
       )
     );
@@ -537,7 +537,7 @@ export function buildRequestLogAuditMeta(log: RequestLogAuditInput): RequestLogA
     tags.push(
       auditTag(
         "全部不可用",
-        "bg-rose-50/80 text-rose-700 ring-1 ring-inset ring-rose-500/10 dark:bg-rose-500/15 dark:text-rose-200 dark:ring-rose-400/20",
+        "bg-rose-500/10 text-rose-700 ring-1 ring-inset ring-rose-500/20 dark:bg-rose-500/15 dark:text-rose-200 dark:ring-rose-400/25",
         "当前没有可用 Provider，通常是全部处于熔断、冷却或限流状态"
       )
     );
@@ -549,8 +549,8 @@ export function buildRequestLogAuditMeta(log: RequestLogAuditInput): RequestLogA
       auditTag(
         expectedAutoReview ? "自动审核映射" : "模型路由",
         expectedAutoReview
-          ? "bg-sky-50/80 text-sky-700 ring-1 ring-inset ring-sky-500/10 dark:bg-sky-500/15 dark:text-sky-200 dark:ring-sky-400/20"
-          : "bg-rose-50/80 text-rose-700 ring-1 ring-inset ring-rose-500/15 dark:bg-rose-500/15 dark:text-rose-200 dark:ring-rose-400/25",
+          ? "bg-sky-500/10 text-sky-700 ring-1 ring-inset ring-sky-500/20 dark:bg-sky-500/15 dark:text-sky-200 dark:ring-sky-400/25"
+          : "bg-rose-500/10 text-rose-700 ring-1 ring-inset ring-rose-500/20 dark:bg-rose-500/15 dark:text-rose-200 dark:ring-rose-400/25",
         resolveModelRouteTitle(modelRouteMapping)
       )
     );
@@ -560,7 +560,7 @@ export function buildRequestLogAuditMeta(log: RequestLogAuditInput): RequestLogA
     tags.push(
       auditTag(
         "AIO 受管路由",
-        "bg-sky-50/80 text-sky-700 ring-1 ring-inset ring-sky-500/10 dark:bg-sky-500/15 dark:text-sky-200 dark:ring-sky-400/20",
+        "bg-sky-500/10 text-sky-700 ring-1 ring-inset ring-sky-500/20 dark:bg-sky-500/15 dark:text-sky-200 dark:ring-sky-400/25",
         `${managedModelRoute.canonicalModel} -> ${managedModelRoute.requestedUpstreamModel} · Provider #${managedModelRoute.providerId}`
       )
     );
@@ -578,7 +578,7 @@ export function buildRequestLogAuditMeta(log: RequestLogAuditInput): RequestLogA
     tags.push(
       auditTag(
         "跨供应商路由",
-        "bg-teal-50/80 text-teal-700 ring-1 ring-inset ring-teal-500/15 dark:bg-teal-500/15 dark:text-teal-200 dark:ring-teal-400/25",
+        "bg-teal-500/10 text-teal-700 ring-1 ring-inset ring-teal-500/20 dark:bg-teal-500/15 dark:text-teal-200 dark:ring-teal-400/25",
         `${crossProviderRoute.sourceProviderName} / ${source} -> ${crossProviderRoute.targetProviderName} / ${target}`
       )
     );
@@ -588,7 +588,7 @@ export function buildRequestLogAuditMeta(log: RequestLogAuditInput): RequestLogA
     tags.push(
       auditTag(
         "不计统计",
-        "bg-secondary/90 text-muted-foreground ring-1 ring-inset ring-border dark:bg-secondary/70 dark:text-foreground dark:ring-border",
+        "bg-surface-inset text-muted-foreground ring-1 ring-inset ring-line",
         "这条记录保留在审计列表中，但不会进入 usage/cost/provider 聚合"
       )
     );
@@ -703,7 +703,7 @@ export function computeStatusBadge(input: {
     return {
       text: "进行中",
       semanticText: "请求进行中",
-      tone: "bg-accent/10 text-accent ring-1 ring-inset ring-accent/15",
+      tone: "bg-state-selected/75 text-state-selected-foreground ring-1 ring-inset ring-state-selected-border",
       isError: false,
       isClientAbort: false,
       hasFailover: !!input.hasFailover,
@@ -736,14 +736,14 @@ export function computeStatusBadge(input: {
   }
 
   const tone = isClientAbort
-    ? "bg-amber-50 text-amber-600 ring-1 ring-inset ring-amber-500/15 dark:bg-amber-500/15 dark:text-amber-400 dark:ring-amber-400/25"
+    ? "bg-amber-500/10 text-amber-700 ring-1 ring-inset ring-amber-500/20 dark:bg-amber-500/15 dark:text-amber-300 dark:ring-amber-400/25"
     : isSuccessStatus
       ? hasFailover
-        ? "text-emerald-600 bg-emerald-50/60 ring-1 ring-inset ring-amber-400/30 dark:text-emerald-400 dark:bg-emerald-500/15 dark:ring-amber-500/30"
-        : "text-emerald-600 bg-emerald-50/60 ring-1 ring-inset ring-emerald-500/10 dark:text-emerald-400 dark:bg-emerald-500/15 dark:ring-emerald-400/20"
+        ? "bg-emerald-500/10 text-emerald-700 ring-1 ring-inset ring-amber-500/30 dark:bg-emerald-500/15 dark:text-emerald-300 dark:ring-amber-400/35"
+        : "bg-emerald-500/10 text-emerald-700 ring-1 ring-inset ring-emerald-500/20 dark:bg-emerald-500/15 dark:text-emerald-300 dark:ring-emerald-400/25"
       : isError
-        ? "text-rose-600 bg-rose-50/60 ring-1 ring-inset ring-rose-500/10 dark:text-rose-400 dark:bg-rose-500/15 dark:ring-rose-400/20"
-        : "text-muted-foreground bg-secondary ring-1 ring-inset ring-border dark:text-muted-foreground dark:bg-secondary dark:ring-border";
+        ? "bg-rose-500/10 text-rose-700 ring-1 ring-inset ring-rose-500/20 dark:bg-rose-500/15 dark:text-rose-300 dark:ring-rose-400/25"
+        : "bg-surface-inset text-muted-foreground ring-1 ring-inset ring-line";
 
   const title = input.errorCode
     ? `${semanticText} · ${getErrorCodeLabel(input.errorCode)} (${input.errorCode})`

@@ -102,22 +102,25 @@ export function PluginRuntimeReportsPanel({ detail }: { detail: PluginDetail }) 
   return (
     <Section title="运行观测">
       {empty ? (
-        <div className="rounded-md border border-dashed border-border px-3 py-4 text-sm text-muted-foreground">
+        <div className="rounded-xl border border-dashed border-line bg-surface-inset/50 px-3 py-4 text-xs text-muted-foreground">
           还没有记录到插件运行事件
         </div>
       ) : (
         <div className="grid gap-2">
           {reportsQuery.isLoading ? (
-            <div className="rounded-md border border-border px-3 py-3 text-sm text-muted-foreground">
+            <div className="rounded-xl border border-line-subtle bg-surface-inset/50 px-3 py-3 text-xs text-muted-foreground">
               正在读取插件运行报告
             </div>
           ) : null}
 
           {reports.map((report) => (
-            <div key={`report-${report.id}`} className="rounded-md border border-border px-3 py-2">
+            <div
+              key={`report-${report.id}`}
+              className="rounded-xl border border-line-subtle bg-surface-inset/55 px-3 py-2.5"
+            >
               <div className="flex flex-wrap items-start justify-between gap-2 text-sm">
                 <span className="font-medium text-foreground">{report.status}</span>
-                <span className="rounded-md border border-border px-2 py-0.5 text-xs text-muted-foreground">
+                <span className="inline-flex items-center rounded-md border border-line-subtle bg-surface-panel px-1.5 py-0.5 font-mono text-[11px] text-secondary-foreground">
                   {report.contributionType}
                 </span>
               </div>
@@ -130,7 +133,9 @@ export function PluginRuntimeReportsPanel({ detail }: { detail: PluginDetail }) 
                 </div>
                 <div>
                   <div>耗时</div>
-                  <div className="break-words font-mono text-foreground">{report.durationMs}ms</div>
+                  <div className="break-words font-mono tabular-nums text-foreground">
+                    {report.durationMs}ms
+                  </div>
                 </div>
                 <div>
                   <div>Failure</div>
@@ -163,11 +168,11 @@ export function PluginRuntimeReportsPanel({ detail }: { detail: PluginDetail }) 
           {failures.map((failure) => (
             <div
               key={`failure-${failure.id}`}
-              className="rounded-md border border-border px-3 py-2"
+              className="rounded-xl border border-line-subtle bg-surface-inset/55 px-3 py-2.5"
             >
               <div className="flex flex-wrap items-start justify-between gap-2 text-sm">
                 <span className="font-medium text-foreground">{failure.message}</span>
-                <span className="rounded-md bg-destructive/10 px-2 py-0.5 text-xs font-semibold text-destructive">
+                <span className="inline-flex items-center rounded-md border border-rose-500/25 bg-rose-500/10 px-1.5 py-0.5 text-[11px] font-medium text-rose-700 dark:text-rose-300">
                   {failure.failure_kind}
                 </span>
               </div>
@@ -191,10 +196,13 @@ export function PluginRuntimeReportsPanel({ detail }: { detail: PluginDetail }) 
             const failureKind = detailValue(log.details, "failureKind");
 
             return (
-              <div key={`audit-${log.id}`} className="rounded-md border border-border px-3 py-2">
+              <div
+                key={`audit-${log.id}`}
+                className="rounded-xl border border-line-subtle bg-surface-inset/55 px-3 py-2.5"
+              >
                 <div className="flex flex-wrap items-start justify-between gap-2 text-sm">
                   <span className="font-medium text-foreground">{log.message}</span>
-                  <span className="rounded-md border border-border px-2 py-0.5 text-xs text-muted-foreground">
+                  <span className="inline-flex items-center rounded-md border border-line-subtle bg-surface-panel px-1.5 py-0.5 text-[11px] font-medium text-secondary-foreground">
                     {log.risk_level}
                   </span>
                 </div>

@@ -76,6 +76,7 @@ function ModelRoutingRuleEditor({
           id={`${id}-source`}
           value={rule.source_model}
           disabled={disabled}
+          mono
           placeholder="fable5"
           onChange={(event) => onChange({ ...rule, source_model: event.currentTarget.value })}
         />
@@ -95,6 +96,7 @@ function ModelRoutingRuleEditor({
           id={`${id}-target`}
           value={rule.target_model ?? ""}
           disabled={disabled}
+          mono
           placeholder="留空不改模型"
           onChange={(event) =>
             onChange({ ...rule, target_model: optionalInput(event.currentTarget.value) })
@@ -185,6 +187,7 @@ function CrossProviderModelRoutingRuleEditor({
           id={`${id}-source`}
           value={rule.source_model}
           disabled={disabled}
+          mono
           placeholder="fable5"
           onChange={(event) => onChange({ ...rule, source_model: event.currentTarget.value })}
         />
@@ -232,6 +235,7 @@ function CrossProviderModelRoutingRuleEditor({
           list={target?.model_catalog_supported ? `${id}-target-model-options` : undefined}
           value={rule.target_model ?? ""}
           disabled={disabled}
+          mono
           placeholder="留空只切供应商"
           onChange={(event) =>
             onChange({ ...rule, target_model: optionalInput(event.currentTarget.value) })
@@ -321,7 +325,7 @@ export function ModelRoutingPolicyFields({
             新增规则
           </Button>
         </div>
-        <div className="divide-y divide-border border-y border-border">
+        <div className="divide-y divide-line-subtle border-y border-line-subtle">
           {policy.rules.map((rule, index) => (
             <ModelRoutingRuleEditor
               key={index}
@@ -414,12 +418,12 @@ export function CrossProviderModelRoutingPolicyFields({
           </Button>
         </div>
         {crossTargets.length === 0 ? (
-          <div className="border-y border-border py-4 text-xs text-muted-foreground">
+          <div className="border-y border-line-subtle py-4 text-xs text-muted-foreground">
             当前方案没有其他可用供应商，普通规则仍可将目标保留在本供应商。
           </div>
         ) : null}
         {policy.rules.length > 0 || crossTargets.length > 0 ? (
-          <div className="divide-y divide-border border-y border-border">
+          <div className="divide-y divide-line-subtle border-y border-line-subtle">
             {policy.rules.map((rule, index) => (
               <CrossProviderModelRoutingRuleEditor
                 key={`${rule.target_provider_uuid}:${index}`}

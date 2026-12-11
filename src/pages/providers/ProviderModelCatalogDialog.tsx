@@ -69,12 +69,12 @@ function fileStatusLabel(status: CodexManagedProfile["fileStatus"]) {
 
 function fileStatusClassName(status: CodexManagedProfile["fileStatus"]) {
   if (status === "missing") {
-    return "bg-amber-50 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300";
+    return "border border-amber-500/25 bg-amber-500/10 text-amber-700 dark:border-amber-400/25 dark:bg-amber-500/15 dark:text-amber-300";
   }
   if (status === "modified") {
-    return "bg-rose-50 text-rose-700 dark:bg-rose-900/30 dark:text-rose-300";
+    return "border border-rose-500/25 bg-rose-500/10 text-rose-700 dark:border-rose-400/25 dark:bg-rose-500/15 dark:text-rose-300";
   }
-  return "bg-emerald-50 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300";
+  return "border border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:border-emerald-400/25 dark:bg-emerald-500/15 dark:text-emerald-300";
 }
 
 function formatContextWindow(contextWindow: number | null) {
@@ -353,9 +353,9 @@ export function ProviderModelCatalogDialog({
         title={provider ? `${provider.name} · 模型目录` : "模型目录"}
         className="h-[min(88vh,760px)] max-w-5xl"
       >
-        <div className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3">
-            <div className="min-w-0 text-sm text-muted-foreground">
+        <div className="space-y-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line-subtle pb-3">
+            <div className="min-w-0 font-mono text-xs tabular-nums text-muted-foreground">
               {catalog?.lastSuccessAt != null
                 ? `上次成功：${formatUnixSeconds(catalog.lastSuccessAt)}`
                 : "尚未成功获取远端模型"}
@@ -497,7 +497,7 @@ export function ProviderModelCatalogDialog({
                   title={search.trim() ? "没有匹配的模型" : "模型目录为空"}
                 />
               ) : (
-                <div className="max-h-[46vh] divide-y divide-border overflow-y-auto border-y border-border scrollbar-overlay">
+                <div className="max-h-[46vh] divide-y divide-line-subtle overflow-y-auto border-y border-line-subtle scrollbar-overlay">
                   {visibleModels.map((model) => (
                     <ModelRow
                       key={model.modelUuid}
@@ -538,7 +538,7 @@ export function ProviderModelCatalogDialog({
         className="max-w-xl"
       >
         <div className="space-y-5">
-          <div className="flex items-center justify-between gap-4 border-b border-border pb-4">
+          <div className="flex items-center justify-between gap-4 border-b border-line-subtle pb-3.5">
             <label htmlFor="provider-model-reasoning-enabled" className="text-sm font-medium">
               推理强度
             </label>
@@ -559,10 +559,10 @@ export function ProviderModelCatalogDialog({
                   <label
                     key={effort}
                     className={cn(
-                      "flex h-9 min-w-0 items-center gap-2 border px-2.5 text-sm transition",
+                      "flex h-9 min-w-0 items-center gap-2 rounded-md border px-2.5 text-sm transition",
                       selectedReasoningEfforts.includes(effort)
-                        ? "border-primary bg-primary/5 text-foreground"
-                        : "border-border text-muted-foreground"
+                        ? "border-state-selected-border bg-state-selected text-state-selected-foreground"
+                        : "border-line bg-surface-inset text-muted-foreground hover:border-line-strong"
                     )}
                   >
                     <input
@@ -751,11 +751,11 @@ function ModelRow({
           <span className="break-all font-mono text-sm font-medium text-foreground">
             {model.remoteModelId}
           </span>
-          <span className="rounded-full bg-secondary px-2 py-0.5 text-[10px] text-muted-foreground">
+          <span className="rounded border border-line-subtle bg-surface-inset px-1.5 py-0.5 text-[10.5px] font-medium leading-4 text-muted-foreground">
             {model.source === "manual" ? "手工" : "发现"}
           </span>
           {model.stale ? (
-            <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[10px] text-amber-700 dark:bg-amber-900/30 dark:text-amber-300">
+            <span className="rounded border border-amber-500/25 bg-amber-500/10 px-1.5 py-0.5 text-[10.5px] font-medium leading-4 text-amber-700 dark:border-amber-400/25 dark:bg-amber-500/15 dark:text-amber-300">
               已过期
             </span>
           ) : null}
@@ -775,14 +775,14 @@ function ModelRow({
             {profiles.map((profile) => (
               <span
                 key={profile.profileUuid}
-                className="inline-flex min-w-0 items-center gap-1 rounded-md border border-border px-2 py-1 text-xs"
+                className="inline-flex min-w-0 items-center gap-1.5 rounded-md border border-line-subtle bg-surface-inset/50 px-2 py-1 text-xs"
               >
-                <span className="max-w-40 truncate font-medium" title={profile.canonicalModel}>
+                <span className="max-w-40 truncate font-mono font-medium" title={profile.canonicalModel}>
                   {profile.canonicalModel}
                 </span>
                 <span
                   className={cn(
-                    "rounded-full px-1.5 py-0.5 text-[10px]",
+                    "rounded px-1.5 py-0.5 text-[10px] font-medium leading-4",
                     fileStatusClassName(profile.fileStatus)
                   )}
                 >
@@ -792,7 +792,7 @@ function ModelRow({
                   type="button"
                   onClick={() => onDeleteProfile(profile)}
                   disabled={disabled}
-                  className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-muted-foreground transition hover:bg-secondary hover:text-rose-600 disabled:opacity-50"
+                  className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted-foreground transition hover:bg-state-hover hover:text-rose-600 disabled:opacity-50"
                   title={`删除 Profile ${profile.profileName}`}
                   aria-label={`删除 Profile ${profile.profileName}`}
                 >

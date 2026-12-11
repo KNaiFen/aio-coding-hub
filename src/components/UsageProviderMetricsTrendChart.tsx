@@ -163,7 +163,7 @@ function MetricsTooltip({
             </span>
             <span
               style={{
-                color: isDark ? "#e2e8f0" : "#0f172a",
+                color: isDark ? "#eceef2" : "#171b24",
                 fontVariantNumeric: "tabular-nums",
               }}
             >
@@ -173,8 +173,9 @@ function MetricsTooltip({
           <div
             style={{
               margin: "2px 0 0 16px",
-              color: isDark ? "#94a3b8" : "#64748b",
+              color: isDark ? "#9ca3af" : "#64748b",
               fontSize: 12,
+              fontVariantNumeric: "tabular-nums",
             }}
           >
             成功样本 {formatInteger(item.samples)} / 请求 {formatInteger(item.requestsTotal)}

@@ -8,6 +8,7 @@ const allowedRawTauriImportFiles = new Set([
   "services/desktop/assetUrl.ts",
   "services/desktop/event.ts",
   "services/desktop/updater.ts",
+  "services/desktop/windowControls.ts",
   "services/tauriInvoke.ts",
   "services/desktop/themeEvent.ts",
 ]);

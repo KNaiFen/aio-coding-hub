@@ -22,7 +22,7 @@ export function ImageGenLightbox({ preview, onClose, onStep }: ImageGenLightboxP
       }}
     >
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/80" />
+        <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm" />
         <DialogPrimitive.Content
           aria-describedby={undefined}
           className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-3 p-6 outline-none"
@@ -36,32 +36,32 @@ export function ImageGenLightbox({ preview, onClose, onStep }: ImageGenLightboxP
           <img
             src={urls[index]}
             alt={`预览图片 ${index + 1}`}
-            className="max-h-[85vh] max-w-full rounded-lg object-contain"
+            className="max-h-[85vh] max-w-full rounded-xl border border-white/10 object-contain shadow-dialog"
             onClick={(event) => event.stopPropagation()}
           />
           {urls.length > 1 ? (
             <div
-              className="flex items-center gap-3 rounded-full bg-black/60 px-3 py-1.5"
+              className="flex items-center gap-3 rounded-full border border-white/10 bg-black/70 px-3 py-1.5 backdrop-blur-md shadow-elevated"
               onClick={(event) => event.stopPropagation()}
             >
               <button
                 type="button"
                 aria-label="上一张"
-                className="text-white/80 hover:text-white"
+                className="text-white/75 transition-colors hover:text-white"
                 onClick={() => onStep(-1)}
               >
-                <ChevronLeft className="h-5 w-5" />
+                <ChevronLeft className="h-4 w-4" />
               </button>
-              <span className="text-sm tabular-nums text-white/80">
+              <span className="font-mono text-xs tabular-nums text-white/85">
                 {index + 1} / {urls.length}
               </span>
               <button
                 type="button"
                 aria-label="下一张"
-                className="text-white/80 hover:text-white"
+                className="text-white/75 transition-colors hover:text-white"
                 onClick={() => onStep(1)}
               >
-                <ChevronRight className="h-5 w-5" />
+                <ChevronRight className="h-4 w-4" />
               </button>
             </div>
           ) : null}

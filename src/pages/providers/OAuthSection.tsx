@@ -27,7 +27,7 @@ export function OAuthSection(props: { form: UseProviderEditorFormReturn }) {
       </FormField>
 
       <FormField label="OAuth 连接" group>
-        <div className="rounded-md border border-border bg-secondary p-3 dark:border-border dark:bg-secondary/50">
+        <div className="rounded-lg border border-line-subtle bg-surface-inset p-3">
           {oauthLoading && !oauthDeviceFlow ? (
             <div className="flex items-center gap-2 text-sm text-muted-foreground">
               <span className="animate-spin">⏳</span>
@@ -36,15 +36,17 @@ export function OAuthSection(props: { form: UseProviderEditorFormReturn }) {
           ) : oauthStatus?.connected ? (
             <div className="space-y-2">
               {oauthStatus.email && (
-                <p className="text-sm text-secondary-foreground">
-                  <span className="font-medium">账号：</span>
-                  {oauthStatus.email}
+                <p className="text-sm text-foreground">
+                  <span className="font-medium text-muted-foreground">账号：</span>
+                  <span className="font-mono">{oauthStatus.email}</span>
                 </p>
               )}
               {oauthStatus.expires_at && (
                 <p className="text-xs text-muted-foreground">
                   <span className="font-medium">到期：</span>
-                  {formatUnixSeconds(oauthStatus.expires_at)}
+                  <span className="font-mono tabular-nums">
+                    {formatUnixSeconds(oauthStatus.expires_at)}
+                  </span>
                 </p>
               )}
               <div className="flex items-center gap-2">
@@ -92,10 +94,10 @@ export function OAuthSection(props: { form: UseProviderEditorFormReturn }) {
                 </p>
               ) : null}
               {oauthDeviceFlow ? (
-                <div className="rounded-md border border-border bg-card p-3 text-sm text-card-foreground">
+                <div className="rounded-lg border border-line-subtle bg-surface-panel p-3 text-sm text-foreground">
                   <p>
                     <span className="font-medium">验证码：</span>
-                    <code className="ml-2 rounded bg-muted px-2 py-1 font-mono">
+                    <code className="ml-2 rounded border border-line-subtle bg-surface-inset px-2 py-0.5 font-mono">
                       {oauthDeviceFlow.user_code}
                     </code>
                   </p>

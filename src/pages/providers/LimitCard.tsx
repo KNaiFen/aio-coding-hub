@@ -30,11 +30,11 @@ export function LimitCard({
   currentWindow,
 }: LimitCardProps) {
   return (
-    <div className="group relative rounded-xl border border-border bg-white p-4 shadow-sm transition-all hover:border-border hover:shadow-md dark:border-border dark:bg-secondary dark:hover:border-border">
+    <div className="group relative rounded-xl border border-line-subtle bg-surface-panel p-3.5 shadow-card transition-colors hover:border-line">
       <div className="flex items-start gap-3">
         <div
           className={cn(
-            "flex h-10 w-10 shrink-0 items-center justify-center rounded-lg",
+            "flex h-9 w-9 shrink-0 items-center justify-center rounded-lg",
             iconBgClass
           )}
         >
@@ -42,7 +42,7 @@ export function LimitCard({
         </div>
         <div className="min-w-0 flex-1">
           <div className="flex min-h-7 items-center justify-between gap-2">
-            <label className="text-sm font-medium text-secondary-foreground">{label}</label>
+            <label className="text-sm font-medium text-foreground">{label}</label>
             {action}
           </div>
           {currentWindow ?? (hint ? <p className="mt-0.5 text-xs text-muted-foreground">{hint}</p> : null)}
@@ -51,13 +51,14 @@ export function LimitCard({
               type="number"
               min="0"
               step="0.01"
+              mono
               value={value}
               onChange={(e) => onChange(e.currentTarget.value)}
               placeholder={placeholder}
               disabled={disabled}
               className="pr-12"
             />
-            <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs font-medium text-muted-foreground">
+            <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 font-mono text-xs font-medium text-muted-foreground">
               USD
             </span>
           </div>

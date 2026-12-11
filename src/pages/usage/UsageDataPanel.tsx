@@ -89,12 +89,10 @@ function CustomPendingOverlay({
       ref={overlayRef}
       tabIndex={-1}
       aria-live="polite"
-      className="absolute inset-0 z-20 flex items-center justify-center rounded-lg bg-white/60 dark:bg-card/60 backdrop-blur-[1px]"
+      className="absolute inset-0 z-20 flex items-center justify-center rounded-2xl bg-surface-canvas/70 backdrop-blur-[2px]"
     >
-      <div className="rounded-lg border border-border bg-white dark:bg-secondary px-6 py-4 text-center shadow-lg">
-        <div className="text-sm font-medium text-secondary-foreground">
-          请选择日期后点击"应用"查看数据
-        </div>
+      <div className="rounded-xl border border-line bg-surface-raised px-6 py-4 text-center shadow-panel">
+        <div className="text-sm font-medium text-foreground">请选择日期后点击"应用"查看数据</div>
         <div className="mt-1 text-xs text-muted-foreground">当前显示为上一次查询的缓存数据</div>
       </div>
     </output>

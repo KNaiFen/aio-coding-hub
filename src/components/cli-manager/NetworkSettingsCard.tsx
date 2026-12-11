@@ -219,27 +219,23 @@ export function NetworkSettingsCard({
   }
 
   return (
-    <Card className="md:col-span-2 relative overflow-hidden">
-      <div className="absolute top-0 right-0 p-4 opacity-5">
-        <Network className="h-32 w-32" />
-      </div>
-
+    <Card className="relative overflow-hidden md:col-span-2">
       <div className="relative z-10">
-        <div className="mb-4 border-b border-border pb-4">
+        <div className="mb-3 border-b border-line-subtle pb-3">
           <h2 className="flex items-center gap-2 text-sm font-semibold text-foreground">
-            <Network className="h-5 w-5 text-blue-500" />
+            <Network className="h-4 w-4 text-primary" />
             网络设置
           </h2>
         </div>
 
         {!available ? (
-          <div className="text-sm font-medium text-secondary-foreground dark:text-foreground bg-secondary p-4 rounded-lg">
+          <div className="rounded-lg border border-line-subtle bg-surface-inset p-4 text-sm font-medium text-muted-foreground">
             数据不可用
           </div>
         ) : (
-          <div className="space-y-1">
+          <div className="divide-y divide-line-subtle">
             <SettingsRow label="监听模式">
-              <div className="flex min-h-10 flex-wrap items-center justify-end gap-2">
+              <div className="flex min-h-9 flex-wrap items-center justify-end gap-2">
                 <Select
                   value={listenMode}
                   onChange={(e) =>
@@ -273,7 +269,7 @@ export function NetworkSettingsCard({
                   onChange={(e) => setCustomAddress(e.currentTarget.value)}
                   onBlur={() => void commitCustomAddress()}
                   disabled={networkSettingsPending}
-                  className="font-mono"
+                  mono
                 />
               </SettingsRow>
             ) : null}
@@ -281,7 +277,7 @@ export function NetworkSettingsCard({
             <SettingsRow label="当前监听地址">
               <div
                 className={cn(
-                  "font-mono text-xs text-secondary-foreground bg-secondary px-3 py-2 rounded border border-border break-all",
+                  "break-all rounded-md border border-line-subtle bg-surface-inset px-3 py-1.5 font-mono text-xs tabular-nums text-foreground",
                   !gateway?.running ? "opacity-80" : null
                 )}
               >
@@ -292,14 +288,13 @@ export function NetworkSettingsCard({
             {requiresGatewayToken ? (
               <SettingsRow label="远程访问令牌">
                 <div className="flex items-center gap-2">
-                  <span className="text-xs text-secondary-foreground">
+                  <span className="text-xs text-muted-foreground">
                     非本地访问必须携带 Bearer Token
                   </span>
                   <Button
                     type="button"
                     variant="secondary"
-                    size="sm"
-                    className="h-8 w-8 p-0"
+                    size="icon"
                     disabled={networkSettingsPending || gatewayTokenActionPending}
                     onClick={() => void onRotateGatewayToken()}
                     aria-label="轮换访问令牌"
@@ -312,12 +307,15 @@ export function NetworkSettingsCard({
             ) : null}
 
             {listenMode === "lan" ? (
-              <div className="mt-3 rounded-lg bg-amber-50 dark:bg-amber-900/30 p-3 text-sm text-amber-800 dark:text-amber-400 border border-amber-100 dark:border-amber-800 flex items-start gap-2">
-                <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />
-                <div>
-                  <div className="font-medium">安全提示</div>
-                  <div className="text-xs mt-0.5 text-amber-700 dark:text-amber-400">
-                    局域网模式会将网关暴露在本机网络接口上；所有远程请求均须提供应用生成的 Bearer Token。
+              <div className="pt-3">
+                <div className="flex items-start gap-2.5 rounded-lg border border-amber-500/25 bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-300">
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                  <div>
+                    <div className="font-medium">安全提示</div>
+                    <div className="mt-0.5 text-amber-700 dark:text-amber-400">
+                      局域网模式会将网关暴露在本机网络接口上；所有远程请求均须提供应用生成的 Bearer
+                      Token。
+                    </div>
                   </div>
                 </div>
               </div>

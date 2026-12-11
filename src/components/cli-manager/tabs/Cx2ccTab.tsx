@@ -193,13 +193,13 @@ export function CliManagerCx2ccTab({
   }
 
   return (
-    <div className="space-y-6">
-      <Card className="overflow-hidden p-5">
-        <h3 className="mb-3 flex items-center gap-2 text-sm font-semibold text-foreground">
+    <div className="space-y-4">
+      <Card className="overflow-hidden">
+        <h3 className="mb-3 flex items-center gap-2 border-b border-line-subtle pb-3 text-sm font-semibold text-foreground">
           <Settings className="h-4 w-4 text-muted-foreground" />
           模型 Fallback 映射
         </h3>
-        <div className="divide-y divide-border">
+        <div className="divide-y divide-line-subtle">
           <SettingItem label="Opus 默认模型" subtitle="当 Provider 未设置 Opus 覆盖时使用此模型">
             <Input
               value={fallbackModelOpusText}
@@ -212,7 +212,8 @@ export function CliManagerCx2ccTab({
                 );
               }}
               placeholder="gpt-5.4"
-              className="font-mono w-[240px] max-w-full"
+              mono
+              className="w-[240px] max-w-full"
               disabled={controlsDisabled}
             />
           </SettingItem>
@@ -232,7 +233,8 @@ export function CliManagerCx2ccTab({
                 );
               }}
               placeholder="gpt-5.4"
-              className="font-mono w-[240px] max-w-full"
+              mono
+              className="w-[240px] max-w-full"
               disabled={controlsDisabled}
             />
           </SettingItem>
@@ -249,7 +251,8 @@ export function CliManagerCx2ccTab({
                 );
               }}
               placeholder="gpt-5.4"
-              className="font-mono w-[240px] max-w-full"
+              mono
+              className="w-[240px] max-w-full"
               disabled={controlsDisabled}
             />
           </SettingItem>
@@ -266,19 +269,20 @@ export function CliManagerCx2ccTab({
                 );
               }}
               placeholder="gpt-5.4"
-              className="font-mono w-[240px] max-w-full"
+              mono
+              className="w-[240px] max-w-full"
               disabled={controlsDisabled}
             />
           </SettingItem>
         </div>
       </Card>
 
-      <Card className="overflow-hidden p-5">
-        <h3 className="mb-3 flex items-center gap-2 text-sm font-semibold text-foreground">
+      <Card className="overflow-hidden">
+        <h3 className="mb-3 flex items-center gap-2 border-b border-line-subtle pb-3 text-sm font-semibold text-foreground">
           <Settings className="h-4 w-4 text-muted-foreground" />
           上游请求注入
         </h3>
-        <div className="divide-y divide-border">
+        <div className="divide-y divide-line-subtle">
           <SettingItem
             label={CX2CC_REASONING_EFFORT_LABEL}
             subtitle="注入 reasoning.effort 到上游请求；默认表示不注入。"
@@ -313,7 +317,8 @@ export function CliManagerCx2ccTab({
                 );
               }}
               placeholder="例如: fast"
-              className="font-mono w-[240px] max-w-full"
+              mono
+              className="w-[240px] max-w-full"
               disabled={controlsDisabled}
             />
           </SettingItem>
@@ -330,12 +335,12 @@ export function CliManagerCx2ccTab({
         </div>
       </Card>
 
-      <Card className="overflow-hidden p-5">
-        <h3 className="mb-3 flex items-center gap-2 text-sm font-semibold text-foreground">
+      <Card className="overflow-hidden">
+        <h3 className="mb-3 flex items-center gap-2 border-b border-line-subtle pb-3 text-sm font-semibold text-foreground">
           <Settings className="h-4 w-4 text-muted-foreground" />
           转换行为开关
         </h3>
-        <div className="divide-y divide-border">
+        <div className="divide-y divide-line-subtle">
           <SettingItem
             label="启用推理转思考"
             subtitle="将上游 reasoning 输出转换为 Claude thinking 格式"

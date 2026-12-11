@@ -36,11 +36,11 @@ export function FormField(props: FormFieldProps) {
     <div className={cn("space-y-1.5", props.className)}>
       <div className="flex items-center justify-between gap-3">
         {props.group ? (
-          <span id={labelId} className="text-sm font-medium text-foreground">
+          <span id={labelId} className="text-[13px] font-medium text-foreground">
             {props.label}
           </span>
         ) : (
-          <label htmlFor={fieldId} className="text-sm font-medium text-foreground">
+          <label htmlFor={fieldId} className="text-[13px] font-medium text-foreground">
             {props.label}
           </label>
         )}

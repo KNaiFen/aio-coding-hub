@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.60.65](https://github.com/KNaiFen/aio-coding-hub/releases/tag/aio-coding-hub-v0.60.65) (2026-12-12)
+
+### 界面重构
+
+* Windows 桌面端切换为无边框自定义标题栏，集成窗口控制、拖拽、网关状态胶囊、主题切换与侧边栏折叠控制，并避免窗口状态插件还原原生标题栏。
+* 全面重构浅色 / 暗色双主题视觉体系、Windows 原生精密字体栈与全局基础 UI 组件，移除网格底纹与彩虹路由光晕并收紧圆角与排版密度。
+* 重构一体化顶栏、可折叠精简侧边栏及底部 CLI 代理快捷坞，统一全部 14 个业务页面与启动/维护/错误兜底界面的视觉层次与暗色对比度。
+
 ## [0.60.64](https://github.com/KNaiFen/aio-coding-hub/releases/tag/aio-coding-hub-v0.60.64) (2026-11-30)
 
 ### 修复

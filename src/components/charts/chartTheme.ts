@@ -45,8 +45,8 @@ export function getAxisStyle(isDark: boolean) {
   return {
     fontSize: 10,
     fontWeight: 500,
-    fill: isDark ? "#94a3b8" : "#64748b",
-    color: isDark ? "#94a3b8" : "#64748b",
+    fill: isDark ? "#8A909E" : "#64748B",
+    color: isDark ? "#8A909E" : "#64748B",
   };
 }
 
@@ -55,7 +55,7 @@ export function getAxisStyle(isDark: boolean) {
  */
 export function getGridLineStyle(isDark: boolean) {
   return {
-    stroke: isDark ? "rgba(148, 163, 184, 0.08)" : "rgba(15, 23, 42, 0.05)",
+    stroke: isDark ? "rgba(255, 255, 255, 0.06)" : "rgba(15, 23, 42, 0.06)",
     strokeDasharray: "3 3",
   };
 }
@@ -65,12 +65,12 @@ export function getGridLineStyle(isDark: boolean) {
  */
 export function getTooltipStyle(isDark: boolean) {
   return {
-    backgroundColor: isDark ? "rgba(30, 41, 59, 0.98)" : "rgba(255, 255, 255, 0.98)",
-    border: isDark ? "1px solid rgba(71, 85, 105, 0.3)" : "1px solid rgba(148, 163, 184, 0.2)",
+    backgroundColor: isDark ? "rgba(24, 26, 30, 0.96)" : "rgba(255, 255, 255, 0.98)",
+    border: isDark ? "1px solid rgba(255, 255, 255, 0.08)" : "1px solid rgba(15, 23, 42, 0.08)",
     borderRadius: "8px",
-    boxShadow: isDark ? "0 4px 12px rgba(0, 0, 0, 0.4)" : "0 4px 12px rgba(15, 23, 42, 0.12)",
+    boxShadow: isDark ? "0 8px 24px rgba(0, 0, 0, 0.45)" : "0 4px 12px rgba(15, 23, 42, 0.1)",
     padding: "12px",
-    color: isDark ? "#e2e8f0" : undefined,
+    color: isDark ? "#ECEEF2" : undefined,
   };
 }
 
@@ -81,7 +81,7 @@ export function getLegendStyle(isDark: boolean) {
   return {
     fontSize: 11,
     fontWeight: 500,
-    color: isDark ? "#94a3b8" : "#475569",
+    color: isDark ? "#9CA3AF" : "#475569",
   };
 }
 
@@ -89,14 +89,14 @@ export function getLegendStyle(isDark: boolean) {
  * Axis line stroke color (dark-mode aware)
  */
 export function getAxisLineStroke(isDark: boolean) {
-  return isDark ? "rgba(148, 163, 184, 0.2)" : "rgba(15, 23, 42, 0.12)";
+  return isDark ? "rgba(255, 255, 255, 0.12)" : "rgba(15, 23, 42, 0.12)";
 }
 
 /**
  * Cursor stroke color for tooltips (dark-mode aware)
  */
 export function getCursorStroke(isDark: boolean) {
-  return isDark ? "rgba(100, 150, 255, 0.25)" : "rgba(0, 82, 255, 0.15)";
+  return isDark ? "rgba(76, 130, 247, 0.25)" : "rgba(38, 92, 224, 0.15)";
 }
 
 /**

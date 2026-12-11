@@ -222,25 +222,25 @@ export function UpstreamErrorResponseRulesCard({ rules, disabled, onPersist }: P
 
   return (
     <>
-      <div className="overflow-hidden rounded-lg border border-border bg-white dark:bg-secondary">
-        <div className="flex items-center gap-3 px-6 py-5">
+      <div className="overflow-hidden rounded-xl border border-line-subtle bg-surface-panel shadow-card">
+        <div className="flex items-center gap-3 px-5 py-4">
           <button
             type="button"
-            className="flex min-w-0 flex-1 items-center gap-4 text-left"
+            className="flex min-w-0 flex-1 items-center gap-3.5 text-left"
             aria-expanded={open}
             onClick={() => setOpen((value) => !value)}
           >
-            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-rose-500">
-              <ShieldAlert className="h-5 w-5 text-white" />
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-rose-500/20 bg-rose-500/10 text-rose-600 dark:text-rose-400">
+              <ShieldAlert className="h-4 w-4" />
             </div>
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="text-base font-semibold text-foreground">上游错误响应规则</span>
-                <span className="rounded-full bg-secondary px-2 py-0.5 text-xs text-muted-foreground">
+                <span className="text-sm font-semibold text-foreground">上游错误响应规则</span>
+                <span className="rounded-md border border-line-subtle bg-surface-inset px-2 py-0.5 font-mono text-xs tabular-nums text-muted-foreground">
                   {stableRules.length}
                 </span>
               </div>
-              <div className="mt-1 text-sm text-muted-foreground">
+              <div className="mt-0.5 text-xs text-muted-foreground">
                 匹配最终上游错误，并调整返回客户端的状态码或错误信息。
               </div>
             </div>
@@ -260,19 +260,19 @@ export function UpstreamErrorResponseRulesCard({ rules, disabled, onPersist }: P
             type="button"
             aria-label={open ? "收起上游错误响应规则" : "展开上游错误响应规则"}
             aria-expanded={open}
-            className="rounded-md p-1 text-muted-foreground hover:bg-secondary/70"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-state-hover hover:text-foreground"
             onClick={() => setOpen((value) => !value)}
           >
-            <ChevronDown className={cn("h-5 w-5 transition-transform", open && "rotate-180")} />
+            <ChevronDown className={cn("h-4 w-4 transition-transform", open && "rotate-180")} />
           </button>
         </div>
 
         {open ? (
-          <div className="border-t border-border px-5 py-4">
+          <div className="border-t border-line-subtle px-5 py-4">
             {sortedRules.length === 0 ? (
               <div className="py-5 text-center text-sm text-muted-foreground">暂无规则</div>
             ) : (
-              <div className="divide-y divide-border">
+              <div className="divide-y divide-line-subtle">
                 {sortedRules.map(({ rule }) => (
                   <div key={rule.id} className="flex items-center gap-3 py-3 first:pt-0 last:pb-0">
                     <Switch
@@ -286,16 +286,16 @@ export function UpstreamErrorResponseRulesCard({ rules, disabled, onPersist }: P
                         <span className="truncate text-sm font-medium text-foreground">
                           {rule.name}
                         </span>
-                        <span className="rounded bg-secondary px-1.5 py-0.5 text-[11px] text-muted-foreground">
+                        <span className="rounded-md border border-line-subtle bg-surface-inset px-1.5 py-0.5 font-mono text-[11px] tabular-nums text-muted-foreground">
                           P{rule.priority}
                         </span>
                         {!rule.enabled ? (
-                          <span className="rounded bg-secondary px-1.5 py-0.5 text-[11px] text-muted-foreground">
+                          <span className="rounded-md border border-line-subtle bg-surface-inset px-1.5 py-0.5 text-[11px] text-muted-foreground">
                             已停用
                           </span>
                         ) : null}
                       </div>
-                      <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
+                      <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 font-mono text-xs tabular-nums text-muted-foreground">
                         <span>{ruleMatchSummary(rule)}</span>
                         <span>{ruleScopeSummary(rule, providers, providerLoadState)}</span>
                         <span>{ruleActionSummary(rule)}</span>
@@ -412,6 +412,8 @@ function RuleEditorDialog({
               type="number"
               min={0}
               max={9999}
+              mono
+              className="tabular-nums"
               value={rule.priority}
               disabled={saving}
               onChange={(event) => {
@@ -431,20 +433,20 @@ function RuleEditorDialog({
           />
         </Field>
 
-        <section className="border-t border-border pt-4">
+        <section className="border-t border-line-subtle pt-4">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
             <h3 className="text-sm font-semibold text-foreground">匹配条件</h3>
-            <div className="inline-flex rounded-md border border-border p-0.5">
+            <div className="inline-flex rounded-lg border border-line-subtle bg-surface-inset p-0.5">
               {(["any", "all"] as const).map((mode) => (
                 <button
                   key={mode}
                   type="button"
                   disabled={saving}
                   className={cn(
-                    "rounded px-3 py-1 text-xs",
+                    "rounded-md border px-3 py-1 text-xs transition-colors",
                     rule.match_mode === mode
-                      ? "bg-state-selected text-state-selected-foreground"
-                      : "text-muted-foreground hover:bg-secondary"
+                      ? "border-line-subtle bg-surface-panel font-medium text-foreground shadow-elevated"
+                      : "border-transparent text-muted-foreground hover:text-foreground"
                   )}
                   onClick={() => setRule({ match_mode: mode })}
                 >
@@ -457,6 +459,7 @@ function RuleEditorDialog({
             <Field label="上游状态码" hint="400-599，以逗号分隔">
               <Input
                 aria-label="匹配上游状态码"
+                mono
                 value={editor.statusCodesText}
                 placeholder="例如 400, 429, 503"
                 disabled={saving}
@@ -480,7 +483,7 @@ function RuleEditorDialog({
           </div>
         </section>
 
-        <section className="border-t border-border pt-4">
+        <section className="border-t border-line-subtle pt-4">
           <h3 className="mb-3 text-sm font-semibold text-foreground">生效范围</h3>
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="CLI" hint="不选即全部">
@@ -497,7 +500,7 @@ function RuleEditorDialog({
               </div>
             </Field>
             <Field label="供应商" hint="不选即全部">
-              <div className="max-h-40 space-y-2 overflow-y-auto rounded-md border border-border p-2">
+              <div className="max-h-40 space-y-2 overflow-y-auto rounded-lg border border-line-subtle bg-surface-inset/40 p-2">
                 {providerLoadState === "loading" ? (
                   <div className="px-1 py-2 text-xs text-muted-foreground">正在读取…</div>
                 ) : null}
@@ -545,7 +548,7 @@ function RuleEditorDialog({
           </div>
         </section>
 
-        <section className="border-t border-border pt-4">
+        <section className="border-t border-line-subtle pt-4">
           <h3 className="mb-3 text-sm font-semibold text-foreground">响应行为</h3>
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="状态码">
@@ -572,7 +575,8 @@ function RuleEditorDialog({
                     type="number"
                     min={400}
                     max={599}
-                    className="w-24"
+                    mono
+                    className="w-24 tabular-nums"
                     value={rule.status_behavior.status_code}
                     disabled={saving}
                     onChange={(event) => {
@@ -629,7 +633,7 @@ function RuleEditorDialog({
           ) : null}
         </section>
 
-        <div className="flex items-center justify-between gap-3 border-t border-border pt-4">
+        <div className="flex items-center justify-between gap-3 border-t border-line-subtle pt-4">
           <div className="flex items-center gap-2 text-sm text-foreground">
             <Switch
               checked={rule.enabled}
@@ -684,10 +688,10 @@ function ScopeCheckbox({
   onChange: () => void;
 }) {
   return (
-    <label className="flex min-w-0 cursor-pointer items-center gap-2 rounded-md border border-border px-2.5 py-1.5 text-xs text-foreground hover:bg-secondary/60">
+    <label className="flex min-w-0 cursor-pointer items-center gap-2 rounded-md border border-line-subtle bg-surface-panel px-2.5 py-1.5 text-xs text-foreground transition-colors hover:bg-state-hover/60">
       <input
         type="checkbox"
-        className="h-3.5 w-3.5 shrink-0 accent-[var(--accent)]"
+        className="h-3.5 w-3.5 shrink-0 accent-[hsl(var(--primary))]"
         checked={checked}
         disabled={disabled}
         onChange={onChange}

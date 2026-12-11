@@ -234,7 +234,7 @@ export function ProviderAccountUsageInline({
               {metrics.map((metric) => (
                 <span
                   key={metric}
-                  className="shrink-0 rounded-sm bg-muted px-1.5 py-0.5 text-[10px] leading-none text-muted-foreground"
+                  className="shrink-0 rounded border border-line-subtle bg-surface-inset px-1.5 py-0.5 font-mono text-[10.5px] leading-none tabular-nums text-muted-foreground"
                 >
                   {metric}
                 </span>

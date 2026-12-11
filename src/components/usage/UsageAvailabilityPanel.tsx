@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { Card } from "../../ui/Card";
 import { EmptyState } from "../../ui/EmptyState";
 import { Spinner } from "../../ui/Spinner";
 import { cn } from "../../utils/cn";
@@ -12,9 +13,9 @@ import type {
 } from "./usageAvailabilityTimeline";
 
 function rateColor(rate: number) {
-  if (rate >= 0.95) return "text-emerald-500";
-  if (rate >= 0.8) return "text-amber-500";
-  return "text-rose-500";
+  if (rate >= 0.95) return "text-emerald-600 dark:text-emerald-400";
+  if (rate >= 0.8) return "text-amber-600 dark:text-amber-400";
+  return "text-rose-600 dark:text-rose-400";
 }
 
 function statusDotColor(rate: number) {
@@ -25,9 +26,9 @@ function statusDotColor(rate: number) {
 
 function bucketDotColor(bucket: TimeBucket) {
   if (bucket.totalRequests === 0) return null;
-  if (bucket.availabilityRate >= 0.95) return "bg-emerald-400";
-  if (bucket.availabilityRate >= 0.8) return "bg-amber-400";
-  return "bg-rose-400";
+  if (bucket.availabilityRate >= 0.95) return "bg-emerald-500/85 dark:bg-emerald-400";
+  if (bucket.availabilityRate >= 0.8) return "bg-amber-500/85 dark:bg-amber-400";
+  return "bg-rose-500/85 dark:bg-rose-400";
 }
 
 function densityLabel(density: "dense" | "sparse" | "none") {
@@ -67,7 +68,7 @@ function TimeAxisLabels({
   }
 
   return (
-    <div className="relative h-5 text-[10px] text-muted-foreground">
+    <div className="relative h-5 font-mono text-[10px] tabular-nums text-muted-foreground">
       {ticks.map((tick) => (
         <span
           key={`${tick.label}-${tick.pct}`}
@@ -113,33 +114,33 @@ function ProviderTimelineRow({
   maxBucketRequests: number;
 }) {
   return (
-    <div className="flex items-center gap-0 border-b border-border dark:border-border last:border-b-0">
+    <div className="flex items-center gap-0 border-b border-line-subtle last:border-b-0">
       {/* Left: Provider info */}
-      <div className="shrink-0 w-44 py-3 pr-3">
+      <div className="w-44 shrink-0 py-3 pr-3">
         <div className="flex items-center gap-2">
           <div
             className={cn(
-              "h-2.5 w-2.5 shrink-0 rounded-full",
+              "h-2 w-2 shrink-0 rounded-full",
               provider.totalRequests === 0
-                ? "bg-muted dark:bg-secondary"
+                ? "bg-surface-muted"
                 : statusDotColor(provider.availabilityRate)
             )}
           />
-          <span className="text-xs font-semibold text-foreground truncate">
+          <span className="truncate text-xs font-semibold text-foreground">
             {provider.providerName}
           </span>
         </div>
         {provider.totalRequests > 0 && (
-          <div className="mt-0.5 ml-[18px] text-[10px] text-muted-foreground">
+          <div className="ml-4 mt-0.5 text-[10px] text-muted-foreground">
             {densityLabel(provider.density)}
           </div>
         )}
       </div>
 
       {/* Middle: Timeline dots */}
-      <div className="flex-1 min-w-0 py-2">
+      <div className="min-w-0 flex-1 py-2">
         <div
-          className="grid h-8 rounded bg-secondary/50"
+          className="grid h-8 rounded-md border border-line-subtle/60 bg-surface-inset"
           style={{ gridTemplateColumns: `repeat(${provider.buckets.length}, 1fr)` }}
         >
           {provider.buckets.map((bucket) => (
@@ -153,15 +154,18 @@ function ProviderTimelineRow({
       </div>
 
       {/* Right: Rate + count */}
-      <div className="shrink-0 w-28 text-right pl-3 py-3">
+      <div className="w-28 shrink-0 py-3 pl-3 text-right">
         {provider.totalRequests > 0 ? (
           <>
             <div
-              className={cn("text-sm font-bold tabular-nums", rateColor(provider.availabilityRate))}
+              className={cn(
+                "font-mono text-sm font-semibold tabular-nums",
+                rateColor(provider.availabilityRate)
+              )}
             >
               {formatPercent(provider.availabilityRate, 1)}
             </div>
-            <div className="text-[10px] text-muted-foreground">
+            <div className="font-mono text-[10px] tabular-nums text-muted-foreground">
               {formatInteger(provider.totalRequests)} 个请求
             </div>
           </>
@@ -242,7 +246,7 @@ export function UsageAvailabilityPanel({
 }: UsageAvailabilityPanelProps) {
   if (loading || !data) {
     return (
-      <div className="flex flex-col gap-4 px-6 pb-6">
+      <div className="flex flex-col gap-4 px-5 pb-5 pt-4">
         <AvailabilitySummaryCards providers={[]} loading />
         <div className="flex items-center gap-2 text-sm text-muted-foreground">
           <Spinner size="sm" />
@@ -254,7 +258,7 @@ export function UsageAvailabilityPanel({
 
   if (data.providers.length === 0) {
     return (
-      <div className="flex flex-col gap-4 px-6 pb-6">
+      <div className="flex flex-col gap-4 px-5 pb-5 pt-4">
         <AvailabilitySummaryCards providers={[]} loading={false} />
         <EmptyState title="暂无请求记录" description="当有请求经过网关后，可用率数据将自动展示。" />
       </div>
@@ -270,22 +274,22 @@ export function UsageAvailabilityPanel({
   const rangeMs = data.bucketEndMs - data.bucketStartMs;
 
   return (
-    <div className="flex flex-col gap-4 px-6 pb-6">
+    <div className="flex flex-col gap-4 px-5 pb-5 pt-4">
       <AvailabilitySummaryCards providers={data.providers} loading={false} />
 
       {/* Timeline section */}
-      <div className="rounded-lg border border-border bg-white dark:bg-card p-4">
-        <div className="flex items-center justify-between mb-4">
+      <Card padding="md" className="rounded-xl">
+        <div className="mb-3 flex items-center justify-between border-b border-line-subtle pb-3">
           <h3 className="text-sm font-semibold text-foreground">供应商可用性时间线</h3>
-          <div className="flex items-center gap-3">
-            <span className="text-[10px] text-muted-foreground">
+          <div className="flex items-center gap-2.5">
+            <span className="rounded-md border border-line-subtle bg-surface-inset px-2 py-0.5 font-mono text-[11px] tabular-nums text-muted-foreground">
               时间分段: {data.bucketSizeLabel}
             </span>
             <button
               type="button"
               onClick={onRefresh}
               disabled={refreshing}
-              className="rounded-md p-1 text-muted-foreground transition-colors hover:bg-secondary hover:text-indigo-600 disabled:cursor-not-allowed disabled:opacity-50 dark:hover:bg-secondary dark:hover:text-indigo-400"
+              className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-line-subtle bg-surface-inset text-muted-foreground transition-colors hover:bg-state-hover hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
               title="刷新可用率数据"
             >
               <RefreshCw className={cn("h-3.5 w-3.5", refreshing && "animate-spin")} />
@@ -308,7 +312,7 @@ export function UsageAvailabilityPanel({
         </div>
 
         {/* Provider rows */}
-        <div className="flex-1 min-h-0 overflow-auto scrollbar-overlay">
+        <div className="min-h-0 flex-1 overflow-auto scrollbar-overlay">
           {data.providers.map((provider) => (
             <ProviderTimelineRow
               key={`${provider.cliKey}:${provider.providerId}`}
@@ -317,7 +321,7 @@ export function UsageAvailabilityPanel({
             />
           ))}
         </div>
-      </div>
+      </Card>
     </div>
   );
 }

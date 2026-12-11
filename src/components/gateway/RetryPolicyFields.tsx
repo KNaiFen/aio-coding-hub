@@ -74,6 +74,8 @@ function RetryRuleEditor({
           min={400}
           max={599}
           step={1}
+          mono
+          className="tabular-nums"
           value={Number.isFinite(rule.status_code) ? rule.status_code : ""}
           disabled={disabled}
           onChange={(event) =>
@@ -235,7 +237,7 @@ export function RetryPolicyFields({
             新增规则
           </Button>
         </div>
-        <div className="divide-y divide-border border-y border-border">
+        <div className="divide-y divide-line-subtle border-y border-line-subtle">
           {policy.http_rules.map((rule, index) => (
             <RetryRuleEditor
               key={index}
@@ -258,7 +260,7 @@ export function RetryPolicyFields({
           {UPSTREAM_RETRY_TRANSPORT_ERRORS.map((kind) => (
             <label
               key={kind}
-              className="inline-flex items-center gap-2 rounded-md border border-border px-2.5 py-1.5 text-xs text-secondary-foreground"
+              className="inline-flex items-center gap-2 rounded-md border border-line-subtle bg-surface-inset/50 px-2.5 py-1.5 text-xs text-foreground"
             >
               <input
                 type="checkbox"
@@ -274,7 +276,7 @@ export function RetryPolicyFields({
         </div>
       </div>
 
-      <div className="space-y-3 border-y border-border py-4">
+      <div className="space-y-3 border-y border-line-subtle py-4">
         <div className="flex items-center justify-between gap-3">
           <div className="text-xs font-medium text-muted-foreground">流内部错误</div>
           <Switch
@@ -329,6 +331,8 @@ export function RetryPolicyFields({
               type="number"
               min={0}
               max={MAX_UPSTREAM_RETRY_POLICY_MAX_RETRIES}
+              mono
+              className="tabular-nums"
               value={policy.max_retries}
               disabled={disabled}
               onChange={(event) => {
@@ -345,6 +349,8 @@ export function RetryPolicyFields({
               type="number"
               min={0}
               max={MAX_UPSTREAM_RETRY_POLICY_BACKOFF_MS}
+              mono
+              className="tabular-nums"
               value={policy.backoff_ms}
               disabled={disabled}
               onChange={(event) => {
@@ -354,7 +360,7 @@ export function RetryPolicyFields({
             />
           )}
         </FormField>
-        <div className="flex items-center justify-between gap-3 border border-border px-3 py-2">
+        <div className="flex items-center justify-between gap-3 rounded-lg border border-line-subtle bg-surface-inset/50 px-3 py-2">
           <div>
             <div className="text-xs font-medium text-foreground">计入熔断</div>
             <div className="text-[11px] text-muted-foreground">关闭时仅最终失败计数。</div>

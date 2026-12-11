@@ -111,12 +111,12 @@ function TaskDetailContent({
       <div className="grid gap-4 md:grid-cols-2">
         <div className="space-y-2">
           {task.status === "loading" ? (
-            <div className="flex h-64 flex-col items-center justify-center gap-2 rounded-lg bg-muted">
+            <div className="flex h-64 flex-col items-center justify-center gap-2 rounded-xl border border-line-subtle bg-surface-inset">
               <Spinner size="sm" />
               <ImageGenElapsed startedAt={task.startedAt} />
             </div>
           ) : task.status === "error" ? (
-            <div className="break-words rounded-lg bg-muted p-3 text-sm text-destructive">
+            <div className="break-words rounded-xl border border-rose-500/25 bg-rose-500/10 p-3 text-sm text-rose-700 dark:text-rose-300">
               {task.error ?? "生成失败"}
             </div>
           ) : currentImage ? (
@@ -136,7 +136,7 @@ function TaskDetailContent({
                   key={taskImageSrc(currentImage)}
                   src={taskImageSrc(currentImage)}
                   alt={`生成图片 ${safeIndex + 1}`}
-                  className="max-h-[55vh] w-full rounded-lg border border-line object-contain"
+                  className="max-h-[55vh] w-full rounded-xl border border-line-subtle bg-surface-inset object-contain"
                 />
               </button>
               {task.images.length > 1 ? (
@@ -147,8 +147,10 @@ function TaskDetailContent({
                       type="button"
                       aria-label={`切换到第 ${index + 1} 张`}
                       className={cn(
-                        "rounded-md border",
-                        index === safeIndex ? "border-primary" : "border-line"
+                        "rounded-lg border p-0.5 transition-colors",
+                        index === safeIndex
+                          ? "border-state-selected-border ring-1 ring-state-selected-border"
+                          : "border-line-subtle hover:border-line"
                       )}
                       onClick={() => setImageIndex(index)}
                     >
@@ -166,7 +168,7 @@ function TaskDetailContent({
         </div>
 
         <div className="space-y-3">
-          <section className="space-y-1">
+          <section className="space-y-1.5">
             <div className="flex items-center justify-between gap-2">
               <SectionTitle>输入内容</SectionTitle>
               <Button
@@ -179,11 +181,13 @@ function TaskDetailContent({
                 复制
               </Button>
             </div>
-            <div className="break-words text-sm text-foreground">{task.prompt}</div>
+            <div className="break-words rounded-xl border border-line-subtle bg-surface-inset p-3 text-sm leading-relaxed text-foreground">
+              {task.prompt}
+            </div>
           </section>
 
           {task.refThumbs.length > 0 ? (
-            <section className="space-y-1">
+            <section className="space-y-1.5">
               <SectionTitle>参考图</SectionTitle>
               <div className="flex flex-wrap gap-2">
                 {task.refThumbs.map((thumb, index) => (
@@ -191,32 +195,32 @@ function TaskDetailContent({
                     key={thumb}
                     src={thumb}
                     alt={`参考图 ${index + 1}`}
-                    className="h-12 w-12 rounded-md border border-line object-cover"
+                    className="h-12 w-12 rounded-lg border border-line-subtle object-cover"
                   />
                 ))}
               </div>
             </section>
           ) : null}
 
-          <section className="space-y-1">
+          <section className="space-y-1.5">
             <SectionTitle>参数配置</SectionTitle>
-            <dl className="grid grid-cols-2 gap-x-4 gap-y-1">
+            <dl className="grid grid-cols-2 gap-x-4 gap-y-1.5 rounded-xl border border-line-subtle bg-surface-inset/60 p-3">
               {paramRows.map(([label, value]) => (
                 <div key={label} className="flex items-baseline justify-between gap-2">
                   <dt className="text-xs text-muted-foreground">{label}</dt>
-                  <dd className="truncate text-xs text-foreground">{value}</dd>
+                  <dd className="truncate font-mono text-xs text-foreground">{value}</dd>
                 </div>
               ))}
             </dl>
           </section>
 
-          <div className="text-xs text-muted-foreground">
+          <div className="font-mono text-xs tabular-nums text-muted-foreground">
             创建于 {new Date(task.createdAt).toLocaleString()}
             {task.elapsedMs != null ? ` · 耗时 ${formatDurationMs(task.elapsedMs)}` : ""}
           </div>
 
           {task.usage ? (
-            <div className="space-y-0.5 text-xs text-muted-foreground">
+            <div className="space-y-0.5 font-mono text-xs tabular-nums text-muted-foreground">
               <div>{formatUsageLine(task.usage)}</div>
               {cost != null ? <div>预估 {formatUsdCompact(cost)}</div> : null}
             </div>

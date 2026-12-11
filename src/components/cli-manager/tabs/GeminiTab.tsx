@@ -179,19 +179,19 @@ function GeminiHeader({
   onRefresh: () => void;
 }) {
   return (
-    <div className="border-b border-border">
-      <div className="flex flex-col gap-4 p-6">
-        <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
-          <div className="flex items-center gap-4">
-            <div className="h-14 w-14 rounded-xl bg-card/5 dark:bg-secondary flex items-center justify-center text-secondary-foreground">
-              <Cpu className="h-8 w-8" />
+    <div className="border-b border-line-subtle">
+      <div className="flex flex-col gap-4 p-5">
+        <div className="flex flex-col items-start justify-between gap-4 md:flex-row md:items-center">
+          <div className="flex items-center gap-3.5">
+            <div className="flex h-12 w-12 items-center justify-center rounded-xl border border-line-subtle bg-surface-inset text-foreground">
+              <Cpu className="h-6 w-6" />
             </div>
             <div>
               <h2 className="text-base font-semibold text-foreground">Gemini</h2>
-              <div className="flex items-center gap-2 mt-1 flex-wrap">
+              <div className="mt-1 flex flex-wrap items-center gap-2">
                 {geminiAvailable === "available" && geminiInfo?.found ? (
                   <>
-                    <span className="inline-flex items-center gap-1.5 rounded-full bg-green-50 dark:bg-green-900/30 px-2.5 py-0.5 text-xs font-medium text-green-700 dark:text-green-400 ring-1 ring-inset ring-green-600/20">
+                    <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-0.5 font-mono text-xs font-medium tabular-nums text-emerald-700 dark:text-emerald-400">
                       <CheckCircle2 className="h-3 w-3" />
                       已安装 {geminiInfo.version}
                     </span>
@@ -203,12 +203,12 @@ function GeminiHeader({
                     />
                   </>
                 ) : geminiAvailable === "checking" || loading ? (
-                  <span className="inline-flex items-center gap-1.5 rounded-full bg-blue-50 dark:bg-blue-900/30 px-2.5 py-0.5 text-xs font-medium text-blue-700 dark:text-blue-400 ring-1 ring-inset ring-blue-600/20">
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-sky-500/25 bg-sky-500/10 px-2.5 py-0.5 text-xs font-medium text-sky-700 dark:text-sky-400">
                     <RefreshCw className="h-3 w-3 animate-spin" />
                     检测中...
                   </span>
                 ) : (
-                  <span className="inline-flex items-center gap-1.5 rounded-full bg-secondary px-2.5 py-0.5 text-xs font-medium text-muted-foreground ring-1 ring-inset ring-border">
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-line-subtle bg-surface-inset px-2.5 py-0.5 text-xs font-medium text-muted-foreground">
                     未检测到
                   </span>
                 )}
@@ -221,7 +221,7 @@ function GeminiHeader({
             variant="secondary"
             size="sm"
             disabled={loading}
-            className="gap-2"
+            className="gap-1.5"
           >
             <RefreshCw className={cn("h-3.5 w-3.5", loading && "animate-spin")} />
             刷新状态
@@ -246,12 +246,12 @@ function GeminiInfoTile({
   detail?: ReactNode;
 }) {
   return (
-    <div className="bg-secondary rounded-lg p-3 border border-border">
-      <div className="flex items-center gap-1.5 text-xs text-muted-foreground mb-1.5">
+    <div className="rounded-xl border border-line-subtle bg-surface-inset/60 p-3">
+      <div className="mb-1.5 flex items-center gap-1.5 text-xs text-muted-foreground">
         {icon}
         {label}
       </div>
-      <div className="font-mono text-xs text-secondary-foreground truncate" title={title}>
+      <div className="truncate font-mono text-xs text-foreground" title={title}>
         {value}
       </div>
       {detail}
@@ -303,7 +303,7 @@ function GeminiInfoGrid({
         title={geminiInfo?.resolved_via ?? "—"}
         value={geminiInfo?.resolved_via ?? "—"}
         detail={
-          <div className="mt-1 text-[11px] text-muted-foreground">
+          <div className="mt-1 font-mono text-[11px] text-muted-foreground">
             SHELL: {geminiInfo?.shell ?? "—"}
           </div>
         }
@@ -342,12 +342,12 @@ function GeminiModelBehaviorSection({
   setCompressionThresholdText: (value: string) => void;
 }) {
   return (
-    <div className="rounded-lg border border-border bg-white dark:bg-secondary p-5">
-      <h3 className="text-sm font-semibold text-foreground flex items-center gap-2 mb-3">
+    <div className="rounded-xl border border-line-subtle bg-surface-panel p-4 shadow-card">
+      <h3 className="mb-3 flex items-center gap-2 border-b border-line-subtle pb-3 text-sm font-semibold text-foreground">
         <Settings className="h-4 w-4 text-muted-foreground" />
         模型与行为
       </h3>
-      <div className="divide-y divide-border">
+      <div className="divide-y divide-line-subtle">
         <SettingItem
           label="默认模型 (model.name)"
           subtitle="留空会删除该配置，交给 Gemini CLI 默认行为。"
@@ -473,12 +473,12 @@ function GeminiUiSettingsSection({
   setUiInlineThinkingModeText: (value: string) => void;
 }) {
   return (
-    <div className="rounded-lg border border-border bg-white dark:bg-secondary p-5">
-      <h3 className="text-sm font-semibold text-foreground flex items-center gap-2 mb-3">
+    <div className="rounded-xl border border-line-subtle bg-surface-panel p-4 shadow-card">
+      <h3 className="mb-3 flex items-center gap-2 border-b border-line-subtle pb-3 text-sm font-semibold text-foreground">
         <Settings className="h-4 w-4 text-muted-foreground" />
         界面设置
       </h3>
-      <div className="divide-y divide-border">
+      <div className="divide-y divide-line-subtle">
         <SettingItem label="主题 (ui.theme)" subtitle="输入主题名；留空会删除该配置。">
           <Input
             value={uiThemeText}
@@ -551,12 +551,12 @@ function GeminiFeatureTogglesSection({
   persistGeminiConfig: (patch: GeminiConfigPatch) => Promise<void> | void;
 }) {
   return (
-    <div className="rounded-lg border border-border bg-white dark:bg-secondary p-5">
-      <h3 className="text-sm font-semibold text-foreground flex items-center gap-2 mb-3">
+    <div className="rounded-xl border border-line-subtle bg-surface-panel p-4 shadow-card">
+      <h3 className="mb-3 flex items-center gap-2 border-b border-line-subtle pb-3 text-sm font-semibold text-foreground">
         <Settings className="h-4 w-4 text-muted-foreground" />
         功能开关
       </h3>
-      <div className="divide-y divide-border">
+      <div className="divide-y divide-line-subtle">
         <SettingItem label="自动更新 (general.enableAutoUpdate)" subtitle="控制 CLI 自更新。">
           <Switch
             checked={boolOrDefault(geminiConfig.enableAutoUpdate)}
@@ -621,12 +621,12 @@ function GeminiSessionAuthSection({
   setAuthTypeText: (value: string) => void;
 }) {
   return (
-    <div className="rounded-lg border border-border bg-white dark:bg-secondary p-5">
-      <h3 className="text-sm font-semibold text-foreground flex items-center gap-2 mb-3">
+    <div className="rounded-xl border border-line-subtle bg-surface-panel p-4 shadow-card">
+      <h3 className="mb-3 flex items-center gap-2 border-b border-line-subtle pb-3 text-sm font-semibold text-foreground">
         <Settings className="h-4 w-4 text-muted-foreground" />
         会话与认证
       </h3>
-      <div className="divide-y divide-border">
+      <div className="divide-y divide-line-subtle">
         <SettingItem
           label="会话保留 (general.sessionRetention.enabled)"
           subtitle="开启后保留历史会话。"
@@ -786,8 +786,8 @@ export function CliManagerGeminiTab({
   }
 
   return (
-    <div className="space-y-6">
-      <Card className="overflow-hidden">
+    <div className="space-y-4">
+      <Card padding="none" className="overflow-hidden">
         <GeminiHeader
           geminiAvailable={geminiAvailable}
           geminiInfo={geminiInfo}
@@ -795,7 +795,7 @@ export function CliManagerGeminiTab({
           versionRefreshToken={versionRefreshToken}
           onRefresh={() => void refreshGeminiStatus()}
         />
-        <div className="px-6 pb-6">
+        <div className="px-5 pb-4 pt-3">
           <GeminiInfoGrid
             configDir={configDir}
             configPath={configPath}
@@ -805,11 +805,11 @@ export function CliManagerGeminiTab({
         </div>
 
         {geminiAvailable === "unavailable" ? (
-          <div className="text-sm text-muted-foreground text-center py-8">数据不可用</div>
+          <div className="py-8 text-center text-sm text-muted-foreground">数据不可用</div>
         ) : !geminiInfo ? (
-          <div className="text-sm text-muted-foreground text-center py-8">暂无信息，请尝试刷新</div>
+          <div className="py-8 text-center text-sm text-muted-foreground">暂无信息，请尝试刷新</div>
         ) : (
-          <div className="p-6 space-y-6">
+          <div className="space-y-4 p-4 pt-0">
             {geminiConfig ? (
               <GeminiConfigSections
                 geminiConfig={geminiConfig}
@@ -819,7 +819,7 @@ export function CliManagerGeminiTab({
                 setDraftValue={setDraftValue}
               />
             ) : (
-              <div className="text-sm text-muted-foreground text-center py-8">
+              <div className="py-8 text-center text-sm text-muted-foreground">
                 暂无配置，请尝试刷新
               </div>
             )}
@@ -827,8 +827,8 @@ export function CliManagerGeminiTab({
         )}
 
         {geminiInfo?.error && (
-          <div className="mt-4 rounded-lg bg-rose-50 dark:bg-rose-900/30 p-4 text-sm text-rose-600 dark:text-rose-400 flex items-start gap-2">
-            <AlertTriangle className="h-5 w-5 shrink-0" />
+          <div className="mx-4 mb-4 flex items-start gap-2 rounded-lg border border-rose-500/25 bg-rose-500/10 p-3 text-xs text-rose-700 dark:text-rose-400">
+            <AlertTriangle className="h-4 w-4 shrink-0" />
             <div>
               <span className="font-semibold">检测失败：</span>
               {geminiInfo.error}

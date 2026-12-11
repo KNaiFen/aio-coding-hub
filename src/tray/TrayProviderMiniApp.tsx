@@ -150,7 +150,7 @@ function ProviderTotals({ provider }: { provider: TrayProviderMiniProvider }) {
 
 function ProviderRows({ providers }: { providers: TrayProviderMiniProvider[] }) {
   return (
-    <div className="divide-y divide-border/60">
+    <div className="divide-y divide-line-subtle">
       {providers.map((provider) => (
         <div
           key={provider.providerId}
@@ -242,7 +242,7 @@ export function TrayProviderMiniApp() {
       onPointerEnter={() => reportHover(true)}
       onPointerLeave={() => reportHover(false)}
     >
-      <header className="flex h-[42px] items-center justify-between gap-3 border-b border-border/60 px-3.5">
+      <header className="flex h-[42px] items-center justify-between gap-3 border-b border-line-subtle px-3.5">
         <div className="flex min-w-0 items-center gap-2">
           <span className="shrink-0 text-[13px] font-semibold">
             {cliName(snapshot?.cliKey ?? null)}
@@ -256,7 +256,7 @@ export function TrayProviderMiniApp() {
             {snapshot?.routeName ?? "默认"}
           </span>
         </div>
-        <span className="shrink-0 text-[10px] tabular-nums text-muted-foreground">
+        <span className="shrink-0 font-mono text-[10px] tabular-nums text-muted-foreground">
           {snapshot?.hours ?? 6}h
         </span>
       </header>

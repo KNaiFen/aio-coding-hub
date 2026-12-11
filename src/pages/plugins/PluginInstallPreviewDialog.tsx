@@ -41,8 +41,8 @@ function NoticeList({
   if (notices.length === 0) return null;
   const className =
     variant === "destructive"
-      ? "rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive"
-      : "rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-sm text-warning";
+      ? "rounded-xl border border-rose-500/25 bg-rose-500/10 px-3 py-2 text-sm text-rose-700 dark:text-rose-300"
+      : "rounded-xl border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-sm text-amber-800 dark:text-amber-300";
   return (
     <div className="grid gap-2">
       {notices.map((notice) => (
@@ -58,7 +58,7 @@ function NoticeList({
 function HookList({ hooks }: { hooks: readonly PluginHookLifecycleSummary[] }) {
   if (hooks.length === 0) {
     return (
-      <div className="rounded-md border border-dashed border-border px-3 py-3 text-sm text-muted-foreground">
+      <div className="rounded-xl border border-dashed border-line bg-surface-inset/50 px-3 py-3 text-xs text-muted-foreground">
         插件未声明 hook
       </div>
     );
@@ -69,7 +69,7 @@ function HookList({ hooks }: { hooks: readonly PluginHookLifecycleSummary[] }) {
       {hooks.map((hook) => (
         <div
           key={`${hook.name}:${hook.priority}:${hook.failurePolicy ?? "-"}:${hook.timeoutMs ?? "-"}`}
-          className="rounded-md border border-border px-3 py-2 text-sm"
+          className="rounded-xl border border-line-subtle bg-surface-inset/60 px-3 py-2 text-sm"
         >
           <div className="break-all font-mono text-foreground">{hook.name}</div>
           <div className="mt-1 text-xs text-muted-foreground">
@@ -116,7 +116,7 @@ function ContributionImpactList({ impact }: { impact: PluginContributionImpact }
 
   if (groups.length === 0) {
     return (
-      <div className="rounded-md border border-dashed border-border px-3 py-3 text-sm text-muted-foreground">
+      <div className="rounded-xl border border-dashed border-line bg-surface-inset/50 px-3 py-3 text-xs text-muted-foreground">
         插件未声明扩展范围
       </div>
     );
@@ -125,13 +125,16 @@ function ContributionImpactList({ impact }: { impact: PluginContributionImpact }
   return (
     <div className="grid gap-2 sm:grid-cols-2">
       {groups.map((group) => (
-        <div key={group.label} className="rounded-md border border-border px-3 py-2 text-sm">
+        <div
+          key={group.label}
+          className="rounded-xl border border-line-subtle bg-surface-inset/60 px-3 py-2 text-sm"
+        >
           <div className="text-xs text-muted-foreground">{group.label}</div>
           <div className="mt-1 flex flex-wrap gap-1.5">
             {group.values.map((value) => (
               <span
                 key={`${group.label}:${value}`}
-                className="break-all rounded-md border border-border px-2 py-0.5 font-mono text-[11px] text-foreground"
+                className="break-all rounded-md border border-line-subtle bg-surface-panel px-2 py-0.5 font-mono text-[11px] text-foreground"
               >
                 {value}
               </span>
@@ -175,19 +178,19 @@ export function PluginInstallPreviewDialog({
                 {preview.pluginId}
               </div>
             </div>
-            <div className="flex flex-wrap gap-2">
-              <span className="rounded-md border border-border px-2 py-0.5 text-xs">
+            <div className="flex flex-wrap gap-1.5">
+              <span className="inline-flex items-center rounded-md border border-line-subtle bg-surface-inset px-2 py-0.5 font-mono text-xs text-secondary-foreground">
                 {preview.version}
               </span>
-              <span className="rounded-md border border-border px-2 py-0.5 text-xs">
+              <span className="inline-flex items-center rounded-md border border-line-subtle bg-surface-inset px-2 py-0.5 text-xs text-secondary-foreground">
                 {sourceLabel(preview.source)}
               </span>
               {preview.trust.unsigned ? (
-                <span className="rounded-md border border-destructive/30 bg-destructive/10 px-2 py-0.5 text-xs font-semibold text-destructive">
+                <span className="inline-flex items-center rounded-md border border-rose-500/25 bg-rose-500/10 px-2 py-0.5 text-xs font-medium text-rose-700 dark:text-rose-300">
                   未签名
                 </span>
               ) : (
-                <span className="rounded-md border border-success/30 bg-success/10 px-2 py-0.5 text-xs font-semibold text-success">
+                <span className="inline-flex items-center rounded-md border border-emerald-500/25 bg-emerald-500/10 px-2 py-0.5 text-xs font-medium text-emerald-700 dark:text-emerald-300">
                   签名已验证
                 </span>
               )}
@@ -195,30 +198,30 @@ export function PluginInstallPreviewDialog({
           </div>
 
           {preview.description ? (
-            <div className="rounded-md border border-border px-3 py-2 text-sm text-foreground">
+            <div className="rounded-xl border border-line-subtle bg-surface-inset/50 px-3 py-2 text-sm text-foreground">
               {preview.description}
             </div>
           ) : null}
 
-          <div className="rounded-md border border-border bg-muted/40 px-3 py-2 text-sm text-muted-foreground">
+          <div className="rounded-xl border border-line-subtle bg-surface-inset px-3 py-2 text-xs text-muted-foreground">
             预检只是解释层，最终安装仍会重新校验。
           </div>
 
           <div className="grid gap-2 text-sm sm:grid-cols-2">
-            <div className="rounded-md border border-border px-3 py-2">
+            <div className="rounded-xl border border-line-subtle bg-surface-inset/60 px-3 py-2">
               <div className="text-xs text-muted-foreground">运行方式</div>
               <div className="mt-1 text-foreground">{preview.runtime.label}</div>
               <div className="mt-1 text-xs text-muted-foreground">
                 {preview.runtime.supported ? "当前宿主支持" : "当前宿主不支持"}
               </div>
             </div>
-            <div className="rounded-md border border-border px-3 py-2">
+            <div className="rounded-xl border border-line-subtle bg-surface-inset/60 px-3 py-2">
               <div className="text-xs text-muted-foreground">兼容性</div>
               <div className="mt-1 flex items-center gap-2 text-foreground">
                 {preview.compatibility.compatible ? (
-                  <CheckCircle2 className="h-4 w-4 text-success" />
+                  <CheckCircle2 className="h-4 w-4 text-emerald-500" />
                 ) : (
-                  <AlertTriangle className="h-4 w-4 text-warning" />
+                  <AlertTriangle className="h-4 w-4 text-amber-500" />
                 )}
                 {preview.compatibility.compatible ? "可安装" : "需要处理阻断项"}
               </div>
@@ -226,7 +229,7 @@ export function PluginInstallPreviewDialog({
                 app {preview.compatibility.appRange} / api {preview.compatibility.pluginApiRange}
               </div>
             </div>
-            <div className="rounded-md border border-border px-3 py-2 sm:col-span-2">
+            <div className="rounded-xl border border-line-subtle bg-surface-inset/60 px-3 py-2 sm:col-span-2">
               <div className="text-xs text-muted-foreground">Checksum</div>
               <div className="mt-1 break-all font-mono text-xs text-foreground">
                 {preview.trust.checksum}
@@ -304,7 +307,7 @@ export function PluginInstallPreviewDialog({
             <Button variant="secondary" onClick={onClose} disabled={confirming}>
               取消
             </Button>
-            <Button onClick={onConfirm} disabled={!canConfirm || confirming}>
+            <Button variant="primary" onClick={onConfirm} disabled={!canConfirm || confirming}>
               {confirming ? "安装中..." : "确认安装"}
             </Button>
           </div>

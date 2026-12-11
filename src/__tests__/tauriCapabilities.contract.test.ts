@@ -37,6 +37,10 @@ describe("tauri capabilities contract", () => {
       "dialog:allow-confirm",
       "core:window:allow-start-dragging",
       "core:window:allow-internal-toggle-maximize",
+      "core:window:allow-minimize",
+      "core:window:allow-toggle-maximize",
+      "core:window:allow-is-maximized",
+      "core:window:allow-close",
     ]);
 
     const dialogPermissions = coreCapability?.data.permissions.filter(

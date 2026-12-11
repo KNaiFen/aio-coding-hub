@@ -29,15 +29,15 @@ export function CliProxyConflictDialog({
       className="max-w-lg"
     >
       {prompt ? (
-        <div className="space-y-4">
+        <div className="space-y-3.5">
           <ul className="space-y-2">
             {prompt.conflicts.map((row) => (
               <li
                 key={`${row.var_name}:${row.source_type}:${row.source_path}`}
-                className="rounded-lg border border-border bg-secondary px-3 py-2"
+                className="rounded-xl border border-line-subtle bg-surface-inset px-3 py-2"
               >
-                <div className="font-mono text-xs text-foreground">{row.var_name}</div>
-                <div className="mt-1 break-all text-xs text-muted-foreground">
+                <div className="font-mono text-xs font-medium text-foreground">{row.var_name}</div>
+                <div className="mt-1 break-all font-mono text-[11px] text-muted-foreground">
                   {row.source_path}
                 </div>
               </li>
@@ -45,10 +45,10 @@ export function CliProxyConflictDialog({
           </ul>
 
           <div className="flex items-center justify-end gap-2">
-            <Button variant="secondary" size="md" onClick={onCancel}>
+            <Button variant="secondary" size="sm" onClick={onCancel}>
               取消
             </Button>
-            <Button variant="primary" size="md" onClick={onConfirm}>
+            <Button variant="primary" size="sm" onClick={onConfirm}>
               继续启用
             </Button>
           </div>

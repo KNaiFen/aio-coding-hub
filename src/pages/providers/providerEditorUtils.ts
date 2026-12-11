@@ -125,16 +125,16 @@ export function resolveCx2ccDefaultModelSelectValue(value: ClaudeModels) {
 
 export function tagBadgeClassName(tag: string) {
   if (tag === FREE_TAG) {
-    return "inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-medium text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300";
+    return "inline-flex items-center gap-1 rounded border border-emerald-500/25 bg-emerald-100/90 px-1.5 py-0.5 text-xs font-medium text-emerald-700 dark:border-emerald-400/25 dark:bg-emerald-500/15 dark:text-emerald-300";
   }
-  return "inline-flex items-center gap-1 rounded-full bg-accent/10 px-2 py-0.5 text-xs font-medium text-accent";
+  return "inline-flex items-center gap-1 rounded border border-state-selected-border bg-state-selected px-1.5 py-0.5 text-xs font-medium text-state-selected-foreground";
 }
 
 export function tagRemoveButtonClassName(tag: string) {
   if (tag === FREE_TAG) {
-    return "inline-flex h-3.5 w-3.5 items-center justify-center rounded-full hover:bg-emerald-200/70 dark:hover:bg-emerald-800/60";
+    return "inline-flex h-3.5 w-3.5 items-center justify-center rounded-full hover:bg-emerald-200/70 dark:hover:bg-emerald-500/30";
   }
-  return "inline-flex h-3.5 w-3.5 items-center justify-center rounded-full hover:bg-accent/20";
+  return "inline-flex h-3.5 w-3.5 items-center justify-center rounded-full hover:bg-state-selected-foreground/15";
 }
 
 export function buildFormValues(initialValues: ProviderEditorInitialValues | null) {

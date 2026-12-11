@@ -1,4 +1,3 @@
-import type { MouseEvent as ReactMouseEvent } from "react";
 import { NavLink } from "react-router-dom";
 import type { LucideIcon } from "lucide-react";
 import {
@@ -9,13 +8,10 @@ import {
   FileText,
   ImagePlus,
   Layers,
-  Monitor,
-  Moon,
   MessageSquare,
   Pencil,
   Puzzle,
   Settings2,
-  Sun,
   Terminal,
   TrendingDown,
   Wrench,
@@ -25,14 +21,8 @@ import codexLogo from "../assets/brand/codex-logo.svg";
 import geminiLogo from "../assets/brand/gemini-sparkle-aurora.svg";
 import grokLogo from "../assets/brand/grok-logo.svg";
 import { cliShortLabel, clisWith, type CliKey } from "../constants/clis";
-import { AIO_REPO_URL } from "../constants/urls";
-import { useDevPreviewData } from "../hooks/useDevPreviewData";
-import { useGatewayStatus, openReleasesUrl } from "../hooks/useGatewayStatus";
-import { useTheme } from "../hooks/useTheme";
-import { updateDialogSetOpen } from "../hooks/useUpdateMeta";
 import { useCliProxyControls } from "../hooks/useCliProxyControls";
 import { CliProxyConflictDialog } from "../components/cli-proxy/CliProxyConflictDialog";
-import { openDesktopUrl } from "../services/desktop/opener";
 import { Switch } from "./Switch";
 import { cn } from "../utils/cn";
 
@@ -96,106 +86,63 @@ const CLI_PROXY_LOGOS: Record<CliKey, string> = {
   gemini: geminiLogo,
 };
 
-const THEME_OPTIONS = [
-  { value: "light", label: "Light", icon: Sun },
-  { value: "dark", label: "Dark", icon: Moon },
-  { value: "system", label: "System", icon: Monitor },
-] as const;
-
 export type SidebarProps = {
   className?: string;
+  collapsed?: boolean;
 };
 
-type ThemeValue = (typeof THEME_OPTIONS)[number]["value"];
 type CliProxyState = ReturnType<typeof useCliProxyControls>;
 
-function SidebarHeader({
-  repoLinkLabel,
-  repoLinkTitle,
-  hasUpdate,
-  handleRepoClick,
-}: {
-  repoLinkLabel: string;
-  repoLinkTitle: string;
-  hasUpdate: boolean;
-  handleRepoClick: (event: ReactMouseEvent<HTMLAnchorElement>) => void;
-}) {
-  return (
-    <div data-tauri-drag-region className="px-5 pb-3.5 pt-7">
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-2.5">
-          <div className="flex h-6 w-6 shrink-0 items-center justify-center overflow-hidden rounded-lg shadow-sm shadow-primary/10 dark:shadow-primary/30">
-            <img src="/logo.jpg" alt="AIO Logo" className="h-full w-full object-cover" />
-          </div>
-          <div className="flex flex-col">
-            <span className="text-[16px] font-extrabold tracking-tight text-sidebar-foreground">
-              AIO Coding Hub
-            </span>
-          </div>
-        </div>
-        <a
-          href={AIO_REPO_URL}
-          target="_blank"
-          rel="noopener noreferrer"
-          aria-label={repoLinkLabel}
-          title={repoLinkTitle}
-          onClick={handleRepoClick}
-          className={cn(
-            "relative inline-flex h-6 w-6 items-center justify-center transition",
-            hasUpdate
-              ? "text-success hover:text-success"
-              : "text-muted-foreground/40 hover:text-muted-foreground"
-          )}
-        >
-          {hasUpdate ? (
-            <span
-              aria-hidden="true"
-              className="absolute -top-2 left-1/2 -translate-x-1/2 rounded-full bg-success/15 px-1 text-[7px] font-extrabold leading-normal tracking-wider text-success ring-1 ring-success/30"
-            >
-              NEW
-            </span>
-          ) : null}
-          <svg className="h-4 w-4" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0024 12c0-6.63-5.37-12-12-12z" />
-          </svg>
-        </a>
-      </div>
-    </div>
-  );
-}
-
-function SidebarNavigation() {
+function SidebarNavigation({ collapsed }: { collapsed: boolean }) {
   return (
     <nav
       aria-label="Main navigation"
-      className="flex-1 overflow-y-auto min-h-0 space-y-3 px-3 scrollbar-thin scrollbar-overlay"
+      className={cn(
+        "flex-1 min-h-0 overflow-y-auto scrollbar-thin scrollbar-overlay py-2.5",
+        collapsed ? "space-y-2 px-1.5" : "space-y-3 px-2.5"
+      )}
     >
-      {NAV_SECTIONS.map((section) => {
+      {NAV_SECTIONS.map((section, sectionIndex) => {
         const headingId = `sidebar-section-${section.id}`;
 
         return (
           <section key={section.id} aria-labelledby={headingId} className="space-y-1">
-            <h2
-              id={headingId}
-              className="px-3 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground/70"
-            >
-              {section.label}
-            </h2>
-            <div className="space-y-1 rounded-xl p-1">
+            {collapsed ? (
+              <>
+                <h2 id={headingId} className="sr-only">
+                  {section.label}
+                </h2>
+                {sectionIndex > 0 ? (
+                  <div className="mx-2 my-1 h-px bg-line-subtle" aria-hidden="true" />
+                ) : null}
+              </>
+            ) : (
+              <h2
+                id={headingId}
+                className="px-2.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-muted-foreground/70"
+              >
+                {section.label}
+              </h2>
+            )}
+
+            <div className="space-y-0.5">
               {section.items.map((item) => (
                 <NavLink
                   key={item.to}
                   to={item.to}
+                  end={item.to === "/"}
+                  title={collapsed ? item.label : undefined}
+                  aria-label={item.label}
                   className={({ isActive }) =>
                     cn(
-                      "group nav-link-item relative flex items-center gap-3 rounded-lg px-3 py-2 font-display text-[13px] font-semibold border border-transparent",
-                      "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring/35 focus-visible:ring-offset-2 focus-visible:ring-offset-sidebar",
+                      "group nav-link-item relative flex items-center rounded-md text-[13px]",
+                      "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring/35 focus-visible:ring-offset-1 focus-visible:ring-offset-sidebar",
+                      collapsed ? "mx-auto h-8 w-9 justify-center" : "h-8 gap-2.5 px-2.5",
                       isActive
-                        ? "sidebar-active-item"
-                        : "text-sidebar-foreground hover:bg-sidebar-accent"
+                        ? "bg-state-selected/70 text-state-selected-foreground font-semibold before:absolute before:bottom-1.5 before:left-0 before:top-1.5 before:w-[2.5px] before:rounded-r-full before:bg-primary"
+                        : "font-medium text-sidebar-foreground/85 hover:bg-state-hover hover:text-sidebar-foreground"
                     )
                   }
-                  end={item.to === "/"}
                 >
                   {({ isActive }) => (
                     <>
@@ -203,11 +150,12 @@ function SidebarNavigation() {
                         className={cn(
                           "h-4 w-4 shrink-0 transition-opacity",
                           isActive
-                            ? "opacity-100 text-primary-foreground"
-                            : "opacity-70 group-hover:opacity-100"
+                            ? "text-primary opacity-100"
+                            : "opacity-75 group-hover:opacity-100"
                         )}
+                        aria-hidden="true"
                       />
-                      <span className="truncate">{item.label}</span>
+                      {collapsed ? null : <span className="truncate">{item.label}</span>}
                     </>
                   )}
                 </NavLink>
@@ -220,304 +168,188 @@ function SidebarNavigation() {
   );
 }
 
-function GatewayStatusRow({
-  gatewayAriaLabel,
-  gatewayAvailable,
-  isGatewayRunning,
-  isGatewayStopped,
-  statusText,
-  portText,
+function CliProxyDock({
+  cliProxyState,
+  collapsed,
 }: {
-  gatewayAriaLabel: string;
-  gatewayAvailable: string;
-  isGatewayRunning: boolean;
-  isGatewayStopped: boolean;
-  statusText: string;
-  portText: string;
+  cliProxyState: CliProxyState;
+  collapsed: boolean;
 }) {
+  const enabledCount = CLI_PROXY_ITEMS.filter(
+    ({ key }) => !!cliProxyState.cliProxyEnabled[key]
+  ).length;
+
   return (
     <div
-      className="flex items-center justify-between gap-2 px-1 py-0.5"
-      aria-label={gatewayAriaLabel}
-      title={gatewayAriaLabel}
+      className={cn(
+        "shrink-0 border-t border-line-subtle",
+        collapsed ? "px-1.5 py-2.5" : "px-2.5 py-2.5"
+      )}
     >
-      <div className="flex items-center gap-2 min-w-0">
-        <span
-          className={cn(
-            "h-1.5 w-1.5 shrink-0 rounded-full",
-            isGatewayRunning
-              ? "bg-emerald-500 shadow-status-dot shadow-emerald-500/80"
-              : isGatewayStopped
-                ? "bg-rose-500 shadow-status-dot shadow-rose-500/80"
-                : gatewayAvailable === "checking"
-                  ? "bg-amber-400 shadow-status-dot shadow-amber-400/80"
-                  : "bg-muted-foreground/50"
-          )}
-        />
-        <span className="font-semibold text-[11px] text-sidebar-foreground/90 truncate tracking-wide">
-          {isGatewayRunning
-            ? "网关已开启"
-            : isGatewayStopped
-              ? "网关已关闭"
-              : gatewayAvailable === "checking"
-                ? "网关检查中"
-                : gatewayAvailable === "unavailable"
-                  ? "网关不可用"
-                  : `网关${statusText}`}
-        </span>
-      </div>
-      <span className="font-mono text-[9px] tabular-nums tracking-wider text-muted-foreground/80 bg-sidebar-control-muted px-2 py-0.5 rounded-full border border-sidebar-control-border">
-        Port: {portText}
-      </span>
-    </div>
-  );
-}
-
-function CliProxyGrid({ cliProxyState }: { cliProxyState: CliProxyState }) {
-  if (cliProxyState.cliProxyLoading) {
-    return (
-      <div className="px-1 py-1 text-muted-foreground/70 text-[10px] font-medium italic animate-pulse text-center">
-        代理状态加载中…
-      </div>
-    );
-  }
-
-  if (cliProxyState.cliProxyAvailable === false) {
-    return (
-      <div className="px-1 py-1 text-muted-foreground/70 text-[10px] font-medium italic text-center">
-        代理状态不可用
-      </div>
-    );
-  }
-
-  return (
-    <div className="grid w-full grid-cols-4 gap-1" aria-label="CLI 代理控制">
-      {CLI_PROXY_ITEMS.map(({ key: cliKey }) => {
-        const isEnabled = !!cliProxyState.cliProxyEnabled[cliKey];
-        const drifted =
-          isEnabled && cliProxyState.cliProxyAppliedToCurrentGateway[cliKey] === false;
-        const toggling = !!cliProxyState.cliProxyToggling[cliKey];
-        const switchDisabled = toggling || (!isEnabled && cliProxyState.cliProxyEnableBusy);
-        const label = cliShortLabel(cliKey);
-
-        return (
-          <div
-            key={cliKey}
-            data-cli-key={cliKey}
-            className={cn(
-              "relative flex min-w-0 flex-col items-center gap-1 rounded-md border px-1 py-1.5 transition-colors",
-              isEnabled
-                ? "bg-emerald-500/5 border-emerald-500/10 text-emerald-600 dark:text-emerald-400"
-                : "border-sidebar-control-border bg-sidebar-control-muted/30 text-sidebar-foreground/70"
-            )}
-            title={label}
-          >
-            <img
-              src={CLI_PROXY_LOGOS[cliKey]}
-              alt=""
-              aria-hidden="true"
-              className={cn(
-                "h-4 w-4 object-contain",
-                (cliKey === "codex" || cliKey === "grok") && "dark:invert"
-              )}
-            />
-            <Switch
-              checked={isEnabled}
-              disabled={switchDisabled}
-              onCheckedChange={(next) => cliProxyState.requestCliProxyEnabledSwitch(cliKey, next)}
-              size="sm"
-              className="border-0"
-              aria-label={`${label} 代理开关`}
-            />
-            {drifted ? (
-              <button
-                type="button"
-                disabled={toggling || cliProxyState.cliProxyEnableBusy}
-                onClick={() => cliProxyState.requestCliProxyEnabledSwitch(cliKey, true)}
-                className="absolute right-0.5 top-0.5 text-[8px] font-bold text-rose-500 hover:underline"
-                aria-label={`修复 ${label} 代理`}
-                title={`修复 ${label} 代理`}
-              >
-                修复
-              </button>
-            ) : null}
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
-function ThemeSwitcher({
-  theme,
-  setTheme,
-}: {
-  theme: ThemeValue;
-  setTheme: (theme: ThemeValue) => void;
-}) {
-  const ActiveIcon = theme === "light" ? Sun : theme === "dark" ? Moon : Monitor;
-
-  return (
-    <div className="flex items-center justify-between gap-2 px-1 py-0.5 pt-2.5 mt-1">
-      <div className="flex items-center gap-2 min-w-0">
-        <ActiveIcon className="h-4 w-4 text-muted-foreground/70 shrink-0" aria-hidden="true" />
-        <span className="font-semibold text-[11px] text-sidebar-foreground/80 truncate tracking-wide">
-          主题
-        </span>
-      </div>
-
-      <div
-        className="flex items-center gap-0.5 rounded-lg bg-sidebar-control-inset p-0.5 border border-sidebar-control-border"
-        aria-label="主题切换"
-      >
-        {THEME_OPTIONS.map((option) => {
-          const isActive = theme === option.value;
-          const activeColorClass =
-            option.value === "light"
-              ? "bg-sidebar-option-active text-theme-option-light shadow-sidebar-option border border-sidebar-control-border"
-              : option.value === "dark"
-                ? "bg-sidebar-option-active text-theme-option-dark shadow-sidebar-option border border-sidebar-control-border"
-                : "bg-sidebar-option-active text-theme-option-system shadow-sidebar-option border border-sidebar-control-border";
-
-          return (
-            <button
-              key={option.value}
-              type="button"
-              className={cn(
-                "p-1 rounded-md transition-all duration-200 active:scale-95",
-                "focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary/20",
-                isActive ? activeColorClass : "text-muted-foreground hover:text-sidebar-foreground"
-              )}
-              aria-pressed={isActive}
-              aria-label={`切换到 ${option.label} 主题`}
-              title={`切换到 ${option.label} 主题`}
-              onClick={() => setTheme(option.value)}
-            >
-              <option.icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            </button>
-          );
-        })}
-      </div>
-    </div>
-  );
-}
-
-function SidebarControlCenter({
-  gatewayAriaLabel,
-  gatewayAvailable,
-  isGatewayRunning,
-  isGatewayStopped,
-  statusText,
-  portText,
-  cliProxyState,
-  theme,
-  setTheme,
-}: {
-  gatewayAriaLabel: string;
-  gatewayAvailable: string;
-  isGatewayRunning: boolean;
-  isGatewayStopped: boolean;
-  statusText: string;
-  portText: string;
-  cliProxyState: CliProxyState;
-  theme: ThemeValue;
-  setTheme: (theme: ThemeValue) => void;
-}) {
-  return (
-    <div className="px-4 pb-3.5 pt-1.5 bg-transparent shrink-0">
-      <div
-        className={cn(
-          "rounded-xl border p-4 space-y-2.5 transition-all duration-300 backdrop-blur-md",
-          "border-sidebar-control-border bg-sidebar-control shadow-sidebar-control hover:shadow-sidebar-control-hover"
-        )}
-      >
-        <div className="space-y-2.5">
-          <GatewayStatusRow
-            gatewayAriaLabel={gatewayAriaLabel}
-            gatewayAvailable={gatewayAvailable}
-            isGatewayRunning={isGatewayRunning}
-            isGatewayStopped={isGatewayStopped}
-            statusText={statusText}
-            portText={portText}
-          />
-          <CliProxyGrid cliProxyState={cliProxyState} />
-          <ThemeSwitcher theme={theme} setTheme={setTheme} />
+      {collapsed ? null : (
+        <div className="mb-2 flex items-center justify-between px-1">
+          <span className="text-[10.5px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">
+            CLI 代理
+          </span>
+          <span className="font-mono text-[10px] tabular-nums text-muted-foreground">
+            {enabledCount}/{CLI_PROXY_ITEMS.length}
+          </span>
         </div>
-      </div>
+      )}
+
+      {cliProxyState.cliProxyLoading ? (
+        <div className="px-1 py-2 text-center text-[10px] font-medium italic text-muted-foreground/70 animate-pulse">
+          {collapsed ? "…" : "代理状态加载中…"}
+        </div>
+      ) : cliProxyState.cliProxyAvailable === false ? (
+        <div className="px-1 py-2 text-center text-[10px] font-medium italic text-muted-foreground/70">
+          {collapsed ? "—" : "代理状态不可用"}
+        </div>
+      ) : collapsed ? (
+        <div className="flex flex-col items-center gap-1.5" aria-label="CLI 代理控制">
+          {CLI_PROXY_ITEMS.map(({ key: cliKey }) => {
+            const isEnabled = !!cliProxyState.cliProxyEnabled[cliKey];
+            const drifted =
+              isEnabled && cliProxyState.cliProxyAppliedToCurrentGateway[cliKey] === false;
+            const toggling = !!cliProxyState.cliProxyToggling[cliKey];
+            const switchDisabled = toggling || (!isEnabled && cliProxyState.cliProxyEnableBusy);
+            const label = cliShortLabel(cliKey);
+
+            return (
+              <div
+                key={cliKey}
+                data-cli-key={cliKey}
+                title={label}
+                className={cn(
+                  "relative flex w-full flex-col items-center gap-1 rounded-md border py-1 transition-colors",
+                  isEnabled
+                    ? "border-emerald-500/25 bg-emerald-500/5"
+                    : "border-line-subtle bg-surface-inset/50"
+                )}
+              >
+                <img
+                  src={CLI_PROXY_LOGOS[cliKey]}
+                  alt=""
+                  aria-hidden="true"
+                  className={cn(
+                    "h-3.5 w-3.5 object-contain",
+                    (cliKey === "codex" || cliKey === "grok") && "dark:invert"
+                  )}
+                />
+                <Switch
+                  checked={isEnabled}
+                  disabled={switchDisabled}
+                  onCheckedChange={(next) =>
+                    cliProxyState.requestCliProxyEnabledSwitch(cliKey, next)
+                  }
+                  size="sm"
+                  className="scale-75 border-0"
+                  aria-label={`${label} 代理开关`}
+                />
+                {drifted ? (
+                  <button
+                    type="button"
+                    disabled={toggling || cliProxyState.cliProxyEnableBusy}
+                    onClick={() => cliProxyState.requestCliProxyEnabledSwitch(cliKey, true)}
+                    className="text-[8px] font-bold text-rose-500 hover:underline"
+                    aria-label={`修复 ${label} 代理`}
+                    title={`修复 ${label} 代理`}
+                  >
+                    修复
+                  </button>
+                ) : null}
+              </div>
+            );
+          })}
+        </div>
+      ) : (
+        <div className="grid w-full grid-cols-2 gap-1.5" aria-label="CLI 代理控制">
+          {CLI_PROXY_ITEMS.map(({ key: cliKey }) => {
+            const isEnabled = !!cliProxyState.cliProxyEnabled[cliKey];
+            const drifted =
+              isEnabled && cliProxyState.cliProxyAppliedToCurrentGateway[cliKey] === false;
+            const toggling = !!cliProxyState.cliProxyToggling[cliKey];
+            const switchDisabled = toggling || (!isEnabled && cliProxyState.cliProxyEnableBusy);
+            const label = cliShortLabel(cliKey);
+
+            return (
+              <div
+                key={cliKey}
+                data-cli-key={cliKey}
+                className={cn(
+                  "relative flex min-w-0 flex-col gap-1.5 rounded-lg border px-2 py-1.5 transition-colors",
+                  isEnabled
+                    ? "border-emerald-500/25 bg-emerald-500/5 text-foreground"
+                    : "border-line-subtle bg-surface-inset/60 text-muted-foreground"
+                )}
+                title={label}
+              >
+                <div className="flex items-center justify-between gap-1">
+                  <div className="flex min-w-0 items-center gap-1.5">
+                    <img
+                      src={CLI_PROXY_LOGOS[cliKey]}
+                      alt=""
+                      aria-hidden="true"
+                      className={cn(
+                        "h-3.5 w-3.5 shrink-0 object-contain",
+                        (cliKey === "codex" || cliKey === "grok") && "dark:invert"
+                      )}
+                    />
+                    <span className="truncate text-[11px] font-medium text-foreground/90">
+                      {label}
+                    </span>
+                  </div>
+                  {drifted ? (
+                    <button
+                      type="button"
+                      disabled={toggling || cliProxyState.cliProxyEnableBusy}
+                      onClick={() => cliProxyState.requestCliProxyEnabledSwitch(cliKey, true)}
+                      className="shrink-0 text-[9px] font-semibold text-rose-500 hover:underline"
+                      aria-label={`修复 ${label} 代理`}
+                      title={`修复 ${label} 代理`}
+                    >
+                      修复
+                    </button>
+                  ) : null}
+                </div>
+
+                <div className="flex items-center justify-end">
+                  <Switch
+                    checked={isEnabled}
+                    disabled={switchDisabled}
+                    onCheckedChange={(next) =>
+                      cliProxyState.requestCliProxyEnabledSwitch(cliKey, next)
+                    }
+                    size="sm"
+                    className="border-0"
+                    aria-label={`${label} 代理开关`}
+                  />
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }
 
-export function Sidebar({ className }: SidebarProps) {
-  const {
-    gatewayAvailable,
-    statusText,
-    portText,
-    isGatewayRunning,
-    isGatewayStopped,
-    hasUpdate,
-    isPortable,
-  } = useGatewayStatus();
-  const { theme, setTheme } = useTheme();
-  const devPreview = useDevPreviewData();
+export function Sidebar({ className, collapsed = false }: SidebarProps) {
   const cliProxyState = useCliProxyControls();
   const { pendingCliProxyEnablePrompt } = cliProxyState;
-  const gatewayAriaLabel = `网关状态：${statusText}，端口 ${portText}`;
-  const repoLinkLabel = hasUpdate
-    ? isPortable && !devPreview.enabled
-      ? "AIO Coding Hub GitHub：发现新版本，打开下载页"
-      : "AIO Coding Hub GitHub：发现新版本，打开更新对话框"
-    : "AIO Coding Hub GitHub 仓库";
-  const repoLinkTitle = hasUpdate
-    ? isPortable && !devPreview.enabled
-      ? "发现新版本（portable：打开下载页）"
-      : "发现新版本（点击更新）"
-    : "AIO Coding Hub GitHub 仓库";
-
-  function handleRepoClick(event: ReactMouseEvent<HTMLAnchorElement>) {
-    event.preventDefault();
-    event.stopPropagation();
-    if (hasUpdate) {
-      if (isPortable && !devPreview.enabled) {
-        openReleasesUrl().catch(() => {});
-        return;
-      }
-      updateDialogSetOpen(true);
-      return;
-    }
-    openDesktopUrl(AIO_REPO_URL).catch(() => {});
-  }
 
   return (
     <aside
+      data-collapsed={collapsed ? "true" : "false"}
       className={cn(
-        "sticky top-0 h-screen w-[248px] shrink-0",
-        "border-r border-sidebar-border bg-sidebar",
+        "flex h-full shrink-0 flex-col border-r border-sidebar-border bg-sidebar transition-[width] duration-200",
+        collapsed ? "w-[56px]" : "w-[216px]",
         className
       )}
     >
-      <div className="flex h-full flex-col">
-        <SidebarHeader
-          repoLinkLabel={repoLinkLabel}
-          repoLinkTitle={repoLinkTitle}
-          hasUpdate={hasUpdate}
-          handleRepoClick={handleRepoClick}
-        />
+      <SidebarNavigation collapsed={collapsed} />
 
-        <SidebarNavigation />
-
-        <SidebarControlCenter
-          gatewayAriaLabel={gatewayAriaLabel}
-          gatewayAvailable={gatewayAvailable}
-          isGatewayRunning={isGatewayRunning}
-          isGatewayStopped={isGatewayStopped}
-          statusText={statusText}
-          portText={portText}
-          cliProxyState={cliProxyState}
-          theme={theme}
-          setTheme={setTheme}
-        />
-      </div>
+      <CliProxyDock cliProxyState={cliProxyState} collapsed={collapsed} />
 
       <CliProxyConflictDialog
         prompt={pendingCliProxyEnablePrompt}

@@ -79,7 +79,7 @@ export function ProviderEditorDialog(props: ProviderEditorDialogProps) {
       description={f.description}
       className="max-w-4xl"
     >
-      <div className="space-y-4">
+      <div className="space-y-3.5">
         {/* ── Auth mode selector ── */}
         {f.supportsOAuth && !f.supportsCx2cc ? (
           <FormField label="认证方式" hint="选择后下方表单会相应变化" group>
@@ -186,7 +186,7 @@ export function ProviderEditorDialog(props: ProviderEditorDialogProps) {
         <LimitsSection key={`${f.editingProviderId}:${f.open}`} form={f} />
         <ClaudeModelSection form={f} />
 
-        <div className="flex items-center justify-between border-t border-border pt-3 dark:border-border">
+        <div className="flex items-center justify-between border-t border-line-subtle pt-3">
           <div className="flex items-center gap-2">
             <span className="text-sm text-secondary-foreground">启用</span>
             <Switch
@@ -235,8 +235,8 @@ function ProviderModelRoutingPolicySection({
   }
 
   return (
-    <div className="overflow-hidden rounded-lg border border-border bg-white dark:bg-secondary">
-      <div className="flex w-full items-center justify-between gap-3 px-4 py-3 transition-colors hover:bg-secondary/50 dark:hover:bg-secondary/40">
+    <div className="overflow-hidden rounded-xl border border-line-subtle bg-surface-inset/45">
+      <div className="flex w-full items-center justify-between gap-3 px-4 py-3 transition-colors hover:bg-state-hover/40">
         <button
           type="button"
           className="min-w-0 flex-1 text-left"
@@ -264,8 +264,8 @@ function ProviderModelRoutingPolicySection({
         </div>
       </div>
       {enabled ? (
-        <div className="space-y-4 border-t border-border px-4 py-4">
-          <div className="space-y-5">
+        <div className="space-y-3.5 border-t border-line-subtle bg-surface-panel/50 px-4 py-3.5">
+          <div className="space-y-4">
             <div>
               <div className="text-sm font-medium text-foreground">普通规则</div>
               <div className="mt-0.5 text-xs text-muted-foreground">
@@ -346,7 +346,7 @@ function ProviderCrossRoutingPolicySection({
 
   return (
     <>
-      <div className="border-t border-border pt-5">
+      <div className="border-t border-line-subtle pt-4">
         <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
           <div>
             <div className="text-sm font-medium text-foreground">方案跨供应商规则</div>
@@ -377,18 +377,18 @@ function ProviderCrossRoutingPolicySection({
         </div>
 
         {disabledMessage ? (
-          <div className="border border-dashed border-border px-3 py-4 text-sm text-muted-foreground">
+          <div className="rounded-lg border border-dashed border-line bg-surface-inset/50 px-3 py-3 text-sm text-muted-foreground">
             {disabledMessage}
           </div>
         ) : form.crossRoutingPolicy ? (
           <div className="space-y-3">
             {form.routingCandidatesLoading ? (
-              <div className="border border-dashed border-border px-3 py-3 text-sm text-muted-foreground">
+              <div className="rounded-lg border border-dashed border-line bg-surface-inset/50 px-3 py-3 text-sm text-muted-foreground">
                 正在加载目标供应商候选；已保存规则暂时只读。
               </div>
             ) : null}
             {form.routingCandidatesError ? (
-              <div className="border border-dashed border-border px-3 py-3 text-sm text-amber-700 dark:text-amber-300">
+              <div className="rounded-lg border border-dashed border-line bg-surface-inset/50 px-3 py-3 text-sm text-amber-700 dark:text-amber-300">
                 无法读取目标供应商候选；已保存规则仍可见，但当前目标暂不可验证。
               </div>
             ) : null}
@@ -444,8 +444,8 @@ function ProviderRetryPolicySection({ form }: { form: ReturnType<typeof useProvi
   }
 
   return (
-    <div className="overflow-hidden rounded-lg border border-border bg-white dark:bg-secondary">
-      <div className="flex w-full items-center justify-between gap-3 px-4 py-3 transition-colors hover:bg-secondary/50 dark:hover:bg-secondary/40">
+    <div className="overflow-hidden rounded-xl border border-line-subtle bg-surface-inset/45">
+      <div className="flex w-full items-center justify-between gap-3 px-4 py-3 transition-colors hover:bg-state-hover/40">
         <button
           type="button"
           className="min-w-0 flex-1 text-left"
@@ -473,7 +473,7 @@ function ProviderRetryPolicySection({ form }: { form: ReturnType<typeof useProvi
         </div>
       </div>
       {enabled ? (
-        <div className="space-y-4 border-t border-border px-4 py-4">
+        <div className="space-y-3.5 border-t border-line-subtle bg-surface-panel/50 px-4 py-3.5">
           <RetryPolicyFields policy={policy} disabled={form.saving} onChange={updatePolicy} />
         </div>
       ) : null}

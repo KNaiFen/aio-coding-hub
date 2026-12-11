@@ -137,10 +137,10 @@ export function OAuthQuotaUsageInline({
                 }}
                 disabled={!canReset}
                 className={cn(
-                  "shrink-0 rounded-sm font-mono text-xs transition-colors disabled:cursor-not-allowed disabled:opacity-60",
+                  "shrink-0 rounded px-1.5 py-0.5 font-mono text-xs tabular-nums transition-colors disabled:cursor-not-allowed disabled:opacity-60",
                   segmentClassName,
                   canReset
-                    ? "cursor-pointer text-sky-700 hover:text-sky-800 dark:text-sky-400 dark:hover:text-sky-300"
+                    ? "cursor-pointer border border-sky-500/25 bg-sky-500/10 text-sky-700 hover:bg-sky-500/15 dark:border-sky-400/25 dark:bg-sky-500/15 dark:text-sky-300"
                     : "text-muted-foreground"
                 )}
                 title={segment.title}
@@ -153,7 +153,10 @@ export function OAuthQuotaUsageInline({
           return (
             <span
               key={segment.key}
-              className={cn("shrink-0 font-mono text-xs text-muted-foreground", segmentClassName)}
+              className={cn(
+                "shrink-0 font-mono text-xs tabular-nums text-muted-foreground",
+                segmentClassName
+              )}
               title={segment.title}
             >
               {resetText}
@@ -164,7 +167,10 @@ export function OAuthQuotaUsageInline({
         return (
           <span
             key={segment.key}
-            className={cn("shrink-0 font-mono text-xs text-muted-foreground", segmentClassName)}
+            className={cn(
+              "shrink-0 font-mono text-xs tabular-nums text-muted-foreground",
+              segmentClassName
+            )}
             title={segment.title}
           >
             {segment.text}

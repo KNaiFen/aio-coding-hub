@@ -25,18 +25,18 @@ type NoticeTone = "success" | "warning" | "danger" | "neutral";
 
 const NOTICE_TONE_CLASS: Record<NoticeTone, string> = {
   success:
-    "border-emerald-200 bg-emerald-50 text-emerald-900 dark:border-emerald-800 dark:bg-emerald-900/20 dark:text-emerald-300",
+    "border-emerald-500/25 bg-emerald-500/10 text-emerald-800 dark:border-emerald-500/25 dark:bg-emerald-500/10 dark:text-emerald-300",
   warning:
-    "border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-800 dark:bg-amber-900/20 dark:text-amber-300",
+    "border-amber-500/25 bg-amber-500/10 text-amber-900 dark:border-amber-500/25 dark:bg-amber-500/10 dark:text-amber-300",
   danger:
-    "border-rose-200 bg-rose-50 text-rose-800 dark:border-rose-800 dark:bg-rose-900/20 dark:text-rose-300",
-  neutral: "border-line-subtle bg-surface-inset text-secondary-foreground",
+    "border-rose-500/25 bg-rose-500/10 text-rose-800 dark:border-rose-500/25 dark:bg-rose-500/10 dark:text-rose-300",
+  neutral: "border-line-subtle bg-surface-inset/80 text-secondary-foreground",
 };
 
 const WORKSPACE_ITEM_BASE_CLASS =
-  "rounded-2xl border p-4 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/35";
+  "rounded-xl border p-3 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/35";
 
-const DIFF_BOX_CLASS = "rounded-xl border border-line-subtle bg-surface-inset p-3";
+const DIFF_BOX_CLASS = "rounded-xl border border-line-subtle bg-surface-inset p-3 font-mono";
 type WorkspacesModel = ReturnType<typeof useWorkspacesPageDataModel>;
 
 function Badge({
@@ -48,13 +48,13 @@ function Badge({
 }) {
   const toneClass =
     tone === "active"
-      ? "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400"
-      : "border-line-subtle bg-surface-inset text-muted-foreground";
+      ? "border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-300"
+      : "border-line-subtle bg-surface-inset/80 text-muted-foreground";
 
   return (
     <span
       className={cn(
-        "inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-bold shrink-0 whitespace-nowrap",
+        "inline-flex items-center rounded-md border px-1.5 py-0.5 text-[11px] font-medium shrink-0 whitespace-nowrap",
         toneClass
       )}
     >
@@ -120,16 +120,16 @@ function WorkspaceListItem({
         "relative",
         WORKSPACE_ITEM_BASE_CLASS,
         isActive
-          ? "border-state-selected-border bg-state-selected shadow-[0_1px_2px_rgba(15,23,42,0.04)]"
+          ? "border-state-selected-border bg-state-selected/50 shadow-card"
           : isSelected
-            ? "border-line bg-surface-inset"
+            ? "border-line bg-surface-inset/75"
             : "border-line-subtle bg-surface-panel hover:border-line hover:bg-state-hover"
       )}
       aria-current={isActive ? "true" : undefined}
     >
       <button
         type="button"
-        className="absolute inset-0 z-0 rounded-2xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/35"
+        className="absolute inset-0 z-0 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/35"
         aria-label={`选择工作区 ${workspace.name}`}
         aria-current={isActive ? "true" : undefined}
         tabIndex={0}
@@ -143,20 +143,22 @@ function WorkspaceListItem({
       >
         <span className="sr-only">{workspace.name}</span>
       </button>
-      <div className="pointer-events-none relative z-10 flex flex-col gap-3">
-        <div className="flex items-center justify-between gap-3">
+      <div className="pointer-events-none relative z-10 flex flex-col gap-2">
+        <div className="flex items-center justify-between gap-2.5">
           <div className="flex items-center gap-2 min-w-0 flex-1">
-            <Layers className="h-3.5 w-3.5 shrink-0 text-muted-foreground/60" />
-            <div className="truncate text-sm font-semibold text-foreground">{workspace.name}</div>
+            <Layers className="h-3.5 w-3.5 shrink-0 text-muted-foreground/65" />
+            <div className="truncate text-[13px] font-semibold text-foreground">
+              {workspace.name}
+            </div>
           </div>
           {isActive ? <Badge tone="active">当前</Badge> : <Badge tone="neutral">可用</Badge>}
         </div>
 
-        <div className="flex items-center justify-between border-t border-line-subtle/50 pt-2.5 mt-0.5">
+        <div className="flex items-center justify-between border-t border-line-subtle/60 pt-2">
           <div className="flex items-center">
             {isActive ? (
-              <div className="flex items-center gap-1.5 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 shadow-[0_0_4px] shadow-emerald-500/70" />
+              <div className="flex items-center gap-1.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
                 <span>当前网关已启用</span>
               </div>
             ) : (
@@ -169,7 +171,7 @@ function WorkspaceListItem({
                     onSelect(workspace.id);
                     onSwitch(workspace.id);
                   }}
-                  className="h-7 px-2 text-[11px] font-bold gap-1 rounded-md"
+                  className="h-7 px-2 text-[11px] font-medium gap-1 rounded-md"
                   title="对比当前工作区与目标工作区的差异，并确认切换"
                 >
                   <ArrowRightLeft className="h-3 w-3" />
@@ -232,24 +234,26 @@ function WorkspacesListCard({ model }: { model: WorkspacesModel }) {
 
   return (
     <Card padding="sm" className="flex flex-col lg:min-h-0">
-      <div className="flex items-center justify-between gap-3 w-full pb-3 border-b border-line-subtle">
+      <div className="flex items-center justify-between gap-3 w-full pb-2.5 border-b border-line-subtle">
         <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
           <Layers className="h-4 w-4 shrink-0 text-accent" />
           <span>工作区</span>
-          <span className="text-xs font-medium text-muted-foreground">({items.length} 个)</span>
+          <span className="font-mono tabular-nums text-xs font-medium text-muted-foreground">
+            ({items.length} 个)
+          </span>
         </div>
         <Button
           variant="primary"
           size="sm"
           onClick={openCreateDialog}
-          className="h-8 gap-1.5 px-3 font-semibold rounded-lg shadow-sm"
+          className="h-7 gap-1 px-2.5 text-xs font-medium rounded-lg"
         >
-          <Plus className="h-4 w-4" />
+          <Plus className="h-3.5 w-3.5" />
           新建
         </Button>
       </div>
 
-      <div className="mt-3">
+      <div className="mt-2.5">
         <div className="relative">
           <div className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-muted-foreground">
             <Search className="h-4 w-4" aria-hidden="true" />
@@ -264,7 +268,7 @@ function WorkspacesListCard({ model }: { model: WorkspacesModel }) {
         </div>
       </div>
 
-      <div className="mt-3 space-y-3 lg:min-h-0 lg:flex-1 lg:overflow-auto lg:pr-1 scrollbar-overlay">
+      <div className="mt-2.5 space-y-2 lg:min-h-0 lg:flex-1 lg:overflow-auto lg:pr-1 scrollbar-overlay">
         {loading ? (
           <div className="flex items-center gap-2 text-sm text-muted-foreground px-1">
             <Spinner size="sm" />
@@ -307,11 +311,11 @@ function WorkspaceOverviewPanel({ model }: { model: WorkspacesModel }) {
   if (!selectedWorkspace) return null;
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-3">
       {selectedWorkspace.id === activeWorkspaceId ? (
         <Notice tone="success">
           <div className="font-medium">当前工作区</div>
-          <div className="mt-1 text-xs text-emerald-900/80 dark:text-emerald-400/80">
+          <div className="mt-0.5 text-xs opacity-85">
             对 Prompts/MCP/Skills 的修改会立即生效。
           </div>
         </Notice>
@@ -320,7 +324,7 @@ function WorkspaceOverviewPanel({ model }: { model: WorkspacesModel }) {
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <div className="font-medium text-foreground">该工作区尚未生效</div>
-              <div className="mt-1 text-xs text-amber-900/80 dark:text-amber-400/80">
+              <div className="mt-0.5 text-xs opacity-85">
                 修改会先保存，切换后才会写入对应 CLI 配置（仅 AIO 托管部分）。
               </div>
             </div>
@@ -396,10 +400,10 @@ function WorkspaceSummaryCard({
 }) {
   return (
     <Card padding="sm">
-      <div className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+      <div className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
         {title}
       </div>
-      <div className="mt-2 text-sm text-secondary-foreground">
+      <div className="mt-1.5 font-mono tabular-nums text-sm text-secondary-foreground">
         {loading ? (
           "加载中…"
         ) : enabled != null && total != null ? (
@@ -410,7 +414,7 @@ function WorkspaceSummaryCard({
           "—"
         )}
       </div>
-      <div className="mt-3">
+      <div className="mt-2.5">
         <Button size="sm" variant="secondary" onClick={onOpen}>
           去配置
         </Button>
@@ -502,11 +506,11 @@ function SwitchPreviewDiffSection({
         </div>
         <div className="mt-2 text-sm text-secondary-foreground">
           {preview.prompts.will_change ? (
-            <span className="rounded-full bg-amber-50 dark:bg-amber-900/30 px-2 py-0.5 text-[11px] font-medium text-amber-800 dark:text-amber-400">
+            <span className="inline-flex items-center rounded-md border border-amber-500/25 bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300">
               将变更
             </span>
           ) : (
-            <span className="rounded-full bg-secondary px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
+            <span className="inline-flex items-center rounded-md border border-line-subtle bg-surface-inset px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
               不变
             </span>
           )}
@@ -568,11 +572,11 @@ function SwitchPreviewListSection({
         <div className="mt-2 grid gap-3 sm:grid-cols-2">
           <div className={DIFF_BOX_CLASS}>
             <div className="text-xs font-medium text-muted-foreground">新增</div>
-            <div className="mt-2 flex flex-wrap gap-2">
+            <div className="mt-2 flex flex-wrap gap-1.5">
               {added.map((key) => (
                 <span
                   key={key}
-                  className="rounded-full bg-emerald-50 dark:bg-emerald-900/30 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-400"
+                  className="rounded-md border border-emerald-500/25 bg-emerald-500/10 px-2 py-0.5 font-mono text-[11px] font-medium text-emerald-700 dark:text-emerald-300"
                 >
                   {key}
                 </span>
@@ -581,11 +585,11 @@ function SwitchPreviewListSection({
           </div>
           <div className={DIFF_BOX_CLASS}>
             <div className="text-xs font-medium text-muted-foreground">移除</div>
-            <div className="mt-2 flex flex-wrap gap-2">
+            <div className="mt-2 flex flex-wrap gap-1.5">
               {removed.map((key) => (
                 <span
                   key={key}
-                  className="rounded-full bg-rose-50 dark:bg-rose-900/30 px-2 py-0.5 text-[11px] font-medium text-rose-700 dark:text-rose-400"
+                  className="rounded-md border border-rose-500/25 bg-rose-500/10 px-2 py-0.5 font-mono text-[11px] font-medium text-rose-700 dark:text-rose-300"
                 >
                   {key}
                 </span>
@@ -863,12 +867,12 @@ export function WorkspacesPage() {
   const model = useWorkspacesPageDataModel();
 
   return (
-    <div className="flex flex-col gap-6 h-full overflow-hidden">
+    <div className="flex flex-col gap-4 h-full overflow-hidden">
       <WorkspacesHeader model={model} />
 
-      <div className="grid gap-4 lg:flex-1 lg:min-h-0 lg:grid-cols-[360px_1fr] lg:items-stretch lg:overflow-hidden">
+      <div className="grid gap-3.5 lg:flex-1 lg:min-h-0 lg:grid-cols-[336px_1fr] lg:items-stretch lg:overflow-hidden">
         <WorkspacesListCard model={model} />
-        <div className="flex flex-col gap-4 lg:min-h-0 lg:flex-1 lg:overflow-hidden">
+        <div className="flex flex-col gap-3.5 lg:min-h-0 lg:flex-1 lg:overflow-hidden">
           <WorkspaceDetailCard model={model} />
         </div>
       </div>

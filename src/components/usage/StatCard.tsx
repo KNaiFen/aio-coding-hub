@@ -3,17 +3,17 @@
 import { Card } from "../../ui/Card";
 import { cn } from "../../utils/cn";
 
-/** 语义色彩映射 —— 通过 accentColor 控制卡片顶部指示条颜色 */
-const ACCENT_COLORS = {
-  blue: "bg-blue-500",
-  orange: "bg-orange-500",
+/** 语义色彩映射 —— 通过低调的 6px 状态圆点点缀指标卡 */
+const ACCENT_DOT_COLORS = {
+  blue: "bg-primary",
+  orange: "bg-amber-500",
   green: "bg-emerald-500",
   purple: "bg-violet-500",
-  cyan: "bg-cyan-500",
-  slate: "bg-muted dark:bg-muted",
+  cyan: "bg-sky-500",
+  slate: "",
 } as const;
 
-export type StatCardAccent = keyof typeof ACCENT_COLORS;
+export type StatCardAccent = keyof typeof ACCENT_DOT_COLORS;
 
 export function StatCard({
   title,
@@ -28,14 +28,23 @@ export function StatCard({
   accent?: StatCardAccent;
   className?: string;
 }) {
+  const dotColor = ACCENT_DOT_COLORS[accent];
+
   return (
-    <Card padding="md" className={cn("relative flex h-full flex-col overflow-hidden", className)}>
-      {/* 顶部色条 */}
-      <div className={cn("absolute inset-x-0 top-0 h-0.5", ACCENT_COLORS[accent])} />
-      <div className="text-xs font-medium text-muted-foreground">{title}</div>
-      <div className="mt-1.5 text-xl font-semibold tracking-tight text-foreground">{value}</div>
+    <Card padding="md" className={cn("flex h-full flex-col", className)}>
+      <div className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+        {dotColor ? (
+          <span aria-hidden="true" className={cn("h-1.5 w-1.5 shrink-0 rounded-full", dotColor)} />
+        ) : null}
+        <span className="truncate">{title}</span>
+      </div>
+      <div className="mt-1.5 font-mono text-[22px] font-semibold leading-tight tracking-tight tabular-nums text-foreground">
+        {value}
+      </div>
       {hint ? (
-        <div className="mt-auto pt-1.5 text-[11px] leading-4 text-muted-foreground">{hint}</div>
+        <div className="mt-auto pt-1.5 text-[11px] leading-4 text-muted-foreground tabular-nums">
+          {hint}
+        </div>
       ) : null}
     </Card>
   );
@@ -44,9 +53,9 @@ export function StatCard({
 export function StatCardSkeleton({ className }: { className?: string }) {
   return (
     <Card padding="md" className={cn("h-full animate-pulse", className)}>
-      <div className="h-3 w-16 rounded bg-muted dark:bg-secondary" />
-      <div className="mt-2 h-6 w-20 rounded bg-muted dark:bg-secondary" />
-      <div className="mt-2 h-3 w-28 rounded bg-secondary dark:bg-secondary" />
+      <div className="h-3 w-16 rounded bg-surface-muted" />
+      <div className="mt-2 h-6 w-20 rounded bg-surface-muted" />
+      <div className="mt-2 h-3 w-28 rounded bg-surface-inset" />
     </Card>
   );
 }

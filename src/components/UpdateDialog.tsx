@@ -122,31 +122,35 @@ export function UpdateDialog() {
       description="下载并安装需要确认；安装完成后将自动重启生效。"
       className="max-w-xl"
     >
-      <div className="space-y-4">
-        <div className="grid gap-2 text-sm text-secondary-foreground">
+      <div className="space-y-3.5">
+        <div className="grid gap-2 rounded-xl border border-line-subtle bg-surface-inset/60 p-3 text-sm text-secondary-foreground">
           <div className="flex items-center justify-between gap-4">
-            <span className="text-muted-foreground">当前版本</span>
-            <span className="font-mono">
+            <span className="text-xs text-muted-foreground">当前版本</span>
+            <span className="font-mono text-xs tabular-nums text-foreground">
               {updateCandidate?.currentVersion ?? about?.app_version ?? "—"}
             </span>
           </div>
           <div className="flex items-center justify-between gap-4">
-            <span className="text-muted-foreground">最新版本</span>
-            <span className="font-mono">{updateCandidate?.version ?? "—"}</span>
+            <span className="text-xs text-muted-foreground">最新版本</span>
+            <span className="font-mono text-xs tabular-nums text-foreground">
+              {updateCandidate?.version ?? "—"}
+            </span>
           </div>
           {updateCandidate?.date ? (
             <div className="flex items-center justify-between gap-4">
-              <span className="text-muted-foreground">发布日期</span>
-              <span className="font-mono">{formatIsoDateTime(updateCandidate.date)}</span>
+              <span className="text-xs text-muted-foreground">发布日期</span>
+              <span className="font-mono text-xs tabular-nums text-foreground">
+                {formatIsoDateTime(updateCandidate.date)}
+              </span>
             </div>
           ) : null}
         </div>
 
         {updateCandidate?.body ? (
-          <div className="space-y-1">
+          <div className="space-y-1.5">
             <span className="text-xs font-medium text-muted-foreground">更新日志</span>
             <div
-              className="max-h-60 overflow-y-auto rounded-lg border border-border bg-white dark:bg-secondary text-sm text-secondary-foreground"
+              className="max-h-60 overflow-y-auto rounded-xl border border-line-subtle bg-surface-inset text-sm text-secondary-foreground scrollbar-overlay"
               onClick={onChangelogClick}
             >
               <MDXEditor
@@ -160,15 +164,15 @@ export function UpdateDialog() {
         ) : null}
 
         {!updateCandidate ? (
-          <div className="rounded-lg border border-border bg-white dark:bg-secondary p-3 text-sm text-secondary-foreground">
+          <div className="rounded-xl border border-line-subtle bg-surface-inset p-3 text-sm text-secondary-foreground">
             未发现可安装更新。
           </div>
         ) : null}
 
         {meta.installingUpdate ? (
-          <div className="rounded-lg border border-border bg-white dark:bg-secondary p-3 text-sm text-secondary-foreground">
-            <div className="font-medium">下载并安装中…</div>
-            <div className="mt-1 font-mono text-xs text-muted-foreground">
+          <div className="rounded-xl border border-line-subtle bg-surface-inset p-3 text-sm text-secondary-foreground">
+            <div className="font-medium text-foreground">下载并安装中…</div>
+            <div className="mt-1 font-mono text-xs tabular-nums text-muted-foreground">
               {formatBytes(meta.installDownloadedBytes)}
               {meta.installTotalBytes != null ? ` / ${formatBytes(meta.installTotalBytes)}` : ""}
             </div>
@@ -176,7 +180,7 @@ export function UpdateDialog() {
         ) : null}
 
         {meta.installError ? (
-          <div className="rounded-lg border border-rose-200 dark:border-rose-700 bg-rose-50 dark:bg-rose-900/30 p-3 text-xs text-rose-700 dark:text-rose-400">
+          <div className="rounded-xl border border-rose-500/25 bg-rose-500/10 p-3 text-xs text-rose-700 dark:text-rose-300">
             安装失败：{meta.installError}
           </div>
         ) : null}

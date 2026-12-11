@@ -15,9 +15,9 @@ import { CostBar } from "./CostBar";
 import { TABLE_COLUMNS } from "./UsageTableColumns";
 
 const TH_CLASS =
-  "border-b border-border bg-secondary/60 dark:bg-secondary/60 px-3 py-2.5 backdrop-blur-sm";
-const TD_CLASS = "border-b border-border px-3 py-3";
-const MONO_TD = `${TD_CLASS} font-mono text-xs tabular-nums text-secondary-foreground`;
+  "border-b border-line-subtle bg-surface-inset/75 px-3 py-2 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground backdrop-blur-sm";
+const TD_CLASS = "px-3 py-2.5";
+const MONO_TD = `${TD_CLASS} text-right font-mono text-xs tabular-nums text-secondary-foreground`;
 
 function successRate(row: UsageLeaderboardRow) {
   if (row.requests_total <= 0) return NaN;
@@ -39,7 +39,7 @@ type UsageLeaderboardTableProps = {
 
 function UsageTableEmptyState({ errorText }: { errorText: string | null }) {
   return (
-    <div className="px-6 pb-5 text-sm text-muted-foreground">
+    <div className="px-5 py-6 text-sm text-muted-foreground">
       {errorText
         ? '加载失败：暂无可展示的数据。请点击上方"重试"。'
         : "暂无用量数据。请先通过网关发起请求。"}
@@ -50,9 +50,13 @@ function UsageTableEmptyState({ errorText }: { errorText: string | null }) {
 function UsageTableHeader() {
   return (
     <thead className="sticky top-0 z-10">
-      <tr className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+      <tr>
         {TABLE_COLUMNS.map((col) => (
-          <th key={col.key} scope="col" className={TH_CLASS}>
+          <th
+            key={col.key}
+            scope="col"
+            className={`${TH_CLASS} ${col.align === "right" ? "text-right" : "text-left"}`}
+          >
             {col.label}
           </th>
         ))}
@@ -70,10 +74,7 @@ function UsageLeaderboardEmptyRow({
 }) {
   return (
     <tr className="align-top">
-      <td
-        colSpan={TABLE_COLUMNS.length}
-        className="border-b border-border px-3 py-4 text-sm text-muted-foreground"
-      >
+      <td colSpan={TABLE_COLUMNS.length} className="px-3 py-4 text-sm text-muted-foreground">
         {errorText
           ? '加载失败：暂无可展示的数据。请点击上方"重试"。'
           : hasSummary
@@ -97,11 +98,10 @@ const UsageLeaderboardDataRow = memo(function UsageLeaderboardDataRow({
   const per1k = costPer1kTokens(row);
 
   return (
-    <tr
-      key={row.key}
-      className="align-top transition-colors hover:bg-secondary/50 dark:hover:bg-secondary/50"
-    >
-      <td className={`${TD_CLASS} text-xs tabular-nums text-muted-foreground`}>{index + 1}</td>
+    <tr key={row.key} className="align-top transition-colors hover:bg-state-hover/50">
+      <td className={`${TD_CLASS} font-mono text-xs tabular-nums text-muted-foreground`}>
+        {index + 1}
+      </td>
       <td className={TD_CLASS}>
         <div className="font-medium text-foreground">{row.name}</div>
       </td>
@@ -123,7 +123,7 @@ const UsageLeaderboardDataRow = memo(function UsageLeaderboardDataRow({
         />
       </td>
       <td className={MONO_TD}>{formatUsd(row.cost_usd)}</td>
-      <td className={`${TD_CLASS} min-w-[120px]`}>
+      <td className={`${TD_CLASS} min-w-[120px] text-right`}>
         <CostBar percent={costPercent} />
       </td>
       <td className={MONO_TD}>{per1k != null ? formatUsd(per1k) : "—"}</td>
@@ -152,15 +152,15 @@ function UsageLeaderboardSummaryRow({
       : "—";
 
   return (
-    <tr className="align-top bg-secondary/80 dark:bg-secondary/80">
-      <td className={`${TD_CLASS} text-sm font-semibold text-muted-foreground`}>Σ</td>
+    <tr className="border-t border-line bg-surface-inset/75 align-top">
+      <td className={`${TD_CLASS} font-mono text-sm font-semibold text-muted-foreground`}>Σ</td>
       <td className={TD_CLASS}>
         <div className="font-semibold text-foreground">总计</div>
-        <div className="mt-1 text-xs leading-relaxed text-muted-foreground">
+        <div className="mt-1 text-xs leading-relaxed text-muted-foreground tabular-nums">
           {formatInteger(summary.requests_total)} 请求 ·{" "}
           {formatInteger(summary.requests_with_usage)} 有用量
         </div>
-        <div className="mt-0.5 text-xs text-muted-foreground">
+        <div className="mt-0.5 text-xs text-muted-foreground tabular-nums">
           仅统计成功请求（{formatInteger(summary.requests_success)}）
         </div>
       </td>
@@ -184,8 +184,8 @@ function UsageLeaderboardSummaryRow({
         />
       </td>
       <td className={`${MONO_TD} font-medium text-foreground`}>{formatUsd(totalCostUsd)}</td>
-      <td className={TD_CLASS}>
-        <span className="text-xs text-muted-foreground">100%</span>
+      <td className={`${TD_CLASS} text-right`}>
+        <span className="font-mono text-xs tabular-nums text-muted-foreground">100%</span>
       </td>
       <td className={`${MONO_TD} font-medium text-muted-foreground`}>{costPer1kText}</td>
       <td className={`${MONO_TD} font-medium text-foreground`}>
@@ -213,10 +213,10 @@ export function UsageLeaderboardTable({
 
   return (
     <div className="overflow-x-auto">
-      <table className="w-full border-separate border-spacing-0 text-left text-sm">
+      <table className="w-full border-collapse text-left text-sm">
         <caption className="sr-only">用量排行榜</caption>
         <UsageTableHeader />
-        <tbody>
+        <tbody className="divide-y divide-line-subtle">
           {rows.length === 0 ? (
             <UsageLeaderboardEmptyRow errorText={errorText} hasSummary={summary != null} />
           ) : (

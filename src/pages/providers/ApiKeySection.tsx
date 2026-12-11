@@ -151,7 +151,7 @@ export function ApiKeySection(props: { form: UseProviderEditorFormReturn }) {
                 size="sm"
                 className={
                   isZeroMultiplier(costMultiplierValue)
-                    ? "h-9 shrink-0 border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-300 dark:hover:bg-emerald-900/40"
+                    ? "h-9 shrink-0 border-emerald-500/30 bg-emerald-500/10 text-emerald-700 hover:bg-emerald-500/15 dark:border-emerald-400/30 dark:bg-emerald-500/15 dark:text-emerald-300 dark:hover:bg-emerald-500/20"
                     : "h-9 shrink-0"
                 }
                 disabled={saving}

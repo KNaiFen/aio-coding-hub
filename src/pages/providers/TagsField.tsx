@@ -14,7 +14,7 @@ export function TagsField(props: {
   return (
     <FormField label="标签" hint="按 Enter 添加标签">
       {(fieldId) => (
-        <div className="flex min-h-10 flex-wrap items-center gap-1.5 rounded-lg border border-border bg-white px-3 shadow-sm dark:border-border dark:bg-secondary dark:shadow-none">
+        <div className="flex min-h-9 flex-wrap items-center gap-1.5 rounded-md border border-line bg-surface-inset px-2.5 py-1 transition-colors focus-within:border-ring focus-within:bg-surface-panel focus-within:ring-2 focus-within:ring-ring/20">
           {tags.map((tag) => (
             <span key={tag} className={tagBadgeClassName(tag)}>
               {tag}

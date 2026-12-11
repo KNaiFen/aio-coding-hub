@@ -77,10 +77,10 @@ export function TabList<T extends string>({
       className={cn(
         isCompact
           ? [
-              "grid overflow-hidden rounded-lg border border-border bg-secondary",
+              "grid gap-0.5 overflow-hidden rounded-lg border border-line-subtle bg-surface-inset p-0.5",
               items.length === 5 && "grid-cols-5",
             ]
-          : "inline-flex items-center overflow-hidden rounded-lg border border-border bg-secondary p-[3px]",
+          : "inline-flex items-center overflow-hidden rounded-lg border border-line-subtle bg-surface-inset p-0.5",
         className
       )}
       style={
@@ -102,23 +102,22 @@ export function TabList<T extends string>({
             data-tab-key={item.key}
             disabled={item.disabled}
             className={cn(
-              "inline-flex items-center justify-center font-semibold transition-all h-auto",
+              "inline-flex h-auto items-center justify-center transition-colors",
               isCompact
                 ? [
-                    "w-full justify-center rounded-none border-r border-border px-3 py-1.5 text-sm last:border-r-0",
+                    "w-full justify-center rounded-md border border-transparent px-2.5 py-1 text-xs",
                     active
-                      ? "bg-primary text-primary-foreground font-medium"
-                      : "text-muted-foreground hover:bg-state-hover",
+                      ? "border-line-subtle bg-surface-panel font-semibold text-foreground shadow-elevated"
+                      : "font-medium text-muted-foreground hover:bg-state-hover/60 hover:text-foreground",
                   ]
                 : [
-                    `rounded-lg font-bold ${size === "sm" ? "text-sm" : "text-base"} gap-2 border`,
-                    size === "sm" ? "px-3 py-1.5" : "px-3.5 py-2",
+                    `gap-1.5 rounded-md border ${size === "sm" ? "px-2.5 py-1 text-xs" : "px-3 py-1.5 text-sm"}`,
                     active
-                      ? "bg-primary text-primary-foreground border-primary shadow-sm shadow-primary/10 cursor-default"
-                      : "text-muted-foreground hover:bg-state-hover hover:text-foreground border-transparent cursor-pointer",
+                      ? "cursor-default border-line-subtle bg-surface-panel font-medium text-foreground shadow-elevated"
+                      : "cursor-pointer border-transparent font-medium text-muted-foreground hover:text-foreground",
                   ],
               "disabled:cursor-not-allowed disabled:opacity-50",
-              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:ring-offset-2 focus-visible:ring-offset-background",
+              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:ring-offset-1 focus-visible:ring-offset-background",
               buttonClassName
             )}
           >

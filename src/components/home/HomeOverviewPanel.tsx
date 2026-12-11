@@ -324,7 +324,7 @@ function CircuitProvidersPanel({
           return (
             <div
               key={`${row.cli_key}:${row.provider_id}`}
-              className="flex items-center justify-between gap-3 rounded-lg border border-border bg-secondary/70 px-3 py-2 dark:border-border dark:bg-secondary/50"
+              className="flex items-center justify-between gap-3 rounded-lg border border-line-subtle bg-surface-inset/50 px-3 py-2 transition-colors hover:border-line hover:bg-state-hover/40"
             >
               <div className="min-w-0 flex flex-1 items-center gap-2.5">
                 <CliBrandIcon
@@ -341,7 +341,9 @@ function CircuitProvidersPanel({
               <div className="shrink-0 text-xs">
                 <span className={`font-medium ${status.className}`}>{status.label}</span>
                 {remaining != null ? (
-                  <span className="ml-1 font-mono text-muted-foreground">{remaining}</span>
+                  <span className="ml-1.5 font-mono tabular-nums text-muted-foreground">
+                    {remaining}
+                  </span>
                 ) : null}
               </div>
               <Button
@@ -450,7 +452,7 @@ function OverviewInfoPanel({
         value={tabValue}
         onChange={onTabChange}
         variant="compact"
-        className="shrink-0 -mt-1"
+        className="shrink-0"
       />
 
       <div className="flex-1 min-h-0 mt-2">
@@ -599,7 +601,7 @@ function useWorkspaceConfigPanelState({
   const headerAddon = useMemo(
     () =>
       effectiveConfig ? (
-        <div className="flex min-w-0 items-center gap-1.5 rounded-lg border border-border bg-secondary/70 px-2.5 py-1 text-sm dark:border-border dark:bg-secondary/50">
+        <div className="flex min-w-0 items-center gap-1.5 rounded-md border border-line-subtle bg-surface-inset px-2.5 py-1 text-xs">
           <span className="shrink-0 font-medium text-muted-foreground">路由策略：</span>
           <HomeCliRouteStrategyControl
             cliKey={effectiveConfig.cliKey}
@@ -612,7 +614,7 @@ function useWorkspaceConfigPanelState({
             onSetCliActiveMode={onSetCliActiveMode}
             orientation="horizontal"
             className="min-w-0 flex-1"
-            selectClassName="h-7 min-w-0 flex-1 border-0 bg-transparent px-0 py-0 text-sm font-semibold text-secondary-foreground shadow-none outline-none focus:border-transparent focus:bg-transparent focus:ring-0 focus:ring-offset-0 disabled:bg-transparent dark:bg-transparent dark:text-foreground dark:disabled:bg-transparent"
+            selectClassName="h-7 min-w-0 flex-1 border-0 bg-transparent pl-0 pr-6 py-0 text-xs font-semibold text-foreground shadow-none outline-none focus:border-transparent focus:bg-transparent focus:ring-0 focus:ring-offset-0 disabled:bg-transparent dark:bg-transparent dark:text-foreground dark:disabled:bg-transparent"
           />
         </div>
       ) : null,
@@ -718,9 +720,9 @@ function HomeOverviewContentLayout({
   requestLogsPanel: ReactNode;
 }) {
   return (
-    <div className="grid min-h-0 flex-1 gap-4 overflow-y-auto pr-1 scrollbar-overlay xl:grid-cols-12 xl:overflow-hidden xl:pr-0">
+    <div className="grid min-h-0 flex-1 gap-3.5 overflow-y-auto pr-1 scrollbar-overlay xl:grid-cols-12 xl:overflow-hidden xl:pr-0">
       <div
-        className={`flex flex-col gap-4 xl:col-span-5 xl:min-h-0 ${showUsage ? "min-h-[568px]" : "min-h-[360px]"}`}
+        className={`flex flex-col gap-3.5 xl:col-span-5 xl:min-h-0 ${showUsage ? "min-h-[568px]" : "min-h-[360px]"}`}
       >
         {showUsage ? (
           <HomeUsageSection

@@ -47,10 +47,12 @@ export function SettingsDataSyncCard({
 }) {
   return (
     <Card>
-      <div className="mb-4 font-semibold text-foreground">数据与同步</div>
+      <div className="mb-3 border-b border-line-subtle pb-3 text-sm font-semibold text-foreground">
+        数据与同步
+      </div>
       <div className="divide-y divide-line-subtle">
         <SettingsRow label="模型定价">
-          <span className="font-mono text-sm text-foreground">
+          <span className="font-mono text-xs tabular-nums text-foreground">
             {modelPricesAvailable === "checking"
               ? "加载中…"
               : modelPricesAvailable === "unavailable"
@@ -60,22 +62,22 @@ export function SettingsDataSyncCard({
                   : `${modelPricesCount} 条`}
           </span>
           {lastModelPricesSyncError ? (
-            <span className="text-xs text-rose-600">失败</span>
+            <span className="text-xs text-rose-600 dark:text-rose-400">失败</span>
           ) : lastModelPricesSyncReport ? (
-            <span className="text-xs text-muted-foreground">
+            <span className="font-mono text-xs tabular-nums text-muted-foreground">
               {lastModelPricesSyncReport.status === "not_modified"
                 ? "最新"
                 : `+${lastModelPricesSyncReport.inserted} / ~${lastModelPricesSyncReport.updated}`}
             </span>
           ) : null}
           {lastModelPricesSyncTime ? (
-            <span className="text-xs text-muted-foreground">
+            <span className="text-xs tabular-nums text-muted-foreground">
               {formatRelativeTime(lastModelPricesSyncTime)} 同步
             </span>
           ) : null}
         </SettingsRow>
         <SettingsRow label="定价匹配">
-          <span className="text-xs text-muted-foreground">prefix / wildcard / exact</span>
+          <span className="font-mono text-xs text-muted-foreground">prefix / wildcard / exact</span>
           <Button
             onClick={openModelPriceAliasesDialog}
             variant="secondary"
@@ -86,10 +88,18 @@ export function SettingsDataSyncCard({
           </Button>
         </SettingsRow>
         <SettingsRow label="自定义定价">
-          <Button onClick={openModelPriceRulesDialog} variant="secondary" size="sm" disabled={!about} aria-label="配置自定义定价">配置</Button>
+          <Button
+            onClick={openModelPriceRulesDialog}
+            variant="secondary"
+            size="sm"
+            disabled={!about}
+            aria-label="配置自定义定价"
+          >
+            配置
+          </Button>
         </SettingsRow>
         <SettingsRow label="今日请求">
-          <span className="font-mono text-sm text-foreground">
+          <span className="font-mono text-xs tabular-nums text-foreground">
             {todayRequestsAvailable === "checking"
               ? "加载中…"
               : todayRequestsAvailable === "unavailable"

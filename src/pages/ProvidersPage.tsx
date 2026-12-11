@@ -30,7 +30,7 @@ export function ProvidersPage() {
   }));
 
   return (
-    <div className="flex flex-col gap-6 h-full overflow-hidden">
+    <div className="flex h-full flex-col gap-4 overflow-hidden">
       <PageHeader
         title="供应商"
         actions={

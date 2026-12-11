@@ -19,17 +19,17 @@ describe("components/charts/chartTheme", () => {
 
   it("returns dark/light axis and grid styles", () => {
     expect(getAxisStyle(false)).toEqual(
-      expect.objectContaining({ fill: "#64748b", color: "#64748b" })
+      expect.objectContaining({ fill: "#64748B", color: "#64748B" })
     );
     expect(getAxisStyle(true)).toEqual(
-      expect.objectContaining({ fill: "#94a3b8", color: "#94a3b8" })
+      expect.objectContaining({ fill: "#8A909E", color: "#8A909E" })
     );
 
     expect(getGridLineStyle(false)).toEqual(
-      expect.objectContaining({ stroke: "rgba(15, 23, 42, 0.05)" })
+      expect.objectContaining({ stroke: "rgba(15, 23, 42, 0.06)" })
     );
     expect(getGridLineStyle(true)).toEqual(
-      expect.objectContaining({ stroke: "rgba(148, 163, 184, 0.08)" })
+      expect.objectContaining({ stroke: "rgba(255, 255, 255, 0.06)" })
     );
   });
 
@@ -40,28 +40,28 @@ describe("components/charts/chartTheme", () => {
     expect(lightTooltip).toEqual(
       expect.objectContaining({
         backgroundColor: "rgba(255, 255, 255, 0.98)",
-        border: "1px solid rgba(148, 163, 184, 0.2)",
+        border: "1px solid rgba(15, 23, 42, 0.08)",
         color: undefined,
       })
     );
     expect(darkTooltip).toEqual(
       expect.objectContaining({
-        backgroundColor: "rgba(30, 41, 59, 0.98)",
-        border: "1px solid rgba(71, 85, 105, 0.3)",
-        color: "#e2e8f0",
+        backgroundColor: "rgba(24, 26, 30, 0.96)",
+        border: "1px solid rgba(255, 255, 255, 0.08)",
+        color: "#ECEEF2",
       })
     );
 
     expect(getLegendStyle(false)).toEqual(expect.objectContaining({ color: "#475569" }));
-    expect(getLegendStyle(true)).toEqual(expect.objectContaining({ color: "#94a3b8" }));
+    expect(getLegendStyle(true)).toEqual(expect.objectContaining({ color: "#9CA3AF" }));
   });
 
   it("returns dark/light axis line and cursor colors", () => {
     expect(getAxisLineStroke(false)).toBe("rgba(15, 23, 42, 0.12)");
-    expect(getAxisLineStroke(true)).toBe("rgba(148, 163, 184, 0.2)");
+    expect(getAxisLineStroke(true)).toBe("rgba(255, 255, 255, 0.12)");
 
-    expect(getCursorStroke(false)).toBe("rgba(0, 82, 255, 0.15)");
-    expect(getCursorStroke(true)).toBe("rgba(100, 150, 255, 0.25)");
+    expect(getCursorStroke(false)).toBe("rgba(38, 92, 224, 0.15)");
+    expect(getCursorStroke(true)).toBe("rgba(76, 130, 247, 0.25)");
   });
 
   it("creates area gradients with expected shape", () => {

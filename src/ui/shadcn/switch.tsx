@@ -29,10 +29,10 @@ export function Switch({
       className={cn(
         [
           "inline-flex shrink-0 items-center rounded-full border-2 border-transparent transition-colors",
-          "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:ring-offset-2 focus-visible:ring-offset-background",
+          "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:ring-offset-1 focus-visible:ring-offset-background",
           "disabled:cursor-not-allowed disabled:opacity-50",
-          "data-[state=checked]:bg-accent",
-          "data-[state=unchecked]:bg-muted",
+          "data-[state=checked]:bg-primary",
+          "data-[state=unchecked]:bg-line-strong/75 dark:data-[state=unchecked]:bg-line-strong",
         ].join(" "),
         isSmall ? "h-5 w-9" : "h-6 w-11",
         className

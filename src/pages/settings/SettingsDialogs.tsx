@@ -82,7 +82,7 @@ export function SettingsDialogs({
         className="max-w-lg"
       >
         <div className="space-y-4">
-          <div className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">
+          <div className="rounded-lg border border-rose-500/25 bg-rose-500/10 p-3 text-xs text-rose-700 dark:text-rose-400">
             注意：当前进程只登记重置并退出；实际清理会在下次启动时完成。
           </div>
           <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line-subtle pt-3">
@@ -114,15 +114,15 @@ export function SettingsDialogs({
         className="max-w-lg"
       >
         <div className="space-y-4">
-          <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+          <div className="rounded-lg border border-amber-500/25 bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-300">
             ⚠️ 导入文件中包含 API Key 等敏感信息，请确认文件来源可信。
           </div>
-          <div className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">
+          <div className="rounded-lg border border-rose-500/25 bg-rose-500/10 p-3 text-xs text-rose-700 dark:text-rose-400">
             ⚠️ 导入将覆盖当前所有配置（供应商、工作区、提示词、MCP 服务器等），此操作不可撤销。
           </div>
-          <div className="rounded-xl border border-line-subtle bg-surface-inset p-3 text-sm text-secondary-foreground">
+          <div className="rounded-xl border border-line-subtle bg-surface-inset p-3 text-xs text-secondary-foreground">
             <div className="font-medium text-foreground">导入文件</div>
-            <div className="mt-2 break-all font-mono text-xs">
+            <div className="mt-1.5 break-all font-mono text-xs text-foreground">
               {configImport.pendingFilePath ?? "未选择文件"}
             </div>
           </div>

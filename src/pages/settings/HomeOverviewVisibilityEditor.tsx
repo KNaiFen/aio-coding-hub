@@ -59,9 +59,9 @@ function VisibilitySwitchGroup<K extends string>({
         return (
           <div
             key={item.key}
-            className="flex min-h-10 items-center justify-between gap-3 rounded-lg border border-line-subtle bg-background/60 px-3 py-2"
+            className="flex min-h-9 items-center justify-between gap-3 rounded-lg border border-line-subtle bg-surface-panel px-3 py-1.5"
           >
-            <span className="min-w-0 truncate text-sm font-medium text-foreground">
+            <span className="min-w-0 truncate text-xs font-medium text-foreground">
               {item.label}
             </span>
             <Switch

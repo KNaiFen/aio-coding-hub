@@ -43,10 +43,12 @@ export function ImageGenParamsPanel({ controller, className }: ImageGenParamsPan
 
   return (
     <div className={className}>
-      <div className="space-y-6">
+      <div className="space-y-3">
         <Card padding="sm">
-          <h2 className="mb-3 text-sm font-semibold text-foreground">连接配置</h2>
-          <div className="space-y-3">
+          <h2 className="mb-2.5 border-b border-line-subtle pb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+            连接配置
+          </h2>
+          <div className="space-y-2.5">
             <FormField label="Base URL" hint="失焦自动保存">
               {(id) => (
                 <Input
@@ -91,7 +93,7 @@ export function ImageGenParamsPanel({ controller, className }: ImageGenParamsPan
               )}
             </FormField>
             {requestUrlPreview ? (
-              <div className="break-all text-xs text-muted-foreground">
+              <div className="break-all rounded-lg border border-line-subtle bg-surface-inset px-2.5 py-1.5 font-mono text-[11px] text-muted-foreground">
                 请求 URL：{requestUrlPreview}
               </div>
             ) : null}
@@ -99,8 +101,10 @@ export function ImageGenParamsPanel({ controller, className }: ImageGenParamsPan
         </Card>
 
         <Card padding="sm">
-          <h2 className="mb-3 text-sm font-semibold text-foreground">生成参数</h2>
-          <div className="space-y-3">
+          <h2 className="mb-2.5 border-b border-line-subtle pb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+            生成参数
+          </h2>
+          <div className="grid grid-cols-2 gap-2.5">
             <FormField label="尺寸">
               {(id) => (
                 <Select
@@ -203,18 +207,20 @@ export function ImageGenParamsPanel({ controller, className }: ImageGenParamsPan
         </Card>
 
         <Card padding="sm">
-          <h2 className="mb-3 text-sm font-semibold text-foreground">存储</h2>
-          <div className="space-y-3">
+          <h2 className="mb-2.5 border-b border-line-subtle pb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+            存储
+          </h2>
+          <div className="space-y-2.5">
             <div className="space-y-1">
               <div className="text-xs text-muted-foreground">图片目录</div>
               <div
-                className="truncate font-mono text-xs text-foreground"
+                className="truncate rounded-lg border border-line-subtle bg-surface-inset px-2.5 py-1.5 font-mono text-xs text-foreground"
                 title={storage?.dir ?? undefined}
               >
                 {storage?.dir ?? "—"}
               </div>
             </div>
-            <div className="text-xs tabular-nums text-muted-foreground">
+            <div className="font-mono text-xs tabular-nums text-muted-foreground">
               占用 {formatBytes(storage?.totalBytes ?? null)} · {storage?.taskCount ?? 0} 条任务
             </div>
             <div className="flex flex-wrap gap-2">

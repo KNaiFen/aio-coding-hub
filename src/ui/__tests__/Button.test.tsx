@@ -33,7 +33,7 @@ describe("ui/Button", () => {
 
   it("applies variant classes", () => {
     const { rerender } = render(<Button variant="primary">Primary</Button>);
-    expect(screen.getByRole("button")).toHaveClass("bg-state-selected");
+    expect(screen.getByRole("button")).toHaveClass("bg-primary", "text-primary-foreground");
 
     rerender(<Button variant="ghost">Ghost</Button>);
     expect(screen.getByRole("button")).toHaveClass("hover:bg-state-hover");

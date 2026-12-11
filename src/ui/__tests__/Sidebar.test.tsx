@@ -1,34 +1,8 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter } from "react-router-dom";
 import { NAV, NAV_SECTIONS, Sidebar } from "../Sidebar";
-import { AIO_RELEASES_URL, AIO_REPO_URL } from "../../constants/urls";
-import { tauriOpenUrl } from "../../test/mocks/tauri";
 
-const gatewayMetaRef = vi.hoisted(() => ({
-  current: { gatewayAvailable: "checking", gateway: null, preferredPort: 37123 } as any,
-}));
-
-const updateMetaRef = vi.hoisted(() => ({
-  current: {
-    about: null,
-    updateCandidate: null,
-    checkingUpdate: false,
-    dialogOpen: false,
-    installingUpdate: false,
-    installError: null,
-    installTotalBytes: null,
-    installDownloadedBytes: 0,
-  } as any,
-}));
-
-const updateDialogSetOpenMock = vi.hoisted(() => vi.fn());
-const devPreviewRef = vi.hoisted(() => ({
-  current: { enabled: false, setEnabled: vi.fn(), toggle: vi.fn() } as any,
-}));
-const themeRef = vi.hoisted(() => ({
-  current: { theme: "system", resolvedTheme: "light", setTheme: vi.fn() } as any,
-}));
 const cliProxyMocks = vi.hoisted(() => {
   const requestCliProxyEnabledSwitch = vi.fn();
   const cancelPendingCliProxyEnable = vi.fn();
@@ -53,20 +27,6 @@ const cliProxyMocks = vi.hoisted(() => {
   };
 });
 
-vi.mock("../../hooks/useGatewayMeta", () => ({
-  useGatewayMeta: () => gatewayMetaRef.current,
-}));
-
-vi.mock("../../hooks/useUpdateMeta", () => ({
-  useUpdateMeta: () => updateMetaRef.current,
-  updateDialogSetOpen: updateDialogSetOpenMock,
-}));
-vi.mock("../../hooks/useDevPreviewData", () => ({
-  useDevPreviewData: () => devPreviewRef.current,
-}));
-vi.mock("../../hooks/useTheme", () => ({
-  useTheme: () => themeRef.current,
-}));
 vi.mock("../../hooks/useCliProxyControls", () => ({
   useCliProxyControls: () => cliProxyMocks.current,
 }));
@@ -74,8 +34,6 @@ vi.mock("../../hooks/useCliProxyControls", () => ({
 describe("ui/Sidebar", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    devPreviewRef.current = { enabled: false, setEnabled: vi.fn(), toggle: vi.fn() };
-    themeRef.current = { theme: "system", resolvedTheme: "light", setTheme: vi.fn() };
     cliProxyMocks.current = {
       cliProxyLoading: false,
       cliProxyAvailable: true,
@@ -88,66 +46,6 @@ describe("ui/Sidebar", () => {
       cancelPendingCliProxyEnable: cliProxyMocks.cancelPendingCliProxyEnable,
       confirmPendingCliProxyEnable: cliProxyMocks.confirmPendingCliProxyEnable,
     };
-    gatewayMetaRef.current = { gatewayAvailable: "checking", gateway: null, preferredPort: 37123 };
-    updateMetaRef.current = {
-      about: null,
-      updateCandidate: null,
-      checkingUpdate: false,
-      dialogOpen: false,
-      installingUpdate: false,
-      installError: null,
-      installTotalBytes: null,
-      installDownloadedBytes: 0,
-    };
-  });
-
-  it("renders base status without update candidate", () => {
-    render(
-      <MemoryRouter>
-        <Sidebar />
-      </MemoryRouter>
-    );
-
-    const gatewayStatus = screen.getByLabelText("网关状态：检查中，端口 —");
-
-    expect(gatewayStatus).toBeInTheDocument();
-    expect(within(gatewayStatus).getByText("网关检查中")).toBeInTheDocument();
-    expect(screen.getByText("Port: —")).toBeInTheDocument();
-    expect(screen.queryByText("NEW")).not.toBeInTheDocument();
-  });
-
-  it("switches theme from the sidebar control", () => {
-    const setTheme = vi.fn();
-    themeRef.current = { theme: "system", resolvedTheme: "light", setTheme };
-
-    render(
-      <MemoryRouter>
-        <Sidebar />
-      </MemoryRouter>
-    );
-
-    const themeSwitcher = screen.getByLabelText("主题切换");
-    const icons = themeSwitcher.querySelectorAll("svg");
-
-    expect(screen.getByRole("button", { name: /切换到 System 主题/ })).toHaveAttribute(
-      "aria-pressed",
-      "true"
-    );
-    expect(within(themeSwitcher).queryByText("Light")).not.toBeInTheDocument();
-    expect(within(themeSwitcher).queryByText("Dark")).not.toBeInTheDocument();
-    expect(within(themeSwitcher).queryByText("System")).not.toBeInTheDocument();
-    expect(Array.from(icons).every((icon) => icon.getAttribute("aria-hidden") === "true")).toBe(
-      true
-    );
-
-    fireEvent.click(screen.getByRole("button", { name: /切换到 Light 主题/ }));
-    expect(setTheme).toHaveBeenCalledWith("light");
-
-    fireEvent.click(screen.getByRole("button", { name: /切换到 Dark 主题/ }));
-    expect(setTheme).toHaveBeenCalledWith("dark");
-
-    fireEvent.click(screen.getByRole("button", { name: /切换到 System 主题/ }));
-    expect(setTheme).toHaveBeenCalledWith("system");
   });
 
   it("renders grouped navigation sections and keeps navigation exports compatible", () => {
@@ -188,168 +86,53 @@ describe("ui/Sidebar", () => {
     }
   });
 
-  it("renders the GitHub link when no update candidate exists", () => {
-    render(
+  it("supports collapsed and expanded widths while keeping accessible navigation and proxy controls", () => {
+    const { container, rerender } = render(
       <MemoryRouter>
-        <Sidebar />
+        <Sidebar collapsed={false} />
       </MemoryRouter>
     );
 
-    const repoLink = screen.getByRole("link", { name: "AIO Coding Hub GitHub 仓库" });
+    const aside = container.querySelector("aside");
+    expect(aside).toHaveClass("w-[216px]");
+    expect(aside).toHaveAttribute("data-collapsed", "false");
+    expect(screen.getByText("CLI 代理")).toBeInTheDocument();
+    expect(screen.getByText("1/4")).toBeInTheDocument();
 
-    expect(repoLink).toHaveAttribute("href", AIO_REPO_URL);
+    rerender(
+      <MemoryRouter>
+        <Sidebar collapsed={true} />
+      </MemoryRouter>
+    );
+
+    expect(aside).toHaveClass("w-[56px]");
+    expect(aside).toHaveAttribute("data-collapsed", "true");
+    expect(screen.queryByText("CLI 代理")).not.toBeInTheDocument();
+
+    for (const item of NAV) {
+      const link = screen.getByRole("link", { name: item.label });
+      expect(link).toBeInTheDocument();
+      expect(link).toHaveAttribute("title", item.label);
+    }
+
+    const controls = screen.getByLabelText("CLI 代理控制");
+    expect(within(controls).getAllByRole("switch")).toHaveLength(4);
   });
 
-  it("opens the GitHub link through the desktop opener", async () => {
-    vi.mocked(tauriOpenUrl).mockResolvedValue(undefined as never);
-
+  it("renders all proxy switches in 2x2 grid order Claude, Codex, Grok, Gemini", () => {
     render(
       <MemoryRouter>
         <Sidebar />
       </MemoryRouter>
     );
 
-    fireEvent.click(screen.getByRole("link", { name: "AIO Coding Hub GitHub 仓库" }));
+    const controls = screen.getByLabelText("CLI 代理控制");
+    expect(controls).toHaveClass("grid-cols-2");
 
-    await waitFor(() => {
-      expect(tauriOpenUrl).toHaveBeenCalledWith(AIO_REPO_URL);
-    });
-  });
-
-  it("opens update dialog when update candidate exists (non-portable)", () => {
-    gatewayMetaRef.current = {
-      gatewayAvailable: "available",
-      gateway: { running: true, port: 37123 },
-      preferredPort: 37123,
-    };
-    updateMetaRef.current = {
-      ...updateMetaRef.current,
-      about: { run_mode: "desktop" },
-      updateCandidate: { version: "0.0.0" },
-    };
-
-    render(
-      <MemoryRouter>
-        <Sidebar />
-      </MemoryRouter>
-    );
-
-    const updateLink = screen.getByRole("link", {
-      name: "AIO Coding Hub GitHub：发现新版本，打开更新对话框",
-    });
-
-    expect(updateLink).toHaveAttribute("href", AIO_REPO_URL);
-    expect(screen.getByText("NEW")).toBeInTheDocument();
-
-    fireEvent.click(updateLink);
-    expect(updateDialogSetOpenMock).toHaveBeenCalledWith(true);
-  });
-
-  it("opens releases page when update candidate exists and app is portable", async () => {
-    gatewayMetaRef.current = {
-      gatewayAvailable: "available",
-      gateway: { running: false, port: null },
-      preferredPort: 37123,
-    };
-    updateMetaRef.current = {
-      ...updateMetaRef.current,
-      about: { run_mode: "portable" },
-      updateCandidate: { version: "0.0.0" },
-    };
-
-    vi.mocked(tauriOpenUrl).mockRejectedValue(new Error("boom"));
-    const windowOpen = vi.spyOn(window, "open").mockImplementation(() => null as any);
-
-    render(
-      <MemoryRouter>
-        <Sidebar />
-      </MemoryRouter>
-    );
-
-    const updateLink = screen.getByRole("link", {
-      name: "AIO Coding Hub GitHub：发现新版本，打开下载页",
-    });
-
-    expect(updateLink).toHaveAttribute("href", AIO_REPO_URL);
-    expect(screen.getByText("NEW")).toBeInTheDocument();
-
-    fireEvent.click(updateLink);
-
-    await waitFor(() => {
-      expect(tauriOpenUrl).toHaveBeenCalledWith(AIO_RELEASES_URL);
-      expect(windowOpen).toHaveBeenCalledWith(AIO_RELEASES_URL, "_blank", "noopener,noreferrer");
-    });
-    windowOpen.mockRestore();
-  });
-
-  it("opens update dialog when portable app has dev preview enabled", () => {
-    gatewayMetaRef.current = {
-      gatewayAvailable: "available",
-      gateway: { running: true, port: 37123 },
-      preferredPort: 37123,
-    };
-    updateMetaRef.current = {
-      ...updateMetaRef.current,
-      about: { run_mode: "portable" },
-      updateCandidate: { version: "0.0.0" },
-    };
-    devPreviewRef.current = { enabled: true, setEnabled: vi.fn(), toggle: vi.fn() };
-
-    render(
-      <MemoryRouter>
-        <Sidebar />
-      </MemoryRouter>
-    );
-
-    const updateLink = screen.getByRole("link", {
-      name: "AIO Coding Hub GitHub：发现新版本，打开更新对话框",
-    });
-
-    expect(updateLink).toHaveAttribute("href", AIO_REPO_URL);
-    expect(screen.getByText("NEW")).toBeInTheDocument();
-
-    fireEvent.click(updateLink);
-    expect(updateDialogSetOpenMock).toHaveBeenCalledWith(true);
-  });
-
-  it("renders stopped status with the preferred port when gateway is stopped", () => {
-    gatewayMetaRef.current = {
-      gatewayAvailable: "available",
-      gateway: { running: false, port: null },
-      preferredPort: 37123,
-    };
-
-    render(
-      <MemoryRouter>
-        <Sidebar />
-      </MemoryRouter>
-    );
-
-    const gatewayStatus = screen.getByLabelText("网关状态：已停止，端口 37123");
-    expect(gatewayStatus).toBeInTheDocument();
-    expect(gatewayStatus).toHaveAttribute("aria-label", expect.stringContaining("已停止"));
-    expect(within(gatewayStatus).getByText("网关已关闭")).toBeInTheDocument();
-    expect(screen.getByText("Port: 37123")).toBeInTheDocument();
-  });
-
-  it("renders gateway status and all proxy switches with brand icons", () => {
-    gatewayMetaRef.current = {
-      gatewayAvailable: "available",
-      gateway: { running: true, port: 37124 },
-      preferredPort: 37123,
-    };
-
-    render(
-      <MemoryRouter>
-        <Sidebar />
-      </MemoryRouter>
-    );
-
-    const gatewayStatus = screen.getByLabelText("网关状态：运行中，端口 37124");
-    expect(gatewayStatus).toBeInTheDocument();
-    expect(gatewayStatus).toHaveAttribute("aria-label", expect.stringContaining("运行中"));
-    expect(within(gatewayStatus).getByText("网关已开启")).toBeInTheDocument();
-    expect(screen.getByText("Port: 37124")).toBeInTheDocument();
+    const items = Array.from(controls.querySelectorAll<HTMLElement>("[data-cli-key]"));
+    expect(items.map((item) => item.dataset.cliKey)).toEqual(["claude", "codex", "grok", "gemini"]);
+    expect(items.every((item) => item.querySelector("img") != null)).toBe(true);
+    expect(within(controls).getAllByRole("switch")).toHaveLength(4);
 
     expect(screen.getByRole("switch", { name: "Claude 代理开关" })).toHaveAttribute(
       "data-state",
@@ -359,8 +142,6 @@ describe("ui/Sidebar", () => {
       "data-state",
       "unchecked"
     );
-    expect(screen.getByRole("switch", { name: "Grok 代理开关" })).toBeInTheDocument();
-    expect(screen.getByRole("switch", { name: "Gemini 代理开关" })).toBeInTheDocument();
   });
 
   it("forwards proxy switch requests through useCliProxyControls", () => {
@@ -396,21 +177,6 @@ describe("ui/Sidebar", () => {
     expect(screen.getByRole("switch", { name: "Codex 代理开关" })).toBeDisabled();
     expect(screen.getByRole("switch", { name: "Grok 代理开关" })).toBeDisabled();
     expect(screen.getByRole("switch", { name: "Gemini 代理开关" })).toBeDisabled();
-  });
-
-  it("orders brand icons above switches as Claude, Codex, Grok, Gemini", () => {
-    render(
-      <MemoryRouter>
-        <Sidebar />
-      </MemoryRouter>
-    );
-
-    const controls = screen.getByLabelText("CLI 代理控制");
-    const items = Array.from(controls.querySelectorAll<HTMLElement>("[data-cli-key]"));
-
-    expect(items.map((item) => item.dataset.cliKey)).toEqual(["claude", "codex", "grok", "gemini"]);
-    expect(items.every((item) => item.querySelector("img") != null)).toBe(true);
-    expect(within(controls).getAllByRole("switch")).toHaveLength(4);
   });
 
   it("shows repair for drifted proxy rows and requests enable on repair", () => {

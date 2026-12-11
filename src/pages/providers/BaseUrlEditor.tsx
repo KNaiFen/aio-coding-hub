@@ -101,9 +101,11 @@ export function BaseUrlEditor({
           row.ping.status === "pinging" ? (
             <span className="text-xs text-muted-foreground">…</span>
           ) : row.ping.status === "ok" ? (
-            <span className="font-mono text-xs text-emerald-600">{row.ping.ms}ms</span>
+            <span className="font-mono text-xs tabular-nums text-emerald-600 dark:text-emerald-400">
+              {row.ping.ms}ms
+            </span>
           ) : row.ping.status === "error" ? (
-            <span className="text-xs text-rose-500" title={row.ping.message}>
+            <span className="text-xs text-rose-600 dark:text-rose-400" title={row.ping.message}>
               失败
             </span>
           ) : null;
@@ -186,10 +188,10 @@ export function BaseUrlEditor({
               onClick={() =>
                 setRows((prev) => (prev.length <= 1 ? prev : prev.filter((r) => r.id !== row.id)))
               }
-              variant="secondary"
+              variant="danger"
               size="sm"
               disabled={removeDisabled || pingingAll || disabled}
-              className="hover:!bg-rose-50 hover:!text-rose-600 h-8"
+              className="h-8"
             >
               ×
             </Button>
