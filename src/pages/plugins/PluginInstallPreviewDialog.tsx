@@ -41,8 +41,8 @@ function NoticeList({
   if (notices.length === 0) return null;
   const className =
     variant === "destructive"
-      ? "rounded-xl border border-rose-500/25 bg-rose-500/10 px-3 py-2 text-sm text-rose-700 dark:text-rose-300"
-      : "rounded-xl border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-sm text-amber-800 dark:text-amber-300";
+      ? "rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+      : "rounded-lg border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-sm text-amber-800 dark:text-amber-300";
   return (
     <div className="grid gap-2">
       {notices.map((notice) => (

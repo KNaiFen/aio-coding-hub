@@ -77,7 +77,7 @@ export function HomeActiveSessionsCardContent({
                 </div>
 
                 <div className="flex shrink-0 items-center rounded border border-line-subtle bg-surface-panel px-1.5 py-0.5 text-[11px] font-mono font-semibold tabular-nums text-foreground">
-                  {formatUsd(row.total_cost_usd)}
+                  <span>{formatUsd(row.total_cost_usd)}</span>
                 </div>
               </div>
 
