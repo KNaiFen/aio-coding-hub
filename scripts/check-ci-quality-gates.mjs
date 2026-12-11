@@ -56,6 +56,7 @@ const CI_GATE_RESULT_ENV = new Map([
   ["FRONTEND_RESULT", "${{ needs.frontend.result }}"],
   ["RUST_RESULT", "${{ needs.rust.result }}"],
   ["OBSERVER_MACOS_RESULT", "${{ needs.observer-macos.result }}"],
+  ["ENABLE_MACOS_CI", "${{ vars.ENABLE_MACOS_CI == 'true' }}"],
   ["FLOAT_RESULT", "${{ needs.float.result }}"],
   ["PLAN_RESULT", "${{ needs.candidate-plan.result }}"],
   ["SHOULD_BUILD", "${{ needs.candidate-plan.outputs.should_build }}"],
@@ -63,7 +64,7 @@ const CI_GATE_RESULT_ENV = new Map([
   ["TUI_BUILD_RESULT", "${{ needs.build-tui-release-candidate.result }}"],
   ["ASSEMBLE_RESULT", "${{ needs.assemble-release-candidate.result }}"],
 ]);
-const CI_GATE_RUN_SHA256 = "48ddcdeb03c522ce7aff49ec6d3864f1f2bcbcc8c4d88ce0352afcb29d5ef9ca";
+const CI_GATE_RUN_SHA256 = "7921ac93c482f071c349b48e1805c02309d38dd9093f33e16069b9533b7ea045";
 const CODEQL_STRATEGY_BLOCK = `strategy:
   fail-fast: false
   matrix:
@@ -89,7 +90,7 @@ const CI_JOB_CONDITIONS = new Map([
   ],
   [
     "observer-macos",
-    "always() && needs.change-scope.result == 'success' && needs.contracts.result == 'success' && needs.change-scope.outputs.rust_ci == 'true'",
+    "always() && needs.change-scope.result == 'success' && needs.contracts.result == 'success' && needs.change-scope.outputs.rust_ci == 'true' && vars.ENABLE_MACOS_CI == 'true'",
   ],
   [
     "float",

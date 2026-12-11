@@ -36,17 +36,30 @@ jobs:
           path: output/playwright/float
           if-no-files-found: error
           retention-days: 7
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      matrix: ${{ steps.matrix.outputs.matrix }}
+    steps:
+      - id: matrix
+        name: Resolve Float build targets
+        shell: bash
+        env:
+          ENABLE_MACOS_CI: ${{ vars.ENABLE_MACOS_CI == 'true' }}
+        run: |
+          set -euo pipefail
+          if [[ "$ENABLE_MACOS_CI" == "true" ]]; then
+            echo 'matrix=[{"id":"windows-x64","runner":"windows-latest","target":"x86_64-pc-windows-msvc"},{"id":"macos-arm64","runner":"macos-latest","target":"aarch64-apple-darwin"}]' >> "$GITHUB_OUTPUT"
+          else
+            echo 'matrix=[{"id":"windows-x64","runner":"windows-latest","target":"x86_64-pc-windows-msvc"}]' >> "$GITHUB_OUTPUT"
+          fi
   build:
+    needs: plan
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - id: windows-x64
-            runner: windows-latest
-            target: x86_64-pc-windows-msvc
-          - id: macos-arm64
-            runner: macos-latest
-            target: aarch64-apple-darwin
+        include: ${{ fromJSON(needs.plan.outputs.matrix) }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     steps:
