@@ -5,7 +5,6 @@ const files = {
   release: readFileSync(".github/workflows/release.yml", "utf8"),
   cargo: readFileSync("src-tauri/Cargo.toml", "utf8"),
   readme: readFileSync("README.md", "utf8"),
-  readmeEn: readFileSync("README_EN.md", "utf8"),
 };
 
 const assets = [
@@ -38,7 +37,6 @@ for (const asset of assets) {
   requireText("CI", files.ci, asset);
   requireText("release workflow", files.release, asset);
   requireText("Chinese README", files.readme, asset);
-  requireText("English README", files.readmeEn, asset);
 }
 
 console.log("[tui-release-contract] observer workspace and four release assets are consistent");

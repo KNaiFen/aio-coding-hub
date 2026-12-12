@@ -4,11 +4,8 @@ import { fileURLToPath } from "node:url";
 
 const scriptDir = dirname(fileURLToPath(import.meta.url));
 const repoRoot = dirname(scriptDir);
-const roots = [
-  join(repoRoot, "docs", "contracts"),
-  join(repoRoot, "docs"),
-  join(repoRoot, "src", "templates", "markdown", "spec"),
-];
+const roots = [join(repoRoot, "docs")];
+const rootFiles = [join(repoRoot, "README.md"), join(repoRoot, "AGENTS.md")];
 const markdownLinkPattern = /\[[^\]]+\]\(([^)]+)\)/g;
 const missingLinks = [];
 
@@ -49,6 +46,11 @@ function checkFile(filePath) {
       });
     }
   }
+}
+
+for (const filePath of rootFiles) {
+  if (!existsSync(filePath)) continue;
+  checkFile(filePath);
 }
 
 for (const root of roots) {

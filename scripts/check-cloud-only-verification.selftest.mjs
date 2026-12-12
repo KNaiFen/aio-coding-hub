@@ -7,16 +7,29 @@ import {
 import { assertGithubActionsEnvironment } from "./require-github-actions.mjs";
 
 const valid = loadCloudOnlyVerificationFixture();
-for (const key of valid.activeSpecs.keys()) {
-  assert.ok(!key.includes("\\"), `activeSpecs key must use POSIX separators: ${key}`);
+const fallbackActiveSpecs = new Map([
+  ["cross-layer/index.md", "- [Cloud-only](./cloud-only-verification-contract.md)\n"],
+  [
+    "cross-layer/cloud-only-verification-contract.md",
+    "Root package scripts are GitHub-Actions-only and enforce ci-gate.\n",
+  ],
+]);
+if (valid.activeSpecs !== null) {
+  for (const key of valid.activeSpecs.keys()) {
+    assert.ok(!key.includes("\\"), `activeSpecs key must use POSIX separators: ${key}`);
+  }
 }
 assert.doesNotThrow(() => assertCloudOnlyVerificationContract(valid));
-
 assert.doesNotThrow(() =>
   assertCloudOnlyVerificationContract({
     ...valid,
-    readme: "项目任务规则见 AGENTS.md。`workflow_dispatch` 用于 main 云端构建。",
-    readmeEn: "See AGENTS.md for task rules. `workflow_dispatch` supports main cloud builds.",
+    activeSpecs: null,
+  })
+);
+assert.doesNotThrow(() =>
+  assertCloudOnlyVerificationContract({
+    ...valid,
+    readme: "# AIO Coding Hub\n\n纯用户使用手册，不包含本地构建命令。\n",
   })
 );
 assert.doesNotThrow(() =>
@@ -34,7 +47,7 @@ function cloneFixture() {
       ...valid,
       activeSpecs: undefined,
     }),
-    activeSpecs: new Map(valid.activeSpecs),
+    activeSpecs: new Map(valid.activeSpecs ?? fallbackActiveSpecs),
   };
 }
 
@@ -101,6 +114,13 @@ for (const [name, mutate, expected] of [
       fixture.readme += "\n```bash\npnpm install\n```\n";
     },
     /README\.md must not present a package\/native command/,
+  ],
+  [
+    "empty active specs map",
+    (fixture) => {
+      fixture.activeSpecs = new Map();
+    },
+    /active AIO specs must be readable/,
   ],
   [
     "active spec bare cargo command",

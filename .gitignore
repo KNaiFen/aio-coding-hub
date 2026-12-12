@@ -36,7 +36,6 @@ docs/superpowers/
 *CLAUDE.md
 .ace-tool/
 check-doc/
-AGENTS.md
 coverage*/
 .vitest-reports/
 .cursor/
