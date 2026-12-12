@@ -434,8 +434,7 @@ mod tests {
         let addr = listener.local_addr().expect("json upstream addr");
         let task = tokio::spawn(async move {
             if let Ok((mut socket, _)) = listener.accept().await {
-                let mut buf = [0_u8; 1024];
-                let _ = socket.read(&mut buf).await;
+                let _ = read_complete_http_request_bytes(&mut socket).await;
                 let response = format!(
                     "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}",
                     body.len(),
@@ -465,8 +464,7 @@ mod tests {
         let (release_tx, release_rx) = tokio::sync::oneshot::channel();
         let task = tokio::spawn(async move {
             if let Ok((mut socket, _)) = listener.accept().await {
-                let mut buf = [0_u8; 1024];
-                let _ = socket.read(&mut buf).await;
+                let _ = read_complete_http_request_bytes(&mut socket).await;
                 let _ = reached_tx.send(());
                 let _ = release_rx.await;
                 let response = format!(
@@ -500,8 +498,7 @@ mod tests {
         let task_call_count = Arc::clone(&call_count);
         let task = tokio::spawn(async move {
             while let Ok((mut socket, _)) = listener.accept().await {
-                let mut buf = [0_u8; 1024];
-                let _ = socket.read(&mut buf).await;
+                let _ = read_complete_http_request_bytes(&mut socket).await;
                 task_call_count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                 let response = format!(
                     "HTTP/1.1 {} {}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}",
@@ -539,8 +536,7 @@ mod tests {
                 let Ok((mut socket, _)) = listener.accept().await else {
                     return;
                 };
-                let mut buf = [0_u8; 1024];
-                let _ = socket.read(&mut buf).await;
+                let _ = read_complete_http_request_bytes(&mut socket).await;
                 task_call_count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                 if index == 0 {
                     let content_encoding = if gzip_error {
@@ -830,8 +826,7 @@ mod tests {
         let addr = listener.local_addr().expect("status upstream addr");
         let task = tokio::spawn(async move {
             while let Ok((mut socket, _)) = listener.accept().await {
-                let mut buf = [0_u8; 1024];
-                let _ = socket.read(&mut buf).await;
+                let _ = read_complete_http_request_bytes(&mut socket).await;
                 let response = format!(
                     "HTTP/1.1 {status_line}\r\ncontent-type: {content_type}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}",
                     body.len(),
@@ -888,8 +883,7 @@ mod tests {
             .expect("unknown-length json upstream addr");
         let task = tokio::spawn(async move {
             if let Ok((mut socket, _)) = listener.accept().await {
-                let mut buf = [0_u8; 1024];
-                let _ = socket.read(&mut buf).await;
+                let _ = read_complete_http_request_bytes(&mut socket).await;
                 let response = format!(
                     "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\nconnection: close\r\n\r\n{}",
                     body
@@ -909,8 +903,7 @@ mod tests {
         let addr = listener.local_addr().expect("sse upstream addr");
         let task = tokio::spawn(async move {
             if let Ok((mut socket, _)) = listener.accept().await {
-                let mut buf = [0_u8; 1024];
-                let _ = socket.read(&mut buf).await;
+                let _ = read_complete_http_request_bytes(&mut socket).await;
                 let response = format!(
                     "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream; charset=utf-8\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}",
                     body.len(),
@@ -944,8 +937,7 @@ mod tests {
                 let Ok((mut socket, _)) = listener.accept().await else {
                     return;
                 };
-                let mut buf = [0_u8; 1024];
-                let _ = socket.read(&mut buf).await;
+                let _ = read_complete_http_request_bytes(&mut socket).await;
                 task_call_count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                 if index == 0 {
                     let content_encoding = if gzip_first {
@@ -997,8 +989,7 @@ mod tests {
                 let Ok((mut socket, _)) = listener.accept().await else {
                     return;
                 };
-                let mut buf = [0_u8; 1024];
-                let _ = socket.read(&mut buf).await;
+                let _ = read_complete_http_request_bytes(&mut socket).await;
                 task_call_count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                 if index == 0 {
                     let headers = concat!(
@@ -1068,8 +1059,7 @@ mod tests {
         let addr = listener.local_addr().expect("delayed sse upstream addr");
         let task = tokio::spawn(async move {
             if let Ok((mut socket, _)) = listener.accept().await {
-                let mut buf = [0_u8; 1024];
-                let _ = socket.read(&mut buf).await;
+                let _ = read_complete_http_request_bytes(&mut socket).await;
                 let headers = concat!(
                     "HTTP/1.1 200 OK\r\n",
                     "content-type: text/event-stream; charset=utf-8\r\n",
@@ -1107,8 +1097,7 @@ mod tests {
         let (release_tx, release_rx) = tokio::sync::oneshot::channel();
         let task = tokio::spawn(async move {
             if let Ok((mut socket, _)) = listener.accept().await {
-                let mut buf = [0_u8; 1024];
-                let _ = socket.read(&mut buf).await;
+                let _ = read_complete_http_request_bytes(&mut socket).await;
                 let headers = concat!(
                     "HTTP/1.1 200 OK\r\n",
                     "content-type: text/event-stream; charset=utf-8\r\n",
@@ -1151,8 +1140,7 @@ mod tests {
         let (release_tx, release_rx) = tokio::sync::oneshot::channel();
         let task = tokio::spawn(async move {
             if let Ok((mut socket, _)) = listener.accept().await {
-                let mut buf = [0_u8; 1024];
-                let _ = socket.read(&mut buf).await;
+                let _ = read_complete_http_request_bytes(&mut socket).await;
                 let headers = concat!(
                     "HTTP/1.1 200 OK\r\n",
                     "content-type: application/json\r\n",
@@ -8334,8 +8322,7 @@ INSERT INTO codex_managed_profiles(
         let addr = listener.local_addr().expect("delayed json upstream addr");
         let task = tokio::spawn(async move {
             if let Ok((mut socket, _)) = listener.accept().await {
-                let mut buf = [0_u8; 1024];
-                let _ = socket.read(&mut buf).await;
+                let _ = read_complete_http_request_bytes(&mut socket).await;
                 tokio::time::sleep(first_byte_delay).await;
                 let response = format!(
                     "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}",
