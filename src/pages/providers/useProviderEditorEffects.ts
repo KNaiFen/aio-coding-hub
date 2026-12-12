@@ -18,26 +18,12 @@ import type { ProviderEditorInitialValues } from "./providerDuplicate";
 import type { UseFormReset, UseFormSetValue } from "react-hook-form";
 import {
   type CodexBridgeTarget,
-  valueOrEmpty,
   isZeroMultiplier,
   isNonZeroMultiplier,
   moveFreeTagToFront,
   areTagsEqual,
-  buildFormValues,
-  buildBaseUrlRows,
-  deriveCodexBridgeTarget,
-  deriveAuthMode,
-  deriveCx2ccSourceValue,
-  withCx2ccDefaultModel,
+  buildProviderEditorInitialDraft,
 } from "./providerEditorUtils";
-import {
-  cloneUpstreamRetryPolicy,
-  DEFAULT_UPSTREAM_RETRY_POLICY,
-} from "../../services/gateway/upstreamRetryPolicy";
-import {
-  cloneModelRoutingPolicy,
-  DEFAULT_MODEL_ROUTING_POLICY,
-} from "../../services/gateway/modelRoutingPolicy";
 
 export type EffectDeps = {
   open: boolean;
@@ -167,113 +153,41 @@ export function useProviderEditorEffects(d: EffectDeps) {
 
     baseUrlRowSeqRef.current = 1;
 
-    if (mode === "create") {
-      const initialCx2ccSourceValue = deriveCx2ccSourceValue(createInitialValues);
-      setBaseUrlMode(createInitialValues?.base_url_mode ?? "order");
-      setBaseUrlRows(buildBaseUrlRows(createInitialValues, newBaseUrlRow));
-      setPingingAll(false);
-      setClaudeModels(
-        initialCx2ccSourceValue
-          ? withCx2ccDefaultModel(createInitialValues?.claude_models ?? {})
-          : (createInitialValues?.claude_models ?? {})
-      );
-      setModelMapping(createInitialValues?.model_mapping ?? { default_model: null, exact: {} });
-      setTestModel(createInitialValues?.availability_test_model ?? "");
-      setAvailabilityProbeEnabled(createInitialValues?.availability_probe_enabled ?? false);
-      setAvailabilityProbeIntervalMinutes(
-        String(createInitialValues?.availability_probe_interval_minutes ?? 10)
-      );
-      setTags(createInitialValues?.tags ?? []);
-      setTagInput("");
-      setStreamIdleTimeoutSeconds(valueOrEmpty(createInitialValues?.stream_idle_timeout_seconds));
-      setUpstreamRetryPolicyOverrideEnabled(
-        createInitialValues?.upstream_retry_policy_override != null
-      );
-      setUpstreamRetryPolicyDraft(
-        cloneUpstreamRetryPolicy(
-          createInitialValues?.upstream_retry_policy_override ?? DEFAULT_UPSTREAM_RETRY_POLICY
-        )
-      );
-      setModelRoutingPolicyOverrideEnabled(
-        createInitialValues?.model_routing_policy_override != null
-      );
-      setModelRoutingPolicyDraft(
-        cloneModelRoutingPolicy(
-          createInitialValues?.model_routing_policy_override ?? DEFAULT_MODEL_ROUTING_POLICY
-        )
-      );
-      setCx2ccSourceValue(initialCx2ccSourceValue);
-      setCodexBridgeTarget(deriveCodexBridgeTarget(createInitialValues));
-      setAuthMode(
-        initialCx2ccSourceValue ? "cx2cc" : (createInitialValues?.auth_mode ?? "api_key")
-      );
+    const snapshot = mode === "edit" ? editProviderSnapshotRef.current : null;
+    const draft =
+      mode === "create"
+        ? buildProviderEditorInitialDraft({ mode, values: createInitialValues })
+        : snapshot
+          ? buildProviderEditorInitialDraft({ mode, values: snapshot })
+          : null;
+
+    if (draft) {
+      setAuthMode(draft.authMode);
+      setCx2ccSourceValue(draft.cx2ccSourceValue);
+      setCodexBridgeTarget(draft.codexBridgeTarget);
       setOauthStatus(null);
-      reset(buildFormValues(createInitialValues));
-      return () => {
-        cancelActiveOAuthLoginAttempt(false);
-      };
+      setBaseUrlMode(draft.baseUrlMode);
+      setBaseUrlRows(draft.baseUrls.map((url) => newBaseUrlRow(url)));
+      setPingingAll(false);
+      setClaudeModels(draft.claudeModels);
+      setModelMapping(draft.modelMapping);
+      setTestModel(draft.testModel);
+      setAvailabilityProbeEnabled(draft.availabilityProbeEnabled);
+      setAvailabilityProbeIntervalMinutes(draft.availabilityProbeIntervalMinutes);
+      setTags(draft.tags);
+      setTagInput("");
+      setStreamIdleTimeoutSeconds(draft.streamIdleTimeoutSeconds);
+      setUpstreamRetryPolicyOverrideEnabled(draft.upstreamRetryPolicyOverrideEnabled);
+      setUpstreamRetryPolicyDraft(draft.upstreamRetryPolicy);
+      if (mode === "create" || initializeEditModelRoutingPolicy) {
+        setModelRoutingPolicyOverrideEnabled(draft.modelRoutingPolicyOverrideEnabled);
+        setModelRoutingPolicyDraft(draft.modelRoutingPolicy);
+      }
+      reset(draft.formValues);
     }
 
-    const snapshot = editProviderSnapshotRef.current;
-    if (!snapshot) {
-      return () => {
-        cancelActiveOAuthLoginAttempt(false);
-      };
-    }
-
-    const initialAuthMode = deriveAuthMode(snapshot);
-    const initialCx2ccSourceValue = deriveCx2ccSourceValue(snapshot);
-    setAuthMode(initialAuthMode);
-    setCx2ccSourceValue(initialCx2ccSourceValue);
-    setCodexBridgeTarget(deriveCodexBridgeTarget(snapshot));
-    setOauthStatus(null);
-    setBaseUrlMode(snapshot.base_url_mode);
-    setBaseUrlRows(snapshot.base_urls.map((url) => newBaseUrlRow(url)));
-    setPingingAll(false);
-    setClaudeModels(
-      initialAuthMode === "cx2cc"
-        ? withCx2ccDefaultModel(snapshot.claude_models ?? {})
-        : (snapshot.claude_models ?? {})
-    );
-    setModelMapping(snapshot.model_mapping ?? { default_model: null, exact: {} });
-    setTestModel(snapshot.availability_test_model ?? "");
-    setAvailabilityProbeEnabled(snapshot.availability_probe_enabled);
-    setAvailabilityProbeIntervalMinutes(String(snapshot.availability_probe_interval_minutes));
-    setTags(snapshot.tags ?? []);
-    setTagInput("");
-    setStreamIdleTimeoutSeconds(valueOrEmpty(snapshot.stream_idle_timeout_seconds));
-    setUpstreamRetryPolicyOverrideEnabled(snapshot.upstream_retry_policy_override != null);
-    setUpstreamRetryPolicyDraft(
-      cloneUpstreamRetryPolicy(
-        snapshot.upstream_retry_policy_override ?? DEFAULT_UPSTREAM_RETRY_POLICY
-      )
-    );
-    if (initializeEditModelRoutingPolicy) {
-      setModelRoutingPolicyOverrideEnabled(snapshot.model_routing_policy_override != null);
-      setModelRoutingPolicyDraft(
-        cloneModelRoutingPolicy(
-          snapshot.model_routing_policy_override ?? DEFAULT_MODEL_ROUTING_POLICY
-        )
-      );
-    }
-    reset({
-      name: snapshot.name,
-      api_key: "",
-      auth_mode: initialAuthMode === "cx2cc" ? "api_key" : initialAuthMode,
-      cost_multiplier: String(snapshot.cost_multiplier ?? 1.0),
-      limit_5h_usd: snapshot.limit_5h_usd != null ? String(snapshot.limit_5h_usd) : "",
-      limit_daily_usd: snapshot.limit_daily_usd != null ? String(snapshot.limit_daily_usd) : "",
-      limit_weekly_usd: snapshot.limit_weekly_usd != null ? String(snapshot.limit_weekly_usd) : "",
-      limit_monthly_usd:
-        snapshot.limit_monthly_usd != null ? String(snapshot.limit_monthly_usd) : "",
-      limit_total_usd: snapshot.limit_total_usd != null ? String(snapshot.limit_total_usd) : "",
-      daily_reset_mode: snapshot.daily_reset_mode ?? "fixed",
-      daily_reset_time: snapshot.daily_reset_time ?? "00:00:00",
-      enabled: snapshot.enabled,
-      note: snapshot.note ?? "",
-    });
     return () => {
-      oauthStatusRequestSeqRef.current += 1;
+      if (snapshot) oauthStatusRequestSeqRef.current += 1;
       cancelActiveOAuthLoginAttempt(false);
     };
   }, [

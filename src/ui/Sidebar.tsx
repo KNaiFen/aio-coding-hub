@@ -15,12 +15,9 @@ import {
   TrendingDown,
   Wrench,
 } from "lucide-react";
-import claudeFavicon from "../assets/brand/claude-favicon.png";
-import codexLogo from "../assets/brand/codex-logo.svg";
-import geminiLogo from "../assets/brand/gemini-sparkle-aurora.svg";
-import grokLogo from "../assets/brand/grok-logo.svg";
 import { cliShortLabel, clisWith, type CliKey } from "../constants/clis";
 import { useCliProxyControls } from "../hooks/useCliProxyControls";
+import { CliBrandIcon } from "../components/CliBrandIcon";
 import { CliProxyConflictDialog } from "../components/cli-proxy/CliProxyConflictDialog";
 import { Switch } from "./Switch";
 import { cn } from "../utils/cn";
@@ -75,12 +72,6 @@ const CLI_PROXY_ORDER: readonly CliKey[] = ["claude", "codex", "grok", "gemini"]
 const CLI_PROXY_ITEMS = [...clisWith("cliProxy")].sort(
   (left, right) => CLI_PROXY_ORDER.indexOf(left.key) - CLI_PROXY_ORDER.indexOf(right.key)
 );
-const CLI_PROXY_LOGOS: Record<CliKey, string> = {
-  claude: claudeFavicon,
-  codex: codexLogo,
-  grok: grokLogo,
-  gemini: geminiLogo,
-};
 
 export type SidebarProps = {
   className?: string;
@@ -223,15 +214,7 @@ function CliProxyDock({
                     : "border-line-subtle bg-surface-inset/50"
                 )}
               >
-                <img
-                  src={CLI_PROXY_LOGOS[cliKey]}
-                  alt=""
-                  aria-hidden="true"
-                  className={cn(
-                    "h-3.5 w-3.5 object-contain",
-                    (cliKey === "codex" || cliKey === "grok") && "dark:invert"
-                  )}
-                />
+                <CliBrandIcon cliKey={cliKey} className="h-3.5 w-3.5 shrink-0 object-contain" />
                 <Switch
                   checked={isEnabled}
                   disabled={switchDisabled}
@@ -282,15 +265,7 @@ function CliProxyDock({
               >
                 <div className="flex items-center justify-between gap-1">
                   <div className="flex min-w-0 items-center gap-1.5">
-                    <img
-                      src={CLI_PROXY_LOGOS[cliKey]}
-                      alt=""
-                      aria-hidden="true"
-                      className={cn(
-                        "h-3.5 w-3.5 shrink-0 object-contain",
-                        (cliKey === "codex" || cliKey === "grok") && "dark:invert"
-                      )}
-                    />
+                    <CliBrandIcon cliKey={cliKey} className="h-4 w-4 shrink-0 object-contain" />
                     <span className="truncate text-[11px] font-medium text-foreground/90">
                       {label}
                     </span>

@@ -328,13 +328,16 @@ pub fn codex_config_set<R: tauri::Runtime>(
     let requires_provider_sync = patch_requires_provider_sync(&patch);
     let next = codex_config_next_bytes(current, patch)?;
     ensure_codex_config_len(&next, "codex config.toml")?;
-    let backup_bytes = next.clone();
-    let backup_snapshot = sync_codex_cli_proxy_backup_if_enabled(app, &backup_bytes)?;
-
-    if requires_provider_sync {
-        let next_text = String::from_utf8(next.clone())
+    let target_provider = if requires_provider_sync {
+        let next_text = std::str::from_utf8(&next)
             .map_err(|_| "SEC_INVALID_INPUT: codex config.toml must be valid UTF-8".to_string())?;
-        let target_provider = codex_config_patch_target_provider(&next_text)?;
+        Some(codex_config_patch_target_provider(next_text)?)
+    } else {
+        None
+    };
+    let backup_snapshot = sync_codex_cli_proxy_backup_if_enabled(app, &next)?;
+
+    if let Some(target_provider) = target_provider {
         if let Err(err) = crate::infra::codex_provider_sync::codex_provider_sync(
             app,
             crate::infra::codex_provider_sync::CodexProviderSyncContext {

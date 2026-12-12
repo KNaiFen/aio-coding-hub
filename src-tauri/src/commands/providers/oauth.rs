@@ -1,6 +1,6 @@
+use crate::app::provider_oauth::extract_oauth_email;
 use crate::app_state::{ensure_db_ready, DbInitState};
 use crate::{blocking, providers};
-use base64::Engine as _;
 use serde::Deserialize;
 
 const OAUTH_DEVICE_RESPONSE_BODY_LIMIT: usize = 256 * 1024;
@@ -76,28 +76,6 @@ struct StandardDeviceTokenResponse {
     expires_in: Option<i64>,
     #[serde(default)]
     token_type: Option<String>,
-}
-
-#[derive(Debug, Clone, Default, Deserialize)]
-struct CodexIdTokenClaims {
-    #[serde(default)]
-    chatgpt_account_id: Option<String>,
-    #[serde(default)]
-    email: Option<String>,
-    #[serde(default, rename = "https://api.openai.com/auth")]
-    openai_auth: Option<CodexOpenAiAuthClaim>,
-}
-
-#[derive(Debug, Clone, Default, Deserialize)]
-struct JwtEmailClaims {
-    #[serde(default)]
-    email: Option<String>,
-}
-
-#[derive(Debug, Clone, Default, Deserialize)]
-struct CodexOpenAiAuthClaim {
-    #[serde(default)]
-    chatgpt_account_id: Option<String>,
 }
 
 #[derive(Debug, Clone, serde::Serialize, specta::Type)]
@@ -201,52 +179,6 @@ fn bounded_device_interval(interval: u64) -> u64 {
     interval
         .clamp(1, OAUTH_DEVICE_INTERVAL_MAX_SECS)
         .saturating_add(CODEX_DEVICE_POLLING_SAFETY_MARGIN_SECS)
-}
-
-fn decode_codex_id_token_claims(id_token: &str) -> Option<CodexIdTokenClaims> {
-    let mut segments = id_token.split('.');
-    let _header = segments.next()?;
-    let claims = segments.next()?;
-    let decoded = base64::engine::general_purpose::URL_SAFE_NO_PAD
-        .decode(claims)
-        .ok()?;
-    serde_json::from_slice::<CodexIdTokenClaims>(&decoded).ok()
-}
-
-pub(super) fn extract_codex_identity(id_token: Option<&str>) -> (Option<String>, Option<String>) {
-    let claims = id_token.and_then(decode_codex_id_token_claims);
-    let account_id = claims.as_ref().and_then(|value| {
-        value.chatgpt_account_id.clone().or_else(|| {
-            value
-                .openai_auth
-                .as_ref()
-                .and_then(|auth| auth.chatgpt_account_id.clone())
-        })
-    });
-    let email = claims.and_then(|value| value.email);
-    (account_id, email)
-}
-
-fn decode_jwt_email_claim(id_token: &str) -> Option<String> {
-    let mut segments = id_token.split('.');
-    let _header = segments.next()?;
-    let claims = segments.next()?;
-    let decoded = base64::engine::general_purpose::URL_SAFE_NO_PAD
-        .decode(claims)
-        .ok()?;
-    let claims = serde_json::from_slice::<JwtEmailClaims>(&decoded).ok()?;
-    claims
-        .email
-        .map(|email| email.trim().to_string())
-        .filter(|email| !email.is_empty())
-}
-
-/// Best-effort identity extraction across OAuth adapters.
-fn extract_oauth_email(cli_key: &str, id_token: Option<&str>) -> Option<String> {
-    if cli_key == "codex" {
-        return extract_codex_identity(id_token).1;
-    }
-    id_token.and_then(decode_jwt_email_claim)
 }
 
 fn supports_device_code_login(cli_key: &str) -> bool {
@@ -1213,160 +1145,6 @@ pub(crate) async fn provider_oauth_status(
             }
         }
     }
-}
-
-pub(super) fn oauth_details_can_refresh(details: &crate::providers::ProviderOAuthDetails) -> bool {
-    details
-        .oauth_refresh_token
-        .as_deref()
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .is_some()
-        && details
-            .oauth_token_uri
-            .as_deref()
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
-            .is_some()
-        && details
-            .oauth_client_id
-            .as_deref()
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
-            .is_some()
-}
-
-pub(super) fn effective_oauth_access_token(
-    details: &crate::providers::ProviderOAuthDetails,
-    adapter: &'static dyn crate::gateway::oauth::provider_trait::OAuthProvider,
-) -> Result<String, String> {
-    let token_set = crate::gateway::oauth::provider_trait::OAuthTokenSet {
-        access_token: details.oauth_access_token.clone(),
-        refresh_token: details.oauth_refresh_token.clone(),
-        expires_at: details.oauth_expires_at,
-        id_token: details.oauth_id_token.clone(),
-    };
-    let (token, _) = adapter.resolve_effective_token(&token_set, details.oauth_id_token.as_deref());
-    let token = token.trim().to_string();
-    if token.is_empty() {
-        return Err("OAuth access token is empty".to_string());
-    }
-    Ok(token)
-}
-
-pub(super) async fn refresh_oauth_details_for_limits<R: tauri::Runtime>(
-    app: &tauri::AppHandle<R>,
-    db: &crate::db::Db,
-    client: &reqwest::Client,
-    details: &crate::providers::ProviderOAuthDetails,
-    adapter: &'static dyn crate::gateway::oauth::provider_trait::OAuthProvider,
-) -> Result<crate::providers::ProviderOAuthDetails, String> {
-    let provider_id = details.id;
-    let token_uri = details
-        .oauth_token_uri
-        .as_deref()
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .ok_or("provider missing token_uri")?
-        .to_string();
-    let client_id = details
-        .oauth_client_id
-        .as_deref()
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .ok_or("provider missing client_id")?
-        .to_string();
-    let refresh_token = details
-        .oauth_refresh_token
-        .as_deref()
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .ok_or("provider missing refresh_token")?
-        .to_string();
-
-    let token_set = crate::gateway::oauth::refresh::refresh_provider_token_with_retry(
-        client,
-        &token_uri,
-        &client_id,
-        details.oauth_client_secret.as_deref(),
-        &refresh_token,
-    )
-    .await
-    .map_err(|e| format!("token refresh failed: {e}"))?;
-
-    let (effective_token, id_token) =
-        adapter.resolve_effective_token(&token_set, details.oauth_id_token.as_deref());
-    if effective_token.trim().is_empty() {
-        return Err("token refresh failed: refreshed access_token is empty".to_string());
-    }
-
-    let oauth_provider_type = if details.oauth_provider_type.trim().is_empty() {
-        adapter.provider_type().to_string()
-    } else {
-        details.oauth_provider_type.clone()
-    };
-    let oauth_client_secret = details.oauth_client_secret.clone();
-    let oauth_email = details.oauth_email.clone();
-    let new_refresh_token = token_set
-        .refresh_token
-        .as_deref()
-        .or(Some(refresh_token.as_str()))
-        .map(str::to_string);
-    let expires_at = token_set.expires_at;
-    let expected_last_refreshed_at = details.oauth_last_refreshed_at;
-
-    let probe_mutation_guard =
-        crate::app::provider_service::begin_provider_availability_probe_mutation(app, provider_id)
-            .await;
-    let persisted = blocking::run("provider_oauth_fetch_limits_refresh_save", {
-        let db = db.clone();
-        let oauth_provider_type = oauth_provider_type.clone();
-        let effective_token = effective_token.clone();
-        let id_token = id_token.clone();
-        let token_uri = token_uri.clone();
-        let client_id = client_id.clone();
-        let oauth_client_secret = oauth_client_secret.clone();
-        let oauth_email = oauth_email.clone();
-        let new_refresh_token = new_refresh_token.clone();
-        move || {
-            let _probe_mutation_guard = probe_mutation_guard;
-            crate::providers::update_oauth_tokens_if_last_refreshed_matches(
-                &db,
-                provider_id,
-                "oauth",
-                &oauth_provider_type,
-                &effective_token,
-                new_refresh_token.as_deref(),
-                id_token.as_deref(),
-                &token_uri,
-                &client_id,
-                oauth_client_secret.as_deref(),
-                expires_at,
-                oauth_email.as_deref(),
-                expected_last_refreshed_at,
-            )
-        }
-    })
-    .await
-    .map_err(Into::<String>::into)?;
-
-    if !persisted {
-        tracing::info!(
-            provider_id,
-            "provider_oauth_fetch_limits: refresh CAS conflict, reloading latest tokens"
-        );
-    }
-
-    blocking::run("provider_oauth_fetch_limits_reload", {
-        let db = db.clone();
-        move || crate::providers::get_oauth_details(&db, provider_id)
-    })
-    .await
-    .map_err(Into::<String>::into)
-}
-
-pub(super) fn should_retry_oauth_limits_after_refresh(err: &str) -> bool {
-    err.contains("401 Unauthorized") || err.contains("403 Forbidden")
 }
 
 #[cfg(test)]

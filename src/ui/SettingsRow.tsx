@@ -6,9 +6,11 @@ export type SettingsRowProps = {
   subtitle?: string;
   children: ReactNode;
   className?: string;
+  variant?: "cli";
 };
 
-export function SettingsRow({ label, subtitle, children, className }: SettingsRowProps) {
+export function SettingsRow({ label, subtitle, children, className, variant }: SettingsRowProps) {
+  const cli = variant === "cli";
   return (
     <div
       className={cn(
@@ -17,9 +19,17 @@ export function SettingsRow({ label, subtitle, children, className }: SettingsRo
       )}
     >
       <div className="min-w-0">
-        <div className="text-sm font-medium text-foreground">{label}</div>
-        {subtitle ? (
-          <div className="mt-0.5 text-xs leading-relaxed text-muted-foreground">{subtitle}</div>
+        <div
+          className={cn("text-sm", cli ? "text-secondary-foreground" : "font-medium text-foreground")}
+        >
+          {label}
+        </div>
+        {cli || subtitle ? (
+          <div
+            className={cn("text-xs leading-relaxed text-muted-foreground", cli ? "mt-1" : "mt-0.5")}
+          >
+            {subtitle}
+          </div>
         ) : null}
       </div>
       <div className="flex flex-wrap items-center justify-end gap-2">{children}</div>

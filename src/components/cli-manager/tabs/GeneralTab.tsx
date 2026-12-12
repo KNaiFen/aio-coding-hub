@@ -38,142 +38,153 @@ import { UpstreamErrorResponseRulesCard } from "../UpstreamErrorResponseRulesCar
 
 export type CliManagerAvailability = "checking" | "available" | "unavailable";
 
+type ToggleSetting = {
+  enabled: boolean;
+  saving: boolean;
+  persist: (enabled: boolean) => Promise<void> | void;
+};
+
+type NumberDraft = {
+  value: number;
+  setValue: (value: number) => void;
+};
+
+type NumberSettingKey =
+  | "upstream_first_byte_timeout_seconds"
+  | "stream_internal_error_guard_ms"
+  | "upstream_stream_idle_timeout_seconds"
+  | "upstream_request_timeout_non_streaming_seconds"
+  | "provider_cooldown_seconds"
+  | "provider_base_url_ping_cache_ttl_seconds"
+  | "circuit_breaker_failure_threshold"
+  | "circuit_breaker_open_duration_minutes";
+
 export type CliManagerGeneralTabProps = {
-  rectifierAvailable: CliManagerAvailability;
+  availability: CliManagerAvailability;
   settingsReadErrorMessage: string | null;
   settingsWriteBlocked: boolean;
-  rectifierSaving: boolean;
-  rectifier: GatewayRectifierSettingsPatch;
-  onPersistRectifier: (patch: Partial<GatewayRectifierSettingsPatch>) => Promise<void> | void;
-
-  circuitBreakerNoticeEnabled: boolean;
-  circuitBreakerNoticeSaving: boolean;
-  onPersistCircuitBreakerNotice: (enable: boolean) => Promise<void> | void;
-
-  sessionReuseEnabled: boolean;
-  sessionReuseSaving: boolean;
-  onPersistSessionReuse: (enable: boolean) => Promise<void> | void;
-
-  codexSessionIdCompletionEnabled: boolean;
-  codexSessionIdCompletionSaving: boolean;
-  onPersistCodexSessionIdCompletion: (enable: boolean) => Promise<void> | void;
-
-  cacheAnomalyMonitorEnabled: boolean;
-  cacheAnomalyMonitorSaving: boolean;
-  onPersistCacheAnomalyMonitor: (enable: boolean) => Promise<void> | void;
-
-  taskCompleteNotifyEnabled: boolean;
-  taskCompleteNotifySaving: boolean;
-  onPersistTaskCompleteNotify: (enable: boolean) => Promise<void> | void;
-
-  notificationSoundEnabled: boolean;
-  notificationSoundSaving: boolean;
-  onPersistNotificationSound: (enable: boolean) => Promise<void> | void;
-
-  appSettings: AppSettings | null;
-  commonSettingsSaving: boolean;
-  onPersistCommonSettings: (
-    patch: Partial<AppSettings> & { upstream_proxy_password?: SensitiveStringUpdate }
-  ) => Promise<AppSettings | null>;
-  onGatewayListenSaved: () => Promise<void>;
-  onRotateGatewayToken: () => Promise<void>;
-  gatewayTokenActionPending: boolean;
-
-  upstreamFirstByteTimeoutSeconds: number;
-  setUpstreamFirstByteTimeoutSeconds: (value: number) => void;
-  upstreamStreamIdleTimeoutSeconds: number;
-  setUpstreamStreamIdleTimeoutSeconds: (value: number) => void;
-  streamInternalErrorGuardMs: number;
-  setStreamInternalErrorGuardMs: (value: number) => void;
-  upstreamRequestTimeoutNonStreamingSeconds: number;
-  setUpstreamRequestTimeoutNonStreamingSeconds: (value: number) => void;
-
-  providerCooldownSeconds: number;
-  setProviderCooldownSeconds: (value: number) => void;
-  providerBaseUrlPingCacheTtlSeconds: number;
-  setProviderBaseUrlPingCacheTtlSeconds: (value: number) => void;
-  circuitBreakerFailureThreshold: number;
-  setCircuitBreakerFailureThreshold: (value: number) => void;
-  circuitBreakerOpenDurationMinutes: number;
-  setCircuitBreakerOpenDurationMinutes: (value: number) => void;
-
-  upstreamRetryPolicy: UpstreamRetryPolicy;
-  setUpstreamRetryPolicy: (value: UpstreamRetryPolicy) => void;
-  modelRoutingPolicy: ModelRoutingPolicy;
-  setModelRoutingPolicy: (value: ModelRoutingPolicy) => void;
-
+  rectifier: {
+    draft: GatewayRectifierSettingsPatch;
+    saving: boolean;
+    persist: (patch: Partial<GatewayRectifierSettingsPatch>) => Promise<void> | void;
+  };
+  toggles: {
+    circuitBreakerNotice: ToggleSetting;
+    sessionReuse: ToggleSetting;
+    codexSessionIdCompletion: ToggleSetting;
+    cacheAnomalyMonitor: ToggleSetting;
+    taskCompleteNotify: ToggleSetting;
+    notificationSound: ToggleSetting;
+  };
+  commonSettings: {
+    appSettings: AppSettings | null;
+    saving: boolean;
+    persist: (
+      patch: Partial<AppSettings> & { upstream_proxy_password?: SensitiveStringUpdate }
+    ) => Promise<AppSettings | null>;
+  };
+  gatewayToken: {
+    onGatewayListenSaved: () => Promise<void>;
+    onRotateGatewayToken: () => Promise<void>;
+    gatewayTokenActionPending: boolean;
+  };
+  timeouts: {
+    firstByte: NumberDraft;
+    streamErrorGuard: NumberDraft;
+    streamIdle: NumberDraft;
+    nonStreaming: NumberDraft;
+  };
+  circuitBreaker: {
+    cooldown: NumberDraft;
+    pingCacheTtl: NumberDraft;
+    failureThreshold: NumberDraft;
+    openDuration: NumberDraft;
+  };
+  policies: {
+    upstreamRetryPolicy: UpstreamRetryPolicy;
+    setUpstreamRetryPolicy: (value: UpstreamRetryPolicy) => void;
+    modelRoutingPolicy: ModelRoutingPolicy;
+    setModelRoutingPolicy: (value: ModelRoutingPolicy) => void;
+  };
   blurOnEnter: (e: ReactKeyboardEvent<HTMLInputElement>) => void;
 };
 
 export function CliManagerGeneralTab({
-  rectifierAvailable,
+  availability,
   settingsReadErrorMessage,
   settingsWriteBlocked,
-  rectifierSaving,
-  rectifier,
-  onPersistRectifier,
-  circuitBreakerNoticeEnabled,
-  circuitBreakerNoticeSaving,
-  onPersistCircuitBreakerNotice,
-  sessionReuseEnabled,
-  sessionReuseSaving,
-  onPersistSessionReuse,
-  codexSessionIdCompletionEnabled,
-  codexSessionIdCompletionSaving,
-  onPersistCodexSessionIdCompletion,
-  cacheAnomalyMonitorEnabled,
-  cacheAnomalyMonitorSaving,
-  onPersistCacheAnomalyMonitor,
-  taskCompleteNotifyEnabled,
-  taskCompleteNotifySaving,
-  onPersistTaskCompleteNotify,
-  notificationSoundEnabled,
-  notificationSoundSaving,
-  onPersistNotificationSound,
-  appSettings,
-  commonSettingsSaving,
-  onPersistCommonSettings,
-  onGatewayListenSaved,
-  onRotateGatewayToken,
-  gatewayTokenActionPending,
-  upstreamFirstByteTimeoutSeconds,
-  setUpstreamFirstByteTimeoutSeconds,
-  upstreamStreamIdleTimeoutSeconds,
-  setUpstreamStreamIdleTimeoutSeconds,
-  streamInternalErrorGuardMs,
-  setStreamInternalErrorGuardMs,
-  upstreamRequestTimeoutNonStreamingSeconds,
-  setUpstreamRequestTimeoutNonStreamingSeconds,
-  providerCooldownSeconds,
-  setProviderCooldownSeconds,
-  providerBaseUrlPingCacheTtlSeconds,
-  setProviderBaseUrlPingCacheTtlSeconds,
-  circuitBreakerFailureThreshold,
-  setCircuitBreakerFailureThreshold,
-  circuitBreakerOpenDurationMinutes,
-  setCircuitBreakerOpenDurationMinutes,
-  upstreamRetryPolicy,
-  setUpstreamRetryPolicy,
-  modelRoutingPolicy,
-  setModelRoutingPolicy,
+  rectifier: { draft: rectifier, saving: rectifierSaving, persist: onPersistRectifier },
+  toggles,
+  commonSettings: { appSettings, saving: commonSettingsSaving, persist: onPersistCommonSettings },
+  gatewayToken,
+  timeouts,
+  circuitBreaker,
+  policies: { upstreamRetryPolicy, setUpstreamRetryPolicy, modelRoutingPolicy, setModelRoutingPolicy },
   blurOnEnter,
 }: CliManagerGeneralTabProps) {
   const navigate = useNavigate();
-  const settingsUnavailable = rectifierAvailable !== "available";
-  const rectifierDisabled = rectifierSaving || settingsUnavailable || settingsWriteBlocked;
-  const circuitNoticeDisabled =
-    circuitBreakerNoticeSaving || settingsUnavailable || settingsWriteBlocked;
-  const sessionReuseDisabled = sessionReuseSaving || settingsUnavailable || settingsWriteBlocked;
-  const codexCompletionDisabled =
-    codexSessionIdCompletionSaving || settingsUnavailable || settingsWriteBlocked;
-  const taskNotifyDisabled =
-    taskCompleteNotifySaving || settingsUnavailable || settingsWriteBlocked;
-  const notificationSoundDisabled =
-    notificationSoundSaving || settingsUnavailable || settingsWriteBlocked;
-  const cacheMonitorDisabled =
-    cacheAnomalyMonitorSaving || settingsUnavailable || settingsWriteBlocked;
-  const commonSettingsDisabled =
-    commonSettingsSaving || settingsUnavailable || settingsWriteBlocked;
+  const settingsDisabled = availability !== "available" || settingsWriteBlocked;
+  const rectifierDisabled = rectifierSaving || settingsDisabled;
+  const commonSettingsDisabled = commonSettingsSaving || settingsDisabled;
+
+  function renderNumberSetting(
+    setting: NumberSettingKey,
+    draft: NumberDraft,
+    {
+      label,
+      subtitle,
+      min = 0,
+      max,
+      unit = "秒",
+      error,
+      minWhenEnabled,
+    }: {
+      label: string;
+      subtitle: string;
+      min?: number;
+      max: number;
+      unit?: string;
+      error: string;
+      minWhenEnabled?: number;
+    }
+  ) {
+    return (
+      <SettingsRow label={label} subtitle={subtitle}>
+        <div className="flex items-center gap-2">
+          <Input
+            type="number"
+            mono
+            className={unit === "毫秒" ? "w-24 tabular-nums" : "w-20 tabular-nums"}
+            value={draft.value}
+            onChange={(e) => {
+              const next = e.currentTarget.valueAsNumber;
+              if (Number.isFinite(next)) draft.setValue(next);
+            }}
+            onBlur={(e) => {
+              if (!appSettings) return;
+              const next = e.currentTarget.valueAsNumber;
+              if (
+                !Number.isFinite(next) ||
+                next < min ||
+                next > max ||
+                (minWhenEnabled !== undefined && next > 0 && next < minWhenEnabled)
+              ) {
+                toast(error);
+                draft.setValue(appSettings[setting]);
+                return;
+              }
+              void onPersistCommonSettings({ [setting]: next });
+            }}
+            onKeyDown={blurOnEnter}
+            min={min}
+            max={max}
+            disabled={commonSettingsDisabled}
+          />
+          <span className="w-8 font-mono text-xs text-muted-foreground">{unit}</span>
+        </div>
+      </SettingsRow>
+    );
+  }
 
   return (
     <div className="space-y-4">
@@ -189,7 +200,7 @@ export function CliManagerGeneralTab({
           </div>
         ) : null}
 
-        {rectifierAvailable === "unavailable" ? (
+        {availability === "unavailable" ? (
           <div className="py-8 text-center text-sm text-muted-foreground">数据不可用</div>
         ) : (
           <div className="space-y-4 p-4">
@@ -318,9 +329,9 @@ export function CliManagerGeneralTab({
                   subtitle="当 Codex 请求仅提供 session_id 或 prompt_cache_key 之一时，自动补全另一侧；若两者均缺失，则生成并稳定复用会话标识。"
                 >
                   <Switch
-                    checked={codexSessionIdCompletionEnabled}
-                    onCheckedChange={(checked) => void onPersistCodexSessionIdCompletion(checked)}
-                    disabled={codexCompletionDisabled}
+                    checked={toggles.codexSessionIdCompletion.enabled}
+                    onCheckedChange={(checked) => void toggles.codexSessionIdCompletion.persist(checked)}
+                    disabled={settingsDisabled || toggles.codexSessionIdCompletion.saving}
                   />
                 </SettingsRow>
               </div>
@@ -337,9 +348,9 @@ export function CliManagerGeneralTab({
                   subtitle="同一会话短时间内优先延续上次成功的供应商。关闭后每次请求按当前激活路由与供应商顺序重新选择，切换设置会清空已有会话绑定。"
                 >
                   <Switch
-                    checked={sessionReuseEnabled}
-                    onCheckedChange={(checked) => void onPersistSessionReuse(checked)}
-                    disabled={sessionReuseDisabled}
+                    checked={toggles.sessionReuse.enabled}
+                    onCheckedChange={(checked) => void toggles.sessionReuse.persist(checked)}
+                    disabled={settingsDisabled || toggles.sessionReuse.saving}
                   />
                 </SettingsRow>
               </div>
@@ -364,16 +375,16 @@ export function CliManagerGeneralTab({
                   subtitle="当 AI CLI 工具（Claude/Gemini/Grok：30 秒；Codex：120 秒）请求结束后静默无新请求时，发送系统通知提醒。"
                 >
                   <Switch
-                    checked={taskCompleteNotifyEnabled}
-                    onCheckedChange={(checked) => void onPersistTaskCompleteNotify(checked)}
-                    disabled={taskNotifyDisabled}
+                    checked={toggles.taskCompleteNotify.enabled}
+                    onCheckedChange={(checked) => void toggles.taskCompleteNotify.persist(checked)}
+                    disabled={settingsDisabled || toggles.taskCompleteNotify.saving}
                   />
                 </SettingsRow>
                 <SettingsRow label="熔断通知" subtitle="当服务熔断触发或恢复时，主动发送系统通知。">
                   <Switch
-                    checked={circuitBreakerNoticeEnabled}
-                    onCheckedChange={(checked) => void onPersistCircuitBreakerNotice(checked)}
-                    disabled={circuitNoticeDisabled}
+                    checked={toggles.circuitBreakerNotice.enabled}
+                    onCheckedChange={(checked) => void toggles.circuitBreakerNotice.persist(checked)}
+                    disabled={settingsDisabled || toggles.circuitBreakerNotice.saving}
                   />
                 </SettingsRow>
                 <SettingsRow
@@ -381,9 +392,9 @@ export function CliManagerGeneralTab({
                   subtitle="使用自定义提示音代替系统默认通知音效，避免重复响铃。"
                 >
                   <Switch
-                    checked={notificationSoundEnabled}
-                    onCheckedChange={(checked) => void onPersistNotificationSound(checked)}
-                    disabled={notificationSoundDisabled}
+                    checked={toggles.notificationSound.enabled}
+                    onCheckedChange={(checked) => void toggles.notificationSound.persist(checked)}
+                    disabled={settingsDisabled || toggles.notificationSound.saving}
                   />
                 </SettingsRow>
               </div>
@@ -405,9 +416,9 @@ export function CliManagerGeneralTab({
                   subtitle={`${CACHE_ANOMALY_MONITOR_GUIDE_COPY.trigger} ${CACHE_ANOMALY_MONITOR_GUIDE_COPY.metric}`}
                 >
                   <Switch
-                    checked={cacheAnomalyMonitorEnabled}
-                    onCheckedChange={(checked) => void onPersistCacheAnomalyMonitor(checked)}
-                    disabled={cacheMonitorDisabled}
+                    checked={toggles.cacheAnomalyMonitor.enabled}
+                    onCheckedChange={(checked) => void toggles.cacheAnomalyMonitor.persist(checked)}
+                    disabled={settingsDisabled || toggles.cacheAnomalyMonitor.saving}
                   />
                 </SettingsRow>
               </div>
@@ -455,21 +466,19 @@ export function CliManagerGeneralTab({
             {appSettings ? (
               <>
                 <NetworkSettingsCard
-                  available={rectifierAvailable === "available"}
+                  available={availability === "available"}
                   saving={commonSettingsDisabled}
                   settings={appSettings}
                   onPersistSettings={onPersistCommonSettings}
-                  onGatewayListenSaved={onGatewayListenSaved}
-                  onRotateGatewayToken={onRotateGatewayToken}
-                  gatewayTokenActionPending={gatewayTokenActionPending}
+                  {...gatewayToken}
                 />
                 <WslSettingsCard
-                  available={rectifierAvailable === "available"}
+                  available={availability === "available"}
                   saving={commonSettingsDisabled}
                   settings={appSettings}
                 />
                 <UpstreamProxySettingsCard
-                  available={rectifierAvailable === "available"}
+                  available={availability === "available"}
                   saving={commonSettingsDisabled}
                   settings={appSettings}
                   onPersistSettings={onPersistCommonSettings}
@@ -488,156 +497,39 @@ export function CliManagerGeneralTab({
                 </p>
               </div>
               <div className="divide-y divide-line-subtle">
-                <SettingsRow
-                  label="首字节超时（0=禁用）"
-                  subtitle="等待上游返回第一个字节的最大时间。"
-                >
-                  <div className="flex items-center gap-2">
-                    <Input
-                      type="number"
-                      mono
-                      className="w-20 tabular-nums"
-                      value={upstreamFirstByteTimeoutSeconds}
-                      onChange={(e) => {
-                        const next = e.currentTarget.valueAsNumber;
-                        if (Number.isFinite(next)) setUpstreamFirstByteTimeoutSeconds(next);
-                      }}
-                      onBlur={(e) => {
-                        if (!appSettings) return;
-                        const next = e.currentTarget.valueAsNumber;
-                        if (!Number.isFinite(next) || next < 0 || next > 3600) {
-                          toast("上游首字节超时必须为 0-3600 秒");
-                          setUpstreamFirstByteTimeoutSeconds(
-                            appSettings.upstream_first_byte_timeout_seconds
-                          );
-                          return;
-                        }
-                        void onPersistCommonSettings({ upstream_first_byte_timeout_seconds: next });
-                      }}
-                      onKeyDown={blurOnEnter}
-                      min={0}
-                      max={3600}
-                      disabled={commonSettingsDisabled}
-                    />
-                    <span className="w-8 font-mono text-xs text-muted-foreground">秒</span>
-                  </div>
-                </SettingsRow>
+                {renderNumberSetting("upstream_first_byte_timeout_seconds", timeouts.firstByte, {
+                  label: "首字节超时（0=禁用）",
+                  subtitle: "等待上游返回第一个字节的最大时间。",
+                  max: 3600,
+                  error: "上游首字节超时必须为 0-3600 秒",
+                })}
 
-                <SettingsRow
-                  label="流内部错误观察窗口"
-                  subtitle="从首个有效输出开始暂存响应，以便在提交给客户端前识别并重试流内部错误。0 表示不额外等待。"
-                >
-                  <div className="flex items-center gap-2">
-                    <Input
-                      type="number"
-                      mono
-                      className="w-24 tabular-nums"
-                      value={streamInternalErrorGuardMs}
-                      onChange={(e) => {
-                        const next = e.currentTarget.valueAsNumber;
-                        if (Number.isFinite(next)) setStreamInternalErrorGuardMs(next);
-                      }}
-                      onBlur={(e) => {
-                        if (!appSettings) return;
-                        const next = e.currentTarget.valueAsNumber;
-                        if (
-                          !Number.isFinite(next) ||
-                          next < 0 ||
-                          next > MAX_STREAM_INTERNAL_ERROR_GUARD_MS
-                        ) {
-                          toast(
-                            `流内部错误观察窗口必须为 0-${MAX_STREAM_INTERNAL_ERROR_GUARD_MS} 毫秒`
-                          );
-                          setStreamInternalErrorGuardMs(appSettings.stream_internal_error_guard_ms);
-                          return;
-                        }
-                        void onPersistCommonSettings({ stream_internal_error_guard_ms: next });
-                      }}
-                      onKeyDown={blurOnEnter}
-                      min={0}
-                      max={MAX_STREAM_INTERNAL_ERROR_GUARD_MS}
-                      disabled={commonSettingsDisabled}
-                    />
-                    <span className="w-8 font-mono text-xs text-muted-foreground">毫秒</span>
-                  </div>
-                </SettingsRow>
+                {renderNumberSetting("stream_internal_error_guard_ms", timeouts.streamErrorGuard, {
+                  label: "流内部错误观察窗口",
+                  subtitle: "从首个有效输出开始暂存响应，以便在提交给客户端前识别并重试流内部错误。0 表示不额外等待。",
+                  max: MAX_STREAM_INTERNAL_ERROR_GUARD_MS,
+                  unit: "毫秒",
+                  error: `流内部错误观察窗口必须为 0-${MAX_STREAM_INTERNAL_ERROR_GUARD_MS} 毫秒`,
+                })}
 
-                <SettingsRow
-                  label="流式空闲超时（0=禁用，启用时最小60秒）"
-                  subtitle="流式响应中两次数据之间的最大静默时间。"
-                >
-                  <div className="flex items-center gap-2">
-                    <Input
-                      type="number"
-                      mono
-                      className="w-20 tabular-nums"
-                      value={upstreamStreamIdleTimeoutSeconds}
-                      onChange={(e) => {
-                        const next = e.currentTarget.valueAsNumber;
-                        if (Number.isFinite(next)) setUpstreamStreamIdleTimeoutSeconds(next);
-                      }}
-                      onBlur={(e) => {
-                        if (!appSettings) return;
-                        const next = e.currentTarget.valueAsNumber;
-                        if (
-                          !Number.isFinite(next) ||
-                          next < 0 ||
-                          next > 3600 ||
-                          (next > 0 && next < 60)
-                        ) {
-                          toast("上游流式空闲超时必须为 0（禁用）或 60-3600 秒");
-                          setUpstreamStreamIdleTimeoutSeconds(
-                            appSettings.upstream_stream_idle_timeout_seconds
-                          );
-                          return;
-                        }
-                        void onPersistCommonSettings({
-                          upstream_stream_idle_timeout_seconds: next,
-                        });
-                      }}
-                      onKeyDown={blurOnEnter}
-                      min={0}
-                      max={3600}
-                      disabled={commonSettingsDisabled}
-                    />
-                    <span className="w-8 font-mono text-xs text-muted-foreground">秒</span>
-                  </div>
-                </SettingsRow>
+                {renderNumberSetting("upstream_stream_idle_timeout_seconds", timeouts.streamIdle, {
+                  label: "流式空闲超时（0=禁用，启用时最小60秒）",
+                  subtitle: "流式响应中两次数据之间的最大静默时间。",
+                  max: 3600,
+                  minWhenEnabled: 60,
+                  error: "上游流式空闲超时必须为 0（禁用）或 60-3600 秒",
+                })}
 
-                <SettingsRow label="非流式总超时（0=禁用）" subtitle="非流式请求的总超时时间。">
-                  <div className="flex items-center gap-2">
-                    <Input
-                      type="number"
-                      mono
-                      className="w-20 tabular-nums"
-                      value={upstreamRequestTimeoutNonStreamingSeconds}
-                      onChange={(e) => {
-                        const next = e.currentTarget.valueAsNumber;
-                        if (Number.isFinite(next))
-                          setUpstreamRequestTimeoutNonStreamingSeconds(next);
-                      }}
-                      onBlur={(e) => {
-                        if (!appSettings) return;
-                        const next = e.currentTarget.valueAsNumber;
-                        if (!Number.isFinite(next) || next < 0 || next > 86400) {
-                          toast("上游非流式总超时必须为 0-86400 秒");
-                          setUpstreamRequestTimeoutNonStreamingSeconds(
-                            appSettings.upstream_request_timeout_non_streaming_seconds
-                          );
-                          return;
-                        }
-                        void onPersistCommonSettings({
-                          upstream_request_timeout_non_streaming_seconds: next,
-                        });
-                      }}
-                      onKeyDown={blurOnEnter}
-                      min={0}
-                      max={86400}
-                      disabled={commonSettingsDisabled}
-                    />
-                    <span className="w-8 font-mono text-xs text-muted-foreground">秒</span>
-                  </div>
-                </SettingsRow>
+                {renderNumberSetting(
+                  "upstream_request_timeout_non_streaming_seconds",
+                  timeouts.nonStreaming,
+                  {
+                    label: "非流式总超时（0=禁用）",
+                    subtitle: "非流式请求的总超时时间。",
+                    max: 86400,
+                    error: "上游非流式总超时必须为 0-86400 秒",
+                  }
+                )}
               </div>
             </div>
 
@@ -648,138 +540,50 @@ export function CliManagerGeneralTab({
               iconClassName="border-amber-500/20 bg-amber-500/10 text-amber-600 dark:text-amber-400"
             >
               <div className="divide-y divide-line-subtle">
-                <SettingsRow label="Provider 冷却" subtitle="单个 Provider 失败后的短暂冷却时间。">
-                  <div className="flex items-center gap-2">
-                    <Input
-                      type="number"
-                      mono
-                      className="w-20 tabular-nums"
-                      value={providerCooldownSeconds}
-                      onChange={(e) => {
-                        const next = e.currentTarget.valueAsNumber;
-                        if (Number.isFinite(next)) setProviderCooldownSeconds(next);
-                      }}
-                      onBlur={(e) => {
-                        if (!appSettings) return;
-                        const next = e.currentTarget.valueAsNumber;
-                        if (!Number.isFinite(next) || next < 0 || next > 3600) {
-                          toast("短熔断冷却必须为 0-3600 秒");
-                          setProviderCooldownSeconds(appSettings.provider_cooldown_seconds);
-                          return;
-                        }
-                        void onPersistCommonSettings({ provider_cooldown_seconds: next });
-                      }}
-                      onKeyDown={blurOnEnter}
-                      min={0}
-                      max={3600}
-                      disabled={commonSettingsDisabled}
-                    />
-                    <span className="w-8 font-mono text-xs text-muted-foreground">秒</span>
-                  </div>
-                </SettingsRow>
+                {renderNumberSetting("provider_cooldown_seconds", circuitBreaker.cooldown, {
+                  label: "Provider 冷却",
+                  subtitle: "单个 Provider 失败后的短暂冷却时间。",
+                  max: 3600,
+                  error: "短熔断冷却必须为 0-3600 秒",
+                })}
 
-                <SettingsRow
-                  label="Ping 选择缓存 TTL"
-                  subtitle="Provider 可用性 ping 结果的缓存有效期。"
-                >
-                  <div className="flex items-center gap-2">
-                    <Input
-                      type="number"
-                      mono
-                      className="w-20 tabular-nums"
-                      value={providerBaseUrlPingCacheTtlSeconds}
-                      onChange={(e) => {
-                        const next = e.currentTarget.valueAsNumber;
-                        if (Number.isFinite(next)) setProviderBaseUrlPingCacheTtlSeconds(next);
-                      }}
-                      onBlur={(e) => {
-                        if (!appSettings) return;
-                        const next = e.currentTarget.valueAsNumber;
-                        if (!Number.isFinite(next) || next < 1 || next > 3600) {
-                          toast("Ping 选择缓存 TTL 必须为 1-3600 秒");
-                          setProviderBaseUrlPingCacheTtlSeconds(
-                            appSettings.provider_base_url_ping_cache_ttl_seconds
-                          );
-                          return;
-                        }
-                        void onPersistCommonSettings({
-                          provider_base_url_ping_cache_ttl_seconds: next,
-                        });
-                      }}
-                      onKeyDown={blurOnEnter}
-                      min={1}
-                      max={3600}
-                      disabled={commonSettingsDisabled}
-                    />
-                    <span className="w-8 font-mono text-xs text-muted-foreground">秒</span>
-                  </div>
-                </SettingsRow>
+                {renderNumberSetting(
+                  "provider_base_url_ping_cache_ttl_seconds",
+                  circuitBreaker.pingCacheTtl,
+                  {
+                    label: "Ping 选择缓存 TTL",
+                    subtitle: "Provider 可用性 ping 结果的缓存有效期。",
+                    min: 1,
+                    max: 3600,
+                    error: "Ping 选择缓存 TTL 必须为 1-3600 秒",
+                  }
+                )}
 
-                <SettingsRow label="熔断阈值" subtitle="连续失败达到此次数后触发熔断。">
-                  <div className="flex items-center gap-2">
-                    <Input
-                      type="number"
-                      mono
-                      className="w-20 tabular-nums"
-                      value={circuitBreakerFailureThreshold}
-                      onChange={(e) => {
-                        const next = e.currentTarget.valueAsNumber;
-                        if (Number.isFinite(next)) setCircuitBreakerFailureThreshold(next);
-                      }}
-                      onBlur={(e) => {
-                        if (!appSettings) return;
-                        const next = e.currentTarget.valueAsNumber;
-                        if (!Number.isFinite(next) || next < 1 || next > 50) {
-                          toast("熔断阈值必须为 1-50");
-                          setCircuitBreakerFailureThreshold(
-                            appSettings.circuit_breaker_failure_threshold
-                          );
-                          return;
-                        }
-                        void onPersistCommonSettings({ circuit_breaker_failure_threshold: next });
-                      }}
-                      onKeyDown={blurOnEnter}
-                      min={1}
-                      max={50}
-                      disabled={commonSettingsDisabled}
-                    />
-                    <span className="w-8 font-mono text-xs text-muted-foreground">次</span>
-                  </div>
-                </SettingsRow>
+                {renderNumberSetting(
+                  "circuit_breaker_failure_threshold",
+                  circuitBreaker.failureThreshold,
+                  {
+                    label: "熔断阈值",
+                    subtitle: "连续失败达到此次数后触发熔断。",
+                    min: 1,
+                    max: 50,
+                    unit: "次",
+                    error: "熔断阈值必须为 1-50",
+                  }
+                )}
 
-                <SettingsRow label="熔断时长" subtitle="触发熔断后暂停该 Provider 的持续时间。">
-                  <div className="flex items-center gap-2">
-                    <Input
-                      type="number"
-                      mono
-                      className="w-20 tabular-nums"
-                      value={circuitBreakerOpenDurationMinutes}
-                      onChange={(e) => {
-                        const next = e.currentTarget.valueAsNumber;
-                        if (Number.isFinite(next)) setCircuitBreakerOpenDurationMinutes(next);
-                      }}
-                      onBlur={(e) => {
-                        if (!appSettings) return;
-                        const next = e.currentTarget.valueAsNumber;
-                        if (!Number.isFinite(next) || next < 1 || next > 1440) {
-                          toast("熔断时长必须为 1-1440 分钟");
-                          setCircuitBreakerOpenDurationMinutes(
-                            appSettings.circuit_breaker_open_duration_minutes
-                          );
-                          return;
-                        }
-                        void onPersistCommonSettings({
-                          circuit_breaker_open_duration_minutes: next,
-                        });
-                      }}
-                      onKeyDown={blurOnEnter}
-                      min={1}
-                      max={1440}
-                      disabled={commonSettingsDisabled}
-                    />
-                    <span className="w-8 font-mono text-xs text-muted-foreground">分钟</span>
-                  </div>
-                </SettingsRow>
+                {renderNumberSetting(
+                  "circuit_breaker_open_duration_minutes",
+                  circuitBreaker.openDuration,
+                  {
+                    label: "熔断时长",
+                    subtitle: "触发熔断后暂停该 Provider 的持续时间。",
+                    min: 1,
+                    max: 1440,
+                    unit: "分钟",
+                    error: "熔断时长必须为 1-1440 分钟",
+                  }
+                )}
               </div>
               <div className="mt-4 border-t border-line-subtle pt-4">
                 <RetryPolicyFields

@@ -1,13 +1,13 @@
 //! Low-level WSL shell execution and file I/O helpers.
 
+use super::process::{
+    drain_output_readers, spawn_limited_output_reader, LimitedOutput, OutputReadError,
+};
 use crate::shared::error::AppResult;
-use std::io::Read;
 use std::process::{Command, ExitStatus, Stdio};
-use std::thread::JoinHandle;
 
 const WSL_SCRIPT_OUTPUT_STREAM_LIMIT: usize = 32 * 1024;
 const WSL_CAPTURE_STDOUT_STREAM_LIMIT: usize = 16 * 1024 * 1024;
-const WSL_OUTPUT_READ_CHUNK_SIZE: usize = 8 * 1024;
 
 #[cfg(windows)]
 pub(super) fn hide_window_cmd(program: &str) -> Command {
@@ -38,101 +38,15 @@ pub(super) fn decode_utf16_le(mut bytes: &[u8]) -> String {
     String::from_utf16_lossy(&u16s)
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct LimitedWslShellOutput {
-    bytes: Vec<u8>,
-    truncated: bool,
-    limit: usize,
-}
-
-impl LimitedWslShellOutput {
-    fn empty(limit: usize) -> Self {
-        Self {
-            bytes: Vec::new(),
-            truncated: false,
-            limit,
-        }
-    }
-}
-
 #[derive(Debug)]
 struct LimitedWslShellProcessOutput {
     status: ExitStatus,
-    stdout: LimitedWslShellOutput,
-    stderr: LimitedWslShellOutput,
-}
-
-fn read_limited_wsl_shell_output<R: Read>(
-    mut reader: R,
-    limit: usize,
-) -> std::io::Result<LimitedWslShellOutput> {
-    let mut bytes = Vec::with_capacity(limit.min(WSL_OUTPUT_READ_CHUNK_SIZE));
-    let mut truncated = false;
-    let mut chunk = [0_u8; WSL_OUTPUT_READ_CHUNK_SIZE];
-
-    loop {
-        let read = reader.read(&mut chunk)?;
-        if read == 0 {
-            break;
-        }
-
-        let remaining = limit.saturating_sub(bytes.len());
-        if remaining > 0 {
-            let keep = read.min(remaining);
-            bytes.extend_from_slice(&chunk[..keep]);
-            if keep < read {
-                truncated = true;
-            }
-        } else {
-            truncated = true;
-        }
-    }
-
-    Ok(LimitedWslShellOutput {
-        bytes,
-        truncated,
-        limit,
-    })
-}
-
-fn spawn_limited_wsl_shell_output_reader<R>(
-    reader: R,
-    limit: usize,
-) -> JoinHandle<std::io::Result<LimitedWslShellOutput>>
-where
-    R: Read + Send + 'static,
-{
-    std::thread::spawn(move || read_limited_wsl_shell_output(reader, limit))
-}
-
-fn collect_wsl_shell_output_reader(
-    task: Option<JoinHandle<std::io::Result<LimitedWslShellOutput>>>,
-    limit: usize,
-    stream_name: &str,
-) -> AppResult<LimitedWslShellOutput> {
-    let Some(task) = task else {
-        return Ok(LimitedWslShellOutput::empty(limit));
-    };
-
-    match task.join() {
-        Ok(Ok(output)) => Ok(output),
-        Ok(Err(error)) => Err(format!("failed to read wsl {stream_name}: {error}").into()),
-        Err(_) => Err(format!("failed to join wsl {stream_name} reader").into()),
-    }
-}
-
-fn drain_wsl_shell_output_readers(
-    stdout_task: Option<JoinHandle<std::io::Result<LimitedWslShellOutput>>>,
-    stderr_task: Option<JoinHandle<std::io::Result<LimitedWslShellOutput>>>,
-    stdout_limit: usize,
-    stderr_limit: usize,
-) {
-    let _ = collect_wsl_shell_output_reader(stdout_task, stdout_limit, "stdout");
-    let _ = collect_wsl_shell_output_reader(stderr_task, stderr_limit, "stderr");
+    stdout: LimitedOutput,
+    stderr: LimitedOutput,
 }
 
 fn render_limited_wsl_shell_output(
-    output: &LimitedWslShellOutput,
+    output: &LimitedOutput,
     stream_name: &str,
     decode_utf16_when_better: bool,
 ) -> String {
@@ -201,18 +115,18 @@ fn run_wsl_bash_script_with_limits(
     let stdout_task = child
         .stdout
         .take()
-        .map(|stdout| spawn_limited_wsl_shell_output_reader(stdout, stdout_limit));
+        .map(|stdout| spawn_limited_output_reader(stdout, stdout_limit));
     let stderr_task = child
         .stderr
         .take()
-        .map(|stderr| spawn_limited_wsl_shell_output_reader(stderr, stderr_limit));
+        .map(|stderr| spawn_limited_output_reader(stderr, stderr_limit));
 
     if let Some(mut stdin) = child.stdin.take() {
         use std::io::Write;
         if let Err(error) = stdin.write_all(script.as_bytes()) {
             let _ = child.kill();
             let _ = child.wait();
-            drain_wsl_shell_output_readers(stdout_task, stderr_task, stdout_limit, stderr_limit);
+            let _ = drain_output_readers(stdout_task, stderr_task, stdout_limit, stderr_limit);
             return Err(format!("failed to write wsl stdin: {error}").into());
         }
     }
@@ -222,17 +136,20 @@ fn run_wsl_bash_script_with_limits(
         Err(error) => {
             let _ = child.kill();
             let _ = child.wait();
-            drain_wsl_shell_output_readers(stdout_task, stderr_task, stdout_limit, stderr_limit);
+            let _ = drain_output_readers(stdout_task, stderr_task, stdout_limit, stderr_limit);
             return Err(format!("failed to wait for wsl: {error}").into());
         }
     };
 
-    let stdout = collect_wsl_shell_output_reader(stdout_task, stdout_limit, "stdout")?;
-    let stderr = collect_wsl_shell_output_reader(stderr_task, stderr_limit, "stderr")?;
+    let (stdout, stderr) = drain_output_readers(stdout_task, stderr_task, stdout_limit, stderr_limit);
+    let render_error = |stream_name, error| match error {
+        OutputReadError::Read(error) => format!("failed to read wsl {stream_name}: {error}"),
+        OutputReadError::Panicked => format!("failed to join wsl {stream_name} reader"),
+    };
     Ok(LimitedWslShellProcessOutput {
         status,
-        stdout,
-        stderr,
+        stdout: stdout.map_err(|error| render_error("stdout", error))?,
+        stderr: stderr.map_err(|error| render_error("stderr", error))?,
     })
 }
 
@@ -475,12 +392,12 @@ fi
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::wsl::process::read_limited_output;
     use std::io::Cursor;
 
     #[test]
     fn read_limited_wsl_shell_output_keeps_bounded_prefix() {
-        let output = read_limited_wsl_shell_output(Cursor::new(b"abcdefghijklmnop".to_vec()), 8)
-            .expect("read");
+        let output = read_limited_output(Cursor::new(b"abcdefghijklmnop"), 8).expect("read");
 
         assert_eq!(output.bytes, b"abcdefgh");
         assert!(output.truncated);
@@ -490,7 +407,7 @@ mod tests {
     #[test]
     fn render_limited_wsl_shell_output_marks_truncated_stream() {
         let rendered = render_limited_wsl_shell_output(
-            &LimitedWslShellOutput {
+            &LimitedOutput {
                 bytes: b"script warning".to_vec(),
                 truncated: true,
                 limit: 14,
@@ -513,7 +430,7 @@ mod tests {
         }
 
         let rendered = render_limited_wsl_shell_output(
-            &LimitedWslShellOutput {
+            &LimitedOutput {
                 bytes,
                 truncated: false,
                 limit: 16,

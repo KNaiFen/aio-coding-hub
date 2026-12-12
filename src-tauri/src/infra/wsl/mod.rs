@@ -9,6 +9,7 @@ mod detection;
 mod manifest;
 mod mcp_adapt;
 mod mcp_sync;
+mod process;
 mod prompt_sync;
 mod shell;
 mod skills_sync;

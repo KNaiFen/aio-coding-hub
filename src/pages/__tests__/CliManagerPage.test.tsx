@@ -9,6 +9,7 @@ import type { AppSettings, SettingsMutationResult } from "../../services/setting
 import { createTestAppSettings } from "../../test/fixtures/settings";
 import { createTestQueryClient } from "../../test/utils/reactQuery";
 import { CliManagerPage } from "../CliManagerPage";
+import type { CliManagerGeneralTabProps } from "../../components/cli-manager/tabs/GeneralTab";
 import { logToConsole } from "../../services/consoleLog";
 import { copyText } from "../../services/clipboard";
 import {
@@ -63,16 +64,17 @@ vi.mock("../../services/gateway/gateway", async () => {
 
 vi.mock("../../components/cli-manager/tabs/GeneralTab", () => ({
   CliManagerGeneralTab: ({
-    onPersistRectifier,
-    onPersistCircuitBreakerNotice,
-    onPersistSessionReuse,
-    onPersistCodexSessionIdCompletion,
-    onPersistCacheAnomalyMonitor,
-    onPersistCommonSettings,
-    onGatewayListenSaved,
-    onRotateGatewayToken,
+    rectifier: { persist: onPersistRectifier },
+    toggles: {
+      circuitBreakerNotice: { persist: onPersistCircuitBreakerNotice },
+      sessionReuse: { persist: onPersistSessionReuse },
+      codexSessionIdCompletion: { persist: onPersistCodexSessionIdCompletion },
+      cacheAnomalyMonitor: { persist: onPersistCacheAnomalyMonitor },
+    },
+    commonSettings: { persist: onPersistCommonSettings },
+    gatewayToken: { onGatewayListenSaved, onRotateGatewayToken },
     blurOnEnter,
-  }: any) => (
+  }: CliManagerGeneralTabProps) => (
     <div>
       <input aria-label="enter-blur" onKeyDown={blurOnEnter} />
       <button type="button" onClick={() => onPersistRectifier({ enable_response_fixer: false })}>

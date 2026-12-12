@@ -1,11 +1,12 @@
 import type { ComponentProps } from "react";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { confirm } from "@tauri-apps/plugin-dialog";
 import { cliManagerCodexConfigTomlValidate } from "../../../../services/cli/cliManager";
 import { openDesktopUrl } from "../../../../services/desktop/opener";
 import { CliManagerCodexTab } from "../CodexTab";
 import { createTestAppSettings } from "../../../../test/fixtures/settings";
+import { createDeferred } from "../../../../test/utils/deferred";
 
 vi.mock("@tauri-apps/plugin-dialog", () => ({
   confirm: vi.fn(),
@@ -131,8 +132,8 @@ function createCodexModelCatalog(models = [createCodexModel()]) {
   };
 }
 
-function renderTab(overrides: Partial<ComponentProps<typeof CliManagerCodexTab>> = {}) {
-  return render(
+function codexTab(overrides: Partial<ComponentProps<typeof CliManagerCodexTab>> = {}) {
+  return (
     <CliManagerCodexTab
       codexAvailable="available"
       codexLoading={false}
@@ -150,6 +151,10 @@ function renderTab(overrides: Partial<ComponentProps<typeof CliManagerCodexTab>>
       {...overrides}
     />
   );
+}
+
+function renderTab(overrides?: Partial<ComponentProps<typeof CliManagerCodexTab>>) {
+  return render(codexTab(overrides));
 }
 
 function renderApprovalReviewerSettings({
@@ -795,6 +800,58 @@ describe("components/cli-manager/tabs/CodexTab", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "取消" }));
     expect(screen.getByLabelText("mock-code-editor")).toHaveValue('model = "gpt-5.4"\n');
+  });
+
+  it("ignores a pending TOML validation after switching config paths", async () => {
+    type Validation = Awaited<ReturnType<typeof cliManagerCodexConfigTomlValidate>>;
+    const oldValidation = createDeferred<Validation>();
+    const newValidation = createDeferred<Validation>();
+    vi.mocked(cliManagerCodexConfigTomlValidate)
+      .mockReturnValueOnce(oldValidation.promise)
+      .mockReturnValueOnce(newValidation.promise);
+
+    const { rerender } = renderTab({
+      codexConfigToml: {
+        config_path: "/old/.codex/config.toml",
+        exists: true,
+        toml: "old = [",
+      },
+    });
+
+    fireEvent.click(screen.getByText("高级配置（config.toml）"));
+    fireEvent.click(await screen.findByRole("button", { name: "编辑" }));
+    expect(screen.getByRole("button", { name: "校验中…" })).toBeDisabled();
+
+    rerender(
+      codexTab({
+        codexConfigToml: {
+          config_path: "/new/.codex/config.toml",
+          exists: true,
+          toml: "new = true",
+        },
+      })
+    );
+    const editor = await screen.findByLabelText("mock-code-editor");
+    expect(editor).toHaveValue("new = true");
+
+    await act(async () => {
+      oldValidation.resolve({
+        ok: false,
+        error: { message: "old path validation error", line: 1, column: 1 },
+      });
+    });
+
+    expect(editor).toHaveValue("new = true");
+    expect(screen.queryByText("old path validation error")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "编辑" }));
+    expect(screen.getByRole("button", { name: "校验中…" })).toBeDisabled();
+    await act(async () => {
+      newValidation.resolve({ ok: true, error: null });
+    });
+    expect(screen.queryByRole("button", { name: "校验中…" })).not.toBeInTheDocument();
+    expect(editor).toHaveValue("new = true");
+    expect(screen.queryByText("TOML 校验失败")).not.toBeInTheDocument();
   });
 
   it("renders loading, missing config, fallback info, and detection error states", async () => {

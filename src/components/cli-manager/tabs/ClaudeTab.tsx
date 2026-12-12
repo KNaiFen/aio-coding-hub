@@ -1,6 +1,6 @@
 // Usage: UI for configuring Claude Code global settings (settings.json) and safe env toggles.
 
-import { useCallback, useId, useReducer, useState, type ReactNode } from "react";
+import { useCallback, useId, useReducer, useState } from "react";
 import { toast } from "sonner";
 import type {
   ClaudeCliInfo,
@@ -14,8 +14,8 @@ import {
   useCliManagerClaudeHooksSetMutation,
 } from "../../../query/cliManager";
 import { logToConsole } from "../../../services/consoleLog";
-import { cn } from "../../../utils/cn";
-import { CliVersionBadge } from "../CliVersionBadge";
+import { CliInfoGrid, CliInfoTile } from "../CliInfoGrid";
+import { CliStatusHeader } from "../CliStatusHeader";
 import { Button } from "../../../ui/Button";
 import { Card } from "../../../ui/Card";
 import { Dialog } from "../../../ui/Dialog";
@@ -24,12 +24,12 @@ import { ErrorState } from "../../../ui/ErrorState";
 import { Input } from "../../../ui/Input";
 import { Select } from "../../../ui/Select";
 import { Spinner } from "../../../ui/Spinner";
+import { SettingsRow } from "../../../ui/SettingsRow";
 import { Switch } from "../../../ui/Switch";
 import { Textarea } from "../../../ui/Textarea";
 import {
   AlertTriangle,
   Bot,
-  CheckCircle2,
   ExternalLink,
   FileJson,
   FolderOpen,
@@ -57,33 +57,6 @@ export type CliManagerClaudeTabProps = {
   openClaudeConfigDir: () => Promise<void> | void;
   persistClaudeSettings: (patch: ClaudeSettingsPatch) => Promise<void> | void;
 };
-
-function SettingItem({
-  label,
-  subtitle,
-  children,
-  className,
-}: {
-  label: string;
-  subtitle: string;
-  children: ReactNode;
-  className?: string;
-}) {
-  return (
-    <div
-      className={cn(
-        "flex flex-col gap-2 py-3 sm:flex-row sm:items-start sm:justify-between",
-        className
-      )}
-    >
-      <div className="min-w-0">
-        <div className="text-sm text-secondary-foreground">{label}</div>
-        <div className="mt-1 text-xs text-muted-foreground leading-relaxed">{subtitle}</div>
-      </div>
-      <div className="flex flex-wrap items-center justify-end gap-2">{children}</div>
-    </div>
-  );
-}
 
 function boolOrDefault(value: boolean | null | undefined, fallback: boolean) {
   return value ?? fallback;
@@ -114,7 +87,7 @@ function PermissionTextareaItem({
   disabled: boolean;
 }) {
   return (
-    <SettingItem label={label} subtitle={subtitle} className="items-start">
+    <SettingsRow variant="cli" label={label} subtitle={subtitle} className="items-start">
       <div className="w-full sm:w-[560px]">
         <Textarea
           mono
@@ -126,7 +99,7 @@ function PermissionTextareaItem({
           placeholder={placeholder}
         />
       </div>
-    </SettingItem>
+    </SettingsRow>
   );
 }
 
@@ -158,7 +131,7 @@ function EnvTimeoutItem({
   persist: (patch: ClaudeSettingsPatch) => Promise<void> | void;
 }) {
   return (
-    <SettingItem label={label} subtitle={subtitle}>
+    <SettingsRow variant="cli" label={label} subtitle={subtitle}>
       <Input
         type="number"
         value={value}
@@ -178,7 +151,7 @@ function EnvTimeoutItem({
         disabled={disabled}
         placeholder="默认"
       />
-    </SettingItem>
+    </SettingsRow>
   );
 }
 
@@ -216,7 +189,7 @@ function EnvU64Item({
   placeholder: string;
 }) {
   return (
-    <SettingItem label={label} subtitle={subtitle}>
+    <SettingsRow variant="cli" label={label} subtitle={subtitle}>
       <Input
         type="number"
         value={value}
@@ -252,7 +225,7 @@ function EnvU64Item({
         disabled={disabled}
         placeholder={placeholder}
       />
-    </SettingItem>
+    </SettingsRow>
   );
 }
 
@@ -667,69 +640,6 @@ function ClaudeHookDeleteDialog({
   );
 }
 
-function ClaudeHeader({
-  claudeAvailable,
-  claudeInfo,
-  loading,
-  versionRefreshToken,
-  onRefresh,
-}: {
-  claudeAvailable: CliManagerAvailability;
-  claudeInfo: ClaudeCliInfo | null;
-  loading: boolean;
-  versionRefreshToken: number;
-  onRefresh: () => void;
-}) {
-  return (
-    <div className="flex flex-col items-start justify-between gap-4 md:flex-row md:items-center">
-      <div className="flex items-center gap-3.5">
-        <div className="flex h-12 w-12 items-center justify-center rounded-xl border border-[#D97757]/20 bg-[#D97757]/10 text-[#D97757]">
-          <Bot className="h-6 w-6" />
-        </div>
-        <div>
-          <h2 className="text-base font-semibold text-foreground">Claude Code</h2>
-          <div className="mt-1 flex flex-wrap items-center gap-2">
-            {claudeAvailable === "available" && claudeInfo?.found ? (
-              <>
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-0.5 font-mono text-xs font-medium tabular-nums text-emerald-700 dark:text-emerald-400">
-                  <CheckCircle2 className="h-3 w-3" />
-                  已安装 {claudeInfo.version}
-                </span>
-                <CliVersionBadge
-                  cliKey="claude"
-                  installedVersion={claudeInfo.version}
-                  refreshToken={versionRefreshToken}
-                  onUpdateComplete={onRefresh}
-                />
-              </>
-            ) : claudeAvailable === "checking" || loading ? (
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-sky-500/25 bg-sky-500/10 px-2.5 py-0.5 text-xs font-medium text-sky-700 dark:text-sky-400">
-                <RefreshCw className="h-3 w-3 animate-spin" />
-                加载中...
-              </span>
-            ) : (
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-line-subtle bg-surface-inset px-2.5 py-0.5 text-xs font-medium text-muted-foreground">
-                未检测到
-              </span>
-            )}
-          </div>
-        </div>
-      </div>
-
-      <Button
-        onClick={onRefresh}
-        variant="secondary"
-        size="sm"
-        disabled={loading}
-        className="gap-1.5"
-      >
-        <RefreshCw className={cn("h-3.5 w-3.5", loading && "animate-spin")} />
-        刷新
-      </Button>
-    </div>
-  );
-}
-
 function ClaudeInfoGrid({
   claudeInfo,
   claudeSettings,
@@ -746,12 +656,8 @@ function ClaudeInfoGrid({
   if (!configDir && !settingsPath && !claudeInfo) return null;
 
   return (
-    <div className="mt-2 grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-4">
-      <div className="rounded-xl border border-line-subtle bg-surface-inset/60 p-3">
-        <div className="mb-1.5 flex items-center gap-1.5 text-xs text-muted-foreground">
-          <FolderOpen className="h-3 w-3" />
-          配置目录
-        </div>
+    <CliInfoGrid className="mt-2">
+      <CliInfoTile icon={<FolderOpen className="h-3 w-3" />} label="配置目录">
         <div className="flex items-center gap-1.5">
           <div
             className="flex-1 truncate font-mono text-xs text-foreground"
@@ -770,13 +676,9 @@ function ClaudeInfoGrid({
             <ExternalLink className="h-3 w-3" />
           </Button>
         </div>
-      </div>
+      </CliInfoTile>
 
-      <div className="rounded-xl border border-line-subtle bg-surface-inset/60 p-3">
-        <div className="mb-1.5 flex items-center gap-1.5 text-xs text-muted-foreground">
-          <FileJson className="h-3 w-3" />
-          settings.json
-        </div>
+      <CliInfoTile icon={<FileJson className="h-3 w-3" />} label="settings.json">
         <div
           className="truncate font-mono text-xs text-foreground"
           title={settingsPath ?? "—"}
@@ -788,26 +690,18 @@ function ClaudeInfoGrid({
             {claudeSettings.exists ? "已存在" : "不存在（将自动创建）"}
           </div>
         ) : null}
-      </div>
+      </CliInfoTile>
 
-      <div className="rounded-xl border border-line-subtle bg-surface-inset/60 p-3">
-        <div className="mb-1.5 flex items-center gap-1.5 text-xs text-muted-foreground">
-          <Terminal className="h-3 w-3" />
-          可执行文件
-        </div>
+      <CliInfoTile icon={<Terminal className="h-3 w-3" />} label="可执行文件">
         <div
           className="truncate font-mono text-xs text-foreground"
           title={claudeInfo?.executable_path ?? "—"}
         >
           {claudeInfo?.executable_path ?? "—"}
         </div>
-      </div>
+      </CliInfoTile>
 
-      <div className="rounded-xl border border-line-subtle bg-surface-inset/60 p-3">
-        <div className="mb-1.5 flex items-center gap-1.5 text-xs text-muted-foreground">
-          <Settings className="h-3 w-3" />
-          解析方式
-        </div>
+      <CliInfoTile icon={<Settings className="h-3 w-3" />} label="解析方式">
         <div
           className="truncate font-mono text-xs text-foreground"
           title={claudeInfo?.resolved_via ?? "—"}
@@ -817,8 +711,8 @@ function ClaudeInfoGrid({
         <div className="mt-1 font-mono text-[11px] text-muted-foreground">
           SHELL: {claudeInfo?.shell ?? "—"}
         </div>
-      </div>
-    </div>
+      </CliInfoTile>
+    </CliInfoGrid>
   );
 }
 
@@ -842,7 +736,8 @@ function ClaudeBasicSettingsSection({
         基础配置
       </h3>
       <div className="divide-y divide-line-subtle">
-        <SettingItem
+        <SettingsRow
+          variant="cli"
           label="默认模型 (model)"
           subtitle="覆盖 Claude Code 默认使用的模型。留空表示不设置（交由 Claude Code 默认/上层配置决定）。"
         >
@@ -854,9 +749,10 @@ function ClaudeBasicSettingsSection({
             className="font-mono w-[320px] max-w-full"
             disabled={saving}
           />
-        </SettingItem>
+        </SettingsRow>
 
-        <SettingItem
+        <SettingsRow
+          variant="cli"
           label="输出风格 (outputStyle)"
           subtitle="配置输出风格（对应 /output-style）。留空表示不设置。"
         >
@@ -870,9 +766,9 @@ function ClaudeBasicSettingsSection({
             className="font-mono w-[320px] max-w-full"
             disabled={saving}
           />
-        </SettingItem>
+        </SettingsRow>
 
-        <SettingItem label="语言 (language)" subtitle="设置默认回复语言。留空表示不设置。">
+        <SettingsRow variant="cli" label="语言 (language)" subtitle="设置默认回复语言。留空表示不设置。">
           <Input
             value={draftValues.languageText}
             onChange={(e) => setDraftValue("languageText", e.currentTarget.value)}
@@ -881,9 +777,10 @@ function ClaudeBasicSettingsSection({
             className="font-mono w-[320px] max-w-full"
             disabled={saving}
           />
-        </SettingItem>
+        </SettingsRow>
 
-        <SettingItem
+        <SettingsRow
+          variant="cli"
           label="默认启用 Thinking (alwaysThinkingEnabled)"
           subtitle="默认启用 extended thinking（通常建议用 /config 配置；此处为显式开关）。"
         >
@@ -894,7 +791,7 @@ function ClaudeBasicSettingsSection({
             }
             disabled={saving}
           />
-        </SettingItem>
+        </SettingsRow>
       </div>
     </div>
   );
@@ -916,7 +813,8 @@ function ClaudeInteractionSettingsSection({
         交互与显示
       </h3>
       <div className="divide-y divide-line-subtle">
-        <SettingItem
+        <SettingsRow
+          variant="cli"
           label="显示耗时 (showTurnDuration)"
           subtitle="显示 turn duration（默认开启）。"
         >
@@ -927,9 +825,10 @@ function ClaudeInteractionSettingsSection({
             }
             disabled={saving}
           />
-        </SettingItem>
+        </SettingsRow>
 
-        <SettingItem
+        <SettingsRow
+          variant="cli"
           label="Spinner Tips (spinnerTipsEnabled)"
           subtitle="在 spinner 中显示提示（默认开启）。"
         >
@@ -940,9 +839,10 @@ function ClaudeInteractionSettingsSection({
             }
             disabled={saving}
           />
-        </SettingItem>
+        </SettingsRow>
 
-        <SettingItem
+        <SettingsRow
+          variant="cli"
           label="Terminal Progress Bar (terminalProgressBarEnabled)"
           subtitle="在支持的终端显示进度条（默认开启）。"
         >
@@ -953,9 +853,10 @@ function ClaudeInteractionSettingsSection({
             }
             disabled={saving}
           />
-        </SettingItem>
+        </SettingsRow>
 
-        <SettingItem
+        <SettingsRow
+          variant="cli"
           label="Respect .gitignore (respectGitignore)"
           subtitle="@ 文件选择器是否遵循 .gitignore（默认开启）。"
         >
@@ -966,9 +867,10 @@ function ClaudeInteractionSettingsSection({
             }
             disabled={saving}
           />
-        </SettingItem>
+        </SettingsRow>
 
-        <SettingItem
+        <SettingsRow
+          variant="cli"
           label="关闭 Claude Git 参与者"
           subtitle="开启后会写入 attribution.commit / attribution.pr 为空字符串，隐藏 Git commit / PR 里的 Claude 标记；关闭后删除这两个字段。"
         >
@@ -979,7 +881,7 @@ function ClaudeInteractionSettingsSection({
             }
             disabled={saving}
           />
-        </SettingItem>
+        </SettingsRow>
       </div>
     </div>
   );
@@ -1064,7 +966,8 @@ function ClaudeExperimentalSection({
         </p>
       </div>
       <div className="divide-y divide-amber-500/15">
-        <SettingItem
+        <SettingsRow
+          variant="cli"
           label="ENABLE_EXPERIMENTAL_MCP_CLI"
           subtitle="启用 MCP-CLI 模式，按需加载工具以节省上下文（可节省约 95% 上下文）。⚠️ 与 ENABLE_TOOL_SEARCH 互斥。"
         >
@@ -1082,9 +985,10 @@ function ClaudeExperimentalSection({
             }}
             disabled={saving}
           />
-        </SettingItem>
+        </SettingsRow>
 
-        <SettingItem
+        <SettingsRow
+          variant="cli"
           label="ENABLE_TOOL_SEARCH"
           subtitle="启用工具搜索，当 MCP 工具超过 10% 上下文时自动懒加载。⚠️ 与 ENABLE_EXPERIMENTAL_MCP_CLI 互斥。"
         >
@@ -1102,7 +1006,7 @@ function ClaudeExperimentalSection({
             }}
             disabled={saving}
           />
-        </SettingItem>
+        </SettingsRow>
 
         <EnvU64Item
           label="MAX_MCP_OUTPUT_TOKENS"
@@ -1153,7 +1057,8 @@ function ClaudeEnvironmentSection({
         环境配置（env / 白名单）
       </h3>
       <div className="divide-y divide-line-subtle">
-        <SettingItem
+        <SettingsRow
+          variant="cli"
           label="CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS"
           subtitle="启用 Agent Teams 功能，允许多个 Agent 协作完成任务。"
         >
@@ -1164,7 +1069,7 @@ function ClaudeEnvironmentSection({
             }
             disabled={saving}
           />
-        </SettingItem>
+        </SettingsRow>
 
         <EnvTimeoutItem
           label="MCP_TIMEOUT (ms)"
@@ -1233,7 +1138,8 @@ function ClaudeEnvironmentSection({
           placeholder="默认"
         />
 
-        <SettingItem
+        <SettingsRow
+          variant="cli"
           label="CLAUDE_CODE_ATTRIBUTION_HEADER"
           subtitle="启用 attribution header, 开启后解决部分中转无法使用的问题"
         >
@@ -1244,9 +1150,10 @@ function ClaudeEnvironmentSection({
             }
             disabled={saving}
           />
-        </SettingItem>
+        </SettingsRow>
 
-        <SettingItem
+        <SettingsRow
+          variant="cli"
           label="CLAUDE_CODE_DISABLE_BACKGROUND_TASKS"
           subtitle="禁用后台任务与自动 backgrounding。"
         >
@@ -1257,9 +1164,13 @@ function ClaudeEnvironmentSection({
             }
             disabled={saving}
           />
-        </SettingItem>
+        </SettingsRow>
 
-        <SettingItem label="CLAUDE_CODE_DISABLE_TERMINAL_TITLE" subtitle="禁用自动更新终端标题。">
+        <SettingsRow
+          variant="cli"
+          label="CLAUDE_CODE_DISABLE_TERMINAL_TITLE"
+          subtitle="禁用自动更新终端标题。"
+        >
           <Switch
             checked={claudeSettings.env_disable_terminal_title}
             onCheckedChange={(checked) =>
@@ -1267,9 +1178,13 @@ function ClaudeEnvironmentSection({
             }
             disabled={saving}
           />
-        </SettingItem>
+        </SettingsRow>
 
-        <SettingItem label="CLAUDE_BASH_NO_LOGIN" subtitle="跳过 login shell（BashTool）。">
+        <SettingsRow
+          variant="cli"
+          label="CLAUDE_BASH_NO_LOGIN"
+          subtitle="跳过 login shell（BashTool）。"
+        >
           <Switch
             checked={claudeSettings.env_claude_bash_no_login}
             onCheckedChange={(checked) =>
@@ -1277,9 +1192,10 @@ function ClaudeEnvironmentSection({
             }
             disabled={saving}
           />
-        </SettingItem>
+        </SettingsRow>
 
-        <SettingItem
+        <SettingsRow
+          variant="cli"
           label="CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"
           subtitle="等同于设置 DISABLE_AUTOUPDATER、DISABLE_BUG_COMMAND、DISABLE_ERROR_REPORTING、DISABLE_TELEMETRY。"
         >
@@ -1290,9 +1206,10 @@ function ClaudeEnvironmentSection({
             }
             disabled={saving}
           />
-        </SettingItem>
+        </SettingsRow>
 
-        <SettingItem
+        <SettingsRow
+          variant="cli"
           label="CLAUDE_CODE_PROXY_RESOLVES_HOSTS"
           subtitle="如果 WEB_SEARCH 或 FETCH 经常获取不到结果可以打开试试。"
         >
@@ -1303,9 +1220,10 @@ function ClaudeEnvironmentSection({
             }
             disabled={saving}
           />
-        </SettingItem>
+        </SettingsRow>
 
-        <SettingItem
+        <SettingsRow
+          variant="cli"
           label="CLAUDE_CODE_DISABLE_1M_CONTEXT"
           subtitle="关闭 1M context 支持。开启时写入 1，关闭时删除该键。"
         >
@@ -1316,9 +1234,10 @@ function ClaudeEnvironmentSection({
             }
             disabled={saving}
           />
-        </SettingItem>
+        </SettingsRow>
 
-        <SettingItem
+        <SettingsRow
+          variant="cli"
           label="CLAUDE_CODE_SKIP_PROMPT_HISTORY"
           subtitle="多开 Claude Code 可能产生竞态冲突，打开此选项屏蔽相关日志（开启写入 1；关闭删除该项）。"
         >
@@ -1329,7 +1248,7 @@ function ClaudeEnvironmentSection({
             }
             disabled={saving}
           />
-        </SettingItem>
+        </SettingsRow>
       </div>
     </div>
   );
@@ -1621,11 +1540,14 @@ export function CliManagerClaudeTab({
       <Card padding="none" className="overflow-hidden">
         <div className="border-b border-line-subtle">
           <div className="flex flex-col gap-4 p-5">
-            <ClaudeHeader
-              claudeAvailable={claudeAvailable}
-              claudeInfo={claudeInfo}
+            <CliStatusHeader
+              title="Claude Code"
+              icon={<Bot className="h-6 w-6" />}
+              iconClassName="border-[#D97757]/20 bg-[#D97757]/10 text-[#D97757]"
+              availability={claudeAvailable}
+              info={claudeInfo}
               loading={loading}
-              versionRefreshToken={versionRefreshToken}
+              update={{ cliKey: "claude", refreshToken: versionRefreshToken }}
               onRefresh={() => void refreshClaudeStatus()}
             />
             <ClaudeInfoGrid

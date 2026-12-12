@@ -9,9 +9,6 @@ import {
   useSyncExternalStore,
 } from "react";
 import {
-  ArrowDown,
-  ArrowUp,
-  ArrowUpDown,
   Check,
   ChevronDown,
   ChevronRight,
@@ -23,8 +20,6 @@ import { toast } from "sonner";
 import { usageLeaderboardCsvExport } from "../../services/usage/usage";
 import type {
   UsageDayDetailV1,
-  UsageDayFolderRow,
-  UsageDayHourRow,
   UsageFolderOptionV1,
   UsageLeaderboardRow,
   UsagePeriod,
@@ -39,12 +34,9 @@ import {
   HOME_USAGE_DEFAULT_DAY_START_HOUR,
   addLocalDays,
   dayStartHourLabel,
-  formatUsageDayHourLabel,
   formatUsageDayHourMinuteFromMs,
-  formatUsageDayHourTickLabel,
   localDateHour,
   normalizeHomeUsageDayStartHour,
-  orderedUsageDayHours,
   readHomeUsageDayStartHourFromStorage,
   startOfLocalUsageDay,
   subscribeHomeUsageDayStartHour,
@@ -57,7 +49,6 @@ import { Select } from "../../ui/Select";
 import { Spinner } from "../../ui/Spinner";
 import { Switch } from "../../ui/Switch";
 import { TabList, type TabListItem } from "../../ui/TabList";
-import { formatTokensMillions } from "../../utils/chartHelpers";
 import { computeCacheHitRate } from "../../utils/cacheRateMetrics";
 import { cn } from "../../utils/cn";
 import { formatUnknownError } from "../../utils/errors";
@@ -70,6 +61,27 @@ import {
 import { StatCard, StatCardSkeleton } from "../usage/StatCard";
 import { QueryErrorCard } from "../shared/QueryErrorCard";
 import { buildPreviewTokenDayDetail, PREVIEW_TOKEN_FOLDER_OPTIONS } from "./previewTokenData";
+import { HomeTokenDayDetailPanel } from "./HomeTokenDayDetailPanel";
+import {
+  TABLE_MONO_TD_CLASS,
+  TABLE_TD_CLASS,
+  TABLE_TH_CLASS,
+  SortableColumnHeader,
+  TableHeaderLabel,
+  TokenBreakdownInline,
+  TotalTokenValue,
+  cacheHitRateText,
+  compareNumberValue,
+  compareTextValue,
+  formatTokenValue,
+  inputOutputTokenText,
+  nextSortState,
+  stableSort,
+  totalTokenText,
+  trimCompactZero,
+  type SortState,
+  type UsageTokenMetricRow,
+} from "./homeTokenUsageTable";
 import { useHomeTokenCostDataModel } from "./useHomeTokenCostDataModel";
 
 type TokenCostScope = "provider" | "model" | "day";
@@ -99,12 +111,6 @@ const TOKEN_COST_RANGE_ITEMS = [
   { key: "month", label: "当月" },
 ] as const satisfies ReadonlyArray<{ key: Exclude<TokenCostRange, "custom">; label: string }>;
 
-const TABLE_TH_CLASS =
-  "border-b border-line-subtle bg-surface-inset px-3 py-2 text-left text-[11px] font-medium tracking-wide text-muted-foreground";
-const TABLE_TD_CLASS = "border-b border-line-subtle px-3 py-2.5";
-const TABLE_MONO_TD_CLASS =
-  "border-b border-line-subtle px-3 py-2.5 font-mono text-xs tabular-nums text-foreground";
-
 const SUMMARY_SKELETON_KEYS = [0, 1, 2, 3, 4, 5, 6];
 const EMPTY_LEADERBOARD_ROWS: UsageLeaderboardRow[] = [];
 
@@ -126,17 +132,6 @@ type TokenCostQueryConfig = {
 };
 
 type UsageRequestMetricRow = Pick<UsageLeaderboardRow, "requests_total" | "requests_success">;
-type UsageTokenMetricRow = Pick<
-  UsageLeaderboardRow,
-  | "total_tokens"
-  | "io_total_tokens"
-  | "input_tokens"
-  | "output_tokens"
-  | "cache_creation_input_tokens"
-  | "cache_read_input_tokens"
->;
-type SortDirection = "asc" | "desc";
-type SortState<T extends string> = { key: T; direction: SortDirection };
 type LeaderboardSortKey =
   | "name"
   | "totalTokens"
@@ -145,7 +140,6 @@ type LeaderboardSortKey =
   | "totalDuration"
   | "requests"
   | "tokenShare";
-type DayFolderSortKey = "folder" | "totalTokens" | "ioTokens" | "cacheTokens" | "cost";
 type IndexedLeaderboardRow = { row: UsageLeaderboardRow; originalIndex: number };
 
 function scopeLabel(scope: TokenCostScope) {
@@ -157,11 +151,6 @@ function scopeLabel(scope: TokenCostScope) {
 function rangeLabel(range: TokenCostRange) {
   if (range === "custom") return "自定义";
   return TOKEN_COST_RANGE_ITEMS.find((item) => item.key === range)?.label ?? "今天";
-}
-
-function formatTokenValue(value: number | null | undefined) {
-  if (value == null || !Number.isFinite(value)) return "—";
-  return formatTokensMillions(value);
 }
 
 function formatCostValue(value: number | null | undefined) {
@@ -176,59 +165,6 @@ function successRate(row: UsageRequestMetricRow) {
 function tokenShare(row: UsageLeaderboardRow, summary: UsageSummary | null) {
   if (!summary || summary.io_total_tokens <= 0) return 0;
   return row.io_total_tokens / summary.io_total_tokens;
-}
-
-function cacheTokens(row: UsageTokenMetricRow) {
-  return row.cache_creation_input_tokens + row.cache_read_input_tokens;
-}
-
-function nextSortState<T extends string>(current: SortState<T> | null, key: T): SortState<T> {
-  if (current?.key === key) {
-    return {
-      key,
-      direction: current.direction === "desc" ? "asc" : "desc",
-    };
-  }
-  return { key, direction: "desc" };
-}
-
-function compareTextValue(
-  left: string | null | undefined,
-  right: string | null | undefined,
-  direction: SortDirection
-) {
-  const leftText = left?.trim() ?? "";
-  const rightText = right?.trim() ?? "";
-  if (!leftText && !rightText) return 0;
-  if (!leftText) return 1;
-  if (!rightText) return -1;
-  const comparison = leftText.localeCompare(rightText, "zh-CN");
-  return direction === "asc" ? comparison : -comparison;
-}
-
-function compareNumberValue(
-  left: number | null | undefined,
-  right: number | null | undefined,
-  direction: SortDirection
-) {
-  const leftValid = left != null && Number.isFinite(left);
-  const rightValid = right != null && Number.isFinite(right);
-  if (!leftValid && !rightValid) return 0;
-  if (!leftValid) return 1;
-  if (!rightValid) return -1;
-  const leftNumber = Number(left);
-  const rightNumber = Number(right);
-  return direction === "asc" ? leftNumber - rightNumber : rightNumber - leftNumber;
-}
-
-function stableSort<T>(
-  items: T[],
-  compare: (left: T, right: T) => number,
-  originalIndex: (item: T) => number
-) {
-  return [...items].sort(
-    (left, right) => compare(left, right) || originalIndex(left) - originalIndex(right)
-  );
 }
 
 function unixSecondsFromDate(date: Date) {
@@ -364,10 +300,6 @@ function summaryCacheHitRate(summary: UsageSummary | null) {
   );
 }
 
-function trimCompactZero(value: string) {
-  return value.replace(/\.0([KM])$/, "$1").replace(/\.0%$/, "%");
-}
-
 function sortLeaderboardRows(
   rows: UsageLeaderboardRow[],
   sortState: SortState<LeaderboardSortKey> | null,
@@ -420,144 +352,6 @@ function sortLeaderboardRows(
   );
 }
 
-function sortDayFolderRows(
-  folders: UsageDayFolderRow[],
-  sortState: SortState<DayFolderSortKey> | null
-) {
-  const indexedFolders = folders.map((folder, originalIndex) => ({ folder, originalIndex }));
-  const sorted = sortState
-    ? stableSort(
-        indexedFolders,
-        (left, right) => {
-          switch (sortState.key) {
-            case "folder":
-              return compareTextValue(left.folder.name, right.folder.name, sortState.direction);
-            case "totalTokens":
-              return compareNumberValue(
-                left.folder.total_tokens,
-                right.folder.total_tokens,
-                sortState.direction
-              );
-            case "ioTokens":
-              return compareNumberValue(
-                left.folder.io_total_tokens,
-                right.folder.io_total_tokens,
-                sortState.direction
-              );
-            case "cacheTokens":
-              return compareNumberValue(
-                cacheTokens(left.folder),
-                cacheTokens(right.folder),
-                sortState.direction
-              );
-            case "cost":
-              return compareNumberValue(
-                left.folder.cost_usd,
-                right.folder.cost_usd,
-                sortState.direction
-              );
-          }
-        },
-        (item) => item.originalIndex
-      )
-    : indexedFolders;
-  return sorted.map((item) => item.folder);
-}
-
-function TableHeaderLabel({ label, note }: { label: string; note?: string }) {
-  return (
-    <div className="inline-flex items-baseline gap-1 whitespace-nowrap normal-case">
-      <span>{label}</span>
-      {note ? (
-        <span className="text-[10px] font-normal tracking-normal text-muted-foreground">
-          （{note}）
-        </span>
-      ) : null}
-    </div>
-  );
-}
-
-function SortableColumnHeader<T extends string>({
-  label,
-  note,
-  sortKey,
-  sortState,
-  onSort,
-}: {
-  label: string;
-  note?: string;
-  sortKey: T;
-  sortState: SortState<T> | null;
-  onSort: (key: T) => void;
-}) {
-  const activeDirection = sortState?.key === sortKey ? sortState.direction : null;
-  const active = activeDirection != null;
-  const ariaSort = activeDirection
-    ? activeDirection === "asc"
-      ? "ascending"
-      : "descending"
-    : "none";
-  const SortIcon = activeDirection
-    ? activeDirection === "asc"
-      ? ArrowUp
-      : ArrowDown
-    : ArrowUpDown;
-
-  return (
-    <th scope="col" className={TABLE_TH_CLASS} aria-sort={ariaSort}>
-      <button
-        type="button"
-        onClick={() => onSort(sortKey)}
-        className={cn(
-          "-mx-1 inline-flex items-center gap-1 rounded px-1 py-0.5 text-left transition hover:text-foreground focus:outline-none focus:ring-2 focus:ring-accent/30 dark:hover:text-foreground",
-          active && "text-sky-700 dark:text-sky-300"
-        )}
-      >
-        <TableHeaderLabel label={label} note={note} />
-        <SortIcon
-          aria-hidden="true"
-          className={cn(
-            "h-3.5 w-3.5 shrink-0",
-            active ? "text-sky-600 dark:text-sky-300" : "text-muted-foreground"
-          )}
-        />
-      </button>
-    </th>
-  );
-}
-
-function TokenBreakdownInline({ parts }: { parts: string[] }) {
-  return (
-    <span aria-label={parts.join("/")} className="inline-flex items-baseline gap-0.5 tabular-nums">
-      {parts.map((part, index) => (
-        <span key={`${part}-${index}`} className="inline-flex items-baseline gap-0.5">
-          {index > 0 ? (
-            <span className="text-muted-foreground" aria-hidden="true">
-              /
-            </span>
-          ) : null}
-          <span>{part}</span>
-        </span>
-      ))}
-    </span>
-  );
-}
-
-function inputOutputTokenText(row: Pick<UsageTokenMetricRow, "io_total_tokens">) {
-  return trimCompactZero(formatTokensMillions(row.io_total_tokens));
-}
-
-function cacheHitRateText(row: UsageTokenMetricRow) {
-  const totalWithCache = row.total_tokens;
-  const hasValidTotal = Number.isFinite(totalWithCache) && totalWithCache > 0;
-  const hitRate = computeCacheHitRate(
-    row.input_tokens,
-    row.cache_creation_input_tokens,
-    row.cache_read_input_tokens
-  );
-  return hasValidTotal && Number.isFinite(hitRate) ? trimCompactZero(formatPercent(hitRate)) : "—";
-}
-
 function requestCountText(row: UsageRequestMetricRow) {
   return formatInteger(row.requests_total);
 }
@@ -569,10 +363,6 @@ function successRateText(row: UsageRequestMetricRow) {
 function tokenShareText(percent: number) {
   const pct = Number.isFinite(percent) ? Math.max(0, Math.min(1, percent)) : 0;
   return trimCompactZero(formatPercent(pct));
-}
-
-function totalTokenText(row: Pick<UsageTokenMetricRow, "total_tokens">) {
-  return trimCompactZero(formatTokensMillions(row.total_tokens));
 }
 
 function InputOutputCacheValue({ row }: { row: UsageTokenMetricRow }) {
@@ -617,31 +407,6 @@ function RequestWindowValue({
     return <span className="text-muted-foreground">-</span>;
   }
   return <TokenBreakdownInline parts={[windowText, ratioText]} />;
-}
-
-function InputOutputTokenValue({ row }: { row: Pick<UsageTokenMetricRow, "io_total_tokens"> }) {
-  return <span className="whitespace-nowrap tabular-nums">{inputOutputTokenText(row)}</span>;
-}
-
-function TotalTokenValue({ row }: { row: Pick<UsageTokenMetricRow, "total_tokens"> }) {
-  return <span className="whitespace-nowrap tabular-nums">{totalTokenText(row)}</span>;
-}
-
-function CacheHitRateBreakdown({ row }: { row: UsageTokenMetricRow }) {
-  const totalWithCache = row.total_tokens;
-  const hasValidTotal = Number.isFinite(totalWithCache) && totalWithCache > 0;
-  const cacheTokens = row.cache_creation_input_tokens + row.cache_read_input_tokens;
-  const hitRate = computeCacheHitRate(
-    row.input_tokens,
-    row.cache_creation_input_tokens,
-    row.cache_read_input_tokens
-  );
-
-  const cacheText = hasValidTotal ? trimCompactZero(formatTokensMillions(cacheTokens)) : "—";
-  const hitRateText =
-    hasValidTotal && Number.isFinite(hitRate) ? trimCompactZero(formatPercent(hitRate)) : "—";
-
-  return <TokenBreakdownInline parts={[cacheText, hitRateText]} />;
 }
 
 function TokenShareValue({ percent }: { percent: number }) {
@@ -715,231 +480,6 @@ function buildHomeUsageLeaderboardCsv(
     ];
   });
   return buildCsvContent(headers, rows);
-}
-
-function DayDetailLoading() {
-  return (
-    <div className="flex items-center justify-center gap-2 py-8 text-sm text-muted-foreground">
-      <Spinner size="sm" />
-      <span>加载日期详情中…</span>
-    </div>
-  );
-}
-
-function DayFolderUsageTable({ folders }: { folders: UsageDayFolderRow[] }) {
-  const [sortState, setSortState] = useState<SortState<DayFolderSortKey> | null>(null);
-  const sortedFolders = useMemo(() => sortDayFolderRows(folders, sortState), [folders, sortState]);
-  const handleSort = useCallback((key: DayFolderSortKey) => {
-    setSortState((current) => nextSortState(current, key));
-  }, []);
-
-  if (folders.length === 0) {
-    return (
-      <div className="py-8 text-center text-sm text-muted-foreground">
-        当天暂无可展示的文件夹用量。
-      </div>
-    );
-  }
-
-  return (
-    <div className="overflow-x-auto">
-      <table className="w-full border-separate border-spacing-0 text-left text-xs">
-        <caption className="sr-only">日期文件夹用量明细</caption>
-        <thead>
-          <tr>
-            <SortableColumnHeader
-              label="文件夹"
-              sortKey="folder"
-              sortState={sortState}
-              onSort={handleSort}
-            />
-            <SortableColumnHeader
-              label="总Token"
-              sortKey="totalTokens"
-              sortState={sortState}
-              onSort={handleSort}
-            />
-            <SortableColumnHeader
-              label="输入+输出"
-              sortKey="ioTokens"
-              sortState={sortState}
-              onSort={handleSort}
-            />
-            <SortableColumnHeader
-              label="缓存情况"
-              sortKey="cacheTokens"
-              sortState={sortState}
-              onSort={handleSort}
-            />
-            <SortableColumnHeader
-              label="花费"
-              sortKey="cost"
-              sortState={sortState}
-              onSort={handleSort}
-            />
-          </tr>
-        </thead>
-        <tbody>
-          {sortedFolders.map((folder) => (
-            <tr key={folder.key} className="align-top">
-              <td className={TABLE_TD_CLASS}>
-                <div className="flex min-w-[180px] items-start gap-2">
-                  <FolderOpen className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-                  <div className="min-w-0">
-                    <div className="truncate font-medium text-foreground">{folder.name}</div>
-                    {folder.folder_path ? (
-                      <div
-                        className="mt-0.5 truncate font-mono text-[10px] text-muted-foreground"
-                        title={folder.folder_path}
-                      >
-                        {folder.folder_path}
-                      </div>
-                    ) : null}
-                  </div>
-                </div>
-              </td>
-              <td className={TABLE_MONO_TD_CLASS}>
-                <TotalTokenValue row={folder} />
-              </td>
-              <td className={TABLE_MONO_TD_CLASS}>
-                <InputOutputTokenValue row={folder} />
-              </td>
-              <td className={TABLE_MONO_TD_CLASS}>
-                <CacheHitRateBreakdown row={folder} />
-              </td>
-              <td className={TABLE_MONO_TD_CLASS}>{formatCostValue(folder.cost_usd)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
-type DisplayDayHourRow = UsageDayHourRow & {
-  label: string;
-  tickLabel: string;
-};
-
-function buildDisplayDayHours(hours: UsageDayHourRow[], dayStartHour: number): DisplayDayHourRow[] {
-  const hoursByHour = new Map(hours.map((row) => [row.hour, row] as const));
-  return orderedUsageDayHours(dayStartHour).map((hour) => {
-    const row = hoursByHour.get(hour);
-    return {
-      hour,
-      requests_total: row?.requests_total ?? 0,
-      total_tokens: row?.total_tokens ?? 0,
-      io_total_tokens: row?.io_total_tokens ?? 0,
-      label: formatUsageDayHourLabel(hour, dayStartHour),
-      tickLabel: formatUsageDayHourTickLabel(hour, dayStartHour),
-    };
-  });
-}
-
-function DayHourlyMiniBarChart({
-  hours,
-  dayStartHour,
-}: {
-  hours: UsageDayHourRow[];
-  dayStartHour: number;
-}) {
-  const displayHours = useMemo(
-    () => buildDisplayDayHours(hours, dayStartHour),
-    [dayStartHour, hours]
-  );
-  const maxTokens = Math.max(1, ...displayHours.map((row) => row.total_tokens));
-  const totalTokens = displayHours.reduce((sum, row) => sum + row.total_tokens, 0);
-  const totalRequests = displayHours.reduce((sum, row) => sum + row.requests_total, 0);
-  const activeHours = displayHours.filter((row) => row.total_tokens > 0 || row.requests_total > 0);
-  const firstActiveHour = activeHours[0] ?? null;
-  const lastActiveHour = activeHours[activeHours.length - 1] ?? null;
-  const activeRangeText =
-    firstActiveHour == null || lastActiveHour == null
-      ? "最早 — · 最晚 —"
-      : `最早 ${firstActiveHour.label} · 最晚 ${lastActiveHour.label}`;
-  const tickLabels = [0, 6, 12, 18, 23].map((index) => displayHours[index]?.tickLabel ?? "");
-
-  return (
-    <div>
-      <div className="mb-3 flex items-baseline justify-between gap-3">
-        <div>
-          <div className="text-sm font-semibold text-foreground">24 小时分布</div>
-          <div className="mt-0.5 text-xs text-muted-foreground">
-            {formatTokenValue(totalTokens)} · {formatInteger(totalRequests)} 次请求
-          </div>
-          <div className="mt-0.5 text-xs text-muted-foreground">{activeRangeText}</div>
-        </div>
-      </div>
-      <figure className="flex h-28 items-end gap-1 rounded-lg border border-line-subtle bg-surface-inset px-2 py-2">
-        <figcaption className="sr-only">24 小时 Token 分布</figcaption>
-        {displayHours.map((row) => {
-          const ratio = maxTokens > 0 ? row.total_tokens / maxTokens : 0;
-          const height = row.total_tokens > 0 ? Math.max(8, Math.round(ratio * 100)) : 2;
-          return (
-            <div
-              key={row.hour}
-              className="flex h-full min-w-[5px] flex-1 items-end"
-              title={`${row.label} · ${formatTokenValue(row.total_tokens)} · ${formatInteger(row.requests_total)} 次请求`}
-            >
-              <div
-                data-testid="day-hour-bar"
-                className={cn(
-                  "w-full rounded-sm transition-colors",
-                  row.total_tokens > 0
-                    ? "bg-primary hover:bg-primary/80"
-                    : "bg-surface-muted"
-                )}
-                style={{ height: `${height}%` }}
-              />
-            </div>
-          );
-        })}
-      </figure>
-      <div className="mt-2 grid grid-cols-5 text-[10px] tabular-nums text-muted-foreground">
-        <span>{tickLabels[0]}</span>
-        <span className="text-center">{tickLabels[1]}</span>
-        <span className="text-center">{tickLabels[2]}</span>
-        <span className="text-center">{tickLabels[3]}</span>
-        <span className="text-right">{tickLabels[4]}</span>
-      </div>
-    </div>
-  );
-}
-
-function DayDetailPanel({
-  detail,
-  loading,
-  errorText,
-  dayStartHour,
-}: {
-  detail: UsageDayDetailV1 | null;
-  loading: boolean;
-  errorText: string | null;
-  dayStartHour: number;
-}) {
-  if (loading) return <DayDetailLoading />;
-
-  if (errorText) {
-    return (
-      <div className="py-6 text-sm text-rose-600 dark:text-rose-300">
-        日期详情加载失败：{errorText}
-      </div>
-    );
-  }
-
-  if (!detail) {
-    return <div className="py-6 text-sm text-muted-foreground">暂无日期详情。</div>;
-  }
-
-  return (
-    <div className="grid gap-4 xl:grid-cols-[minmax(0,1.45fr)_minmax(280px,0.85fr)]">
-      <div className="min-w-0">
-        <div className="mb-3 text-sm font-semibold text-foreground">文件夹 Token 明细</div>
-        <DayFolderUsageTable folders={detail.folders} />
-      </div>
-      <DayHourlyMiniBarChart hours={detail.hours} dayStartHour={dayStartHour} />
-    </div>
-  );
 }
 
 function TokenSummaryCards({
@@ -1166,7 +706,7 @@ function TokenLeaderboardTable({
                       colSpan={9}
                       className="border-b border-border bg-secondary/70 px-4 py-4 dark:border-border dark:bg-card/40"
                     >
-                      <DayDetailPanel
+                      <HomeTokenDayDetailPanel
                         detail={dayDetail?.day === row.key ? dayDetail : null}
                         loading={dayDetailLoading}
                         errorText={dayDetailErrorText}

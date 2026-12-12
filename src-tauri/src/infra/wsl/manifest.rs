@@ -4,6 +4,7 @@ use crate::shared::error::AppResult;
 use crate::shared::fs::{
     read_file_with_max_len, read_optional_file_with_max_len, write_file_atomic,
 };
+use toml_edit::{DocumentMut, Item};
 
 use super::detection::{resolve_wsl_codex_home_host_path, resolve_wsl_home_unc};
 use super::types::{WslCliBackup, WslDistroManifest};
@@ -333,40 +334,33 @@ pub(super) fn extract_env_value(content: &str, key: &str) -> Option<String> {
 
 // ── Codex TOML restore helpers ──
 
-pub(super) fn restore_wsl_toml_string_key(
-    table: &mut toml::map::Map<String, toml::Value>,
-    backup: &WslCliBackup,
-    key: &str,
-) {
-    match backup.original_values.get(key) {
-        Some(Some(value)) => {
-            table.insert(key.to_string(), toml::Value::String(value.clone()));
-        }
-        Some(None) | None => {
-            table.remove(key);
-        }
-    }
-}
-
 pub(super) fn restore_codex_config_toml(content: &str, backup: &WslCliBackup) -> AppResult<String> {
-    let mut parsed = if content.trim().is_empty() {
-        toml::Value::Table(Default::default())
+    let mut document = if content.trim().is_empty() {
+        DocumentMut::new()
     } else {
-        toml::from_str::<toml::Value>(content)
+        content
+            .parse::<DocumentMut>()
             .map_err(|e| format!("failed to parse Codex config.toml: {e}"))?
     };
 
-    let table = parsed.as_table_mut().ok_or_else(|| {
-        "failed to restore Codex config.toml: root must be a TOML table".to_string()
-    })?;
-
     for key in ["preferred_auth_method", "model_provider"] {
-        restore_wsl_toml_string_key(table, backup, key);
+        if let Some(Some(value)) = backup.original_values.get(key) {
+            let mut restored = toml_edit::value(value.clone());
+            if let (Some(current), Some(restored)) = (
+                document.get(key).and_then(Item::as_value),
+                restored.as_value_mut(),
+            ) {
+                *restored.decor_mut() = current.decor().clone();
+            }
+            document[key] = restored;
+        } else {
+            document.remove(key);
+        }
     }
 
-    let remove_model_providers = if let Some(model_providers) = table
+    let remove_model_providers = if let Some(model_providers) = document
         .get_mut("model_providers")
-        .and_then(toml::Value::as_table_mut)
+        .and_then(Item::as_table_like_mut)
     {
         model_providers.remove(super::constants::WSL_CODEX_PROVIDER_KEY);
         model_providers.is_empty()
@@ -375,11 +369,10 @@ pub(super) fn restore_codex_config_toml(content: &str, backup: &WslCliBackup) ->
     };
 
     if remove_model_providers {
-        table.remove("model_providers");
+        document.remove("model_providers");
     }
 
-    let mut out = toml::to_string_pretty(&parsed)
-        .map_err(|e| format!("failed to serialize Codex config.toml: {e}"))?;
+    let mut out = document.to_string();
     if !out.ends_with('\n') {
         out.push('\n');
     }

@@ -389,12 +389,9 @@ export function useProvidersViewDataModel(activeCli: CliKey, availabilityHours =
     rows: EMPTY_MODE_PROVIDERS,
   }));
   const modeProvidersRef = useRef(modeProvidersState.rows);
-  const setModeProviders: Dispatch<SetStateAction<SortModeProviderRow[]>> = useCallback((value) => {
-    setModeProvidersState((current) => {
-      const rows = typeof value === "function" ? value(current.rows) : value;
-      modeProvidersRef.current = rows;
-      return { ...current, rows };
-    });
+  const setModeProviders = useCallback((rows: SortModeProviderRow[]) => {
+    modeProvidersRef.current = rows;
+    setModeProvidersState((current) => ({ ...current, rows }));
   }, []);
   const [routeSaving, setRouteSaving] = useState(false);
   const routeSavingRef = useRef(false);
@@ -451,16 +448,22 @@ export function useProvidersViewDataModel(activeCli: CliKey, availabilityHours =
   const duplicatingByProviderIdRef = useRef<ProviderActionMap>({});
   const testingByProviderIdRef = useRef<ProviderActionMap>({});
   const togglingByProviderIdRef = useRef<ProviderActionMap>({});
+  const providerActionScopeRef = useRef(0);
 
   if (providerActionState.activeCli !== activeCli) {
     effectiveProviderActionState = createProviderActionState(activeCli);
+    setProviderActionState(effectiveProviderActionState);
+  }
+
+  useEffect(() => {
+    // A new visit to the same CLI must not share the previous visit's action locks.
+    providerActionScopeRef.current += 1;
     togglingByProviderIdRef.current = {};
     circuitResettingRef.current = {};
     circuitResettingAllRef.current = false;
     duplicatingByProviderIdRef.current = {};
     testingByProviderIdRef.current = {};
-    setProviderActionState(effectiveProviderActionState);
-  }
+  }, [activeCli]);
 
   const {
     circuitResetting,
@@ -625,7 +628,6 @@ export function useProvidersViewDataModel(activeCli: CliKey, availabilityHours =
   if (modeProvidersState.resetKey !== effectiveModeProvidersResetKey) {
     modeProviders = routeDraftSelection.kind === "mode" ? modeProviderRows : EMPTY_MODE_PROVIDERS;
     setModeProvidersState({ resetKey: effectiveModeProvidersResetKey, rows: modeProviders });
-    modeProvidersRef.current = modeProviders;
   }
 
   const tagCounts = useMemo(() => {
@@ -770,6 +772,7 @@ export function useProvidersViewDataModel(activeCli: CliKey, availabilityHours =
       if (!beginProviderAction(togglingByProviderIdRef, provider.id)) {
         return;
       }
+      const scope = providerActionScopeRef.current;
 
       try {
         const next = await providerSetEnabledMutation.mutateAsync({
@@ -787,7 +790,9 @@ export function useProvidersViewDataModel(activeCli: CliKey, availabilityHours =
         });
         toast(`更新失败：${String(error)}`);
       } finally {
-        finishProviderAction(togglingByProviderIdRef, provider.id);
+        if (scope === providerActionScopeRef.current) {
+          finishProviderAction(togglingByProviderIdRef, provider.id);
+        }
       }
     },
     [providerSetEnabledMutation]
@@ -798,6 +803,7 @@ export function useProvidersViewDataModel(activeCli: CliKey, availabilityHours =
       if (!beginStatefulProviderAction(circuitResettingRef, setCircuitResetting, provider.id)) {
         return;
       }
+      const scope = providerActionScopeRef.current;
 
       try {
         await resetCircuitProviderMutation.mutateAsync({
@@ -814,7 +820,9 @@ export function useProvidersViewDataModel(activeCli: CliKey, availabilityHours =
         });
         toast(`解除熔断失败：${String(error)}`);
       } finally {
-        finishStatefulProviderAction(circuitResettingRef, setCircuitResetting, provider.id);
+        if (scope === providerActionScopeRef.current) {
+          finishStatefulProviderAction(circuitResettingRef, setCircuitResetting, provider.id);
+        }
       }
     },
     [circuitQuery, resetCircuitProviderMutation, setCircuitResetting]
@@ -823,6 +831,7 @@ export function useProvidersViewDataModel(activeCli: CliKey, availabilityHours =
   const resetCircuitAll = useCallback(
     async (cliKey: CliKey) => {
       if (circuitResettingAllRef.current) return;
+      const scope = providerActionScopeRef.current;
 
       circuitResettingAllRef.current = true;
       setCircuitResettingAll(true);
@@ -839,8 +848,10 @@ export function useProvidersViewDataModel(activeCli: CliKey, availabilityHours =
         });
         toast(`解除熔断失败：${String(error)}`);
       } finally {
-        circuitResettingAllRef.current = false;
-        setCircuitResettingAll(false);
+        if (scope === providerActionScopeRef.current) {
+          circuitResettingAllRef.current = false;
+          setCircuitResettingAll(false);
+        }
       }
     },
     [circuitQuery, resetCircuitCliMutation, setCircuitResettingAll]
@@ -895,6 +906,7 @@ export function useProvidersViewDataModel(activeCli: CliKey, availabilityHours =
       ) {
         return;
       }
+      const scope = providerActionScopeRef.current;
 
       try {
         const duplicated = await providerDuplicateMutation.mutateAsync({
@@ -917,11 +929,13 @@ export function useProvidersViewDataModel(activeCli: CliKey, availabilityHours =
         });
         toast(`复制失败：${String(error)}`);
       } finally {
-        finishStatefulProviderAction(
-          duplicatingByProviderIdRef,
-          setDuplicatingByProviderId,
-          provider.id
-        );
+        if (scope === providerActionScopeRef.current) {
+          finishStatefulProviderAction(
+            duplicatingByProviderIdRef,
+            setDuplicatingByProviderId,
+            provider.id
+          );
+        }
       }
     },
     [providerDuplicateMutation, setDuplicatingByProviderId]
@@ -934,6 +948,7 @@ export function useProvidersViewDataModel(activeCli: CliKey, availabilityHours =
       ) {
         return;
       }
+      const scope = providerActionScopeRef.current;
 
       try {
         const result = await testAvailabilityMutation.mutateAsync({
@@ -974,7 +989,9 @@ export function useProvidersViewDataModel(activeCli: CliKey, availabilityHours =
         });
         toast(`测试失败：${String(error)}`);
       } finally {
-        finishStatefulProviderAction(testingByProviderIdRef, setTestingByProviderId, provider.id);
+        if (scope === providerActionScopeRef.current) {
+          finishStatefulProviderAction(testingByProviderIdRef, setTestingByProviderId, provider.id);
+        }
       }
     },
     [setTestingByProviderId, testAvailabilityMutation]
@@ -1093,7 +1110,6 @@ export function useProvidersViewDataModel(activeCli: CliKey, availabilityHours =
           routeDraftSelectionRef.current.modeId === selection.modeId
         ) {
           setModeProviders(saved);
-          modeProvidersRef.current = saved;
         }
         toast("模板调用顺序已更新");
       }
@@ -1130,7 +1146,6 @@ export function useProvidersViewDataModel(activeCli: CliKey, availabilityHours =
     routeSavingRef.current = true;
     setRouteSaving(true);
     setModeProviders(nextRows);
-    modeProvidersRef.current = nextRows;
 
     try {
       const saved = await sortModeProviderSetEnabledMutation.mutateAsync({
@@ -1149,7 +1164,6 @@ export function useProvidersViewDataModel(activeCli: CliKey, availabilityHours =
           row.provider_id === saved.provider_id ? saved : row
         );
         setModeProviders(savedRows);
-        modeProvidersRef.current = savedRows;
       }
       toast(enabled ? "模板成员已启用" : "模板成员已关闭");
     } catch (error) {
@@ -1159,7 +1173,6 @@ export function useProvidersViewDataModel(activeCli: CliKey, availabilityHours =
         activeCliRef.current === cliKey
       ) {
         setModeProviders(previousRows);
-        modeProvidersRef.current = previousRows;
       }
       logToConsole("error", "更新模板成员状态失败", {
         cli: cliKey,
@@ -1220,7 +1233,6 @@ export function useProvidersViewDataModel(activeCli: CliKey, availabilityHours =
             : row
         );
         setModeProviders(nextRows);
-        modeProvidersRef.current = nextRows;
 
         try {
           const saved = await sortModeProviderSetSessionReusePriorityMutation.mutateAsync({
@@ -1239,7 +1251,6 @@ export function useProvidersViewDataModel(activeCli: CliKey, availabilityHours =
               row.provider_id === saved.provider_id ? saved : row
             );
             setModeProviders(savedRows);
-            modeProvidersRef.current = savedRows;
           }
         } catch (error) {
           if (
@@ -1248,7 +1259,6 @@ export function useProvidersViewDataModel(activeCli: CliKey, availabilityHours =
             activeCliRef.current === cliKey
           ) {
             setModeProviders(previousRows);
-            modeProvidersRef.current = previousRows;
           }
           throw error;
         }
