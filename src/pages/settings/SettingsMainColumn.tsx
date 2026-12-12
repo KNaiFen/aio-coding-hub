@@ -21,7 +21,6 @@ import { HomeOverviewTabOrderEditor } from "./HomeOverviewTabOrderEditor";
 import { HomeOverviewVisibilityEditor } from "./HomeOverviewVisibilityEditor";
 import type { NoticePermissionStatus } from "./useSystemNotification";
 import type { CliKey } from "../../services/providers/providers";
-import { ContributionSlot } from "../../plugins/contributions/ContributionSlot";
 import { ObserverLanSettings } from "./ObserverLanSettings";
 
 type PersistKey = "preferred_port" | "log_retention_days" | "request_log_retention_days";
@@ -474,6 +473,52 @@ function NotificationSettingsPanel({
   );
 }
 
+function SegmentedButtonGroup<T extends string | number>({
+  options,
+  value,
+  onChange,
+  disabled,
+  pressed = false,
+  className,
+  buttonClassName,
+}: {
+  options: readonly { value: T; label: string }[];
+  value: T;
+  onChange: (value: T) => void;
+  disabled?: boolean;
+  pressed?: boolean;
+  className?: string;
+  buttonClassName?: string;
+}) {
+  return (
+    <div
+      className={cn(
+        "flex items-center gap-0.5 rounded-lg border border-line-subtle bg-surface-inset p-0.5",
+        className
+      )}
+    >
+      {options.map((option) => (
+        <button
+          key={option.value}
+          type="button"
+          className={cn(
+            "flex items-center justify-center rounded-md border px-2.5 py-1 text-xs transition-colors",
+            buttonClassName,
+            value === option.value
+              ? "cursor-default border-line-subtle bg-surface-panel font-semibold text-foreground shadow-elevated"
+              : "cursor-pointer border-transparent font-medium text-muted-foreground hover:bg-state-hover/60 hover:text-foreground"
+          )}
+          aria-pressed={pressed ? value === option.value : undefined}
+          disabled={disabled}
+          onClick={() => onChange(option.value)}
+        >
+          {option.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 function ThemeSelector({
   theme,
   setTheme,
@@ -483,23 +528,15 @@ function ThemeSelector({
 }) {
   return (
     <SettingsRow label="主题">
-      <div className="flex items-center gap-0.5 rounded-lg border border-line-subtle bg-surface-inset p-0.5">
-        {THEME_OPTIONS.map((value) => (
-          <button
-            key={value}
-            type="button"
-            className={cn(
-              "flex items-center justify-center gap-1.5 rounded-md border px-2.5 py-1 text-xs transition-colors",
-              theme === value
-                ? "cursor-default border-line-subtle bg-surface-panel font-semibold text-foreground shadow-elevated"
-                : "cursor-pointer border-transparent font-medium text-muted-foreground hover:bg-state-hover/60 hover:text-foreground"
-            )}
-            onClick={() => setTheme(value)}
-          >
-            {value === "light" ? "Light" : value === "dark" ? "Dark" : "System"}
-          </button>
-        ))}
-      </div>
+      <SegmentedButtonGroup
+        options={THEME_OPTIONS.map((value) => ({
+          value,
+          label: value === "light" ? "Light" : value === "dark" ? "Dark" : "System",
+        }))}
+        value={theme}
+        onChange={setTheme}
+        buttonClassName="gap-1.5"
+      />
     </SettingsRow>
   );
 }
@@ -514,27 +551,16 @@ function HomeUsagePeriodSelector({
 }) {
   return (
     <SettingsRow label="首页用量范围">
-      <div className="flex flex-wrap items-center gap-0.5 rounded-lg border border-line-subtle bg-surface-inset p-0.5">
-        {HOME_USAGE_PERIOD_OPTIONS.map((option) => (
-          <button
-            key={option.value}
-            type="button"
-            className={cn(
-              "flex items-center justify-center rounded-md border px-2.5 py-1 text-xs transition-colors",
-              homeUsagePeriod === option.value
-                ? "cursor-default border-line-subtle bg-surface-panel font-semibold text-foreground shadow-elevated"
-                : "cursor-pointer border-transparent font-medium text-muted-foreground hover:bg-state-hover/60 hover:text-foreground"
-            )}
-            onClick={() => {
-              setHomeUsagePeriod(option.value);
-              requestPersist({ home_usage_period: option.value });
-            }}
-            disabled={settingsInputsDisabled}
-          >
-            {option.label}
-          </button>
-        ))}
-      </div>
+      <SegmentedButtonGroup
+        options={HOME_USAGE_PERIOD_OPTIONS}
+        value={homeUsagePeriod}
+        onChange={(value) => {
+          setHomeUsagePeriod(value);
+          requestPersist({ home_usage_period: value });
+        }}
+        disabled={settingsInputsDisabled}
+        className="flex-wrap"
+      />
     </SettingsRow>
   );
 }
@@ -552,28 +578,21 @@ function ProviderAvailabilityHoursSelector({
 }) {
   return (
     <SettingsRow label="供应商可用性范围">
-      <div className="flex max-w-full flex-wrap items-center gap-0.5 rounded-lg border border-line-subtle bg-surface-inset p-0.5">
-        {PROVIDER_AVAILABILITY_HOUR_OPTIONS.map((hours) => (
-          <button
-            key={hours}
-            type="button"
-            className={cn(
-              "flex shrink-0 items-center justify-center rounded-md border px-2.5 py-1 font-mono text-xs tabular-nums transition-colors",
-              providerAvailabilityHours === hours
-                ? "cursor-default border-line-subtle bg-surface-panel font-semibold text-foreground shadow-elevated"
-                : "cursor-pointer border-transparent font-medium text-muted-foreground hover:bg-state-hover/60 hover:text-foreground"
-            )}
-            aria-pressed={providerAvailabilityHours === hours}
-            disabled={settingsInputsDisabled}
-            onClick={() => {
-              setProviderAvailabilityHours(hours);
-              requestPersist({ provider_availability_hours: hours });
-            }}
-          >
-            {hours} 小时
-          </button>
-        ))}
-      </div>
+      <SegmentedButtonGroup
+        options={PROVIDER_AVAILABILITY_HOUR_OPTIONS.map((value) => ({
+          value,
+          label: `${value} 小时`,
+        }))}
+        value={providerAvailabilityHours}
+        onChange={(hours) => {
+          setProviderAvailabilityHours(hours);
+          requestPersist({ provider_availability_hours: hours });
+        }}
+        disabled={settingsInputsDisabled}
+        pressed
+        className="max-w-full flex-wrap"
+        buttonClassName="shrink-0 font-mono tabular-nums"
+      />
     </SettingsRow>
   );
 }
@@ -775,7 +794,6 @@ export function SettingsMainColumn({
         gatewayStopMutation={gatewayStopMutation}
       />
 
-      <ContributionSlot slotId="settings.sections" />
       <ObserverLanSettings />
 
       <SettingsConfigCard

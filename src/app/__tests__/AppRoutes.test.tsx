@@ -43,9 +43,6 @@ vi.mock("../../pages/PromptsPage", () => ({
 vi.mock("../../pages/McpPage", () => ({
   McpPage: () => <h1>mcp-route</h1>,
 }));
-vi.mock("../../pages/PluginsPage", () => ({
-  PluginsPage: () => <h1>plugins-route</h1>,
-}));
 vi.mock("../../pages/LogsPage", () => ({
   LogsPage: () => <h1>logs-route</h1>,
 }));
@@ -86,7 +83,6 @@ describe("app/AppRoutes", () => {
     ["/workspaces", "workspaces-route"],
     ["/prompts", "prompts-route"],
     ["/mcp", "mcp-route"],
-    ["/plugins", "plugins-route"],
     ["/logs", "logs-route"],
     ["/console", "console-route"],
     ["/usage", "usage-route"],

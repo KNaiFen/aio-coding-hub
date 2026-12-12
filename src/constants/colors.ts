@@ -4,7 +4,7 @@
 
 /** Brand colors */
 export const BRAND = {
-  accent: "#265CE0",
+  accent: "#275DE3",
   accentSecondary: "#0EA5E9",
 } as const;
 

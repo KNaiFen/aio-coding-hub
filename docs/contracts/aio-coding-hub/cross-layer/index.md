@@ -29,7 +29,7 @@ TypeScript bindings, frontend adapters, and React UI.
   cancellation, and token persistence.
 - [Provider share and import contract](./provider-share-contract.md): strict
   single-provider v1 compatibility reads and v2 exports, backend-owned
-  secrets/native I/O, bounded preview capabilities, plugin snapshot binding,
+  secrets/native I/O, bounded preview capabilities, extension compatibility,
   additive disabled import, and exclusion of private account identity/token data.
 - [Config migration bundle contract](./config-migration-skill-bundle-contract.md):
   bounded installed/local Skill export, Base64 and filesystem validation, plus
@@ -145,7 +145,7 @@ When changing single-provider sharing or import:
 3. Preserve strict version dispatch, deterministic bounded serialization,
    referenced-provider refusal, disabled additive import, and no route/template
    writes.
-4. Recheck file digest, collision name, and the complete plugin compatibility
+4. Recheck file digest, collision name, and the complete extension compatibility
    projection at confirm time; stale previews must fail closed.
 5. For built-in account usage, preserve explicit mode/refresh config while
    proving User ID and account token never enter share bytes or preview DTOs.
@@ -328,7 +328,7 @@ Ordinary documentation changes do not trigger business regression scenarios.
   no-persistence invalid cases, and secret-free diagnostics.
 - When changing provider sharing, verify copy/save byte identity, strict schema
   and size negatives, redacted IPC/UI boundaries, conditional clipboard cleanup,
-  active preview expiry, single-use/discard behavior, file/name/plugin snapshot
+  active preview expiry, single-use/discard behavior, file/name/extension snapshot
   binding, full credential/config/extension round-trip, forced disabled import,
   and zero route/template writes. For account mode, also verify canonical config
   survives while User ID/token are excluded, imported providers require their

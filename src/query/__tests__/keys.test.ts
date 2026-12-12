@@ -243,7 +243,6 @@ describe("query/keys", () => {
     expect(skillsKeys.discoverAvailable(false)).toEqual(["skills", "discoverAvailable", false]);
     expect(skillsKeys.installedList(1)).toEqual(["skills", "installed", 1]);
     expect(skillsKeys.localList(1)).toEqual(["skills", "local", 1]);
-    expect(skillsKeys.paths("claude")).toEqual(["skills", "paths", "claude"]);
   });
 
   it("builds settings keys", () => {
@@ -308,19 +307,6 @@ describe("query/keys", () => {
     expect(wslKeys.all).toEqual(["wsl"]);
     expect(wslKeys.detection()).toEqual(["wsl", "detection"]);
     expect(wslKeys.hostAddress()).toEqual(["wsl", "hostAddress"]);
-    expect(wslKeys.configStatus([])).toEqual(["wsl", "configStatus"]);
-    expect(wslKeys.configStatus(["Ubuntu"])).toEqual(["wsl", "configStatus", "Ubuntu"]);
-    expect(wslKeys.configStatus(["Ubuntu", "Debian"])).toEqual([
-      "wsl",
-      "configStatus",
-      "Debian",
-      "Ubuntu",
-    ]);
-    expect(wslKeys.configStatus([" Ubuntu ", "Ubuntu", ""])).toEqual([
-      "wsl",
-      "configStatus",
-      "Ubuntu",
-    ]);
     expect(wslKeys.overview()).toEqual(["wsl", "overview"]);
   });
 });

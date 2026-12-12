@@ -24,23 +24,6 @@ pub(crate) async fn model_prices_list(
 
 #[tauri::command]
 #[specta::specta]
-pub(crate) async fn model_price_upsert(
-    app: tauri::AppHandle,
-    db_state: tauri::State<'_, DbInitState>,
-    cli_key: String,
-    model: String,
-    price_json: String,
-) -> Result<model_prices::ModelPriceSummary, String> {
-    let db = ensure_db_ready(app, db_state.inner()).await?;
-    blocking::run("model_price_upsert", move || {
-        model_prices::upsert(&db, &cli_key, &model, &price_json)
-    })
-    .await
-    .map_err(Into::into)
-}
-
-#[tauri::command]
-#[specta::specta]
 pub(crate) async fn model_prices_sync_basellm(
     app: tauri::AppHandle,
     db_state: tauri::State<'_, DbInitState>,

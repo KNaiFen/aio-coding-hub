@@ -1,11 +1,3 @@
-import {
-  MDXEditor,
-  headingsPlugin,
-  linkPlugin,
-  listsPlugin,
-  quotePlugin,
-  thematicBreakPlugin,
-} from "@mdxeditor/editor";
 import type { MouseEvent } from "react";
 import { toast } from "sonner";
 import { AIO_RELEASES_URL } from "../constants/urls";
@@ -20,19 +12,12 @@ import {
 import { Button } from "../ui/Button";
 import { Dialog } from "../ui/Dialog";
 import { formatBytes, formatIsoDateTime } from "../utils/formatters";
+import { ReleaseNotesMarkdown } from "./ReleaseNotesMarkdown";
 
 function readClickedHref(event: MouseEvent<HTMLElement>) {
   const anchor = (event.target as Element | null)?.closest?.("a[href]");
   return anchor instanceof HTMLAnchorElement ? anchor.getAttribute("href") : null;
 }
-
-const READONLY_PLUGINS = [
-  headingsPlugin(),
-  linkPlugin(),
-  listsPlugin(),
-  quotePlugin(),
-  thematicBreakPlugin(),
-];
 
 export function UpdateDialog() {
   const meta = useUpdateMeta();
@@ -153,12 +138,7 @@ export function UpdateDialog() {
               className="max-h-60 overflow-y-auto rounded-xl border border-line-subtle bg-surface-inset text-sm text-secondary-foreground scrollbar-overlay"
               onClick={onChangelogClick}
             >
-              <MDXEditor
-                markdown={updateCandidate.body}
-                readOnly
-                plugins={READONLY_PLUGINS}
-                contentEditableClassName="prose prose-sm dark:prose-invert max-w-none px-3 py-2"
-              />
+              <ReleaseNotesMarkdown markdown={updateCandidate.body} />
             </div>
           </div>
         ) : null}

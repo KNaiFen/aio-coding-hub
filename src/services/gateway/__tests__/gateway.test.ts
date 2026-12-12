@@ -6,7 +6,6 @@ import {
   GATEWAY_PORT_MIN,
   GATEWAY_SESSIONS_MAX_LIMIT,
   GATEWAY_SESSIONS_MIN_LIMIT,
-  gatewayActiveSessionCount,
   gatewayBearerTokenAcknowledge,
   gatewayBearerTokenReveal,
   gatewayBearerTokenRotate,
@@ -20,7 +19,6 @@ import {
   gatewayStop,
   gatewayUpstreamProxyDetectIp,
   gatewayUpstreamProxyTest,
-  gatewayUpstreamProxyValidate,
   normalizeGatewayPortAvailabilityCheck,
   normalizeGatewayPreferredPort,
   normalizeGatewayProviderId,
@@ -47,11 +45,9 @@ vi.mock("../../../generated/bindings", async () => {
       gatewayStop: vi.fn(),
       gatewayCheckPortAvailable: vi.fn(),
       gatewaySessionsList: vi.fn(),
-      gatewayActiveSessionCount: vi.fn(),
       gatewayCircuitStatus: vi.fn(),
       gatewayCircuitResetProvider: vi.fn(),
       gatewayCircuitResetCli: vi.fn(),
-      gatewayUpstreamProxyValidate: vi.fn(),
       gatewayUpstreamProxyTest: vi.fn(),
       gatewayUpstreamProxyDetectIp: vi.fn(),
     },
@@ -102,7 +98,6 @@ describe("services/gateway/gateway", () => {
 
     vi.mocked(commands.gatewayStatus).mockResolvedValueOnce(status as any);
     vi.mocked(commands.gatewaySessionsList).mockResolvedValueOnce({ status: "ok", data: sessions });
-    vi.mocked(commands.gatewayActiveSessionCount).mockResolvedValueOnce(73);
     vi.mocked(commands.gatewayCircuitStatus).mockResolvedValueOnce({
       status: "ok",
       data: circuits,
@@ -110,7 +105,6 @@ describe("services/gateway/gateway", () => {
 
     await expect(gatewayStatus()).resolves.toEqual(status);
     await expect(gatewaySessionsList(20)).resolves.toEqual(sessions);
-    await expect(gatewayActiveSessionCount()).resolves.toBe(73);
     await expect(gatewayCircuitStatus(" claude ")).resolves.toEqual(circuits);
     expect(commands.gatewayCircuitStatus).toHaveBeenCalledWith("claude");
   });
@@ -144,10 +138,6 @@ describe("services/gateway/gateway", () => {
       status: "ok",
       data: 1,
     });
-    vi.mocked(commands.gatewayUpstreamProxyValidate).mockResolvedValueOnce({
-      status: "ok",
-      data: null,
-    });
     vi.mocked(commands.gatewayUpstreamProxyTest).mockResolvedValueOnce({
       status: "ok",
       data: null,
@@ -166,11 +156,6 @@ describe("services/gateway/gateway", () => {
     await gatewayCircuitStatus("gemini");
     await gatewayCircuitResetProvider(42);
     await gatewayCircuitResetCli(" gemini ");
-    await gatewayUpstreamProxyValidate({
-      proxyUrl: "http://127.0.0.1:7890",
-      proxyUsername: "proxy-user",
-      proxyPassword: "secret",
-    });
     await gatewayUpstreamProxyTest({
       proxyUrl: "http://127.0.0.1:7890",
       proxyUsername: "proxy-user",
@@ -191,11 +176,6 @@ describe("services/gateway/gateway", () => {
     expect(commands.gatewayCircuitStatus).toHaveBeenCalledWith("gemini");
     expect(commands.gatewayCircuitResetProvider).toHaveBeenCalledWith(42);
     expect(commands.gatewayCircuitResetCli).toHaveBeenCalledWith("gemini");
-    expect(commands.gatewayUpstreamProxyValidate).toHaveBeenCalledWith({
-      proxyUrl: "http://127.0.0.1:7890",
-      proxyUsername: "proxy-user",
-      proxyPassword: "secret",
-    });
     expect(commands.gatewayUpstreamProxyTest).toHaveBeenCalledWith({
       proxyUrl: "http://127.0.0.1:7890",
       proxyUsername: "proxy-user",
@@ -361,22 +341,11 @@ describe("services/gateway/gateway", () => {
   });
 
   it("treats null results as success for void proxy commands", async () => {
-    vi.mocked(commands.gatewayUpstreamProxyValidate).mockResolvedValueOnce({
-      status: "ok",
-      data: null,
-    });
     vi.mocked(commands.gatewayUpstreamProxyTest).mockResolvedValueOnce({
       status: "ok",
       data: null,
     });
 
-    await expect(
-      gatewayUpstreamProxyValidate({
-        proxyUrl: "http://127.0.0.1:7890",
-        proxyUsername: "proxy-user",
-        proxyPassword: "secret",
-      })
-    ).resolves.toBeNull();
     await expect(
       gatewayUpstreamProxyTest({
         proxyUrl: "http://127.0.0.1:7890",
@@ -432,13 +401,13 @@ describe("services/gateway/gateway", () => {
       })
     );
 
-    vi.mocked(commands.gatewayUpstreamProxyValidate).mockResolvedValueOnce({
+    vi.mocked(commands.gatewayUpstreamProxyTest).mockResolvedValueOnce({
       status: "error",
       error: "SEC_INVALID_INPUT: invalid proxy",
     });
 
     await expect(
-      gatewayUpstreamProxyValidate({
+      gatewayUpstreamProxyTest({
         proxyUrl: "http://127.0.0.1:7890",
         proxyUsername: "proxy-user",
         proxyPassword: "secret",
@@ -446,9 +415,9 @@ describe("services/gateway/gateway", () => {
     ).rejects.toThrow("SEC_INVALID_INPUT");
     expect(logToConsole).toHaveBeenCalledWith(
       "error",
-      "代理配置验证失败",
+      "代理连接测试失败",
       expect.objectContaining({
-        cmd: "gateway_upstream_proxy_validate",
+        cmd: "gateway_upstream_proxy_test",
         args: {
           input: {
             proxyUrl: "http://127.0.0.1:7890",

@@ -28,7 +28,6 @@ import {
   ModelRoutingPolicyFields,
 } from "../../components/gateway/ModelRoutingPolicyFields";
 import { cn } from "../../utils/cn";
-import { ContributionSlot } from "../../plugins/contributions/ContributionSlot";
 
 type ProviderEditorDialogBaseProps = {
   open: boolean;
@@ -172,13 +171,6 @@ export function ProviderEditorDialog(props: ProviderEditorDialogProps) {
         </FormField>
 
         <ProviderAccountUsageSection form={f} />
-
-        <ContributionSlot
-          slotId="providers.editor.sections"
-          valuesByContributionKey={f.extensionValuesByContributionKey}
-          onChange={(contribution, key, value) => f.setExtensionValue(contribution, key, value)}
-          disabled={f.saving}
-        />
 
         <ProviderRetryPolicySection form={f} />
         <ProviderModelRoutingPolicySection form={f} />

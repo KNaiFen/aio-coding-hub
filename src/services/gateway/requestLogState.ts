@@ -34,20 +34,6 @@ export function isPersistedRequestLogTerminal(log: RequestLogProgressInput) {
   return !isPersistedRequestLogIncomplete(log);
 }
 
-export function isRequestLogActivityInProgress(activityState: RequestLogActivityState) {
-  return activityState === "in_progress_active" || activityState === "in_progress_idle";
-}
-
-export function requestLogLastActivityMs(
-  log: Pick<RequestLogProgressInput, "created_at" | "created_at_ms"> & {
-    last_activity_ms?: number | null;
-  }
-) {
-  const ms = log.last_activity_ms ?? 0;
-  if (Number.isFinite(ms) && ms > 0) return ms;
-  return requestLogCreatedAtMs(log);
-}
-
 export function requestLogActiveActivityState(
   lastActivityMs: number | null | undefined,
   nowMs: number

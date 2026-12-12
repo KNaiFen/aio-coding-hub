@@ -22,7 +22,6 @@ import { PageHeader } from "../ui/PageHeader";
 import { Spinner } from "../ui/Spinner";
 import { TabList } from "../ui/TabList";
 import { normalizeCliPriorityOrder } from "../services/cli/cliPriorityOrder";
-import { useTraceStore } from "../services/gateway/traceStore";
 import {
   readHomeWorkspaceConfigShowAllFromStorage,
   subscribeHomeWorkspaceConfigShowAll,
@@ -275,7 +274,6 @@ function HomePageFrame({
 
 export function HomePage() {
   const queryClient = useQueryClient();
-  const { traces } = useTraceStore();
   const showCustomTooltip = true;
   const foregroundActive = useDocumentVisibility();
   const settingsQuery = useSettingsQuery();
@@ -485,7 +483,6 @@ export function HomePage() {
     openCircuits: circuit.openCircuits,
     onResetCircuitProvider: circuit.handleResetProvider,
     resettingCircuitProviderIds: circuit.resettingProviderIds,
-    traces,
     requestLogs,
     activeRequests,
     activeRequestsAvailable,

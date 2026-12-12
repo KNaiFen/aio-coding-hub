@@ -3676,7 +3676,55 @@ WHERE (type = 'view' AND name = 'usage_events')
 }
 
 #[test]
+fn current_v55_reopen_keeps_schema_cookie_and_daily_projection() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("current-v55.db");
+    let schema_cookie = {
+        let mut conn = Connection::open(&path).unwrap();
+        apply_migrations(&mut conn).unwrap();
+        assert_eq!(read_user_version(&conn).unwrap(), 55);
+        conn.execute(
+            "UPDATE usage_provider_daily_rollup_backfill_state SET next_local_day = '2024-01-02' WHERE id = 1",
+            [],
+        )
+        .unwrap();
+        conn.pragma_query_value(None, "schema_version", |row| row.get::<_, i64>(0))
+            .unwrap()
+    };
+
+    let mut conn = Connection::open(path).unwrap();
+    apply_migrations(&mut conn).unwrap();
+    assert_eq!(read_user_version(&conn).unwrap(), 55);
+    assert_eq!(
+        conn.pragma_query_value(None, "schema_version", |row| row.get::<_, i64>(0))
+            .unwrap(),
+        schema_cookie
+    );
+    let cursor: String = conn
+        .query_row(
+            "SELECT next_local_day FROM usage_provider_daily_rollup_backfill_state WHERE id = 1",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(cursor, "2024-01-02");
+    let pending_index_exists: bool = conn
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'idx_request_logs_unresolved_pending')",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert!(pending_index_exists);
+}
+
+#[test]
 fn ensure_restores_daily_rollup_triggers_and_invalidates_untracked_writes() {
+    assert_ensure_repairs_daily_rollup_trigger(false);
+    assert_ensure_repairs_daily_rollup_trigger(true);
+}
+
+fn assert_ensure_repairs_daily_rollup_trigger(replace_with_drift: bool) {
     let mut conn = Connection::open_in_memory().expect("open current migration db");
     apply_migrations(&mut conn).expect("create current schema");
     let missed_created_at = 1_700_000_000_i64;
@@ -3708,8 +3756,18 @@ INSERT INTO usage_provider_daily_rollup_days(
         rusqlite::params![local_day, day_start_ts, day_end_ts],
     )
     .expect("create complete empty projection day");
-    conn.execute_batch("DROP TRIGGER trg_usage_ledger_daily_rollup_insert;")
-        .expect("drop daily rollup trigger");
+    conn.execute_batch(
+        "UPDATE usage_provider_daily_rollup_backfill_state SET next_local_day = '2024-01-02' WHERE id = 1;
+         DROP TRIGGER trg_usage_ledger_daily_rollup_insert;",
+    )
+    .expect("advance the projection cursor and drop daily rollup trigger");
+    if replace_with_drift {
+        conn.execute_batch(
+            "CREATE TRIGGER trg_usage_ledger_daily_rollup_insert AFTER INSERT ON usage_ledger
+             BEGIN SELECT 1; END;",
+        )
+        .expect("create a trigger with the right name and wrong body");
+    }
     conn.execute(
         r#"
 INSERT INTO usage_ledger(
@@ -3731,20 +3789,14 @@ INSERT INTO usage_ledger(
 
     apply_migrations(&mut conn).expect("repair daily rollup trigger");
 
-    let exists: bool = conn
+    let sql: String = conn
         .query_row(
-            r#"
-SELECT EXISTS(
-  SELECT 1
-  FROM sqlite_master
-  WHERE type = 'trigger' AND name = 'trg_usage_ledger_daily_rollup_insert'
-)
-"#,
+            "SELECT sql FROM sqlite_master WHERE type = 'trigger' AND name = 'trg_usage_ledger_daily_rollup_insert'",
             [],
             |row| row.get(0),
         )
         .expect("inspect repaired daily rollup trigger");
-    assert!(exists);
+    assert!(sql.contains("INSERT INTO usage_provider_daily_rollup_days"));
     let projection_rows: i64 = conn
         .query_row(
             "SELECT COUNT(*) FROM usage_provider_daily_rollup_days",

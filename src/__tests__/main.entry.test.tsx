@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Root } from "react-dom/client";
 import type { ReactNode } from "react";
+import { act } from "@testing-library/react";
 
 vi.mock("../App", () => ({
   default: () => <div data-testid="main-entry-app">mock app</div>,
@@ -28,8 +29,9 @@ let appRoot: Root | null = null;
 
 async function importMainEntry() {
   const mainModule = await import("../main");
-  appRoot = mainModule.appRoot;
-  await new Promise((resolve) => setTimeout(resolve, 0));
+  await act(async () => {
+    appRoot = await mainModule.appRoot;
+  });
   return mainModule;
 }
 
@@ -41,9 +43,8 @@ describe("main entry", () => {
   });
 
   afterEach(async () => {
-    appRoot?.unmount();
+    await act(async () => appRoot?.unmount());
     appRoot = null;
-    await new Promise((resolve) => setTimeout(resolve, 0));
   });
 
   it("renders without crashing", async () => {

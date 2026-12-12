@@ -28,14 +28,15 @@ pub use folder_options::folder_options_v1;
 pub use folders::{UsageResolvedFolder, UsageSessionLookupKey};
 pub use hourly::hourly_series;
 pub use input::{UsageDayDetailParams, UsageQueryParams};
-pub use leaderboard_range::{leaderboard_day, leaderboard_provider};
+#[cfg(test)]
+use leaderboard_range::{leaderboard_day, leaderboard_provider};
 pub use leaderboard_v2::leaderboard_v2;
 pub use metrics_trend_v1::provider_metric_trend_v1;
 pub use summary::{summary, summary_v2};
 pub use types::{
-    UsageDayDetailV1, UsageDayFolderRow, UsageDayHourRow, UsageDayRow, UsageFolderOptionV1,
-    UsageHourlyRow, UsageLeaderboardRow, UsageProviderCacheRateTrendRowV1,
-    UsageProviderMetricTrendRowV1, UsageProviderRow, UsageSummary, UsageTrendGranularityV1,
+    UsageDayDetailV1, UsageDayFolderRow, UsageDayHourRow, UsageFolderOptionV1, UsageHourlyRow,
+    UsageLeaderboardRow, UsageProviderCacheRateTrendRowV1, UsageProviderMetricTrendRowV1,
+    UsageSummary, UsageTrendGranularityV1,
 };
 
 use bounds::{compute_bounds_v2, compute_start_ts, compute_start_ts_last_n_days};

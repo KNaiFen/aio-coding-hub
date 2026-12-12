@@ -8,7 +8,8 @@ import {
 } from "../../services/providers/providers";
 import { cliLongLabel } from "../../constants/clis";
 import type { ProviderEditorInitialValues } from "./providerDuplicate";
-import type { BaseUrlRow } from "./types";
+import { cloneUpstreamRetryPolicy } from "../../services/gateway/upstreamRetryPolicy";
+import { cloneModelRoutingPolicy } from "../../services/gateway/modelRoutingPolicy";
 
 export type DailyResetMode = "fixed" | "rolling";
 
@@ -137,40 +138,77 @@ export function tagRemoveButtonClassName(tag: string) {
   return "inline-flex h-3.5 w-3.5 items-center justify-center rounded-full hover:bg-state-selected-foreground/15";
 }
 
-export function buildFormValues(initialValues: ProviderEditorInitialValues | null) {
-  if (!initialValues) {
-    return { ...DEFAULT_FORM_VALUES };
-  }
+export function buildProviderEditorInitialDraft(
+  input:
+    | { mode: "create"; values: ProviderEditorInitialValues | null }
+    | { mode: "edit"; values: ProviderSummary }
+) {
+  const { values } = input;
+  const cx2ccSourceValue = deriveCx2ccSourceValue(values);
+  const authMode =
+    input.mode === "edit"
+      ? deriveAuthMode(input.values)
+      : cx2ccSourceValue
+        ? "cx2cc"
+        : (input.values?.auth_mode ?? "api_key");
+  const baseUrls = values?.base_urls ?? [];
+  const useCx2ccModels = input.mode === "edit" ? authMode === "cx2cc" : Boolean(cx2ccSourceValue);
+  const claudeModels = values?.claude_models ?? {};
+  const upstreamRetryOverride = values?.upstream_retry_policy_override;
+  const modelRoutingOverride = values?.model_routing_policy_override;
+  const createValues = input.mode === "create" ? input.values : null;
+  const formValues: ProviderEditorDialogFormInput = values
+    ? {
+        name: values.name,
+        api_key: createValues ? createValues.api_key : "",
+        auth_mode: createValues ? createValues.auth_mode : authMode === "cx2cc" ? "api_key" : authMode,
+        cost_multiplier: String(
+          input.mode === "edit" ? (values.cost_multiplier ?? 1.0) : values.cost_multiplier
+        ),
+        limit_5h_usd: valueOrEmpty(values.limit_5h_usd),
+        limit_daily_usd: valueOrEmpty(values.limit_daily_usd),
+        limit_weekly_usd: valueOrEmpty(values.limit_weekly_usd),
+        limit_monthly_usd: valueOrEmpty(values.limit_monthly_usd),
+        limit_total_usd: valueOrEmpty(values.limit_total_usd),
+        daily_reset_mode:
+          input.mode === "edit" ? (values.daily_reset_mode ?? "fixed") : values.daily_reset_mode,
+        daily_reset_time:
+          input.mode === "edit" ? (values.daily_reset_time ?? "00:00:00") : values.daily_reset_time,
+        enabled: values.enabled,
+        note: input.mode === "edit" ? (values.note ?? "") : values.note,
+      }
+    : { ...DEFAULT_FORM_VALUES };
 
   return {
-    name: initialValues.name,
-    api_key: initialValues.api_key,
-    auth_mode: initialValues.auth_mode,
-    cost_multiplier: String(initialValues.cost_multiplier),
-    limit_5h_usd: valueOrEmpty(initialValues.limit_5h_usd),
-    limit_daily_usd: valueOrEmpty(initialValues.limit_daily_usd),
-    limit_weekly_usd: valueOrEmpty(initialValues.limit_weekly_usd),
-    limit_monthly_usd: valueOrEmpty(initialValues.limit_monthly_usd),
-    limit_total_usd: valueOrEmpty(initialValues.limit_total_usd),
-    daily_reset_mode: initialValues.daily_reset_mode,
-    daily_reset_time: initialValues.daily_reset_time,
-    enabled: initialValues.enabled,
-    note: initialValues.note,
+    authMode,
+    cx2ccSourceValue,
+    codexBridgeTarget: deriveCodexBridgeTarget(values),
+    baseUrlMode:
+      input.mode === "edit" ? input.values.base_url_mode : (values?.base_url_mode ?? "order"),
+    baseUrls:
+      input.mode === "create" && baseUrls.length === 0 && values?.auth_mode !== "oauth"
+        ? [""]
+        : baseUrls,
+    claudeModels: useCx2ccModels ? withCx2ccDefaultModel(claudeModels) : claudeModels,
+    modelMapping: values?.model_mapping ?? { default_model: null, exact: {} },
+    testModel: values?.availability_test_model ?? "",
+    availabilityProbeEnabled:
+      input.mode === "edit"
+        ? input.values.availability_probe_enabled
+        : (input.values?.availability_probe_enabled ?? false),
+    availabilityProbeIntervalMinutes: String(
+      input.mode === "edit"
+        ? input.values.availability_probe_interval_minutes
+        : (input.values?.availability_probe_interval_minutes ?? 10)
+    ),
+    tags: values?.tags ?? [],
+    streamIdleTimeoutSeconds: valueOrEmpty(values?.stream_idle_timeout_seconds),
+    upstreamRetryPolicyOverrideEnabled: upstreamRetryOverride != null,
+    upstreamRetryPolicy: cloneUpstreamRetryPolicy(upstreamRetryOverride),
+    modelRoutingPolicyOverrideEnabled: modelRoutingOverride != null,
+    modelRoutingPolicy: cloneModelRoutingPolicy(modelRoutingOverride),
+    formValues,
   };
-}
-
-export function buildBaseUrlRows(
-  initialValues: ProviderEditorInitialValues | null,
-  newBaseUrlRow: (url?: string) => BaseUrlRow
-) {
-  const baseUrls = initialValues?.base_urls ?? [];
-  if (baseUrls.length > 0) {
-    return baseUrls.map((url) => newBaseUrlRow(url));
-  }
-  if (initialValues?.auth_mode === "oauth") {
-    return [] as BaseUrlRow[];
-  }
-  return [newBaseUrlRow()];
 }
 
 export function deriveAuthMode(

@@ -1,4 +1,5 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef } from "react";
 import {
   REQUEST_ATTEMPT_LOGS_DEFAULT_LIMIT,
   REQUEST_LOGS_DEFAULT_LIMIT,
@@ -126,14 +127,45 @@ export function useRequestLogsSnapshotPageAllQuery(
 ) {
   const enabled = isRequestLogsQueryEnabled(options?.enabled);
   const normalizedLimit = normalizeRequestLogsPageLimit(limit) ?? REQUEST_LOGS_PAGE_DEFAULT_LIMIT;
+  const client = useQueryClient();
+  const lastSnapshot = useRef<{ id: string; revision: number; prefix: readonly unknown[] } | null>(
+    null
+  );
 
-  return useQuery<RequestLogSnapshotPage>({
+  const query = useQuery<RequestLogSnapshotPage>({
     queryKey: requestLogsKeys.snapshotPageAll(filters, snapshotId, page, normalizedLimit, revision),
     queryFn: () => requestLogsSnapshotPageAll(filters, snapshotId, page, normalizedLimit),
     enabled,
     placeholderData: keepPreviousData,
     retry: false,
+    staleTime: 5 * 60 * 1000,
+    ...(snapshotId == null ? { gcTime: 0 } : {}),
   });
+
+  useEffect(() => {
+    if (!query.data || query.isPlaceholderData) return;
+    if (snapshotId == null) {
+      client.setQueryData(
+        requestLogsKeys.snapshotPageAll(filters, query.data.snapshotId, page, normalizedLimit, revision),
+        query.data
+      );
+      return;
+    }
+    const previous = lastSnapshot.current;
+    if (previous?.id === snapshotId && previous.revision === revision) return;
+    // Match all cached pages of the old snapshot, but only its revision.
+    const key = requestLogsKeys.snapshotPageAll(filters, snapshotId, page, normalizedLimit, revision);
+    lastSnapshot.current = { id: snapshotId, revision, prefix: key.slice(0, -3) };
+    if (previous) {
+      client.removeQueries({
+        queryKey: previous.prefix,
+        type: "inactive",
+        predicate: ({ queryKey }) => queryKey[queryKey.length - 1] === previous.revision,
+      });
+    }
+  }, [client, filters, normalizedLimit, page, query.data, query.isPlaceholderData, revision, snapshotId]);
+
+  return query;
 }
 
 export function useActiveRequestLogsSnapshotQuery(options?: { enabled?: boolean }) {

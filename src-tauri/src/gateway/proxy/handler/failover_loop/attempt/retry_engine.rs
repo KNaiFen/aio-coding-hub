@@ -107,13 +107,6 @@ where
     match send_outcome {
         AttemptSendOutcome::UrlBuildFailed(ctrl) => ctrl,
         AttemptSendOutcome::OAuthInjectFailed => LoopControl::BreakRetry,
-        AttemptSendOutcome::PluginBlocked(reason) => LoopControl::Return(error_response(
-            StatusCode::FORBIDDEN,
-            input.trace_id.clone(),
-            GatewayErrorCode::InternalError.as_str(),
-            reason,
-            loop_state.attempts.clone(),
-        )),
         AttemptSendOutcome::ManagedModelInvalid(reason) => {
             let category = ErrorCategory::NonRetryableClientError;
             let error_code = GatewayErrorCode::ManagedModelInvalid.as_str();
@@ -263,7 +256,6 @@ fn build_error_contexts<'a, R: tauri::Runtime>(
     let attempt_ctx = AttemptCtx {
         attempt_index,
         retry_index,
-        provider_max_attempts: prepared.provider_max_attempts,
         attempt_started_ms: timing.attempt_started_ms,
         attempt_started: timing.attempt_started,
         circuit_before: &prepared.circuit_snapshot,

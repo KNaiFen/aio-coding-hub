@@ -73,7 +73,6 @@ export const gatewayKeys = {
   status: () => [...gatewayAllKey, "status"] as const,
   sessions: () => [...gatewayAllKey, "sessions"] as const,
   sessionsList: (limit: number | null) => [...gatewayAllKey, "sessions", limit] as const,
-  activeSessionCount: () => [...gatewayAllKey, "sessions", "count"] as const,
   circuits: () => [...gatewayAllKey, "circuitStatus"] as const,
   circuitStatus: (cliKey: CliKey) => [...gatewayAllKey, "circuitStatus", cliKey] as const,
 };
@@ -364,51 +363,6 @@ export const skillsKeys = {
   installedList: (workspaceId: number | null) =>
     [...skillsAllKey, "installed", workspaceId] as const,
   localList: (workspaceId: number | null) => [...skillsAllKey, "local", workspaceId] as const,
-  paths: (cliKey: CliKey | null) => [...skillsAllKey, "paths", cliKey] as const,
-};
-
-const pluginsAllKey = ["plugins"] as const;
-export const pluginKeys = {
-  all: pluginsAllKey,
-  list: () => [...pluginsAllKey, "list"] as const,
-  detail: (pluginId: string | null) => [...pluginsAllKey, "detail", pluginId] as const,
-  installPreview: (filePath: string | null) =>
-    [...pluginsAllKey, "installPreview", filePath] as const,
-  updatePreview: (filePath: string | null) =>
-    [...pluginsAllKey, "updatePreview", filePath] as const,
-  auditLogs: (pluginId: string | null, limit: number | null) =>
-    [...pluginsAllKey, "auditLogs", pluginId, limit] as const,
-  runtimeReports: (
-    pluginId: string | null,
-    hookName: string | null,
-    traceId: string | null,
-    limit: number | null
-  ) => [...pluginsAllKey, "runtimeReports", pluginId, hookName, traceId, limit] as const,
-  extensionRuntimeReportsRoot: () => [...pluginsAllKey, "extensionRuntimeReports"] as const,
-  extensionRuntimeReports: (
-    pluginId: string | null,
-    contributionType: string | null,
-    contributionId: string | null,
-    traceId: string | null,
-    limit: number | null
-  ) =>
-    [
-      ...pluginsAllKey,
-      "extensionRuntimeReports",
-      pluginId,
-      contributionType,
-      contributionId,
-      traceId,
-      limit,
-    ] as const,
-  replayFixture: (traceId: string | null, hookName: string | null, pluginId: string | null) =>
-    [...pluginsAllKey, "replayFixture", traceId, hookName, pluginId] as const,
-};
-
-const pluginContributionsAllKey = ["pluginContributions"] as const;
-export const pluginContributionKeys = {
-  all: pluginContributionsAllKey,
-  active: () => [...pluginContributionsAllKey, "active"] as const,
 };
 
 const settingsAllKey = ["settings"] as const;
@@ -485,8 +439,6 @@ export const wslKeys = {
   all: wslAllKey,
   detection: () => [...wslAllKey, "detection"] as const,
   hostAddress: () => [...wslAllKey, "hostAddress"] as const,
-  configStatus: (distros: string[]) =>
-    [...wslAllKey, "configStatus", ...normalizeKeyParts(distros)] as const,
   overview: () => [...wslAllKey, "overview"] as const,
 };
 

@@ -264,27 +264,32 @@ fn parse_json_mcp_servers_map(
     Ok(out)
 }
 
-fn extract_toml_string_array(value: Option<&toml::Value>) -> Result<Vec<String>, String> {
-    let Some(arr) = value.and_then(|v| v.as_array()) else {
-        return Ok(Vec::new());
-    };
-
-    if arr.len() > MCP_PARSE_MAX_STRING_ARRAY_ITEMS {
+fn extract_toml_string_array(value: Option<&toml_edit::Item>) -> Result<Vec<String>, String> {
+    let array = value.and_then(toml_edit::Item::as_array);
+    let len = array.map(toml_edit::Array::len).or_else(|| {
+        value
+            .and_then(toml_edit::Item::as_array_of_tables)
+            .map(toml_edit::ArrayOfTables::len)
+    });
+    if len.is_some_and(|len| len > MCP_PARSE_MAX_STRING_ARRAY_ITEMS) {
         return Err(format!(
             "SEC_INVALID_INPUT: import string arrays must contain at most {MCP_PARSE_MAX_STRING_ARRAY_ITEMS} entries"
         ));
     }
-    Ok(arr
-        .iter()
-        .filter_map(|v| v.as_str().map(|s| s.to_string()))
+
+    Ok(array
+        .into_iter()
+        .flat_map(toml_edit::Array::iter)
+        .filter_map(toml_edit::Value::as_str)
+        .map(str::to_string)
         .collect())
 }
 
 fn extract_toml_string_map(
-    value: Option<&toml::Value>,
+    value: Option<&toml_edit::Item>,
 ) -> Result<BTreeMap<String, String>, String> {
     let mut out = BTreeMap::new();
-    let Some(table) = value.and_then(|v| v.as_table()) else {
+    let Some(table) = value.and_then(toml_edit::Item::as_table_like) else {
         return Ok(out);
     };
 
@@ -293,7 +298,7 @@ fn extract_toml_string_map(
             "SEC_INVALID_INPUT: import string maps must contain at most {MCP_PARSE_MAX_STRING_MAP_ENTRIES} entries"
         ));
     }
-    for (k, v) in table {
+    for (k, v) in table.iter() {
         if let Some(s) = v.as_str() {
             out.insert(k.to_string(), s.to_string());
         }
@@ -304,17 +309,24 @@ fn extract_toml_string_map(
 
 fn parse_toml_mcp_servers(cli_key: &str, toml_text: &str) -> Result<Vec<McpImportServer>, String> {
     ensure_config_text_within_limit(toml_text, &format!("{cli_key} toml"))?;
-    let root: toml::Value = toml::from_str(toml_text)
+    let doc = toml_edit::Document::parse(toml_text)
         .map_err(|e| format!("SEC_INVALID_INPUT: invalid {cli_key} toml: {e}"))?;
-    let Some(servers) = root.get("mcp_servers").and_then(|v| v.as_table()) else {
+    let Some(servers) = doc
+        .as_table()
+        .get("mcp_servers")
+        .and_then(toml_edit::Item::as_table_like)
+    else {
         return Ok(Vec::new());
     };
 
     let mut used_keys = HashSet::new();
     let mut out = Vec::new();
+    let mut servers = servers.iter().collect::<Vec<_>>();
+    // Allocate collision suffixes in the same key order as the previous TOML parser.
+    servers.sort_by_key(|&(key, _)| key);
 
     for (key, value) in servers {
-        let Some(spec) = value.as_table() else {
+        let Some(spec) = value.as_table_like() else {
             continue;
         };
 
@@ -918,6 +930,24 @@ enabled = false
             Some("test")
         );
         assert!(!parsed.servers[0].enabled);
+    }
+
+    #[test]
+    fn parse_codex_toml_assigns_colliding_keys_in_lexical_order() {
+        let text = r#"[mcp_servers."test server"]
+command = "second"
+
+[mcp_servers."Test Server"]
+command = "first"
+"#;
+
+        let servers = parse_toml_mcp_servers("codex", text).expect("parse colliding server names");
+
+        assert_eq!(servers.len(), 2);
+        assert_eq!(servers[0].name, "Test Server");
+        assert_eq!(servers[0].server_key, "test-server");
+        assert_eq!(servers[1].name, "test server");
+        assert_eq!(servers[1].server_key, "test-server-2");
     }
 
     #[test]

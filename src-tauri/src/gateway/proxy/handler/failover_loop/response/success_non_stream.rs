@@ -8,7 +8,6 @@ use super::upstream_retry_policy::{
 use super::*;
 use crate::domain::provider_oauth_limits;
 use crate::domain::providers::CODEX_TO_OPENAI_RESPONSES_BRIDGE_TYPE;
-use crate::gateway::plugins::context::{GatewayPluginHookName, GatewayResponseHookInput};
 use crate::gateway::proxy::{
     gemini_oauth, is_fake_200_non_stream_body, protocol_bridge, provider_router,
     upstream_client_error_rules, GatewayErrorCode,
@@ -127,45 +126,6 @@ fn classify_cx2cc_success_payload(
         },
         body_bytes,
     })
-}
-
-async fn emit_response_hook_failure_request_end<R: tauri::Runtime>(
-    common: &CommonCtxOwned<'_, R>,
-    attempts: &[FailoverAttempt],
-) {
-    let state = common.state;
-    let duration_ms = common.started.elapsed().as_millis();
-    emit_request_event_and_enqueue_request_log(
-        RequestEndArgs::from_context(RequestEndContextArgs {
-            deps: RequestEndDeps::new(
-                &state.app,
-                &state.db,
-                &state.log_tx,
-                &state.plugin_pipeline,
-                &state.active_requests,
-            ),
-            trace_id: common.trace_id.as_str(),
-            cli_key: common.cli_key.as_str(),
-            method: common.method_hint.as_str(),
-            path: common.forwarded_path.as_str(),
-            observe: common.observe,
-            query: common.query.as_deref(),
-            excluded_from_stats: false,
-            duration_ms,
-            attempts,
-            special_settings_json: response_fixer::special_settings_json(&common.special_settings),
-            session_id: common.session_id.clone(),
-            requested_model: common.requested_model.clone(),
-            created_at_ms: common.created_at_ms,
-            created_at: common.created_at,
-        })
-        .with_completion(RequestCompletion::failure(
-            StatusCode::BAD_GATEWAY.as_u16(),
-            Some(ErrorCategory::SystemError.as_str()),
-            GatewayErrorCode::InternalError.as_str(),
-        )),
-    )
-    .await;
 }
 
 fn summarize_openai_response_json(body: &serde_json::Value) -> String {
@@ -1127,7 +1087,6 @@ where
                     &state.app,
                     &state.db,
                     &state.log_tx,
-                    &state.plugin_pipeline,
                     &state.active_requests,
                 ),
                 trace_id: common.trace_id.as_str(),
@@ -1364,67 +1323,6 @@ where
         &common.special_settings,
     );
 
-    let hook_input = GatewayResponseHookInput {
-        hook_name: GatewayPluginHookName::ResponseAfter,
-        trace_id: common.trace_id.clone(),
-        status: status.as_u16(),
-        headers: response_headers.clone(),
-        body: body_bytes.clone(),
-    };
-    match state.plugin_pipeline.run_response_hook(hook_input).await {
-        Ok(output) => {
-            crate::gateway::plugins::audit::persist_gateway_plugin_diagnostics(
-                &state.db,
-                &common.trace_id,
-                output.audit_events.clone(),
-                output.execution_reports.clone(),
-            );
-            if let Some(blocked) = output.blocked {
-                tracing::warn!(
-                    trace_id = %common.trace_id,
-                    provider_id,
-                    status = blocked.status,
-                    reason = %blocked.reason,
-                    "plugin blocked gateway response after upstream success"
-                );
-                emit_response_hook_failure_request_end(&common, attempts.as_slice()).await;
-                abort_guard.disarm();
-                return LoopControl::Return(error_response(
-                    StatusCode::BAD_GATEWAY,
-                    common.trace_id.clone(),
-                    GatewayErrorCode::InternalError.as_str(),
-                    blocked.reason,
-                    attempts.clone(),
-                ));
-            }
-            response_headers = output.headers;
-            body_bytes = output.body;
-            response_headers.remove(header::CONTENT_LENGTH);
-        }
-        Err(mut err) => {
-            crate::gateway::plugins::audit::persist_gateway_plugin_error_audit_events(
-                &state.db,
-                &common.trace_id,
-                &mut err,
-            );
-            tracing::warn!(
-                trace_id = %common.trace_id,
-                provider_id,
-                "plugin response.after hook failed: {}",
-                err
-            );
-            emit_response_hook_failure_request_end(&common, attempts.as_slice()).await;
-            abort_guard.disarm();
-            return LoopControl::Return(error_response(
-                StatusCode::BAD_GATEWAY,
-                common.trace_id.clone(),
-                GatewayErrorCode::InternalError.as_str(),
-                format!("gateway plugin response hook failed: {err}"),
-                attempts.clone(),
-            ));
-        }
-    }
-
     let usage = usage::parse_usage_from_json_or_sse_bytes(common.cli_key.as_str(), &body_bytes);
     let usage_metrics = usage.as_ref().map(|u| u.metrics.clone());
     let requested_model_for_log = if common.managed_model_route.is_some() {
@@ -1442,6 +1340,7 @@ where
         )
     };
 
+    response_headers.remove(header::CONTENT_LENGTH);
     let body = Body::from(body_bytes);
     let mut builder = Response::builder().status(status);
     for (k, v) in response_headers.iter() {
@@ -1507,13 +1406,7 @@ where
     let duration_ms = started.elapsed().as_millis();
     emit_request_event_and_enqueue_request_log(
         RequestEndArgs::from_context(RequestEndContextArgs {
-            deps: RequestEndDeps::new(
-                &state.app,
-                &state.db,
-                &state.log_tx,
-                &state.plugin_pipeline,
-                &state.active_requests,
-            ),
+            deps: RequestEndDeps::new(&state.app, &state.db, &state.log_tx, &state.active_requests),
             trace_id: common.trace_id.as_str(),
             cli_key: common.cli_key.as_str(),
             method: common.method_hint.as_str(),

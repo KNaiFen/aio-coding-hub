@@ -33,21 +33,3 @@ pub(crate) async fn cli_proxy_set_enabled(
         cli_proxy_service::cli_proxy_set_disabled_impl(app, Some(db_state.inner()), cli_key).await
     }
 }
-
-#[tauri::command]
-#[specta::specta]
-pub(crate) async fn cli_proxy_sync_enabled(
-    app: tauri::AppHandle,
-    base_origin: String,
-    apply_live: Option<bool>,
-) -> Result<Vec<crate::cli_proxy::CliProxyResult>, String> {
-    cli_proxy_service::cli_proxy_sync_enabled(app, base_origin, apply_live).await
-}
-
-#[tauri::command]
-#[specta::specta]
-pub(crate) async fn cli_proxy_rebind_codex_home(
-    app: tauri::AppHandle,
-) -> Result<crate::cli_proxy::CliProxyResult, String> {
-    cli_proxy_service::cli_proxy_rebind_codex_home(app).await
-}

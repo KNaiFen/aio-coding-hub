@@ -10,12 +10,10 @@ import {
 import { useQueryClient } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";
-import type { ActiveUiContribution, JsonValue } from "../../generated/bindings";
 import type {
   ClaudeModels,
   ModelMapping,
   ModelRoutingPolicy,
-  ProviderExtensionValuesInput,
   ProviderAccountUsageResult,
   ProviderOAuthDeviceCodeStartResult,
   ProviderSummary,
@@ -72,8 +70,8 @@ import {
   PROVIDER_ACCOUNT_USAGE_CUSTOM_SCRIPT_TEMPLATE,
   PROVIDER_ACCOUNT_USAGE_DEFAULT_CUSTOM_TIMEOUT_SECONDS,
   PROVIDER_ACCOUNT_USAGE_DEFAULT_REFRESH_INTERVAL_SECONDS,
+  buildProviderAccountUsageExtensionValues,
   hasProviderAccountUsageCustomPermissionChange,
-  mergeProviderAccountUsageExtensionValues,
   normalizeProviderAccountUsageCustomTimeoutSeconds,
   prepareProviderAccountUsageCustomAllowedOrigins,
   readProviderAccountUsageConfig,
@@ -99,110 +97,6 @@ import type {
   CrossProviderModelRoutingPolicy,
   ProviderModelRoutingPolicyView,
 } from "../../services/providers/sortModes";
-import { useContributionsForSlot } from "../../plugins/contributions/useActiveContributions";
-import { contributionKey, type ContributionValues } from "../../plugins/contributions/types";
-
-type StoredProviderExtensionValues = ProviderSummary["extension_values"][number];
-
-function isContributionValues(value: JsonValue | null | undefined): value is ContributionValues {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
-function extensionValueKey(pluginId: string, namespace: string) {
-  return `${pluginId}\u0000${namespace}`;
-}
-
-function resolveExtensionNamespace(
-  contribution: ActiveUiContribution,
-  existingValues: StoredProviderExtensionValues[]
-) {
-  const declaredNamespace = contribution.providerExtensionNamespace;
-  if (declaredNamespace) {
-    const exactExisting = existingValues.find(
-      (value) => value.pluginId === contribution.pluginId && value.namespace === declaredNamespace
-    );
-    if (exactExisting) return exactExisting.namespace;
-  }
-
-  return (
-    existingValues.find((value) => value.pluginId === contribution.pluginId)?.namespace ??
-    declaredNamespace ??
-    contribution.pluginId
-  );
-}
-
-function deriveExtensionValuesByContribution(
-  contributions: ActiveUiContribution[],
-  existingValues: StoredProviderExtensionValues[]
-) {
-  const next: Record<string, ContributionValues> = {};
-  const valuesByPluginAndNamespace = new Map<string, StoredProviderExtensionValues>();
-  const firstValueByPlugin = new Map<string, StoredProviderExtensionValues>();
-
-  for (const value of existingValues) {
-    valuesByPluginAndNamespace.set(extensionValueKey(value.pluginId, value.namespace), value);
-    if (!firstValueByPlugin.has(value.pluginId)) {
-      firstValueByPlugin.set(value.pluginId, value);
-    }
-  }
-
-  for (const contribution of contributions) {
-    const namespace = resolveExtensionNamespace(contribution, existingValues);
-    const existing =
-      valuesByPluginAndNamespace.get(extensionValueKey(contribution.pluginId, namespace)) ??
-      firstValueByPlugin.get(contribution.pluginId);
-    next[contributionKey(contribution)] = isContributionValues(existing?.values)
-      ? { ...existing.values }
-      : {};
-  }
-
-  return next;
-}
-
-function buildExtensionValuesInput(
-  contributions: ActiveUiContribution[],
-  valuesByContributionKey: Record<string, ContributionValues>,
-  existingValues: StoredProviderExtensionValues[]
-): ProviderExtensionValuesInput[] | null {
-  if (contributions.length === 0) return null;
-
-  const activeRows = new Map<string, ProviderExtensionValuesInput>();
-  const activeKeys = new Set<string>();
-
-  for (const contribution of contributions) {
-    const namespace = resolveExtensionNamespace(contribution, existingValues);
-    const rowKey = extensionValueKey(contribution.pluginId, namespace);
-    activeKeys.add(rowKey);
-    const existingRow = activeRows.get(rowKey);
-    const nextValues = valuesByContributionKey[contributionKey(contribution)] ?? {};
-
-    activeRows.set(rowKey, {
-      pluginId: contribution.pluginId,
-      namespace,
-      values: {
-        ...(isContributionValues(existingRow?.values) ? existingRow.values : {}),
-        ...nextValues,
-      },
-    });
-  }
-
-  const preservedRows: ProviderExtensionValuesInput[] = [];
-  for (const value of existingValues) {
-    if (activeKeys.has(extensionValueKey(value.pluginId, value.namespace))) continue;
-    preservedRows.push({
-      pluginId: value.pluginId,
-      namespace: value.namespace,
-      values: value.values,
-    });
-  }
-
-  return [...preservedRows, ...activeRows.values()];
-}
-
-type ExtensionValuesState = {
-  resetKey: string;
-  valuesByContributionKey: Record<string, ContributionValues>;
-};
 
 type AccountUsageState = ProviderAccountUsageConfig & {
   resetKey: string;
@@ -238,49 +132,23 @@ function routingPolicySignature(value: unknown) {
   return JSON.stringify(value);
 }
 
-function buildExtensionValuesResetKey({
+function buildAccountUsageResetKey({
   open,
   mode,
   editingProviderId,
-  contributionResetKey,
   existingExtensionValuesResetKey,
 }: {
   open: boolean;
   mode: ProviderEditorDialogProps["mode"];
   editingProviderId: number | null;
-  contributionResetKey: string;
   existingExtensionValuesResetKey: string;
 }) {
   if (!open) return "closed";
   return [
     mode,
     editingProviderId ?? "new",
-    contributionResetKey,
     mode === "edit" ? existingExtensionValuesResetKey : "",
   ].join(":");
-}
-
-function buildExtensionValuesState({
-  resetKey,
-  mode,
-  providerEditorContributions,
-  existingExtensionValues,
-}: {
-  resetKey: string;
-  mode: ProviderEditorDialogProps["mode"];
-  providerEditorContributions: ActiveUiContribution[];
-  existingExtensionValues: StoredProviderExtensionValues[];
-}): ExtensionValuesState {
-  return {
-    resetKey,
-    valuesByContributionKey:
-      resetKey === "closed"
-        ? {}
-        : deriveExtensionValuesByContribution(
-            providerEditorContributions,
-            mode === "edit" ? existingExtensionValues : []
-          ),
-  };
 }
 
 function buildAccountUsageState({
@@ -460,9 +328,6 @@ export function useProviderEditorForm(props: ProviderEditorDialogProps) {
   const providerDeleteMutation = useProviderDeleteMutation();
   const providerModelsRefreshMutation = useProviderModelsRefreshMutation();
   const providerRoutingPolicySaveMutation = useProviderRoutingPolicySaveMutation();
-  const { contributions: providerEditorContributions } = useContributionsForSlot(
-    "providers.editor.sections"
-  );
   const claudeMetaEnabled = open && cliKey === "claude";
   const settingsQuery = useSettingsQuery({ enabled: claudeMetaEnabled });
   const gatewayStatusQuery = useGatewayStatusQuery({ enabled: claudeMetaEnabled });
@@ -676,9 +541,6 @@ export function useProviderEditorForm(props: ProviderEditorDialogProps) {
     () => editProviderExtensionValues ?? [],
     [editProviderExtensionValues]
   );
-  const contributionResetKey = providerEditorContributions
-    .map((contribution) => `${contribution.pluginId}:${contribution.contributionId}`)
-    .join("|");
   const existingExtensionValuesResetKey = useMemo(
     () =>
       JSON.stringify(
@@ -686,61 +548,41 @@ export function useProviderEditorForm(props: ProviderEditorDialogProps) {
       ),
     [existingExtensionValues]
   );
-  const extensionValuesResetKey = buildExtensionValuesResetKey({
+  const accountUsageResetKey = buildAccountUsageResetKey({
     open,
     mode,
     editingProviderId,
-    contributionResetKey,
     existingExtensionValuesResetKey,
   });
-  const [extensionValuesState, setExtensionValuesState] = useState<ExtensionValuesState>(() =>
-    buildExtensionValuesState({
-      resetKey: extensionValuesResetKey,
-      mode,
-      providerEditorContributions,
-      existingExtensionValues,
-    })
-  );
   const [accountUsageState, setAccountUsageState] = useState<AccountUsageState>(() =>
     buildAccountUsageState({
-      resetKey: extensionValuesResetKey,
+      resetKey: accountUsageResetKey,
       mode,
       editProvider,
     })
   );
   const [accountUsageCustomTestState, setAccountUsageCustomTestState] =
     useState<AccountUsageCustomTestState>(() =>
-      buildAccountUsageCustomTestState(extensionValuesResetKey)
+      buildAccountUsageCustomTestState(accountUsageResetKey)
     );
   const [accountUsageCustomTestInFlight, setAccountUsageCustomTestInFlight] = useState(false);
-  let effectiveExtensionValuesState = extensionValuesState;
   let effectiveAccountUsageState = accountUsageState;
   let effectiveAccountUsageCustomTestState = accountUsageCustomTestState;
 
-  if (extensionValuesState.resetKey !== extensionValuesResetKey) {
-    effectiveExtensionValuesState = buildExtensionValuesState({
-      resetKey: extensionValuesResetKey,
-      mode,
-      providerEditorContributions,
-      existingExtensionValues,
-    });
-    setExtensionValuesState(effectiveExtensionValuesState);
-  }
-  if (accountUsageState.resetKey !== extensionValuesResetKey) {
+  if (accountUsageState.resetKey !== accountUsageResetKey) {
     effectiveAccountUsageState = buildAccountUsageState({
-      resetKey: extensionValuesResetKey,
+      resetKey: accountUsageResetKey,
       mode,
       editProvider,
     });
     setAccountUsageState(effectiveAccountUsageState);
   }
-  if (accountUsageCustomTestState.resetKey !== extensionValuesResetKey) {
+  if (accountUsageCustomTestState.resetKey !== accountUsageResetKey) {
     accountUsageCustomTestRequestSeqRef.current += 1;
     effectiveAccountUsageCustomTestState =
-      buildAccountUsageCustomTestState(extensionValuesResetKey);
+      buildAccountUsageCustomTestState(accountUsageResetKey);
     setAccountUsageCustomTestState(effectiveAccountUsageCustomTestState);
   }
-  const extensionValuesByContributionKey = effectiveExtensionValuesState.valuesByContributionKey;
   const accountUsageAdapterKind = effectiveAccountUsageState.adapterKind;
   const accountUsageNewApiQueryMode = effectiveAccountUsageState.newApiQueryMode;
   const accountUsageNewApiUserId = effectiveAccountUsageState.newApiUserId;
@@ -763,23 +605,6 @@ export function useProviderEditorForm(props: ProviderEditorDialogProps) {
     [accountUsageCustomAllowedOrigins]
   );
   const accountUsageCustomAllowedOriginsError = accountUsageCustomAllowedOriginsValidation.error;
-
-  const setExtensionValue = useCallback(
-    (contribution: ActiveUiContribution, fieldKey: string, value: JsonValue) => {
-      const key = contributionKey(contribution);
-      setExtensionValuesState((prev) => ({
-        ...prev,
-        valuesByContributionKey: {
-          ...prev.valuesByContributionKey,
-          [key]: {
-            ...(prev.valuesByContributionKey[key] ?? {}),
-            [fieldKey]: value,
-          },
-        },
-      }));
-    },
-    []
-  );
 
   const resetAccountUsageCustomTest = useCallback(() => {
     accountUsageCustomTestRequestSeqRef.current += 1;
@@ -952,7 +777,7 @@ export function useProviderEditorForm(props: ProviderEditorDialogProps) {
 
     const requestId = accountUsageCustomTestRequestSeqRef.current + 1;
     accountUsageCustomTestRequestSeqRef.current = requestId;
-    const requestResetKey = extensionValuesResetKey;
+    const requestResetKey = accountUsageResetKey;
     setAccountUsageCustomTestState({
       resetKey: requestResetKey,
       pending: true,
@@ -1006,7 +831,7 @@ export function useProviderEditorForm(props: ProviderEditorDialogProps) {
     accountUsageCustomTimeoutSeconds,
     apiKeyConfigured,
     editingProviderId,
-    extensionValuesResetKey,
+    accountUsageResetKey,
   ]);
 
   const refreshOauthStatus = useCallback(
@@ -1234,12 +1059,7 @@ export function useProviderEditorForm(props: ProviderEditorDialogProps) {
       sourceProviderId,
       selectedCx2ccSourceProvider,
       formValues: form.getValues(),
-      extensionValues: mergeProviderAccountUsageExtensionValues({
-        rows: buildExtensionValuesInput(
-          providerEditorContributions,
-          extensionValuesByContributionKey,
-          mode === "edit" ? existingExtensionValues : []
-        ),
+      extensionValues: buildProviderAccountUsageExtensionValues({
         existingRows: mode === "edit" ? existingExtensionValues : [],
         config: {
           adapterKind: authMode === "api_key" ? accountUsageAdapterKind : "disabled",
@@ -1287,8 +1107,6 @@ export function useProviderEditorForm(props: ProviderEditorDialogProps) {
       sourceProviderId,
       selectedCx2ccSourceProvider,
       form,
-      providerEditorContributions,
-      extensionValuesByContributionKey,
       existingExtensionValues,
       accountUsageAdapterKind,
       accountUsageNewApiQueryMode,
@@ -1590,8 +1408,6 @@ export function useProviderEditorForm(props: ProviderEditorDialogProps) {
     cx2ccFallbackModels,
     codexProviders,
     codexBridgeSourceProviders,
-    extensionValuesByContributionKey,
-    setExtensionValue,
     accountUsageAdapterKind,
     setAccountUsageAdapterKind,
     accountUsageNewApiQueryMode,

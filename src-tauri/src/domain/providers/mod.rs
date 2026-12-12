@@ -42,7 +42,7 @@ pub(crate) use queries::{
     replace_extension_values, resolve_effective_transport_credential,
     resolve_effective_transport_credential_for_probe,
     resolve_effective_transport_credential_with_probe_runtime, set_enabled, set_oauth_last_error,
-    update_oauth_tokens, update_oauth_tokens_if_last_refreshed_matches,
+    update_oauth_tokens, update_oauth_tokens_if_last_refreshed_matches, EffectiveCredential,
 };
 
 pub(crate) use share::{

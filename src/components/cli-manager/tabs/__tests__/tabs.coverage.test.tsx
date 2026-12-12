@@ -14,10 +14,6 @@ vi.mock("../../CliVersionBadge", () => ({
   CliVersionBadge: ({ cliKey }: { cliKey: string }) => <div>version-badge-{cliKey}</div>,
 }));
 
-vi.mock("../ClaudeOAuthCard", () => ({
-  ClaudeOAuthCard: () => <div>claude-oauth-card</div>,
-}));
-
 vi.mock("../../../../query/cliManager", async () => {
   const actual = await vi.importActual<typeof import("../../../../query/cliManager")>(
     "../../../../query/cliManager"

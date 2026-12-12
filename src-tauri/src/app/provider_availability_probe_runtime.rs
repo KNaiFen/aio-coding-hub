@@ -9,11 +9,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex as StdMutex, Weak};
 use std::time::{Duration, Instant};
 use tauri::Manager;
-use tokio::sync::{oneshot, Mutex, OwnedMutexGuard, Semaphore};
+use tokio::sync::{oneshot, Mutex, Notify, OwnedMutexGuard, Semaphore};
 
 use super::gateway_state;
 
 const SCHEDULER_TICK: Duration = Duration::from_secs(1);
+const SCHEDULER_IDLE_INTERVAL: Duration = Duration::from_secs(60);
 const SCHEDULER_SUSPEND_GAP: Duration = Duration::from_secs(10);
 const SCHEDULED_PROBE_DELAY_MS: i64 = 5_000;
 const SCHEDULED_PROBE_JITTER_SLOTS: i64 = 4;
@@ -35,6 +36,7 @@ impl Default for ProviderAvailabilityProbeRuntimeState {
                 provider_mutation_gates: StdMutex::new(HashMap::new()),
                 scheduled_limiter: Arc::new(Semaphore::new(MAX_CONCURRENT_SCHEDULED_PROBES)),
                 scheduler_started: AtomicBool::new(false),
+                scheduler_wake: Arc::new(Notify::new()),
                 #[cfg(test)]
                 next_pause: StdMutex::new(None),
             }),
@@ -47,6 +49,7 @@ struct RuntimeShared {
     provider_mutation_gates: StdMutex<HashMap<i64, Weak<Mutex<()>>>>,
     scheduled_limiter: Arc<Semaphore>,
     scheduler_started: AtomicBool,
+    scheduler_wake: Arc<Notify>,
     #[cfg(test)]
     next_pause: StdMutex<Option<provider_availability::ProbeTestPause>>,
 }
@@ -238,6 +241,12 @@ enum ProbeDecision {
 impl ProviderAvailabilityProbeRuntimeState {
     pub(crate) fn from_app<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Option<Self> {
         app.try_state::<Self>().map(|state| state.inner().clone())
+    }
+
+    // Call after a successful database mutation. Notify keeps a permit if a
+    // commit races with the scheduler entering its idle wait.
+    pub(crate) fn notify_schedule_changed(&self) {
+        self.shared.scheduler_wake.notify_one();
     }
 
     pub(crate) fn start_scheduler<R: tauri::Runtime>(&self, app: tauri::AppHandle<R>, db: db::Db) {
@@ -559,6 +568,7 @@ impl ProviderAvailabilityProbeRuntimeState {
             waiters: vec![sender],
             turn_waiters: Vec::new(),
         });
+        self.shared.scheduler_wake.notify_one();
         ProbeDecision::Lead {
             generation,
             budget,
@@ -804,8 +814,20 @@ impl ProviderAvailabilityProbeRuntimeState {
         let mut last_tick = Instant::now();
         let mut scan_epoch = 1_u64;
         let mut after_provider_id = None;
+        let mut idle = false;
         loop {
-            interval.tick().await;
+            if idle {
+                tokio::select! {
+                    _ = tokio::time::sleep(SCHEDULER_IDLE_INTERVAL) => {}
+                    _ = self.shared.scheduler_wake.notified() => {}
+                }
+                // A deliberate empty-schedule wait is not a suspend gap.
+                last_tick = Instant::now();
+                interval.reset();
+                idle = false;
+            } else {
+                interval.tick().await;
+            }
             let tick = Instant::now();
             let skip_missed = tick.duration_since(last_tick) > SCHEDULER_SUSPEND_GAP;
             last_tick = tick;
@@ -826,6 +848,8 @@ impl ProviderAvailabilityProbeRuntimeState {
                 }
             };
             let scan_complete = batch.next_after_provider_id.is_none();
+            let empty_full_scan =
+                after_provider_id.is_none() && scan_complete && batch.schedules.is_empty();
             after_provider_id = batch.next_after_provider_id;
             let targets = self
                 .reconcile_schedules(
@@ -839,6 +863,13 @@ impl ProviderAvailabilityProbeRuntimeState {
             if scan_complete {
                 scan_epoch = next_schedule_scan_epoch(scan_epoch);
                 after_provider_id = None;
+            }
+            if empty_full_scan && targets.is_empty() {
+                let inner = self.shared.inner.lock().await;
+                idle = inner
+                    .entries
+                    .values()
+                    .all(|entry| entry.recovery.is_none() && entry.in_flight.is_none());
             }
             for target in targets {
                 let state = self.clone();

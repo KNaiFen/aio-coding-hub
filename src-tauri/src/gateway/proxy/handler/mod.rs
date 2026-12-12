@@ -121,7 +121,6 @@ fn abort_guard_from_proxy_context<R: tauri::Runtime>(
         ctx.state.app.clone(),
         ctx.state.db.clone(),
         ctx.state.log_tx.clone(),
-        ctx.state.plugin_pipeline.clone(),
         ctx.state.active_requests.clone(),
         ctx.trace_id.clone(),
         ctx.cli_key.clone(),
@@ -371,7 +370,6 @@ mod tests {
     use super::runtime_settings::handler_runtime_settings;
     use crate::gateway::active_requests::ActiveRequestRegistry;
     use crate::gateway::codex_session_id::CodexSessionIdCache;
-    use crate::gateway::plugins::pipeline::GatewayPluginPipeline;
     use crate::gateway::proxy::{ErrorCategory, GatewayErrorCode};
     use crate::gateway::proxy::{ProviderBaseUrlPingCache, RecentErrorCache};
     use crate::gateway::response_fixer;
@@ -436,7 +434,6 @@ mod tests {
             codex_session_cache: Arc::new(Mutex::new(CodexSessionIdCache::default())),
             recent_errors: Arc::new(Mutex::new(RecentErrorCache::default())),
             latency_cache: Arc::new(Mutex::new(ProviderBaseUrlPingCache::default())),
-            plugin_pipeline: GatewayPluginPipeline::empty_shared(),
             provider_enable_gate: Arc::new(crate::gateway::runtime::ProviderEnableGate::default()),
             http_client_override: None,
             active_requests,

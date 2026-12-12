@@ -34,7 +34,7 @@ where
     buffer: VecDeque<Bytes>,
     /// Accumulator for partial SSE lines from the upstream.
     line_buf: Vec<u8>,
-    responses_cache_response: Option<Value>,
+    responses_cache_response_id: Option<String>,
     responses_cache_output: Vec<Value>,
     terminated: bool,
 }
@@ -190,7 +190,7 @@ where
             ctx,
             buffer: VecDeque::new(),
             line_buf: Vec::new(),
-            responses_cache_response: None,
+            responses_cache_response_id: None,
             responses_cache_output: Vec::new(),
             terminated: false,
         }
@@ -312,40 +312,37 @@ where
 
         match event_type {
             "response.created" => {
-                self.responses_cache_response = Some(
-                    data.get("response")
-                        .cloned()
-                        .unwrap_or_else(|| data.clone()),
-                );
+                self.responses_cache_response_id = data
+                    .get("response")
+                    .unwrap_or(data)
+                    .get("id")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned);
             }
             "response.output_item.done" => {
-                if let Some(item) = data.get("item").cloned() {
+                if let Some(item) = data.get("item") {
                     upsert_output_item(&mut self.responses_cache_output, item);
                 }
             }
             "response.completed" => {
-                let completed = data
-                    .get("response")
-                    .cloned()
-                    .unwrap_or_else(|| data.clone());
-                if let Some(existing) = self.responses_cache_response.as_mut() {
-                    merge_response_object(existing, &completed);
-                } else {
-                    self.responses_cache_response = Some(completed);
+                let completed = data.get("response").unwrap_or(data);
+                if let Some(id) = completed.get("id") {
+                    self.responses_cache_response_id = id.as_str().map(str::to_owned);
+                } else if !completed.is_object() {
+                    self.responses_cache_response_id = None;
                 }
-
-                if let (Some(namespace), Some(input), Some(response)) = (
+                let output = std::mem::take(&mut self.responses_cache_output);
+                if let (Some(namespace), Some(input), Some(response_id)) = (
                     self.ctx.responses_cache_namespace.as_deref(),
                     self.ctx.responses_cache_input.as_deref(),
-                    self.responses_cache_response.as_mut(),
+                    self.responses_cache_response_id.as_deref(),
                 ) {
-                    if let Some(obj) = response.as_object_mut() {
-                        obj.insert(
-                            "output".to_string(),
-                            Value::Array(self.responses_cache_output.clone()),
-                        );
-                    }
-                    response_cache::cache_completed_response(namespace, input, response);
+                    response_cache::cache_completed_response_items(
+                        namespace,
+                        input,
+                        response_id,
+                        &output,
+                    );
                 }
             }
             _ => {}
@@ -390,32 +387,24 @@ where
     }
 }
 
-fn merge_response_object(base: &mut Value, update: &Value) {
-    let (Some(base_obj), Some(update_obj)) = (base.as_object_mut(), update.as_object()) else {
-        *base = update.clone();
-        return;
-    };
-
-    for (key, value) in update_obj {
-        if key == "output" {
-            continue;
-        }
-        base_obj.insert(key.clone(), value.clone());
-    }
-}
-
-fn upsert_output_item(output: &mut Vec<Value>, item: Value) {
-    let item_id = item.get("id").and_then(Value::as_str);
-    if let Some(item_id) = item_id {
-        if let Some(existing) = output
-            .iter_mut()
-            .find(|candidate| candidate.get("id").and_then(Value::as_str) == Some(item_id))
+fn upsert_output_item(output: &mut Vec<Value>, item: &Value) {
+    let replayable = response_cache::is_tool_call_context_item(item);
+    if let Some(item_id) = item.get("id").and_then(Value::as_str) {
+        if let Some(index) = output
+            .iter()
+            .position(|candidate| candidate.get("id").and_then(Value::as_str) == Some(item_id))
         {
-            *existing = item;
+            if replayable {
+                output[index] = item.clone();
+            } else {
+                output.remove(index);
+            }
             return;
         }
     }
-    output.push(item);
+    if replayable {
+        output.push(item.clone());
+    }
 }
 
 // ─── Tests ──────────────────────────────────────────────────────────────────
@@ -553,6 +542,13 @@ mod tests {
             Some(namespace.to_string()),
             Some(input),
         );
+        stream.maybe_cache_responses_event(
+            "response.output_item.done",
+            &serde_json::json!({
+                "item": { "id": "ordinary", "type": "message", "text": "x".repeat(1024 * 1024) }
+            }),
+        );
+        assert!(stream.responses_cache_output.is_empty());
         let waker = std::task::Waker::noop();
         let mut cx = Context::from_waker(waker);
 
@@ -563,5 +559,6 @@ mod tests {
         assert_eq!(cached.len(), 2);
         assert_eq!(cached[1]["type"], "function_call");
         assert!(cached[1].get("id").is_none());
+        assert!(stream.responses_cache_output.is_empty());
     }
 }

@@ -5,6 +5,7 @@
 import { memo, useMemo } from "react";
 import { cliShortLabel } from "../../constants/clis";
 import { GatewayErrorCodes } from "../../constants/gatewayErrorCodes";
+import { useNowMs } from "../../hooks/useNowMs";
 import type { CliSessionsFolderLookupEntry } from "../../services/cli/cliSessions";
 import type { CliKey } from "../../services/providers/providers";
 import type { ProjectedRealtimeCard } from "../../services/gateway/requestActivityProjection";
@@ -42,7 +43,7 @@ import { getErrorCodeLabel } from "./requestLogErrorLabels";
 export type RealtimeTraceCardsProps = {
   folderLookupBySessionKey: Map<string, CliSessionsFolderLookupEntry>;
   cards: ProjectedRealtimeCard[];
-  nowMs: number;
+  nowMs?: number;
   formatUnixSeconds: (ts: number) => string;
   showCustomTooltip: boolean;
 };
@@ -146,10 +147,12 @@ const LIVE_METRIC_STAGE_VALUE = "mt-1 truncate text-xs font-semibold leading-non
 export const RealtimeTraceCards = memo(function RealtimeTraceCards({
   folderLookupBySessionKey,
   cards,
-  nowMs,
+  nowMs: fixedNowMs,
   formatUnixSeconds,
   showCustomTooltip,
 }: RealtimeTraceCardsProps) {
+  const tickingNowMs = useNowMs(fixedNowMs == null && cards.length > 0);
+  const nowMs = fixedNowMs ?? tickingNowMs;
   // Compute a batch-aligned exit threshold: if multiple traces completed within
   // BATCH_EXIT_WINDOW_MS of each other, they all exit when the earliest one would.
   const batchExitThresholdMs = useMemo(() => {

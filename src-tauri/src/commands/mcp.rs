@@ -61,13 +61,6 @@ pub(crate) struct McpParseJsonInput {
 
 #[derive(Debug, Clone, serde::Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct McpImportServersInput {
-    pub workspace_id: i64,
-    pub servers: Vec<mcp::McpImportServer>,
-}
-
-#[derive(Debug, Clone, serde::Deserialize, specta::Type)]
-#[serde(rename_all = "camelCase")]
 pub(crate) struct McpImportFromWorkspaceCliInput {
     pub workspace_id: i64,
 }
@@ -266,36 +259,6 @@ pub(crate) async fn mcp_server_delete(
 #[specta::specta]
 pub(crate) fn mcp_parse_json(input: McpParseJsonInput) -> Result<mcp::McpParseResult, String> {
     mcp::parse_json(&input.json_text).map_err(Into::into)
-}
-
-#[tauri::command]
-#[specta::specta]
-pub(crate) async fn mcp_import_servers(
-    app: tauri::AppHandle,
-    db_state: tauri::State<'_, DbInitState>,
-    input: McpImportServersInput,
-) -> Result<mcp::McpImportReport, String> {
-    #[cfg(windows)]
-    let app_for_wsl = app.clone();
-    let db = ensure_db_ready(app.clone(), db_state.inner()).await?;
-    let context = JournalContext::for_workspace(input.workspace_id);
-    let result = recovery_journal::run_blocking_operation(
-        "mcp_import_servers",
-        app.clone(),
-        db.clone(),
-        "mcp.import",
-        context,
-        move |operation| {
-            mcp::import_servers(&app, &db, input.workspace_id, input.servers, operation)
-        },
-    )
-    .await
-    .map_err(Into::into);
-    #[cfg(windows)]
-    if result.is_ok() {
-        super::wsl::wsl_sync_trigger::trigger(app_for_wsl);
-    }
-    result
 }
 
 #[tauri::command]

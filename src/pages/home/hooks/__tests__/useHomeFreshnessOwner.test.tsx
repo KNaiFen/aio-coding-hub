@@ -41,7 +41,7 @@ describe("pages/home/hooks/useHomeFreshnessOwner", () => {
         }) => void)
       | null = null;
 
-    vi.mocked(subscribeGatewayEvent).mockImplementation((event: string, handler: any) => {
+    vi.mocked(subscribeGatewayEvent).mockImplementation((event: string, handler) => {
       expect(event).toBe(gatewayEventNames.requestSignal);
       eventHandler = handler;
       return {
@@ -102,7 +102,7 @@ describe("pages/home/hooks/useHomeFreshnessOwner", () => {
         }) => void)
       | null = null;
 
-    vi.mocked(subscribeGatewayEvent).mockImplementation((_event: string, handler: any) => {
+    vi.mocked(subscribeGatewayEvent).mockImplementation((_event: string, handler) => {
       eventHandler = handler;
       return { ready: Promise.resolve(), unsubscribe: vi.fn() };
     });
@@ -145,19 +145,19 @@ describe("pages/home/hooks/useHomeFreshnessOwner", () => {
     vi.useRealTimers();
   });
 
-  it("refreshes from foreground events while overview is active even if the foreground prop lags", async () => {
+  it("refreshes from foreground events while overview is visible", async () => {
     vi.useFakeTimers();
     const refreshRequestLogs = vi.fn().mockResolvedValue(null);
     let foregroundArgs: { onForeground: () => void } | null = null;
 
-    vi.mocked(useWindowForeground).mockImplementation((args: any) => {
+    vi.mocked(useWindowForeground).mockImplementation((args) => {
       foregroundArgs = args;
     });
 
     renderHook(() =>
       useHomeFreshnessOwner({
         overviewActive: true,
-        foregroundActive: false,
+        foregroundActive: true,
         requestLogsRefreshWindowMs: 400,
         onRefreshActiveRequests: vi.fn().mockResolvedValue(null),
         onRefreshRequestLogs: refreshRequestLogs,
@@ -236,14 +236,16 @@ describe("pages/home/hooks/useHomeFreshnessOwner", () => {
     vi.useRealTimers();
   });
 
-  it("keeps signal-driven refresh while the window is backgrounded", async () => {
+  it("cancels queued work when hidden and coalesces signals once when visible again", async () => {
     vi.useFakeTimers();
     const refreshRequestLogs = vi.fn().mockResolvedValue(null);
+    const refreshActiveRequests = vi.fn().mockResolvedValue(null);
+    const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
     let eventHandler:
       | ((payload: { trace_id: string; cli_key: string; phase: "complete"; ts: number }) => void)
       | null = null;
 
-    vi.mocked(subscribeGatewayEvent).mockImplementation((event: string, handler: any) => {
+    vi.mocked(subscribeGatewayEvent).mockImplementation((event: string, handler) => {
       expect(event).toBe(gatewayEventNames.requestSignal);
       eventHandler = handler;
       return {
@@ -252,26 +254,39 @@ describe("pages/home/hooks/useHomeFreshnessOwner", () => {
       };
     });
 
-    renderHook(() =>
+    const view = renderHook(({ foregroundActive }) =>
       useHomeFreshnessOwner({
         overviewActive: true,
-        foregroundActive: false,
+        foregroundActive,
         requestLogsRefreshWindowMs: 400,
-        onRefreshActiveRequests: vi.fn().mockResolvedValue(null),
+        onRefreshActiveRequests: refreshActiveRequests,
         onRefreshRequestLogs: refreshRequestLogs,
-      })
+      }), { initialProps: { foregroundActive: true } }
     );
 
     act(() => {
       eventHandler?.({ trace_id: "t-1", cli_key: "claude", phase: "complete", ts: 2 });
+    });
+    visibility.mockReturnValue("hidden");
+    view.rerender({ foregroundActive: false });
+    act(() => {
+      eventHandler?.({ trace_id: "t-2", cli_key: "claude", phase: "complete", ts: 3 });
     });
 
     await act(async () => {
       await vi.runOnlyPendingTimersAsync();
       await Promise.resolve();
     });
-
+    expect(refreshRequestLogs).not.toHaveBeenCalled();
+    expect(refreshActiveRequests).not.toHaveBeenCalled();
+    visibility.mockReturnValue("visible");
+    view.rerender({ foregroundActive: true });
+    await act(async () => {
+      await vi.runOnlyPendingTimersAsync();
+    });
     expect(refreshRequestLogs).toHaveBeenCalledTimes(1);
+    expect(refreshActiveRequests).toHaveBeenCalledTimes(1);
+    visibility.mockRestore();
     vi.useRealTimers();
   });
 
@@ -282,7 +297,7 @@ describe("pages/home/hooks/useHomeFreshnessOwner", () => {
       | ((payload: { trace_id: string; cli_key: string; phase: "complete"; ts: number }) => void)
       | null = null;
 
-    vi.mocked(subscribeGatewayEvent).mockImplementation((event: string, handler: any) => {
+    vi.mocked(subscribeGatewayEvent).mockImplementation((event: string, handler) => {
       expect(event).toBe(gatewayEventNames.requestSignal);
       eventHandler = handler;
       return {
@@ -393,7 +408,7 @@ describe("pages/home/hooks/useHomeFreshnessOwner", () => {
       | ((payload: { trace_id: string; cli_key: string; phase: "complete"; ts: number }) => void)
       | null = null;
 
-    vi.mocked(subscribeGatewayEvent).mockImplementation((event: string, handler: any) => {
+    vi.mocked(subscribeGatewayEvent).mockImplementation((event: string, handler) => {
       expect(event).toBe(gatewayEventNames.requestSignal);
       eventHandler = handler;
       return {

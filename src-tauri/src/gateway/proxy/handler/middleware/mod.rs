@@ -157,6 +157,7 @@ impl<R: tauri::Runtime> ProxyContext<R> {
             is_codex_model_discovery: self.is_codex_model_discovery,
             provider_base_url_ping_cache_ttl_seconds: rs.provider_base_url_ping_cache_ttl_seconds,
             verbose_provider_error: rs.verbose_provider_error,
+            enable_debug_log: rs.enable_debug_log,
             enable_codex_session_id_completion: rs.enable_codex_session_id_completion,
             enable_codex_responses_overload_error_rewrite: rs
                 .enable_codex_responses_overload_error_rewrite,

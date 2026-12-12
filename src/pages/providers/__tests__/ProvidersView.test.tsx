@@ -15,8 +15,9 @@ import { toast } from "sonner";
 import { ProvidersView } from "../ProvidersView";
 import { useProvidersViewDataModel } from "../hooks/useProvidersViewDataModel";
 import { createTestQueryClient } from "../../../test/utils/reactQuery";
+import { createDeferred } from "../../../test/utils/deferred";
 import { logToConsole } from "../../../services/consoleLog";
-import { providerDuplicate } from "../../../services/providers/providers";
+import { providerDuplicate, type CliKey } from "../../../services/providers/providers";
 import {
   useGatewayCircuitResetCliMutation,
   useGatewayCircuitResetProviderMutation,
@@ -2461,6 +2462,61 @@ describe("pages/providers/ProvidersView", () => {
     await Promise.resolve();
 
     expect(vi.mocked(toast)).not.toHaveBeenCalledWith("顺序已更新");
+  });
+
+  it("resets the circuit action on CLI switches and ignores completion from a previous visit", async () => {
+    const previousReset = createDeferred<number>();
+    const currentReset = createDeferred<number>();
+    const mutateAsync = vi
+      .fn()
+      .mockReturnValueOnce(previousReset.promise)
+      .mockReturnValueOnce(currentReset.promise);
+    vi.mocked(useGatewayCircuitResetCliMutation).mockReturnValue({
+      mutateAsync,
+    } as unknown as ReturnType<typeof useGatewayCircuitResetCliMutation>);
+    vi.mocked(useProvidersListQuery).mockReturnValue({
+      data: [],
+      isFetching: false,
+    } as unknown as ReturnType<typeof useProvidersListQuery>);
+    vi.mocked(useGatewayCircuitStatusQuery).mockReturnValue({
+      data: [],
+      isFetching: false,
+      refetch: vi.fn(),
+    } as unknown as ReturnType<typeof useGatewayCircuitStatusQuery>);
+
+    const initialProps: { cli: CliKey } = { cli: "claude" };
+    const { result, rerender } = renderHook(({ cli }) => useProvidersViewDataModel(cli), {
+      initialProps,
+      wrapper: queryWrapper(),
+    });
+
+    act(() => {
+      void result.current.resetCircuitAll("claude");
+    });
+    expect(result.current.circuitResettingAll).toBe(true);
+
+    rerender({ cli: "codex" });
+    expect(result.current.circuitResettingAll).toBe(false);
+    rerender({ cli: "claude" });
+    act(() => {
+      void result.current.resetCircuitAll("claude");
+    });
+    expect(mutateAsync).toHaveBeenCalledTimes(2);
+    expect(result.current.circuitResettingAll).toBe(true);
+
+    await act(async () => {
+      previousReset.resolve(1);
+    });
+    expect(result.current.circuitResettingAll).toBe(true);
+    act(() => {
+      void result.current.resetCircuitAll("claude");
+    });
+    expect(mutateAsync).toHaveBeenCalledTimes(2);
+
+    await act(async () => {
+      currentReset.resolve(1);
+    });
+    expect(result.current.circuitResettingAll).toBe(false);
   });
 
   it("covers provider availability test success, failure, null, thrown error, and in-flight guard", async () => {

@@ -49,7 +49,6 @@ describe("constants/clis", () => {
       workspaces: true,
       wsl: false,
       managedUpdate: false,
-      providerPluginTarget: false,
     });
     const legacyCapabilities = {
       gateway: true,
@@ -65,7 +64,6 @@ describe("constants/clis", () => {
       workspaces: true,
       wsl: true,
       managedUpdate: true,
-      providerPluginTarget: true,
     };
     for (const cliKey of ["claude", "codex", "gemini"] as const) {
       expect(CLI_REGISTRY.find((cli) => cli.key === cliKey)?.capabilities).toEqual(

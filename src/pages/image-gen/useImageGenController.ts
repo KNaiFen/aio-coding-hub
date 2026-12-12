@@ -2,7 +2,7 @@
 // 模块级保留（跨路由卸载），页面组件保持哑渲染。任务历史持久化：完成后异步落盘（imageGenPersistence），
 // 挂载时从 DB 恢复；loading 任务为会话态不落盘。
 
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
 import {
   buildRequestUrlPreview,
@@ -242,29 +242,48 @@ export function useImageGenController() {
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<ImageGenStatusFilter>("all");
 
-  // 任务详情弹窗：持 id，派生 task（任务被删时自动关闭渲染）。
+  // 历史原图只保存在当前详情实例，列表继续使用缩略图。
   const [detailTaskId, setDetailTaskId] = useState<string | null>(null);
-  const openDetail = useCallback((taskId: string) => {
-    setDetailTaskId(taskId);
-    const task = getImageGenSession().tasks.find((candidate) => candidate.id === taskId);
-    if (!task?.persisted) return;
-    void loadTaskAssets(task)
-      .then((loaded) => {
-        updateImageGenSession((prev) => ({
-          ...prev,
-          tasks: prev.tasks.map((candidate) => (candidate.id === taskId ? loaded : candidate)),
-        }));
-      })
-      .catch(() => toast.error("图片文件缺失"));
-  }, []);
-  const closeDetail = useCallback(() => setDetailTaskId(null), []);
-  const detailTask = useMemo(
+  const [loadedDetail, setLoadedDetail] = useState<{ source: ImageGenTask; task: ImageGenTask } | null>(null);
+  const detailInstance = useRef<{ id: string | null; generation: number }>({ id: null, generation: 0 });
+  const detailSource = useMemo(
     () => (detailTaskId ? (tasks.find((task) => task.id === detailTaskId) ?? null) : null),
     [detailTaskId, tasks]
   );
+  const detailTask = loadedDetail && loadedDetail.source === detailSource
+    ? loadedDetail.task
+    : detailSource;
 
   // 点击预览：同组显示 URL + 当前下标；null = 关闭。
   const [preview, setPreview] = useState<ImageGenPreview | null>(null);
+  const selectDetail = useCallback((taskId: string | null) => {
+    const instance = detailInstance.current;
+    if (instance.id === taskId) return;
+    instance.id = taskId;
+    instance.generation += 1;
+    setLoadedDetail(null);
+    setPreview(null);
+    setDetailTaskId(taskId);
+  }, []);
+  const closeDetail = useCallback(() => selectDetail(null), [selectDetail]);
+
+  useEffect(() => {
+    if (detailTaskId != null && !detailSource) closeDetail();
+    if (!detailSource?.persisted) return;
+    const generation = detailInstance.current.generation;
+    const controller = new AbortController();
+    const isCurrent = () =>
+      !controller.signal.aborted && detailInstance.current.generation === generation;
+    void loadTaskAssets(detailSource, controller.signal)
+      .then((task) => {
+        if (isCurrent()) setLoadedDetail({ source: detailSource, task });
+      })
+      .catch(() => {
+        if (isCurrent()) toast.error("图片文件缺失");
+      });
+    return () => controller.abort();
+  }, [closeDetail, detailSource, detailTaskId]);
+
   const openPreview = useCallback((urls: string[], index: number) => {
     setPreview({ urls, index });
   }, []);
@@ -384,23 +403,33 @@ export function useImageGenController() {
       toast.error(error);
       return;
     }
+    const added: ImageGenReferenceImage[] = [];
     try {
-      const added: ImageGenReferenceImage[] = [];
+      const prepared: Array<{ file: File; image: Omit<ImageGenReferenceImage, "objectUrl"> }> = [];
       for (const file of list) {
         const b64 = await blobToBase64(file);
-        added.push({
-          id: nextId(),
-          mime: file.type || "image/png",
-          b64,
-          sizeBytes: file.size,
-          objectUrl: trackImageGenObjectUrl(file),
+        prepared.push({
+          file,
+          image: {
+            id: nextId(),
+            mime: file.type || "image/png",
+            b64,
+            sizeBytes: file.size,
+          },
         });
       }
-      updateImageGenSession((prev) => ({
-        ...prev,
-        referenceImages: [...prev.referenceImages, ...added],
-      }));
+      updateImageGenSession((prev) => {
+        const latest = prev.referenceImages;
+        const latestBytes = latest.reduce((sum, image) => sum + image.sizeBytes, 0);
+        const capacityError = validateReferenceAddition(latest.length, latestBytes, list.length, addedBytes);
+        if (capacityError) throw new Error(capacityError);
+        for (const { file, image } of prepared) {
+          added.push({ ...image, objectUrl: trackImageGenObjectUrl(file) });
+        }
+        return { ...prev, referenceImages: [...latest, ...added] };
+      });
     } catch (err) {
+      for (const image of added) releaseImageGenObjectUrl(image.objectUrl);
       toast.error(formatUnknownError(err));
     }
   }, []);
@@ -623,6 +652,7 @@ export function useImageGenController() {
     (taskId: string) => {
       const target = getImageGenSession().tasks.find((task) => task.id === taskId);
       if (!target) return;
+      if (detailInstance.current.id === taskId) closeDetail();
       const removeFromStore = () => {
         // 预览正持有被删任务的图片 URL 时同步关闭（与 clearTasks 对齐）。
         setPreview((prev) =>
@@ -648,7 +678,7 @@ export function useImageGenController() {
           toast.error("删除任务失败：请查看控制台日志");
         });
     },
-    [refreshStorage]
+    [closeDetail, refreshStorage]
   );
 
   // 清空全部任务：先清 DB 全部行 + 磁盘文件（含未加载进 store 的更早历史），成功后清 store；
@@ -660,6 +690,7 @@ export function useImageGenController() {
       toast.error("清空任务失败：请查看控制台日志");
       return;
     }
+    closeDetail();
     updateImageGenSession((prev) => {
       for (const task of prev.tasks) releaseTaskObjectUrls(task);
       return { ...prev, tasks: [], hasMore: false, nextCursor: null };
@@ -667,7 +698,7 @@ export function useImageGenController() {
     setPreview(null);
     toast.success("已清空任务");
     void refreshStorage();
-  }, [refreshStorage]);
+  }, [closeDetail, refreshStorage]);
 
   // 复用配置：从任务的 request 快照回填 prompt/参数/模型/参考图（替换当前输入区参考图）。
   // 落盘任务的参考图从磁盘读回（缺文件则中止，不动输入区）。
@@ -855,7 +886,7 @@ export function useImageGenController() {
     setStatusFilter,
     // 任务详情
     detailTask,
-    openDetail,
+    openDetail: selectDetail,
     closeDetail,
     // 点击预览
     preview,

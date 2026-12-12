@@ -34,8 +34,8 @@ pub use paths::paths_get;
 pub(crate) use recovery::{cleanup_recovery_operation, replay_recovery_operation};
 pub use repos::{repo_delete, repo_upsert, repos_list};
 pub use types::{
-    AvailableSkillSummary, InstalledSkillSummary, LocalSkillSummary, SkillImportIssue,
-    SkillImportLocalBatchReport, SkillRepoSummary, SkillUpdateInfo, SkillsPaths,
+    AvailableSkillSummary, InstalledSkillSummary, LocalSkillSummary, SkillRepoSummary,
+    SkillUpdateInfo,
 };
 pub use update::{check_updates_for_workspace, update_skill};
 pub(crate) use util::validate_dir_name as validate_recovery_path_component;

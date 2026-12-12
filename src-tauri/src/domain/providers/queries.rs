@@ -230,6 +230,18 @@ fn row_to_summary(row: &rusqlite::Row<'_>) -> Result<ProviderSummary, rusqlite::
     })
 }
 
+fn map_extension_value(row: &rusqlite::Row<'_>) -> rusqlite::Result<ProviderExtensionValues> {
+    let values_json: String = row.get("values_json")?;
+    let values = serde_json::from_str::<serde_json::Value>(&values_json)
+        .unwrap_or_else(|_| serde_json::Value::Object(serde_json::Map::new()));
+    Ok(ProviderExtensionValues {
+        plugin_id: row.get("plugin_id")?,
+        namespace: row.get("namespace")?,
+        values,
+        updated_at: row.get("updated_at")?,
+    })
+}
+
 fn list_extension_values(
     conn: &Connection,
     provider_id: i64,
@@ -250,23 +262,46 @@ ORDER BY plugin_id ASC, namespace ASC
         .map_err(|e| db_err!("failed to prepare provider extension values query: {e}"))?;
 
     let rows = stmt
-        .query_map(params![provider_id], |row| {
-            let values_json: String = row.get("values_json")?;
-            let values = serde_json::from_str::<serde_json::Value>(&values_json)
-                .unwrap_or_else(|_| serde_json::Value::Object(serde_json::Map::new()));
-
-            Ok(ProviderExtensionValues {
-                plugin_id: row.get("plugin_id")?,
-                namespace: row.get("namespace")?,
-                values,
-                updated_at: row.get("updated_at")?,
-            })
-        })
+        .query_map(params![provider_id], map_extension_value)
         .map_err(|e| db_err!("failed to list provider extension values: {e}"))?;
 
     let mut values = Vec::new();
     for row in rows {
         values.push(row.map_err(|e| db_err!("failed to read provider extension value: {e}"))?);
+    }
+    Ok(values)
+}
+
+fn list_extension_values_for_providers(
+    conn: &Connection,
+    provider_ids: impl Iterator<Item = i64>,
+) -> crate::shared::error::AppResult<HashMap<i64, Vec<ProviderExtensionValues>>> {
+    let ids = provider_ids.collect::<Vec<_>>();
+    let mut values = HashMap::<_, Vec<_>>::new();
+    if ids.is_empty() {
+        return Ok(values);
+    }
+    let ids =
+        serde_json::to_string(&ids).map_err(|e| db_err!("failed to encode provider ids: {e}"))?;
+    let mut stmt = conn
+        .prepare_cached(
+            r#"
+SELECT provider_id, plugin_id, namespace, values_json, updated_at
+FROM provider_extension_values
+WHERE provider_id IN (SELECT value FROM json_each(?1))
+ORDER BY provider_id, plugin_id, namespace
+"#,
+        )
+        .map_err(|e| db_err!("failed to prepare batch extension values query: {e}"))?;
+    let rows = stmt
+        .query_map([ids], |row| {
+            Ok((row.get::<_, i64>("provider_id")?, map_extension_value(row)?))
+        })
+        .map_err(|e| db_err!("failed to list batch extension values: {e}"))?;
+    for row in rows {
+        let (provider_id, value) =
+            row.map_err(|e| db_err!("failed to read provider extension value: {e}"))?;
+        values.entry(provider_id).or_default().push(value);
     }
     Ok(values)
 }
@@ -375,10 +410,15 @@ WHERE provider_id = ?3 AND plugin_id = ?4 AND namespace = ?5
     };
 
     conn.execute(
-        "DELETE FROM provider_extension_values WHERE provider_id = ?1",
-        params![provider_id],
+        "DELETE FROM provider_extension_values
+         WHERE provider_id = ?1 AND plugin_id = ?2 AND namespace = ?3",
+        params![
+            provider_id,
+            crate::domain::provider_account_usage::ACCOUNT_USAGE_PLUGIN_ID,
+            crate::domain::provider_account_usage::ACCOUNT_USAGE_NAMESPACE,
+        ],
     )
-    .map_err(|e| db_err!("failed to clear provider extension values: {e}"))?;
+    .map_err(|e| db_err!("failed to clear provider account usage values: {e}"))?;
 
     let now = now_unix_seconds();
     for value in values {
@@ -777,8 +817,14 @@ SELECT
   stream_idle_timeout_seconds,
   upstream_retry_policy_json,
   model_routing_policy_json,
-  CASE WHEN COALESCE(api_key_plaintext, '') = '' THEN 0 ELSE 1 END AS api_key_configured
+  CASE WHEN COALESCE(api_key_plaintext, '') = '' THEN 0 ELSE 1 END AS api_key_configured,
+  credentials.newapi_user_id,
+  credentials.newapi_access_token_plaintext
 FROM providers
+LEFT JOIN (
+  SELECT provider_id, newapi_user_id, newapi_access_token_plaintext
+  FROM provider_account_usage_credentials
+) credentials ON credentials.provider_id = providers.id
 WHERE cli_key = ?1
 ORDER BY
   COALESCE(
@@ -795,15 +841,31 @@ ORDER BY
         .map_err(|e| db_err!("failed to prepare query: {e}"))?;
 
     let rows = stmt
-        .query_map(params![cli_key], row_to_summary)
+        .query_map(params![cli_key], |row| {
+            Ok((
+                row_to_summary(row)?,
+                row.get::<_, Option<String>>("newapi_user_id")?,
+                row.get::<_, Option<String>>("newapi_access_token_plaintext")?,
+            ))
+        })
         .map_err(|e| db_err!("failed to list providers: {e}"))?;
 
     let mut items = Vec::new();
     for row in rows {
-        let mut item = row.map_err(|e| db_err!("failed to read provider row: {e}"))?;
-        fill_summary_extension_values(&conn, &mut item)?;
-        fill_summary_account_usage_credentials(&conn, &mut item)?;
+        let (mut item, user_id, token) =
+            row.map_err(|e| db_err!("failed to read provider row: {e}"))?;
+        let credentials = crate::domain::provider_account_usage::parse_account_usage_credentials(
+            user_id.as_deref(),
+            token.as_deref(),
+        )?;
+        item.newapi_account_user_id = credentials.new_api_user_id;
+        item.newapi_account_access_token_configured = credentials.new_api_access_token.is_some();
         items.push(item);
+    }
+    let mut extensions =
+        list_extension_values_for_providers(&conn, items.iter().map(|item| item.id))?;
+    for item in &mut items {
+        item.extension_values = extensions.remove(&item.id).unwrap_or_default();
     }
 
     Ok(items)
@@ -914,11 +976,13 @@ ORDER BY mp.sort_order ASC
         })
         .map_err(|e| db_err!("failed to list gateway sort_mode providers: {e}"))?;
 
-    let mut items = Vec::new();
-    for row in rows {
-        let mut item = row.map_err(|e| db_err!("failed to read gateway provider row: {e}"))?;
-        fill_gateway_extension_values(conn, &mut item)?;
-        items.push(item);
+    let mut items = rows
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| db_err!("failed to read gateway provider row: {e}"))?;
+    let mut extensions =
+        list_extension_values_for_providers(conn, items.iter().map(|item| item.id))?;
+    for item in &mut items {
+        item.extension_values = extensions.remove(&item.id).unwrap_or_default();
     }
     Ok(items)
 }
@@ -975,11 +1039,13 @@ ORDER BY drp.sort_order ASC
         })
         .map_err(|e| db_err!("failed to list gateway providers: {e}"))?;
 
-    let mut items = Vec::new();
-    for row in rows {
-        let mut item = row.map_err(|e| db_err!("failed to read gateway provider row: {e}"))?;
-        fill_gateway_extension_values(conn, &mut item)?;
-        items.push(item);
+    let mut items = rows
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| db_err!("failed to read gateway provider row: {e}"))?;
+    let mut extensions =
+        list_extension_values_for_providers(conn, items.iter().map(|item| item.id))?;
+    for item in &mut items {
+        item.extension_values = extensions.remove(&item.id).unwrap_or_default();
     }
     Ok(items)
 }
@@ -1460,6 +1526,27 @@ WHERE id = ?1
     Ok(provider)
 }
 
+#[derive(Default)]
+pub(crate) struct EffectiveCredential {
+    pub(crate) access_token: String,
+    pub(crate) account_id: Option<String>,
+}
+
+impl EffectiveCredential {
+    pub(crate) fn from_oauth(cli_key: &str, access_token: String, id_token: Option<&str>) -> Self {
+        let account_id = if cli_key == "codex" {
+            crate::gateway::probe_codex_account_id(id_token)
+                .or_else(|| crate::gateway::probe_codex_account_id(Some(&access_token)))
+        } else {
+            None
+        };
+        Self {
+            access_token,
+            account_id,
+        }
+    }
+}
+
 /// Resolve the effective API credential for a provider.
 /// For `api_key` mode, returns the plaintext key.
 /// For `oauth` mode, checks token freshness and refreshes inline if needed.
@@ -1469,7 +1556,9 @@ pub(crate) async fn resolve_effective_transport_credential(
     cli_key: &str,
     transport: &ProviderTransportContext,
 ) -> crate::shared::error::AppResult<String> {
-    resolve_effective_transport_credential_inner(db, client, cli_key, transport, None, None).await
+    resolve_effective_transport_credential_inner(db, client, cli_key, transport, None, None)
+        .await
+        .map(|credential| credential.access_token)
 }
 
 pub(crate) async fn resolve_effective_transport_credential_for_probe(
@@ -1481,6 +1570,7 @@ pub(crate) async fn resolve_effective_transport_credential_for_probe(
 ) -> crate::shared::error::AppResult<String> {
     resolve_effective_transport_credential_inner(db, client, cli_key, transport, None, Some(budget))
         .await
+        .map(|credential| credential.access_token)
 }
 
 pub(crate) async fn resolve_effective_transport_credential_with_probe_runtime(
@@ -1491,7 +1581,7 @@ pub(crate) async fn resolve_effective_transport_credential_with_probe_runtime(
     probe_runtime: Option<
         crate::app::provider_availability_probe_runtime::ProviderAvailabilityProbeRuntimeState,
     >,
-) -> crate::shared::error::AppResult<String> {
+) -> crate::shared::error::AppResult<EffectiveCredential> {
     resolve_effective_transport_credential_inner(
         db,
         client,
@@ -1558,7 +1648,7 @@ async fn resolve_effective_transport_credential_inner(
         &crate::app::provider_availability_probe_runtime::ProviderAvailabilityProbeRuntimeState,
     >,
     budget: Option<std::sync::Arc<crate::domain::provider_availability::ProbeBudget>>,
-) -> crate::shared::error::AppResult<String> {
+) -> crate::shared::error::AppResult<EffectiveCredential> {
     if transport.auth_mode != "oauth" {
         let api_key = transport.api_key_plaintext.trim();
         if api_key.is_empty() {
@@ -1566,7 +1656,10 @@ async fn resolve_effective_transport_credential_inner(
                 .to_string()
                 .into());
         }
-        return Ok(api_key.to_string());
+        return Ok(EffectiveCredential {
+            access_token: api_key.to_string(),
+            account_id: None,
+        });
     }
 
     let details =
@@ -1593,7 +1686,8 @@ async fn resolve_effective_transport_credential_inner(
             .into());
     }
 
-    let token = raw_token;
+    let credential =
+        EffectiveCredential::from_oauth(cli_key, raw_token, details.oauth_id_token.as_deref());
     let now_unix = crate::shared::time::now_unix_seconds();
     if crate::gateway::oauth::refresh::should_refresh_now(
         details.oauth_expires_at,
@@ -1615,6 +1709,14 @@ async fn resolve_effective_transport_credential_inner(
                     Ok(refreshed) => {
                         let new_token = refreshed.access_token.trim().to_string();
                         if !new_token.is_empty() {
+                            let new_id_token = refreshed
+                                .id_token
+                                .or_else(|| details.oauth_id_token.clone());
+                            let credential = EffectiveCredential::from_oauth(
+                                cli_key,
+                                new_token.clone(),
+                                new_id_token.as_deref(),
+                            );
                             let probe_mutation_guard = match probe_runtime {
                                 Some(runtime) => {
                                     runtime.begin_mutation(transport.provider_id).await
@@ -1651,10 +1753,7 @@ async fn resolve_effective_transport_credential_inner(
                                                 .refresh_token
                                                 .as_deref()
                                                 .or(details.oauth_refresh_token.as_deref()),
-                                            refreshed
-                                                .id_token
-                                                .as_deref()
-                                                .or(details.oauth_id_token.as_deref()),
+                                            new_id_token.as_deref(),
                                             details.oauth_token_uri.as_deref().unwrap_or(""),
                                             details.oauth_client_id.as_deref().unwrap_or(""),
                                             details.oauth_client_secret.as_deref(),
@@ -1692,7 +1791,7 @@ async fn resolve_effective_transport_credential_inner(
                                 provider_id = transport.provider_id,
                                 "OAuth token refreshed inline successfully"
                             );
-                            return Ok(new_token);
+                            return Ok(credential);
                         }
                     }
                     Err(err) => {
@@ -1707,7 +1806,7 @@ async fn resolve_effective_transport_credential_inner(
                                 "oauth inline refresh failed; fallback to existing token: {}",
                                 err
                             );
-                            return Ok(token);
+                            return Ok(credential);
                         }
                         return Err(format!("OAUTH_REFRESH_FAILED: {err}").into());
                     }
@@ -1716,7 +1815,7 @@ async fn resolve_effective_transport_credential_inner(
         }
     }
 
-    Ok(token)
+    Ok(credential)
 }
 
 pub(super) fn next_sort_order(

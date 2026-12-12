@@ -1,4 +1,4 @@
-import { render } from "@testing-library/react";
+import { act, render } from "@testing-library/react";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
 import { gatewayEventNames } from "../../constants/gatewayEvents";
@@ -133,6 +133,42 @@ describe("hooks/useGatewayQuerySync", () => {
     vi.advanceTimersByTime(500);
     expect(invalidateSpy).not.toHaveBeenCalled();
 
+    vi.useRealTimers();
+  });
+
+  it("coalesces queued and hidden gateway events into one invalidation per key on return", async () => {
+    vi.useFakeTimers();
+    const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+    setTauriRuntime();
+    const handlers = new Map<string, (event: { payload: unknown }) => void>();
+    vi.mocked(tauriListen).mockImplementation(async (event, handler) => {
+      handlers.set(event, (message) => handler({ ...message, event }));
+      return tauriUnlisten;
+    });
+    const client = createTestQueryClient();
+    const invalidate = vi.spyOn(client, "invalidateQueries");
+    render(<QueryClientProvider client={client}><Harness /></QueryClientProvider>);
+    await vi.runAllTimersAsync();
+
+    handlers.get(gatewayEventNames.circuit)?.({ payload: null });
+    visibility.mockReturnValue("hidden");
+    act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+    for (const trace_id of ["one", "two"]) {
+      handlers.get(gatewayEventNames.status)?.({ payload: null });
+      handlers.get(gatewayEventNames.requestSignal)?.({
+        payload: { phase: "complete", trace_id, cli_key: "codex", ts: 1 },
+      });
+    }
+    await vi.runAllTimersAsync();
+    expect(invalidate).not.toHaveBeenCalled();
+
+    visibility.mockReturnValue("visible");
+    act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+    await vi.runAllTimersAsync();
+    expect(invalidate.mock.calls).toHaveLength(4);
+    for (const queryKey of [gatewayKeys.circuits(), gatewayKeys.status(), usageKeys.all, providerLimitUsageKeys.all]) {
+      expect(invalidate).toHaveBeenCalledWith({ queryKey });
+    }
     vi.useRealTimers();
   });
 

@@ -149,14 +149,6 @@ jobs:
         if: needs.change-scope.outputs.frontend_ci == 'true' || needs.change-scope.outputs.rust_ci == 'true'
         run: node scripts/support-matrix.homebrew-cask.selftest.mjs
 
-      - name: Validate plugin documentation
-        if: needs.change-scope.outputs.docs_checks == 'true' || needs.change-scope.outputs.frontend_ci == 'true'
-        run: node scripts/check-plugin-system-docs.mjs
-
-      - name: Validate plugin API contract
-        if: needs.change-scope.outputs.docs_checks == 'true' || needs.change-scope.outputs.frontend_ci == 'true'
-        run: node scripts/check-plugin-api-contract.mjs
-
       - name: Validate documentation links
         if: needs.change-scope.outputs.docs_checks == 'true'
         run: node scripts/check-spec-links.mjs
@@ -200,18 +192,6 @@ jobs:
 
       - name: Gateway error codes
         run: pnpm check:gateway-error-codes
-
-      - name: Plugin TypeScript SDK typecheck
-        run: pnpm plugin-sdk:typecheck
-
-      - name: Plugin scaffolder TypeScript typecheck
-        run: pnpm create-aio-plugin:typecheck
-
-      - name: Plugin TypeScript SDK tests
-        run: pnpm plugin-sdk:test
-
-      - name: Plugin scaffolder tests
-        run: pnpm create-aio-plugin:test
 
       - name: Unit tests
         run: pnpm test:unit:coverage

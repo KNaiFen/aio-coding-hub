@@ -118,12 +118,6 @@ pub(crate) async fn gateway_sessions_list(
 
 #[tauri::command]
 #[specta::specta]
-pub(crate) fn gateway_active_session_count(app: tauri::AppHandle) -> usize {
-    gateway_service::active_session_count(app)
-}
-
-#[tauri::command]
-#[specta::specta]
 pub(crate) async fn gateway_circuit_status(
     app: tauri::AppHandle,
     db_state: tauri::State<'_, DbInitState>,
@@ -188,16 +182,6 @@ pub(crate) async fn gateway_stop(app: tauri::AppHandle) -> Result<gateway::Gatew
     gateway_service::stop_and_restore(app)
         .await
         .map_err(Into::into)
-}
-
-#[tauri::command]
-#[specta::specta]
-pub(crate) fn gateway_upstream_proxy_validate(
-    app: tauri::AppHandle,
-    input: GatewayUpstreamProxyInput,
-) -> Result<(), String> {
-    let (proxy_url, context) = resolve_gateway_upstream_proxy_context(&app, &input)?;
-    gateway::http_client::validate_proxy_with_context(proxy_url.as_deref(), &context)
 }
 
 #[tauri::command]

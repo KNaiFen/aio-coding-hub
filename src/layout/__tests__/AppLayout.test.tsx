@@ -1,7 +1,8 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AppLayout } from "../AppLayout";
+import { updateDialogSetOpen } from "../../hooks/useUpdateMeta";
 
 vi.mock("../../components/UpdateDialog", () => ({
   UpdateDialog: () => <div data-testid="update-dialog">update-dialog</div>,
@@ -42,6 +43,7 @@ vi.mock("../../ui/TitleBar", () => ({
 describe("layout/AppLayout", () => {
   beforeEach(() => {
     window.localStorage.clear();
+    updateDialogSetOpen(false);
   });
 
   function renderAt(pathname: string) {
@@ -56,12 +58,16 @@ describe("layout/AppLayout", () => {
     );
   }
 
-  it("renders titlebar, sidebar, main content area (Outlet), and UpdateDialog", () => {
+  it("renders the layout and mounts UpdateDialog only while it is open", async () => {
     renderAt("/");
 
     expect(screen.getByTestId("titlebar")).toBeInTheDocument();
     expect(screen.getByTestId("sidebar")).toBeInTheDocument();
-    expect(screen.getByTestId("update-dialog")).toBeInTheDocument();
+    expect(screen.queryByTestId("update-dialog")).not.toBeInTheDocument();
+    act(() => updateDialogSetOpen(true));
+    expect(await screen.findByTestId("update-dialog")).toBeInTheDocument();
+    act(() => updateDialogSetOpen(false));
+    expect(screen.queryByTestId("update-dialog")).not.toBeInTheDocument();
     expect(document.querySelector("[data-tauri-drag-region]")).toBeInTheDocument();
   });
 

@@ -179,10 +179,6 @@ export async function gatewaySessionsList(limit?: number | null) {
   });
 }
 
-export async function gatewayActiveSessionCount() {
-  return commands.gatewayActiveSessionCount();
-}
-
 export async function gatewayCircuitStatus(cliKey: string) {
   const normalizedCliKey = validateGatewayCliKey(cliKey);
 
@@ -239,23 +235,6 @@ function buildGatewayUpstreamProxyInput({
     proxyUsername: proxyUsername ?? null,
     proxyPassword: proxyPassword ?? null,
   };
-}
-
-export async function gatewayUpstreamProxyValidate({
-  proxyUrl,
-  proxyUsername,
-  proxyPassword,
-}: GatewayUpstreamProxyAuthInput) {
-  const input = buildGatewayUpstreamProxyInput({ proxyUrl, proxyUsername, proxyPassword });
-  return invokeGeneratedIpc<null, null>({
-    title: "代理配置验证失败",
-    cmd: "gateway_upstream_proxy_validate",
-    args: { input },
-    invoke: () =>
-      commands.gatewayUpstreamProxyValidate(input) as Promise<GeneratedCommandResult<null>>,
-    nullResultBehavior: "return_fallback",
-    fallback: null,
-  });
 }
 
 export async function gatewayUpstreamProxyTest({

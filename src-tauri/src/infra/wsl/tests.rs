@@ -490,6 +490,66 @@ base_url = "https://example.com/v1"
     }
 
     #[test]
+    fn restore_codex_config_toml_preserves_comments_layout_and_unmanaged_values() {
+        let backup = WslCliBackup {
+            cli_key: "codex".to_string(),
+            injected_keys: Default::default(),
+            original_values: [
+                (
+                    "preferred_auth_method".to_string(),
+                    Some("device_code".to_string()),
+                ),
+                ("model_provider".to_string(), Some("other".to_string())),
+            ]
+            .into_iter()
+            .collect(),
+        };
+        let original = r#"# My Codex settings
+preferred_auth_method  =  "device_code" # Login method
+model_provider = "other"
+model   =   "gpt-5" # Keep my model
+
+[features]
+shell_snapshot = true # Keep enabled
+
+[projects."/work/example"]
+trust_level = "trusted"
+
+[model_providers.other]
+base_url = "https://example.com/v1"
+future_option = { enabled = true } # Preserve unknown fields
+"#;
+        let mut configured = original
+            .replace("\"device_code\"", "\"apikey\"")
+            .replace("model_provider = \"other\"", "model_provider = \"aio\"");
+        configured.push_str("\n[model_providers.aio]\nname = \"aio\"\n");
+
+        let restored = crate::wsl::manifest::restore_codex_config_toml(&configured, &backup)
+            .expect("restore codex config");
+
+        assert_eq!(restored, original);
+    }
+
+    #[test]
+    fn restore_codex_config_toml_removes_empty_provider_table_and_rejects_invalid_toml() {
+        let backup = WslCliBackup {
+            cli_key: "codex".to_string(),
+            injected_keys: Default::default(),
+            original_values: Default::default(),
+        };
+        let configured = "[model_providers]\n\n[model_providers.aio]\nname = \"aio\"\n";
+        let restored = crate::wsl::manifest::restore_codex_config_toml(configured, &backup)
+            .expect("restore codex config");
+        assert_eq!(restored, "\n");
+
+        let error = crate::wsl::manifest::restore_codex_config_toml("model_provider =", &backup)
+            .expect_err("invalid TOML must fail");
+        assert!(error
+            .to_string()
+            .contains("failed to parse Codex config.toml:"));
+    }
+
+    #[test]
     fn gather_skills_sync_data_collects_enabled_skill_files_for_active_workspace() {
         use crate::shared::error::AppResult;
 

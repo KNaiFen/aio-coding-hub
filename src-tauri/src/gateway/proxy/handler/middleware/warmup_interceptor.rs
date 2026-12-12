@@ -115,7 +115,6 @@ fn respond_warmup_intercept<R: tauri::Runtime>(
                 &ctx.state.app,
                 &ctx.state.db,
                 &ctx.state.log_tx,
-                &ctx.state.plugin_pipeline,
                 &ctx.state.active_requests,
             ),
             trace_id: &ctx.trace_id,

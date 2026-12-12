@@ -858,7 +858,8 @@ fn check_provider_config(config: &str, provider_key: &str) -> bool {
         || config.contains(&expected_table_single)
 }
 
-/// Public entry point called from `sync_enabled` and `rebind_codex_home_after_change`.
+/// Exercise explicit rebinding; live sync calls the manifest rebind directly.
+#[cfg(test)]
 pub(super) fn rebind_codex_home_after_change<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     base_origin: &str,

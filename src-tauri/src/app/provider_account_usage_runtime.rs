@@ -6,10 +6,11 @@ use crate::domain::provider_account_usage::{
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use tokio::sync::{watch, Mutex, Semaphore};
+use tokio::sync::{watch, Mutex, Notify, Semaphore};
 
 const CONSUMER_LEASE: Duration = Duration::from_secs(15);
 const SCHEDULER_TICK: Duration = Duration::from_secs(1);
+const SCHEDULER_IDLE_TICK: Duration = Duration::from_secs(60);
 pub(crate) const SUCCESS_CACHE_TTL_SECONDS: i64 = 60 * 60;
 const MAX_CONCURRENT_PROVIDER_FETCHES: usize = 4;
 
@@ -23,6 +24,7 @@ impl Default for ProviderAccountUsageRuntimeState {
         Self {
             shared: Arc::new(RuntimeShared {
                 inner: Mutex::new(RuntimeInner::default()),
+                scheduler_wake: Notify::new(),
                 fetch_limiter: Arc::new(Semaphore::new(MAX_CONCURRENT_PROVIDER_FETCHES)),
             }),
         }
@@ -31,6 +33,7 @@ impl Default for ProviderAccountUsageRuntimeState {
 
 struct RuntimeShared {
     inner: Mutex<RuntimeInner>,
+    scheduler_wake: Notify,
     fetch_limiter: Arc<Semaphore>,
 }
 
@@ -147,6 +150,8 @@ impl ProviderAccountUsageRuntimeState {
             tauri::async_runtime::spawn(async move {
                 state.run_scheduler(app).await;
             });
+        } else {
+            self.shared.scheduler_wake.notify_one();
         }
     }
 
@@ -160,7 +165,7 @@ impl ProviderAccountUsageRuntimeState {
             entry.desktop_lease_until = None;
             entry.tui_lease_until = None;
             if entry.in_flight_generation.is_none() {
-                publish_completion(entry);
+                inner.entries.remove(&provider_id);
             }
         }
     }
@@ -268,8 +273,12 @@ impl ProviderAccountUsageRuntimeState {
         if entry.in_flight_generation != Some(generation) {
             return;
         }
+        if entry.schedule.is_none() {
+            inner.entries.remove(&provider_id);
+            return;
+        }
         entry.in_flight_generation = None;
-        if entry.generation == generation && entry.schedule.is_some() {
+        if entry.generation == generation {
             entry.result = Some(result);
         }
         publish_completion(entry);
@@ -296,8 +305,7 @@ impl ProviderAccountUsageRuntimeState {
 
     async fn run_scheduler<R: tauri::Runtime>(self, app: tauri::AppHandle<R>) {
         loop {
-            let due = self.collect_due_provider_ids().await;
-            let Some(due) = due else {
+            let Some((due, delay)) = self.collect_due_provider_ids().await else {
                 return;
             };
             for provider_id in due {
@@ -307,27 +315,31 @@ impl ProviderAccountUsageRuntimeState {
                     let _ = state.fetch(app, provider_id, false).await;
                 });
             }
-            tokio::time::sleep(SCHEDULER_TICK).await;
+            if delay == SCHEDULER_TICK {
+                tokio::time::sleep(delay).await;
+            } else {
+                tokio::select! {
+                    _ = tokio::time::sleep(delay) => {}
+                    _ = self.shared.scheduler_wake.notified() => {}
+                }
+            }
         }
     }
 
-    async fn collect_due_provider_ids(&self) -> Option<Vec<i64>> {
+    async fn collect_due_provider_ids(&self) -> Option<(Vec<i64>, Duration)> {
         let now = Instant::now();
         let now_unix = crate::shared::time::now_unix_seconds();
         let mut inner = self.shared.inner.lock().await;
-        for entry in inner.entries.values_mut() {
-            if entry
-                .desktop_lease_until
-                .is_some_and(|deadline| deadline <= now)
-            {
-                entry.desktop_lease_until = None;
-            }
-            if entry
-                .tui_lease_until
-                .is_some_and(|deadline| deadline <= now)
-            {
-                entry.tui_lease_until = None;
-            }
+        inner.entries.retain(|_, entry| {
+            entry.in_flight_generation.is_some()
+                || entry_has_active_consumer(entry, now)
+                || entry.result.as_ref().is_some_and(|result| {
+                    is_success_result(result) && is_fresh_success(result, now_unix)
+                })
+        });
+        if inner.entries.is_empty() {
+            inner.scheduler_running = false;
+            return None;
         }
 
         let active = inner
@@ -335,10 +347,9 @@ impl ProviderAccountUsageRuntimeState {
             .values()
             .any(|entry| entry_has_active_consumer(entry, now));
         if !active {
-            inner.scheduler_running = false;
-            return None;
+            return Some((Vec::new(), SCHEDULER_IDLE_TICK));
         }
-        Some(
+        Some((
             inner
                 .entries
                 .iter()
@@ -347,7 +358,8 @@ impl ProviderAccountUsageRuntimeState {
                 })
                 .map(|(provider_id, _)| *provider_id)
                 .collect(),
-        )
+            SCHEDULER_TICK,
+        ))
     }
 }
 

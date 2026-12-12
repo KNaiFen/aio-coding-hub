@@ -19,7 +19,6 @@ import {
   useSettingsPatchMutation,
   useSettingsQuery,
   useSettingsSessionReuseSetMutation,
-  useSettingsSetMutation,
 } from "../settings";
 
 vi.mock("../../services/settings/settings", async () => {
@@ -115,90 +114,6 @@ describe("query/settings", () => {
     await waitFor(() => {
       expect(result.current.isError).toBe(true);
     });
-  });
-
-  it("useSettingsSetMutation updates cache and invalidates on settle", async () => {
-    setTauriRuntime();
-
-    const updated = createTestAppSettings({ preferred_port: 40000 });
-    const gatewayStatus: GatewayStatus = {
-      running: false,
-      port: 40000,
-      base_url: "http://127.0.0.1:40000",
-      listen_addr: "127.0.0.1:40000",
-    };
-    vi.mocked(settingsSet).mockResolvedValue({
-      settings: updated,
-      runtime: {
-        gateway_rebound: false,
-        cli_proxy_synced: false,
-        wsl_auto_sync_triggered: false,
-        gateway_status: gatewayStatus,
-      },
-    });
-
-    const client = createTestQueryClient();
-    client.setQueryData(settingsKeys.get(), createTestAppSettings());
-    const invalidateSpy = vi.spyOn(client, "invalidateQueries");
-    const wrapper = createQueryWrapper(client);
-
-    const { result } = renderHook(() => useSettingsSetMutation(), { wrapper });
-    await act(async () => {
-      await result.current.mutateAsync({
-        preferredPort: 40000,
-        autoStart: false,
-        trayEnabled: true,
-        logRetentionDays: 30,
-        providerCooldownSeconds: 30,
-        providerBaseUrlPingCacheTtlSeconds: 60,
-        upstreamFirstByteTimeoutSeconds: 0,
-        upstreamStreamIdleTimeoutSeconds: 0,
-        upstreamRequestTimeoutNonStreamingSeconds: 0,
-        enableCacheAnomalyMonitor: false,
-        failoverMaxAttemptsPerProvider: 5,
-        failoverMaxProvidersToTry: 5,
-        circuitBreakerFailureThreshold: 5,
-        circuitBreakerOpenDurationMinutes: 30,
-      });
-    });
-
-    expect(client.getQueryData(settingsKeys.get())).toEqual(updated);
-    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: settingsKeys.get() });
-  });
-
-  it("useSettingsSetMutation keeps cache when service returns null", async () => {
-    setTauriRuntime();
-
-    const initial = createTestAppSettings();
-    vi.mocked(settingsSet).mockResolvedValue(null as any);
-
-    const client = createTestQueryClient();
-    client.setQueryData(settingsKeys.get(), initial);
-    const invalidateSpy = vi.spyOn(client, "invalidateQueries");
-    const wrapper = createQueryWrapper(client);
-
-    const { result } = renderHook(() => useSettingsSetMutation(), { wrapper });
-    await act(async () => {
-      await result.current.mutateAsync({
-        preferredPort: 40000,
-        autoStart: false,
-        trayEnabled: true,
-        logRetentionDays: 30,
-        providerCooldownSeconds: 30,
-        providerBaseUrlPingCacheTtlSeconds: 60,
-        upstreamFirstByteTimeoutSeconds: 0,
-        upstreamStreamIdleTimeoutSeconds: 0,
-        upstreamRequestTimeoutNonStreamingSeconds: 0,
-        enableCacheAnomalyMonitor: false,
-        failoverMaxAttemptsPerProvider: 5,
-        failoverMaxProvidersToTry: 5,
-        circuitBreakerFailureThreshold: 5,
-        circuitBreakerOpenDurationMinutes: 30,
-      });
-    });
-
-    expect(client.getQueryData(settingsKeys.get())).toEqual(initial);
-    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: settingsKeys.get() });
   });
 
   it("serializes independent settings patches and merges from the confirmed cache", async () => {

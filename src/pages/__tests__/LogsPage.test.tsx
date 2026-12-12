@@ -1,10 +1,15 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClientProvider } from "@tanstack/react-query";
 import type { ReactElement } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { useRequestLogsPageFeed } from "../../hooks/useRequestLogsPageFeed";
-import type { TraceSession } from "../../services/gateway/traceStore";
+import { requestLogsKeys } from "../../query/keys";
+import { createRequestLogSummary } from "../../services/gateway/requestLogFixtures";
+import { requestLogsSnapshotPageAll, type RequestLogSnapshotPage } from "../../services/gateway/requestLogs";
+import type { ActiveRequestSnapshotItem } from "../../services/gateway/requestActivityProjection";
+import type { TraceSession, TraceSummary } from "../../services/gateway/traceStore";
+import { createDeferred } from "../../test/utils/deferred";
 import { createTestQueryClient } from "../../test/utils/reactQuery";
 import { clearTauriRuntime, setTauriRuntime } from "../../test/utils/tauriRuntime";
 import { LOGS_PAGE_SIZE_STORAGE_KEY, LogsPage } from "../LogsPage";
@@ -102,20 +107,31 @@ vi.mock("../../hooks/useRequestLogsPageFeed", () => ({
   useRequestLogsPageFeed: vi.fn(),
 }));
 
+vi.mock("../../services/gateway/requestLogs", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../services/gateway/requestLogs")>()),
+  requestLogsSnapshotPageAll: vi.fn(),
+}));
+
 vi.mock("../../services/gateway/traceStore", () => ({
   useTraceStore: () => ({ traces: traceStoreState.traces }),
 }));
 
 function renderWithProviders(element: ReactElement) {
   const client = createTestQueryClient();
-  return render(
+  const view = render(
     <QueryClientProvider client={client}>
       <MemoryRouter>{element}</MemoryRouter>
     </QueryClientProvider>
   );
+  return { ...view, client };
 }
 
-function createTrace(traceId: string, overrides: Partial<TraceSession> = {}): TraceSession {
+function createTrace(
+  traceId: string,
+  { summary, ...overrides }: Omit<Partial<TraceSession>, "summary"> & {
+    summary?: Partial<TraceSummary>;
+  } = {}
+): TraceSession {
   return {
     trace_id: traceId,
     cli_key: "claude",
@@ -126,11 +142,35 @@ function createTrace(traceId: string, overrides: Partial<TraceSession> = {}): Tr
     first_seen_ms: 1_000,
     last_seen_ms: 2_000,
     attempts: [],
+    summary: summary && {
+      ...createRequestLogSummary({ trace_id: traceId }),
+      query: null,
+      error_category: null,
+      attempts: [],
+      claude_model_mapping: null,
+      ...summary,
+    },
     ...overrides,
-  } as TraceSession;
+  };
 }
 
-function mockPageFeed(overrides: Record<string, unknown> = {}) {
+function activeRequest(trace_id: string, cli_key = "claude"): ActiveRequestSnapshotItem {
+  return {
+    trace_id,
+    cli_key,
+    method: "POST",
+    path: cli_key === "codex" ? "/v1/responses" : "/v1/messages",
+    query: null,
+    session_id: null,
+    requested_model: null,
+    special_settings_json: null,
+    created_at_ms: 1_000,
+    last_activity_ms: 2_000,
+    current_attempt: null,
+  };
+}
+
+function mockPageFeed(overrides: Partial<ReturnType<typeof useRequestLogsPageFeed>> = {}) {
   const refreshRequestLogs = vi.fn().mockResolvedValue({ data: null });
   vi.mocked(useRequestLogsPageFeed).mockImplementation((options) => {
     const capturedSnapshotId =
@@ -151,7 +191,7 @@ function mockPageFeed(overrides: Record<string, unknown> = {}) {
       refreshActiveRequests: vi.fn(),
       refreshRequestLogs,
       ...overrides,
-    } as any;
+    };
   });
   return refreshRequestLogs;
 }
@@ -253,10 +293,10 @@ describe("pages/LogsPage", () => {
   it("offers direct error scopes without status-code input", () => {
     traceStoreState.traces = [
       createTrace("trace-interrupted", {
-        summary: { status: 499, error_code: "GW_STREAM_ABORTED" } as any,
+        summary: { status: 499, error_code: "GW_STREAM_ABORTED" },
       }),
       createTrace("trace-upstream-error", {
-        summary: { status: 503, error_code: "GW_UPSTREAM_TIMEOUT" } as any,
+        summary: { status: 503, error_code: "GW_UPSTREAM_TIMEOUT" },
       }),
     ];
     renderWithProviders(<LogsPage />);
@@ -312,13 +352,11 @@ describe("pages/LogsPage", () => {
     vi.useFakeTimers();
     traceStoreState.traces = [
       createTrace("trace-live"),
-      createTrace("trace-ok", { summary: { status: 200 } as any }),
-      createTrace("trace-error", { summary: { status: 524 } as any }),
+      createTrace("trace-ok", { summary: { status: 200 } }),
+      createTrace("trace-error", { summary: { status: 524 } }),
     ];
     mockPageFeed({
-      activeRequests: [
-        { trace_id: "active-live", cli_key: "claude", method: "POST", path: "/v1/messages" },
-      ],
+      activeRequests: [activeRequest("active-live")],
     });
     renderWithProviders(<LogsPage />);
 
@@ -337,12 +375,74 @@ describe("pages/LogsPage", () => {
     expect(screen.getByTestId("trace-ids")).toHaveTextContent("trace-ok");
   });
 
+  it("opens a snapshot with one request and jumps directly with its exact totals", async () => {
+    const realFeed = await vi.importActual<typeof import("../../hooks/useRequestLogsPageFeed")>(
+      "../../hooks/useRequestLogsPageFeed"
+    );
+    vi.mocked(useRequestLogsPageFeed).mockImplementation(realFeed.useRequestLogsPageFeed);
+    vi.mocked(requestLogsSnapshotPageAll).mockImplementation(async (_, snapshotId, page, pageSize) => ({
+      items: [],
+      snapshotId: snapshotId ?? "stable-snapshot",
+      totalCount: 125,
+      totalPages: 3,
+      page,
+      pageSize: pageSize ?? 50,
+      expiresAtMs: Date.now() + 60_000,
+    }));
+
+    const { client } = renderWithProviders(<LogsPage />);
+    await waitFor(() => expect(latestFeedOptions()?.snapshotId).toBe("stable-snapshot"));
+    expect(requestLogsSnapshotPageAll).toHaveBeenCalledTimes(1);
+    expect(requestLogsSnapshotPageAll).toHaveBeenNthCalledWith(1, expect.any(Object), null, 1, 50);
+    expect(screen.getByTestId("summary")).toHaveTextContent("第 1 / 3 页 · 共 125 条");
+
+    fireEvent.change(screen.getByRole("spinbutton", { name: "跳转页码" }), {
+      target: { value: "3" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "跳转" }));
+    await waitFor(() =>
+      expect(screen.getByTestId("summary")).toHaveTextContent("第 3 / 3 页 · 共 125 条")
+    );
+    expect(requestLogsSnapshotPageAll).toHaveBeenCalledTimes(2);
+    expect(requestLogsSnapshotPageAll).toHaveBeenNthCalledWith(
+      2, expect.any(Object), "stable-snapshot", 3, 50
+    );
+
+    fireEvent.change(screen.getByRole("spinbutton", { name: "跳转页码" }), {
+      target: { value: "1" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "跳转" }));
+    const options = latestFeedOptions()!;
+    const oldHistory = requestLogsKeys.snapshotPageAll(options.filters, "stable-snapshot", 3, 50, 0);
+    expect(client.getQueryData(oldHistory)).toBeDefined();
+    const refresh = createDeferred<RequestLogSnapshotPage>();
+    vi.mocked(requestLogsSnapshotPageAll).mockReturnValueOnce(refresh.promise);
+    let settled = false;
+    act(() => {
+      const pending = options.onRefreshSnapshot("live");
+      expect(options.onRefreshSnapshot("foreground")).toBe(pending);
+      void pending.then(() => { settled = true; });
+    });
+    await waitFor(() => expect(requestLogsSnapshotPageAll).toHaveBeenCalledTimes(3));
+    expect(settled).toBe(false);
+    expect(client.getQueryData(oldHistory)).toBeDefined();
+    await act(async () => {
+      refresh.resolve({
+        items: [], snapshotId: "replacement", totalCount: 126,
+        totalPages: 3, page: 1, pageSize: 50, expiresAtMs: Date.now() + 60_000,
+      });
+    });
+    await waitFor(() => expect(latestFeedOptions()?.snapshotId).toBe("replacement"));
+    expect(settled).toBe(true);
+    expect(requestLogsSnapshotPageAll).toHaveBeenCalledTimes(3);
+    expect(client.getQueryData(oldHistory)).toBeUndefined();
+  });
+
   it("navigates by any page number within the captured snapshot and displays totals", () => {
     vi.mocked(useRequestLogsPageFeed).mockImplementation((options) => {
-      const rows =
-        options.page === 1 ? [{ id: 9 }, { id: 7 }] : options.page === 3 ? [{ id: 1 }] : [];
+      const ids = options.page === 1 ? [9, 7] : options.page === 3 ? [1] : [];
       return {
-        requestLogs: rows,
+        requestLogs: ids.map((id) => createRequestLogSummary({ id })),
         snapshotId: options.snapshotId ?? "snapshot-1",
         totalCount: 5,
         totalPages: 3,
@@ -356,7 +456,7 @@ describe("pages/LogsPage", () => {
         requestLogsSnapshotExpired: false,
         refreshActiveRequests: vi.fn(),
         refreshRequestLogs: vi.fn(),
-      } as any;
+      };
     });
     renderWithProviders(<LogsPage />);
 
@@ -414,7 +514,7 @@ describe("pages/LogsPage", () => {
     expect(screen.getByTestId("presentation-reset-key")).toHaveTextContent(
       String(initialPresentationResetKey + 4)
     );
-    act(() => latestFeedOptions()?.onRefreshSnapshot("live"));
+    act(() => { void latestFeedOptions()?.onRefreshSnapshot("live"); });
     expect(latestFeedOptions()?.snapshotRevision).toBe(initialRevision + 5);
     expect(latestFeedOptions()?.preservePlaceholderPageData).toBe(true);
     expect(screen.getByTestId("presentation-reset-key")).toHaveTextContent(
@@ -424,20 +524,13 @@ describe("pages/LogsPage", () => {
 
   it("freezes the complete reading projection away from the top and reveals buffered requests", () => {
     let feedState: {
-      requestLogs: Array<{ id: number }>;
+      requestLogs: ReturnType<typeof useRequestLogsPageFeed>["requestLogs"];
       totalCount: number;
-      activeRequests: Array<{
-        trace_id: string;
-        cli_key: string;
-        method: string;
-        path: string;
-      }>;
+      activeRequests: ActiveRequestSnapshotItem[];
     } = {
-      requestLogs: [{ id: 120 }],
+      requestLogs: [createRequestLogSummary({ id: 120 })],
       totalCount: 120,
-      activeRequests: [
-        { trace_id: "active-old", cli_key: "claude", method: "POST", path: "/v1/messages" },
-      ],
+      activeRequests: [activeRequest("active-old")],
     };
     traceStoreState.traces = [createTrace("trace-old")];
     vi.mocked(useRequestLogsPageFeed).mockImplementation(
@@ -457,7 +550,7 @@ describe("pages/LogsPage", () => {
           requestLogsSnapshotExpired: false,
           refreshActiveRequests: vi.fn(),
           refreshRequestLogs: vi.fn(),
-        }) as any
+        })
     );
     renderWithProviders(<LogsPage />);
     const initialRevision = latestFeedOptions()?.snapshotRevision ?? 0;
@@ -466,14 +559,12 @@ describe("pages/LogsPage", () => {
     expect(screen.getByTestId("activity-clock-now").textContent).not.toBe("");
 
     feedState = {
-      requestLogs: [{ id: 123 }, { id: 122 }],
+      requestLogs: [123, 122].map((id) => createRequestLogSummary({ id })),
       totalCount: 123,
-      activeRequests: [
-        { trace_id: "active-new", cli_key: "codex", method: "POST", path: "/v1/responses" },
-      ],
+      activeRequests: [activeRequest("active-new", "codex")],
     };
     traceStoreState.traces = [createTrace("trace-new", { cli_key: "codex" })];
-    act(() => latestFeedOptions()?.onRefreshSnapshot("live"));
+    act(() => { void latestFeedOptions()?.onRefreshSnapshot("live"); });
 
     expect(latestFeedOptions()?.snapshotRevision).toBe(initialRevision + 1);
     expect(screen.getByTestId("page-log-ids")).toHaveTextContent("120");
@@ -502,9 +593,9 @@ describe("pages/LogsPage", () => {
 
   it("keeps active cards separate from the persisted page-size count", () => {
     mockPageFeed({
-      requestLogs: Array.from({ length: 50 }, (_, index) => ({ id: 100 - index })),
+      requestLogs: Array.from({ length: 50 }, (_, index) => createRequestLogSummary({ id: 100 - index })),
       totalCount: 50,
-      activeRequests: [{ trace_id: "active-1" }, { trace_id: "active-2" }],
+      activeRequests: [activeRequest("active-1"), activeRequest("active-2")],
     });
     renderWithProviders(<LogsPage />);
 
@@ -520,8 +611,26 @@ describe("pages/LogsPage", () => {
         first_seen_ms: new Date("2026-08-01T09:30").getTime(),
         summary: {
           status: 200,
-          attempts: [{ stream_internal_error: { event_type: "error" } }],
-        } as any,
+          attempts: [{
+            provider_id: 1,
+            provider_name: "Provider A",
+            base_url: "https://example.com",
+            outcome: "failed",
+            upstream_sent: true,
+            status: 200,
+            requested_upstream_model: null,
+            stream_internal_error: {
+              event_type: "error",
+              error_type: null,
+              error_code: null,
+              message: null,
+              classification: "error",
+              matched_keyword: null,
+              disposition: "observed",
+              truncated: false,
+            },
+          }],
+        },
       }),
       createTrace("trace-health", {
         method: "GET",

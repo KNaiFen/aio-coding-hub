@@ -1,137 +1,86 @@
 //! WSL detection, path conversion, and host resolution.
 
+use super::process::{
+    drain_output_readers, spawn_limited_output_reader, LimitedOutput, OutputReadError,
+};
 use super::shell::{decode_utf16_le, hide_window_cmd, run_wsl_bash_script_capture};
 use super::types::WslDetection;
 use crate::settings;
 use crate::shared::error::{AppError, AppResult};
-use std::io::Read;
 use std::path::PathBuf;
 use std::process::{Command, ExitStatus, Stdio};
-use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
 
 const WSL_DETECTION_OUTPUT_STREAM_LIMIT: usize = 128 * 1024;
-const WSL_DETECTION_OUTPUT_READ_CHUNK_SIZE: usize = 8 * 1024;
 const WSL_DISTRO_MAX_CHARS: usize = 128;
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct LimitedWslDetectionOutput {
-    bytes: Vec<u8>,
-    truncated: bool,
-    limit: usize,
-}
-
-impl LimitedWslDetectionOutput {
-    fn empty(limit: usize) -> Self {
-        Self {
-            bytes: Vec::new(),
-            truncated: false,
-            limit,
-        }
-    }
-}
 
 #[derive(Debug)]
 struct LimitedWslDetectionProcessOutput {
     status: ExitStatus,
-    stdout: LimitedWslDetectionOutput,
-}
-
-fn read_limited_wsl_detection_output<R: Read>(
-    mut reader: R,
-    limit: usize,
-) -> std::io::Result<LimitedWslDetectionOutput> {
-    let mut bytes = Vec::with_capacity(limit.min(WSL_DETECTION_OUTPUT_READ_CHUNK_SIZE));
-    let mut truncated = false;
-    let mut chunk = [0_u8; WSL_DETECTION_OUTPUT_READ_CHUNK_SIZE];
-
-    loop {
-        let read = reader.read(&mut chunk)?;
-        if read == 0 {
-            break;
-        }
-
-        let remaining = limit.saturating_sub(bytes.len());
-        if remaining > 0 {
-            let keep = read.min(remaining);
-            bytes.extend_from_slice(&chunk[..keep]);
-            if keep < read {
-                truncated = true;
-            }
-        } else {
-            truncated = true;
-        }
-    }
-
-    Ok(LimitedWslDetectionOutput {
-        bytes,
-        truncated,
-        limit,
-    })
-}
-
-fn spawn_limited_wsl_detection_output_reader<R>(
-    reader: R,
-) -> JoinHandle<std::io::Result<LimitedWslDetectionOutput>>
-where
-    R: Read + Send + 'static,
-{
-    std::thread::spawn(move || {
-        read_limited_wsl_detection_output(reader, WSL_DETECTION_OUTPUT_STREAM_LIMIT)
-    })
-}
-
-fn collect_wsl_detection_output_reader(
-    task: Option<JoinHandle<std::io::Result<LimitedWslDetectionOutput>>>,
-) -> std::io::Result<LimitedWslDetectionOutput> {
-    let Some(task) = task else {
-        return Ok(LimitedWslDetectionOutput::empty(
-            WSL_DETECTION_OUTPUT_STREAM_LIMIT,
-        ));
-    };
-
-    match task.join() {
-        Ok(result) => result,
-        Err(_) => Err(std::io::Error::other(
-            "failed to join WSL detection output reader",
-        )),
-    }
-}
-
-fn drain_wsl_detection_output_readers(
-    stdout_task: Option<JoinHandle<std::io::Result<LimitedWslDetectionOutput>>>,
-    stderr_task: Option<JoinHandle<std::io::Result<LimitedWslDetectionOutput>>>,
-) {
-    let _ = collect_wsl_detection_output_reader(stdout_task);
-    let _ = collect_wsl_detection_output_reader(stderr_task);
+    stdout: LimitedOutput,
 }
 
 fn run_limited_wsl_detection_command(
     mut cmd: Command,
+    timeout: Option<Duration>,
 ) -> std::io::Result<LimitedWslDetectionProcessOutput> {
     cmd.stdin(Stdio::null());
     cmd.stdout(Stdio::piped());
     cmd.stderr(Stdio::piped());
 
     let mut child = cmd.spawn()?;
+    let limit = WSL_DETECTION_OUTPUT_STREAM_LIMIT;
     let stdout_task = child
         .stdout
         .take()
-        .map(spawn_limited_wsl_detection_output_reader);
+        .map(|stdout| spawn_limited_output_reader(stdout, limit));
     let stderr_task = child
         .stderr
         .take()
-        .map(spawn_limited_wsl_detection_output_reader);
+        .map(|stderr| spawn_limited_output_reader(stderr, limit));
 
-    let status = match child.wait() {
+    let waited = if let Some(timeout) = timeout {
+        let started = Instant::now();
+        loop {
+            match child.try_wait() {
+                Ok(Some(status)) => break Ok(status),
+                Ok(None) if started.elapsed() < timeout => {
+                    std::thread::sleep(Duration::from_millis(25));
+                }
+                Ok(None) => {
+                    break Err(std::io::Error::new(
+                        std::io::ErrorKind::TimedOut,
+                        "WSL host address detection timed out",
+                    ));
+                }
+                Err(error) => break Err(error),
+            }
+        }
+    } else {
+        child.wait()
+    };
+    let status = match waited {
         Ok(status) => status,
         Err(error) => {
-            drain_wsl_detection_output_readers(stdout_task, stderr_task);
+            let killed = child.kill();
+            child.wait()?;
+            let _ = drain_output_readers(stdout_task, stderr_task, limit, limit);
+            if let Err(kill_error) = killed {
+                tracing::debug!(%kill_error, "WSL detection process already exited or could not be killed");
+            }
             return Err(error);
         }
     };
 
-    let stdout = collect_wsl_detection_output_reader(stdout_task)?;
-    let _stderr = collect_wsl_detection_output_reader(stderr_task)?;
+    let (stdout, stderr) = drain_output_readers(stdout_task, stderr_task, limit, limit);
+    let into_io_error = |error| match error {
+        OutputReadError::Read(error) => error,
+        OutputReadError::Panicked => {
+            std::io::Error::other("failed to join WSL detection output reader")
+        }
+    };
+    let stdout = stdout.map_err(into_io_error)?;
+    stderr.map_err(into_io_error)?;
     Ok(LimitedWslDetectionProcessOutput { status, stdout })
 }
 
@@ -190,7 +139,7 @@ pub fn resolve_wsl_home_unc(distro: &str) -> AppResult<PathBuf> {
         "-lc",
         r#"getent passwd "$(whoami)" | cut -d: -f6"#,
     ]);
-    let output = run_limited_wsl_detection_command(cmd)
+    let output = run_limited_wsl_detection_command(cmd, None)
         .map_err(|e| AppError::new("WSL_ERROR", format!("failed to run wsl.exe: {e}")))?;
 
     if !output.status.success() {
@@ -268,7 +217,7 @@ pub fn detect() -> WslDetection {
 
     let mut cmd = hide_window_cmd("wsl");
     cmd.args(["--list", "--quiet"]);
-    let output = run_limited_wsl_detection_command(cmd);
+    let output = run_limited_wsl_detection_command(cmd, None);
     let Ok(output) = output else {
         return out;
     };
@@ -319,7 +268,16 @@ pub fn host_ipv4_best_effort() -> Option<String> {
         return None;
     }
 
-    let output = run_limited_wsl_detection_command(hide_window_cmd("ipconfig")).ok()?;
+    let output = match run_limited_wsl_detection_command(
+        hide_window_cmd("ipconfig"),
+        Some(Duration::from_secs(5)),
+    ) {
+        Ok(output) => output,
+        Err(error) => {
+            tracing::warn!(%error, "WSL host address detection failed");
+            return None;
+        }
+    };
     let stdout = { decode_utf16_le_if_better(&output.stdout.bytes) };
     use std::net::Ipv4Addr;
 
@@ -389,13 +347,12 @@ pub(super) fn wsl_linux_path_to_windows_path(distro: &str, linux_path: &str) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::wsl::process::read_limited_output;
     use std::io::Cursor;
 
     #[test]
     fn read_limited_wsl_detection_output_keeps_bounded_prefix() {
-        let output =
-            read_limited_wsl_detection_output(Cursor::new(b"abcdefghijklmnop".to_vec()), 8)
-                .expect("read");
+        let output = read_limited_output(Cursor::new(b"abcdefghijklmnop"), 8).expect("read");
 
         assert_eq!(output.bytes, b"abcdefgh");
         assert!(output.truncated);

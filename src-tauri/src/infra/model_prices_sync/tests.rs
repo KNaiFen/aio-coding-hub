@@ -150,7 +150,8 @@ fn write_json_atomically_rejects_oversized_basellm_cache_file() {
     let temp = tempfile::tempdir().expect("tempdir");
     let path = temp.path().join("basellm-cache.json");
 
-    let err = write_json_atomically(&path, vec![b'x'; BASELLM_CACHE_MAX_BYTES + 1])
+    let bytes = vec![b'x'; BASELLM_CACHE_MAX_BYTES + 1];
+    let err = write_json_atomically(&path, &bytes)
         .unwrap_err()
         .to_string();
 

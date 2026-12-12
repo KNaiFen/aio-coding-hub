@@ -384,7 +384,7 @@ pub(super) fn toml_span_start_to_line_column(input: &str, span_start: usize) -> 
 }
 
 pub(super) fn validate_root_string_enum(
-    table: &toml::value::Table,
+    table: &toml_edit::Table,
     key: &str,
     allowed: &[&str],
 ) -> Option<CodexConfigTomlValidationError> {
@@ -417,7 +417,7 @@ pub(super) fn validate_root_string_enum(
 }
 
 fn validate_root_exact_string_enum(
-    table: &toml::value::Table,
+    table: &toml_edit::Table,
     key: &str,
     allowed: &[&str],
 ) -> Option<CodexConfigTomlValidationError> {
@@ -445,7 +445,7 @@ fn validate_root_exact_string_enum(
 }
 
 pub(super) fn validate_root_non_empty_string(
-    table: &toml::value::Table,
+    table: &toml_edit::Table,
     key: &str,
 ) -> Option<CodexConfigTomlValidationError> {
     let value = table.get(key)?;
@@ -479,21 +479,9 @@ pub(super) fn validate_codex_config_toml_raw(input: &str) -> CodexConfigTomlVali
         };
     }
 
-    match toml::from_str::<toml::Value>(input) {
-        Ok(value) => {
-            let table = match value.as_table() {
-                Some(t) => t,
-                None => {
-                    return CodexConfigTomlValidationResult {
-                        ok: false,
-                        error: Some(CodexConfigTomlValidationError {
-                            message: "invalid TOML: expected root table".to_string(),
-                            line: None,
-                            column: None,
-                        }),
-                    };
-                }
-            };
+    match toml_edit::Document::parse(input) {
+        Ok(doc) => {
+            let table = doc.as_table();
 
             if let Some(err) = validate_root_string_enum(
                 table,

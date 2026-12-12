@@ -1,10 +1,10 @@
 //! Usage: Read / write the `hooks` section of Claude Code's `settings.json`.
 
-use crate::shared::fs::{read_optional_file_with_max_len, write_file_atomic_if_changed};
+use super::claude_settings::{
+    claude_settings_path, json_to_bytes, read_optional_claude_settings_root_with_action,
+};
+use crate::shared::fs::write_file_atomic_if_changed;
 use serde::{Deserialize, Serialize};
-use std::path::{Path, PathBuf};
-
-const CLAUDE_HOOKS_SETTINGS_MAX_BYTES: usize = 1024 * 1024;
 
 #[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
 pub struct ClaudeHookEntry {
@@ -30,44 +30,6 @@ pub struct ClaudeHooksState {
 #[derive(Debug, Clone, Deserialize, specta::Type)]
 pub struct ClaudeHooksSetInput {
     pub groups: Vec<ClaudeHookGroup>,
-}
-
-fn claude_settings_path<R: tauri::Runtime>(
-    app: &tauri::AppHandle<R>,
-) -> crate::shared::error::AppResult<PathBuf> {
-    Ok(crate::app_paths::home_dir(app)?
-        .join(".claude")
-        .join("settings.json"))
-}
-
-fn json_root_from_bytes(
-    bytes: Option<Vec<u8>>,
-    action: &str,
-) -> crate::shared::error::AppResult<serde_json::Value> {
-    match bytes {
-        Some(b) => serde_json::from_slice::<serde_json::Value>(&b)
-            .map_err(|e| format!("settings.json 解析失败，拒绝{action}以保护现有配置: {e}").into()),
-        None => Ok(serde_json::json!({})),
-    }
-}
-
-fn read_optional_claude_hooks_settings_file(
-    path: &Path,
-) -> crate::shared::error::AppResult<Option<Vec<u8>>> {
-    read_optional_file_with_max_len(path, CLAUDE_HOOKS_SETTINGS_MAX_BYTES)
-}
-
-fn ensure_claude_hooks_settings_len(
-    bytes: &[u8],
-    label: &str,
-) -> crate::shared::error::AppResult<()> {
-    if bytes.len() > CLAUDE_HOOKS_SETTINGS_MAX_BYTES {
-        return Err(format!(
-            "SEC_INVALID_INPUT: {label} too large (max {CLAUDE_HOOKS_SETTINGS_MAX_BYTES} bytes)"
-        )
-        .into());
-    }
-    Ok(())
 }
 
 fn parse_hooks_from_root(root: &serde_json::Value) -> Vec<ClaudeHookGroup> {
@@ -290,17 +252,8 @@ pub fn claude_hooks_get<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
 ) -> crate::shared::error::AppResult<ClaudeHooksState> {
     let path = claude_settings_path(app)?;
-    let root = json_root_from_bytes(
-        read_optional_claude_hooks_settings_file(&path)?,
-        "读取 Hooks 空配置",
-    )?;
-    if !root.is_object() {
-        return Err(
-            "settings.json 根节点不是 JSON 对象，拒绝读取 Hooks 空配置以保护现有配置"
-                .to_string()
-                .into(),
-        );
-    }
+    let root = read_optional_claude_settings_root_with_action(&path, "读取 Hooks 空配置")?
+        .unwrap_or_else(|| serde_json::json!({}));
     let groups = parse_hooks_from_root(&root);
     Ok(ClaudeHooksState {
         settings_path: path.to_string_lossy().to_string(),
@@ -321,17 +274,31 @@ pub fn claude_hooks_set<R: tauri::Runtime>(
         .into());
     }
 
-    let current = read_optional_claude_hooks_settings_file(&path)?;
-    let mut root = json_root_from_bytes(current, "覆写")?;
-    if !root.is_object() {
-        return Err("settings.json 根节点不是 JSON 对象，拒绝覆写以保护现有配置"
-            .to_string()
-            .into());
+    let root = read_optional_claude_settings_root_with_action(&path, "覆写")?
+        .unwrap_or_else(|| serde_json::json!({}));
+    let live_bytes = patched_hooks_bytes(root, &input.groups)?;
+    let backup = match super::cli_proxy::enabled_claude_settings_backup_path(app)? {
+        Some(path) => read_optional_claude_settings_root_with_action(&path, "覆写")?
+            .map(|root| patched_hooks_bytes(root, &input.groups).map(|bytes| (path, bytes)))
+            .transpose()?,
+        None => None,
+    };
+
+    let _ = write_file_atomic_if_changed(&path, &live_bytes)?;
+    if let Some((backup_path, backup_bytes)) = backup {
+        let _ = write_file_atomic_if_changed(&backup_path, &backup_bytes)?;
     }
-    let next_hooks = if input.groups.is_empty() {
+    claude_hooks_get(app)
+}
+
+fn patched_hooks_bytes(
+    mut root: serde_json::Value,
+    groups: &[ClaudeHookGroup],
+) -> crate::shared::error::AppResult<Vec<u8>> {
+    let next_hooks = if groups.is_empty() {
         None
     } else {
-        Some(groups_to_json_with_existing(&input.groups, Some(&root)))
+        Some(groups_to_json_with_existing(groups, Some(&root)))
     };
     let obj = root.as_object_mut().expect("root must be object");
 
@@ -344,12 +311,7 @@ pub fn claude_hooks_set<R: tauri::Runtime>(
         }
     }
 
-    let mut out = serde_json::to_vec_pretty(&root)
-        .map_err(|e| format!("failed to serialize settings.json: {e}"))?;
-    out.push(b'\n');
-    ensure_claude_hooks_settings_len(&out, "claude/hooks settings.json")?;
-    let _ = write_file_atomic_if_changed(&path, &out)?;
-    claude_hooks_get(app)
+    json_to_bytes(&root, "claude/hooks settings.json")
 }
 
 #[cfg(test)]

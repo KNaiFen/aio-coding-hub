@@ -369,22 +369,20 @@ fn patch_can_recover_non_object_permissions_and_env() {
 }
 
 #[test]
-fn patch_non_object_root_is_replaced_with_object() {
+fn patch_non_object_root_is_rejected() {
     let input = serde_json::json!("not-an-object");
 
-    let patched = patch_claude_settings(
+    let err = patch_claude_settings(
         input,
         ClaudeSettingsPatch {
             model: Some("claude-3-5-sonnet".to_string()),
             ..empty_patch()
         },
     )
-    .expect("patch");
+    .unwrap_err()
+    .to_string();
 
-    assert_eq!(
-        patched.get("model").and_then(|v| v.as_str()),
-        Some("claude-3-5-sonnet")
-    );
+    assert!(err.contains("settings.json root must be a JSON object"));
 }
 
 #[test]
@@ -393,7 +391,7 @@ fn read_optional_claude_settings_file_rejects_oversized_file() {
     let path = temp.path().join("settings.json");
     std::fs::write(&path, vec![b'x'; CLAUDE_SETTINGS_MAX_BYTES + 1]).expect("write settings");
 
-    let err = read_optional_claude_settings_file(&path)
+    let err = read_optional_claude_settings_root(&path)
         .unwrap_err()
         .to_string();
 

@@ -97,6 +97,117 @@ fn write_cli_proxy_manifest<R: tauri::Runtime>(
     .expect("write manifest");
 }
 
+#[test]
+fn invalid_claude_settings_live_or_backup_preserves_both_files() {
+    let test = CliProxyTestApp::new();
+    let app = test.handle();
+    let live = crate::claude_settings::claude_settings_path(&app).expect("live settings path");
+    write_cli_proxy_manifest(&app, "claude", true, Some("http://127.0.0.1:37123"));
+    let backup = backup_file_path_for_enabled_manifest(
+        &app,
+        "claude",
+        "claude_settings_json",
+        "settings.json",
+    )
+    .expect("manifest")
+    .expect("backup settings path");
+    let valid = br#"{ "env": { "KEEP": "1" } }"#;
+
+    for (live_bytes, backup_bytes, expected_error) in [
+        (b"{invalid".as_slice(), valid.as_slice(), "解析失败"),
+        (b"[1]".as_slice(), valid.as_slice(), "根节点不是 JSON 对象"),
+        (valid.as_slice(), b"{invalid".as_slice(), "解析失败"),
+        (valid.as_slice(), b"[1]".as_slice(), "根节点不是 JSON 对象"),
+    ] {
+        write_file_atomic(&live, live_bytes).expect("seed live");
+        write_file_atomic(&backup, backup_bytes).expect("seed backup");
+        let patch = serde_json::from_value(serde_json::json!({ "model": "sonnet" }))
+            .expect("settings patch");
+        let error = crate::claude_settings::claude_settings_set(&app, patch)
+            .expect_err("invalid settings must reject writes");
+        assert!(error.to_string().contains(expected_error), "{error}");
+        let error = crate::claude_hooks::claude_hooks_set(
+            &app,
+            crate::claude_hooks::ClaudeHooksSetInput { groups: Vec::new() },
+        )
+        .expect_err("invalid settings must reject clearing hooks");
+        assert!(error.to_string().contains(expected_error), "{error}");
+        assert_eq!(std::fs::read(&live).expect("read live"), live_bytes);
+        assert_eq!(std::fs::read(&backup).expect("read backup"), backup_bytes);
+    }
+}
+
+#[test]
+fn claude_hooks_set_and_clear_update_proxy_backup_without_copying_live_env() {
+    let test = CliProxyTestApp::new();
+    let app = test.handle();
+    let live = crate::claude_settings::claude_settings_path(&app).expect("live settings path");
+    write_cli_proxy_manifest(&app, "claude", true, Some("http://127.0.0.1:37123"));
+    let backup = backup_file_path_for_enabled_manifest(
+        &app,
+        "claude",
+        "claude_settings_json",
+        "settings.json",
+    )
+    .expect("manifest")
+    .expect("backup settings path");
+    let backup_original = serde_json::json!({
+        "env": { "ANTHROPIC_BASE_URL": "https://example.com", "KEEP": "1" },
+        "language": "en"
+    });
+    let live_original = serde_json::json!({
+        "env": { "ANTHROPIC_BASE_URL": "http://127.0.0.1:37123", "ANTHROPIC_AUTH_TOKEN": "proxy" },
+        "language": "zh"
+    });
+    write_file_atomic(
+        &live,
+        &serde_json::to_vec(&live_original).expect("live JSON"),
+    )
+    .expect("seed live");
+    write_file_atomic(
+        &backup,
+        &serde_json::to_vec(&backup_original).expect("backup JSON"),
+    )
+    .expect("seed backup");
+    let read = |path: &Path| -> serde_json::Value {
+        serde_json::from_slice(&std::fs::read(path).expect("read settings")).expect("settings JSON")
+    };
+
+    let groups = vec![crate::claude_hooks::ClaudeHookGroup {
+        event: "PreToolUse".to_string(),
+        matcher: "Edit".to_string(),
+        hooks: vec![crate::claude_hooks::ClaudeHookEntry {
+            hook_type: "command".to_string(),
+            command: "echo hook".to_string(),
+            timeout: None,
+        }],
+    }];
+    crate::claude_hooks::claude_hooks_set(
+        &app,
+        crate::claude_hooks::ClaudeHooksSetInput { groups },
+    )
+    .expect("set hooks");
+    let mut live_with_hooks = read(&live);
+    let mut backup_with_hooks = read(&backup);
+    assert_eq!(backup_with_hooks["hooks"], live_with_hooks["hooks"]);
+    assert_eq!(
+        backup_with_hooks["hooks"]["PreToolUse"][0]["hooks"][0]["command"],
+        "echo hook"
+    );
+    live_with_hooks.as_object_mut().unwrap().remove("hooks");
+    backup_with_hooks.as_object_mut().unwrap().remove("hooks");
+    assert_eq!(live_with_hooks, live_original);
+    assert_eq!(backup_with_hooks, backup_original);
+
+    crate::claude_hooks::claude_hooks_set(
+        &app,
+        crate::claude_hooks::ClaudeHooksSetInput { groups: Vec::new() },
+    )
+    .expect("clear hooks");
+    assert_eq!(read(&live), live_original);
+    assert_eq!(read(&backup), backup_original);
+}
+
 fn codex_platform_for_tests() -> CodexConfigPlatform {
     CodexConfigPlatform::current()
 }

@@ -1,8 +1,9 @@
 import { act, renderHook } from "@testing-library/react";
 import { QueryClientProvider } from "@tanstack/react-query";
+import type { PropsWithChildren } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { toast } from "sonner";
-import { tauriInvoke } from "../../test/mocks/tauri";
+import { tauriInvoke, type MockChannel } from "../../test/mocks/tauri";
 import { clearTauriRuntime, setTauriRuntime } from "../../test/utils/tauriRuntime";
 import { createDeferred } from "../../test/utils/deferred";
 import { updaterKeys } from "../../query/keys";
@@ -15,6 +16,32 @@ vi.mock("../../services/consoleLog", () => ({ logToConsole: vi.fn() }));
 describe("hooks/useUpdateMeta", () => {
   beforeEach(() => {
     localStorage.removeItem("devPreview.enabled");
+    localStorage.removeItem("updater.lastCheckedAtMs");
+  });
+
+  it("reuses the successful check time across startup and bypasses it for a manual check", async () => {
+    vi.resetModules();
+    setTauriRuntime();
+    const { UPDATE_CHECK_INTERVAL_MS, updateCheckNow } = await import("../useUpdateMeta");
+    const check = vi.mocked(tauriInvoke).mockResolvedValue(false);
+    const getCheckCount = () =>
+      check.mock.calls.filter(([command]) => command === "desktop_updater_check").length;
+    const automatic = { silent: true, openDialogIfUpdate: false, automatic: true };
+    const now = Date.now();
+    const clock = vi.spyOn(Date, "now").mockReturnValue(now);
+    localStorage.setItem("updater.lastCheckedAtMs", String(now - UPDATE_CHECK_INTERVAL_MS + 1));
+
+    await updateCheckNow(automatic);
+    expect(getCheckCount()).toBe(0);
+    await updateCheckNow({ silent: false, openDialogIfUpdate: true });
+    expect(getCheckCount()).toBe(1);
+    expect(localStorage.getItem("updater.lastCheckedAtMs")).toBe(String(now));
+    await updateCheckNow(automatic);
+    expect(getCheckCount()).toBe(1);
+
+    clock.mockReturnValue(now + UPDATE_CHECK_INTERVAL_MS);
+    await updateCheckNow(automatic);
+    expect(getCheckCount()).toBe(2);
   });
 
   it("uses the shared dev preview toggle to return a mock update and block install", async () => {
@@ -32,7 +59,7 @@ describe("hooks/useUpdateMeta", () => {
     expect(update?.rid).toBe(9_999_001);
     expect(update?.body).toContain("Dev 预览更新日志");
 
-    const wrapper = ({ children }: any) => (
+    const wrapper = ({ children }: PropsWithChildren) => (
       <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
     );
 
@@ -71,22 +98,23 @@ describe("hooks/useUpdateMeta", () => {
 
     setTauriRuntime();
 
-    const checkResults: any[] = [false, { rid: 1, version: "v1", currentVersion: "v0" }];
+    const checkResults = [false, { rid: 1, version: "v1", currentVersion: "v0" }];
 
     const installDeferred = createDeferred<unknown>();
 
-    vi.mocked(tauriInvoke).mockImplementation(async (cmd: string, args?: any) => {
+    vi.mocked(tauriInvoke).mockImplementation(async (cmd, args) => {
       if (cmd === "desktop_updater_check") {
         return checkResults.shift() ?? false;
       }
       if (cmd === "desktop_updater_download_and_install") {
-        args?.onEvent?.__emit?.({ event: "started", data: { contentLength: 100 } });
-        args?.onEvent?.__emit?.({ event: "progress", data: { chunkLength: 10 } });
-        args?.onEvent?.__emit?.({ event: "progress", data: { chunkLength: 5 } });
-        args?.onEvent?.__emit?.({ event: "finished", data: { ok: true } });
-        return installDeferred.promise as any;
+        const channel = args?.onEvent as MockChannel<unknown> | undefined;
+        channel?.__emit({ event: "started", data: { contentLength: 100 } });
+        channel?.__emit({ event: "progress", data: { chunkLength: 10 } });
+        channel?.__emit({ event: "progress", data: { chunkLength: 5 } });
+        channel?.__emit({ event: "finished", data: { ok: true } });
+        return installDeferred.promise;
       }
-      return null as any;
+      return null;
     });
 
     // latest -> toast
@@ -97,7 +125,7 @@ describe("hooks/useUpdateMeta", () => {
     const update = await updateCheckNow({ silent: true, openDialogIfUpdate: true });
     expect(update?.rid).toBe(1);
 
-    const wrapper = ({ children }: any) => (
+    const wrapper = ({ children }: PropsWithChildren) => (
       <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
     );
 
@@ -152,14 +180,14 @@ describe("hooks/useUpdateMeta", () => {
     const mod = await import("../useUpdateMeta");
     const { updateDownloadAndInstall, updateDialogSetOpen, useUpdateMeta } = mod;
 
-    queryClient.setQueryData(updaterKeys.check(), { rid: 2 } as any);
+    queryClient.setQueryData(updaterKeys.check(), { rid: 2 });
 
     vi.mocked(tauriInvoke).mockImplementation(async (cmd: string) => {
       if (cmd === "desktop_updater_download_and_install") throw new Error("boom");
-      return null as any;
+      return null;
     });
 
-    const wrapper = ({ children }: any) => (
+    const wrapper = ({ children }: PropsWithChildren) => (
       <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
     );
     const { result } = renderHook(() => useUpdateMeta(), { wrapper });
@@ -207,29 +235,29 @@ describe("hooks/useUpdateMeta", () => {
     mod.updateDialogSetOpen(false);
   });
 
-  it("logs and toasts when update check fails even if localStorage write also throws", async () => {
+  it("reports a failed check and leaves automatic retries eligible", async () => {
     vi.resetModules();
     setTauriRuntime();
-
-    const setItemSpy = vi.spyOn(Storage.prototype, "setItem");
-    setItemSpy.mockImplementation(() => {
-      throw new Error("quota");
-    });
 
     const { queryClient } = await import("../../query/queryClient");
     queryClient.clear();
 
-    const { updateCheckNow } = await import("../useUpdateMeta");
+    const { UPDATE_CHECK_INTERVAL_MS, updateCheckNow } = await import("../useUpdateMeta");
+    const previous = String(Date.now() - UPDATE_CHECK_INTERVAL_MS - 1);
+    localStorage.setItem("updater.lastCheckedAtMs", previous);
 
     vi.mocked(tauriInvoke).mockImplementation(async (cmd: string) => {
       if (cmd === "desktop_updater_check") throw new Error("check boom");
-      return null as any;
+      return null;
     });
 
     expect(await updateCheckNow({ silent: false, openDialogIfUpdate: false })).toBeNull();
     expect(toast).toHaveBeenCalledWith("检查更新失败：Error: check boom");
+    expect(localStorage.getItem("updater.lastCheckedAtMs")).toBe(previous);
 
-    setItemSpy.mockRestore();
+    vi.mocked(tauriInvoke).mockResolvedValue(false);
+    await updateCheckNow({ silent: true, openDialogIfUpdate: false, automatic: true });
+    expect(Number(localStorage.getItem("updater.lastCheckedAtMs"))).toBeGreaterThan(Number(previous));
   });
 
   it("returns null without candidate and reuses the in-flight install promise", async () => {
@@ -242,7 +270,7 @@ describe("hooks/useUpdateMeta", () => {
     const mod = await import("../useUpdateMeta");
     const { updateDownloadAndInstall, useUpdateMeta } = mod;
 
-    const wrapper = ({ children }: any) => (
+    const wrapper = ({ children }: PropsWithChildren) => (
       <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
     );
     const { result } = renderHook(() => useUpdateMeta(), { wrapper });
@@ -251,16 +279,17 @@ describe("hooks/useUpdateMeta", () => {
 
     const installDeferred = createDeferred<boolean>();
     let downloadCalls = 0;
-    queryClient.setQueryData(updaterKeys.check(), { rid: 3 } as any);
+    queryClient.setQueryData(updaterKeys.check(), { rid: 3 });
 
-    vi.mocked(tauriInvoke).mockImplementation(async (cmd: string, args?: any) => {
+    vi.mocked(tauriInvoke).mockImplementation(async (cmd, args) => {
       if (cmd === "desktop_updater_download_and_install") {
         downloadCalls += 1;
-        args?.onEvent?.__emit?.({ event: "started", data: {} });
-        args?.onEvent?.__emit?.({ event: "progress", data: { chunkLength: 0 } });
-        return installDeferred.promise as any;
+        const channel = args?.onEvent as MockChannel<unknown> | undefined;
+        channel?.__emit({ event: "started", data: {} });
+        channel?.__emit({ event: "progress", data: { chunkLength: 0 } });
+        return installDeferred.promise;
       }
-      return null as any;
+      return null;
     });
 
     const firstPromise = updateDownloadAndInstall();

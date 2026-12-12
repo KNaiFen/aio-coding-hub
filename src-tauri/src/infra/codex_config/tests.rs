@@ -608,6 +608,16 @@ fn validate_raw_rejects_invalid_toml_with_location_when_available() {
 }
 
 #[test]
+fn validate_raw_reports_unicode_column_after_crlf() {
+    let out = validate_codex_config_toml_raw("model = \"codex\"\r\n\"备注\" = = 1\r\n");
+
+    assert!(!out.ok, "{out:?}");
+    let err = out.error.expect("error");
+    assert!(!err.message.trim().is_empty(), "{err:?}");
+    assert_eq!((err.line, err.column), (Some(2), Some(8)));
+}
+
+#[test]
 fn validate_raw_rejects_invalid_enum_values() {
     let out = validate_codex_config_toml_raw("approval_policy = \"nope\"");
     assert!(!out.ok, "{out:?}");
@@ -873,6 +883,68 @@ base_url = "http://127.0.0.1:37124/v1"
     assert!(s.contains("[model_providers.OpenAI]"), "{s}");
     assert!(s.contains("name = \"OpenAI\""), "{s}");
     assert!(!s.contains("[model_providers.aio]"), "{s}");
+}
+
+#[test]
+fn codex_config_set_invalid_provider_target_preserves_live_config_and_proxy_backup() {
+    let _guard = crate::test_support::test_env_lock();
+    let home = tempfile::tempdir().expect("tempdir");
+    let _home = crate::test_support::ScopedTestEnvVar::set("AIO_CODING_HUB_TEST_HOME", home.path());
+    let app = tauri::test::mock_app();
+    let app = app.handle();
+    let config_path = codex_paths::codex_config_toml_path(app).expect("config path");
+    let proxy_dir = crate::app_paths::app_data_dir(app)
+        .expect("app data dir")
+        .join("cli-proxy/codex");
+    let backup_path = proxy_dir.join("files/config.toml");
+    let manifest_path = proxy_dir.join("manifest.json");
+    let live_bytes = b"model =\n";
+    let backup_bytes = b"model = \"gpt-5\"\n";
+    let manifest_bytes = br#"{
+  "schema_version": 1,
+  "managed_by": "aio-coding-hub",
+  "cli_key": "codex",
+  "enabled": true,
+  "base_origin": "http://127.0.0.1:37123",
+  "created_at": 1,
+  "updated_at": 1,
+  "files": [{
+    "kind": "codex_config_toml",
+    "path": "previous/config.toml",
+    "existed": true,
+    "backup_rel": "config.toml"
+  }]
+}"#;
+
+    for (path, bytes) in [
+        (&config_path, live_bytes.as_slice()),
+        (&backup_path, backup_bytes.as_slice()),
+        (&manifest_path, manifest_bytes.as_slice()),
+    ] {
+        crate::shared::fs::write_file_atomic(path, bytes).expect("seed fixture");
+    }
+
+    let error = codex_config_set(
+        app,
+        CodexConfigPatch {
+            features_remote_compaction: Some(true),
+            ..empty_patch()
+        },
+    )
+    .expect_err("provider target extraction must fail");
+
+    assert!(
+        error
+            .to_string()
+            .contains("CODEX_PROVIDER_SYNC_INVALID_CONFIG:"),
+        "{error}"
+    );
+    assert_eq!(fs::read(config_path).expect("live config"), live_bytes);
+    assert_eq!(fs::read(backup_path).expect("proxy backup"), backup_bytes);
+    assert_eq!(
+        fs::read(manifest_path).expect("proxy manifest"),
+        manifest_bytes
+    );
 }
 
 #[test]

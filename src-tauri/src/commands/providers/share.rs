@@ -216,9 +216,15 @@ pub(crate) async fn provider_share_import_confirm(
 ) -> Result<ProviderSummary, String> {
     RiskyIpcConfirm::require(confirm, IMPORT_ACTION, preview_resource(&preview_token))?;
     let pending = share_state.take_preview(&preview_token)?;
+    let probe_runtime =
+        crate::app::provider_availability_probe_runtime::ProviderAvailabilityProbeRuntimeState::from_app(&app);
     let db = ensure_db_ready(app, db_state.inner()).await?;
     blocking::run("provider_share_import_confirm", move || {
-        pending.verify_and_import(&db)
+        let provider = pending.verify_and_import(&db)?;
+        if let Some(runtime) = probe_runtime {
+            runtime.notify_schedule_changed();
+        }
+        Ok::<_, crate::shared::error::AppError>(provider)
     })
     .await
     .map_err(String::from)

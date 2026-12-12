@@ -28,8 +28,7 @@ describe("services/gatewayEvents (coverage)", () => {
 
   it("normalizes request-signal text while rejecting oversized identity fields", async () => {
     vi.resetModules();
-    const { isGatewayRequestSignalEvent, normalizeGatewayRequestSignalEvent } =
-      await import("../gatewayEvents");
+    const { normalizeGatewayRequestSignalEvent } = await import("../gatewayEvents");
 
     const longModel = "m".repeat(5000);
     const normalized = normalizeGatewayRequestSignalEvent({
@@ -42,7 +41,6 @@ describe("services/gatewayEvents (coverage)", () => {
     });
 
     expect(normalized?.requested_model).toHaveLength(512);
-    expect(isGatewayRequestSignalEvent({ ...normalized, requested_model: longModel })).toBe(true);
     expect(
       normalizeGatewayRequestSignalEvent({
         trace_id: "t".repeat(300),

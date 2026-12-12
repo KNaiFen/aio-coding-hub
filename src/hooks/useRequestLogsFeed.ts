@@ -16,6 +16,7 @@ import { useDocumentVisibility } from "./useDocumentVisibility";
 import { useWindowForeground } from "./useWindowForeground";
 
 const TRACE_RECONCILIATION_MAX_DELAY_MS = 30_000;
+const TRACE_RECONCILIATION_MAX_ATTEMPTS = 10;
 
 type UseRequestLogsFeedOptions = {
   limit: number;
@@ -54,10 +55,12 @@ export function useRequestLogsFeed({
   const liveRefreshEnabled = enabled && liveUpdatesEnabled && foregroundActive;
   const signalSubscriptionEnabled = enabled && liveUpdatesEnabled;
   const liveRefreshWindowMs = resolveSignalRefreshWindowMs(liveUpdateIntervalMs);
+  const dirty = useRef({ activeRequests: false, logs: false });
   const pendingTraceReconciliationIdsRef = useRef(new Set<string>());
   const traceReconciliationAttemptsRef = useRef(new Map<string, number>());
   const traceReconciliationTimerRef = useRef<number | null>(null);
   const traceReconciliationInFlightRef = useRef(false);
+  const traceReconciliationGenerationRef = useRef(0);
   const scheduleTraceReconciliationRef = useRef<(delayMs?: number) => void>(() => {});
   const refreshActiveRequests = useCallback(
     () => activeRequestsQuery.refetch(),
@@ -70,6 +73,8 @@ export function useRequestLogsFeed({
     enabled: liveRefreshEnabled,
     delayMs: ACTIVE_REQUEST_SIGNAL_REFRESH_WINDOW_MS,
     task: async () => {
+      if (document.visibilityState === "hidden") return;
+      dirty.current.activeRequests = false;
       await refreshActiveRequests();
     },
     onError: (error) => {
@@ -81,7 +86,9 @@ export function useRequestLogsFeed({
     enabled: liveRefreshEnabled,
     delayMs: liveRefreshWindowMs,
     task: async () => {
-      await Promise.all([incrementalRefreshMutation.mutateAsync(), activeRequestsQuery.refetch()]);
+      if (document.visibilityState === "hidden") return;
+      dirty.current.logs = false;
+      await incrementalRefreshMutation.mutateAsync();
     },
     onError: (error) => {
       logToConsole("warn", "增量刷新请求记录失败", { limit, error: String(error) });
@@ -95,7 +102,11 @@ export function useRequestLogsFeed({
   }, []);
 
   const runTraceReconciliation = useCallback(async () => {
-    if (!signalSubscriptionEnabled || traceReconciliationInFlightRef.current) {
+    if (
+      !liveRefreshEnabled ||
+      document.visibilityState === "hidden" ||
+      traceReconciliationInFlightRef.current
+    ) {
       return;
     }
 
@@ -106,50 +117,53 @@ export function useRequestLogsFeed({
 
     pendingTraceReconciliationIdsRef.current.clear();
     traceReconciliationInFlightRef.current = true;
+    const generation = traceReconciliationGenerationRef.current;
     let nextDelayMs = liveRefreshWindowMs;
 
     await Promise.all(
       traceIds.map(async (traceId) => {
         try {
           const requestLog = await requestLogGetByTraceId(traceId);
-          const reconciled = reconcileTraceFromRequestLog(requestLog);
-          if (reconciled) {
+          if (generation !== traceReconciliationGenerationRef.current) return;
+          if (reconcileTraceFromRequestLog(requestLog)) {
             traceReconciliationAttemptsRef.current.delete(traceId);
             return;
           }
-
-          const nextAttempt = (traceReconciliationAttemptsRef.current.get(traceId) ?? 0) + 1;
-          traceReconciliationAttemptsRef.current.set(traceId, nextAttempt);
-          pendingTraceReconciliationIdsRef.current.add(traceId);
-          nextDelayMs = Math.max(
-            nextDelayMs,
-            resolveTraceReconciliationRetryDelayMs(liveRefreshWindowMs, nextAttempt)
-          );
         } catch (error) {
-          const nextAttempt = (traceReconciliationAttemptsRef.current.get(traceId) ?? 0) + 1;
-          traceReconciliationAttemptsRef.current.set(traceId, nextAttempt);
-          pendingTraceReconciliationIdsRef.current.add(traceId);
-          nextDelayMs = Math.max(
-            nextDelayMs,
-            resolveTraceReconciliationRetryDelayMs(liveRefreshWindowMs, nextAttempt)
-          );
+          if (generation !== traceReconciliationGenerationRef.current) return;
           logToConsole("warn", "按追踪 ID 校准实时请求状态失败", {
             trace_id: traceId,
             error: String(error),
           });
         }
+        const nextAttempt = (traceReconciliationAttemptsRef.current.get(traceId) ?? 0) + 1;
+        if (nextAttempt >= TRACE_RECONCILIATION_MAX_ATTEMPTS) {
+          traceReconciliationAttemptsRef.current.delete(traceId);
+          return;
+        }
+        traceReconciliationAttemptsRef.current.set(traceId, nextAttempt);
+        pendingTraceReconciliationIdsRef.current.add(traceId);
+        nextDelayMs = Math.max(
+          nextDelayMs,
+          resolveTraceReconciliationRetryDelayMs(liveRefreshWindowMs, nextAttempt)
+        );
       })
     );
 
+    if (generation !== traceReconciliationGenerationRef.current) return;
     traceReconciliationInFlightRef.current = false;
     if (pendingTraceReconciliationIdsRef.current.size > 0) {
       scheduleTraceReconciliationRef.current(nextDelayMs);
     }
-  }, [liveRefreshWindowMs, signalSubscriptionEnabled]);
+  }, [liveRefreshEnabled, liveRefreshWindowMs]);
 
   const scheduleTraceReconciliation = useCallback(
     (delayMs = liveRefreshWindowMs) => {
-      if (!signalSubscriptionEnabled || traceReconciliationTimerRef.current != null) {
+      if (
+        !liveRefreshEnabled ||
+        document.visibilityState === "hidden" ||
+        traceReconciliationTimerRef.current != null
+      ) {
         return;
       }
 
@@ -158,7 +172,7 @@ export function useRequestLogsFeed({
         void runTraceReconciliation();
       }, delayMs);
     },
-    [liveRefreshWindowMs, runTraceReconciliation, signalSubscriptionEnabled]
+    [liveRefreshEnabled, liveRefreshWindowMs, runTraceReconciliation]
   );
   scheduleTraceReconciliationRef.current = scheduleTraceReconciliation;
 
@@ -169,17 +183,18 @@ export function useRequestLogsFeed({
   }, [activeRequestsQuery, requestLogsQuery]);
 
   const refreshForForeground = useCallback(() => {
-    if (!enabled) {
+    if (!enabled || document.visibilityState === "hidden") {
       return;
     }
 
     if (liveUpdatesEnabled) {
+      scheduleActiveRequestsRefresh("start");
       scheduleLiveRefresh();
       return;
     }
 
     void refreshRequestLogs();
-  }, [enabled, liveUpdatesEnabled, refreshRequestLogs, scheduleLiveRefresh]);
+  }, [enabled, liveUpdatesEnabled, refreshRequestLogs, scheduleActiveRequestsRefresh, scheduleLiveRefresh]);
 
   useWindowForeground({
     enabled: enabled && refreshOnForeground,
@@ -199,12 +214,14 @@ export function useRequestLogsFeed({
         return;
       }
 
-      scheduleActiveRequestsRefresh(requestSignal.phase);
+      dirty.current.activeRequests = true;
+      if (document.visibilityState !== "hidden") scheduleActiveRequestsRefresh(requestSignal.phase);
       if (!isRequestSignalComplete(requestSignal)) {
         return;
       }
 
-      if (foregroundActive) {
+      dirty.current.logs = true;
+      if (document.visibilityState !== "hidden") {
         scheduleLiveRefresh();
       }
       pendingTraceReconciliationIdsRef.current.add(requestSignal.trace_id);
@@ -234,7 +251,6 @@ export function useRequestLogsFeed({
       requestSignalSub.unsubscribe();
     };
   }, [
-    foregroundActive,
     scheduleActiveRequestsRefresh,
     scheduleLiveRefresh,
     scheduleTraceReconciliation,
@@ -242,22 +258,33 @@ export function useRequestLogsFeed({
   ]);
 
   useEffect(() => {
-    if (signalSubscriptionEnabled) {
-      return;
-    }
-
-    clearTraceReconciliationTimer();
-    pendingTraceReconciliationIdsRef.current.clear();
-    traceReconciliationAttemptsRef.current.clear();
-    traceReconciliationInFlightRef.current = false;
+    if (!signalSubscriptionEnabled) return;
+    const pendingTraceIds = pendingTraceReconciliationIdsRef.current;
+    const traceAttempts = traceReconciliationAttemptsRef.current;
+    return () => {
+      traceReconciliationGenerationRef.current += 1;
+      clearTraceReconciliationTimer();
+      pendingTraceIds.clear();
+      traceAttempts.clear();
+      traceReconciliationInFlightRef.current = false;
+      dirty.current = { activeRequests: false, logs: false };
+    };
   }, [clearTraceReconciliationTimer, signalSubscriptionEnabled]);
 
   useEffect(() => {
-    return () => {
-      clearTraceReconciliationTimer();
-      traceReconciliationInFlightRef.current = false;
-    };
-  }, [clearTraceReconciliationTimer]);
+    if (liveRefreshEnabled) {
+      if (dirty.current.activeRequests) scheduleActiveRequestsRefresh("start");
+      if (dirty.current.logs) scheduleLiveRefresh();
+      if (pendingTraceReconciliationIdsRef.current.size > 0) scheduleTraceReconciliation();
+    }
+    return clearTraceReconciliationTimer;
+  }, [
+    clearTraceReconciliationTimer,
+    liveRefreshEnabled,
+    scheduleActiveRequestsRefresh,
+    scheduleLiveRefresh,
+    scheduleTraceReconciliation,
+  ]);
 
   const requestLogs = useMemo(() => requestLogsQuery.data ?? [], [requestLogsQuery.data]);
   const activeRequests = useMemo(() => activeRequestsQuery.data ?? [], [activeRequestsQuery.data]);
@@ -285,6 +312,7 @@ export function useRequestLogsFeed({
     requestLogsRefreshing,
     requestLogsAvailable,
     refreshActiveRequests,
+    refreshPersistedRequestLogs: requestLogsQuery.refetch,
     refreshRequestLogs,
   };
 }

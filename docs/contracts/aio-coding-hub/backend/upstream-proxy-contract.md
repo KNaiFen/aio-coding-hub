@@ -11,7 +11,7 @@ Applies to application-owned outbound requests on Windows, macOS, and Linux.
   replace the policy used by newly created clients without restarting the app.
 - Gateway forwarding, provider availability checks, latency probes, model
   discovery and validation, account usage adapters and custom usage scripts,
-  OAuth, model-price sync, plugin/Skill downloads, CLI version checks, and
+  OAuth, model-price sync, Skill downloads, CLI version checks, and
   application update checks/downloads use the configured upstream proxy.
 - Request-specific clients retain their user agent, timeouts and redirect
   policy. The configured URL retains proxy credentials internally; public

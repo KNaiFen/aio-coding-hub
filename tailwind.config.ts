@@ -106,7 +106,7 @@ export default {
           "selected-border": "hsl(var(--state-selected-border))",
         },
         brand: {
-          DEFAULT: "#265CE0",
+          DEFAULT: "#275DE3",
           secondary: "#0EA5E9",
         },
         success: { DEFAULT: "#34D399" },
@@ -137,7 +137,6 @@ export default {
           system: "hsl(var(--theme-option-system))",
         },
         glass: {
-          DEFAULT: "hsl(var(--glass-surface))",
           border: "hsl(var(--glass-border))",
         },
         trace: {
@@ -157,26 +156,7 @@ export default {
           ring: "hsl(var(--sidebar-ring))",
           panel: "hsl(var(--sidebar-panel))",
           muted: "hsl(var(--sidebar-muted))",
-          control: "hsl(var(--sidebar-control))",
-          "control-border": "hsl(var(--sidebar-control-border))",
-          "control-muted": "hsl(var(--sidebar-control-muted))",
-          "control-inset": "hsl(var(--sidebar-control-inset))",
           "option-active": "hsl(var(--sidebar-option-active))",
-        },
-        // Legacy bridge (deprecated — migrate to shadcn tokens above)
-        bg: {
-          primary: "var(--color-bg-primary)",
-          secondary: "var(--color-bg-secondary)",
-          card: "var(--color-bg-card)",
-        },
-        "text-theme": {
-          primary: "var(--color-text-primary)",
-          secondary: "var(--color-text-secondary)",
-          muted: "var(--color-text-muted)",
-        },
-        "border-theme": {
-          DEFAULT: "var(--color-border)",
-          light: "var(--color-border-light)",
         },
       },
       spacing: {
@@ -197,8 +177,6 @@ export default {
         dialog: "var(--shadow-dialog)",
         "heatmap-strong": "var(--heatmap-l4-glow)",
         "page-accent-soft": "var(--shadow-page-accent-soft)",
-        "sidebar-control": "var(--shadow-sidebar-control)",
-        "sidebar-control-hover": "var(--shadow-sidebar-control-hover)",
         "sidebar-option": "var(--shadow-sidebar-option)",
         "trace-metric": "var(--shadow-trace-metric)",
         "trace-card": "var(--shadow-trace-card)",

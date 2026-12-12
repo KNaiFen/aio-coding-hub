@@ -124,7 +124,16 @@ enum ProviderCostSource {
     RequestLogs,
 }
 
-const USAGE_LEDGER_COST_WINDOW_ROWS_SQL: &str = r#"
+// Keep the two bounds as distinct prepared statements so SQLite can seek
+// into the provider/time index for a periodic limit.
+macro_rules! cost_window_sql {
+    ($sql:literal) => {
+        ($sql, concat!($sql, " AND created_at >= ?3"))
+    };
+}
+
+const USAGE_LEDGER_COST_WINDOW_ROWS_SQL: (&str, &str) = cost_window_sql!(
+    r#"
 SELECT
   created_at,
   cost_usd_femto,
@@ -135,10 +144,11 @@ WHERE excluded_from_stats = 0
   AND cost_usd_femto IS NOT NULL
   AND final_provider_id = ?1
   AND created_at < ?2
-  AND (?3 IS NULL OR created_at >= ?3)
-"#;
+"#
+);
 
-const REQUEST_LOG_COST_WINDOW_ROWS_SQL: &str = r#"
+const REQUEST_LOG_COST_WINDOW_ROWS_SQL: (&str, &str) = cost_window_sql!(
+    r#"
 SELECT
   created_at,
   cost_usd_femto,
@@ -149,13 +159,14 @@ WHERE excluded_from_stats = 0
   AND cost_usd_femto IS NOT NULL
   AND final_provider_id = ?1
   AND created_at < ?2
-  AND (?3 IS NULL OR created_at >= ?3)
-"#;
+"#
+);
 
 // Older request-log rows can lack the persisted final provider id. Keep the
 // expensive attempts fallback strictly scoped to that indexed NULL subset;
 // current rows use the fast provider-id branch above.
-const REQUEST_LOG_NULL_PROVIDER_COST_WINDOW_ROWS_SQL: &str = r#"
+const REQUEST_LOG_NULL_PROVIDER_COST_WINDOW_ROWS_SQL: (&str, &str) = cost_window_sql!(
+    r#"
 SELECT
   r.created_at,
   r.cost_usd_femto,
@@ -166,7 +177,6 @@ WHERE r.excluded_from_stats = 0
   AND r.cost_usd_femto IS NOT NULL
   AND r.final_provider_id IS NULL
   AND r.created_at < ?2
-  AND (?3 IS NULL OR r.created_at >= ?3)
   AND COALESCE(
     (
       SELECT json_extract(attempt.value, '$.provider_id')
@@ -203,7 +213,8 @@ WHERE r.excluded_from_stats = 0
       LIMIT 1
     )
   ) = ?1
-"#;
+"#
+);
 
 const USAGE_LEDGER_COST_BUCKET_ROWS_SQL: &str = r#"
 SELECT
@@ -299,17 +310,23 @@ fn provider_cost_source(conn: &Connection) -> crate::shared::error::AppResult<Pr
 
 fn visit_cost_window_rows(
     conn: &Connection,
-    sql: &str,
+    sql: (&str, &str),
     provider_id: i64,
     end_ts: i64,
     min_start: Option<i64>,
     mut visit: impl FnMut(i64, i128, i64),
 ) -> crate::shared::error::AppResult<()> {
+    let params: &[&dyn rusqlite::ToSql] = &[&provider_id, &end_ts, &min_start];
+    let (sql, param_count) = if min_start.is_some() {
+        (sql.1, 3)
+    } else {
+        (sql.0, 2)
+    };
     let mut stmt = conn
         .prepare_cached(sql)
         .map_err(|error| db_err!("failed to prepare provider cost window query: {error}"))?;
     let rows = stmt
-        .query_map(params![provider_id, end_ts, min_start], |row| {
+        .query_map(&params[..param_count], |row| {
             Ok((
                 row.get::<_, i64>(0)?,
                 row.get::<_, i64>(1)?,
@@ -866,7 +883,7 @@ pub(in crate::gateway::proxy) fn filter_routing_candidates(
     (eligible, excluded_provider_ids)
 }
 
-pub(super) fn gate_provider<R: tauri::Runtime>(input: ProviderLimitsInput<'_, R>) -> bool {
+pub(super) async fn gate_provider<R: tauri::Runtime>(input: ProviderLimitsInput<'_, R>) -> bool {
     let ProviderLimitsInput {
         ctx,
         provider,
@@ -878,14 +895,24 @@ pub(super) fn gate_provider<R: tauri::Runtime>(input: ProviderLimitsInput<'_, R>
         return true;
     }
 
-    let conn = match ctx.state.db.open_connection() {
-        Ok(conn) => conn,
-        Err(_) => return true,
-    };
-
-    match evaluate_provider_limits(&conn, provider, crate::shared::time::now_unix_seconds()) {
-        ProviderLimitDecision::Allow => true,
-        ProviderLimitDecision::Limited { reset_at } => {
+    let db = ctx.state.db.clone();
+    let provider_for_query = provider.clone();
+    let decision = crate::blocking::run("gateway_provider_limit_recheck", move || {
+        let conn = db.open_connection()?;
+        Ok::<_, crate::shared::error::AppError>(evaluate_provider_limits(
+            &conn,
+            &provider_for_query,
+            crate::shared::time::now_unix_seconds(),
+        ))
+    })
+    .await;
+    match decision {
+        Err(error) => {
+            tracing::warn!(provider_id = provider.id, %error, "provider limit recheck failed");
+            true
+        }
+        Ok(ProviderLimitDecision::Allow) => true,
+        Ok(ProviderLimitDecision::Limited { reset_at }) => {
             *limit_exclusions = limit_exclusions.saturating_add(1);
             if let Some(reset_at) = reset_at {
                 update_earliest(earliest_available_unix, reset_at);
@@ -1415,6 +1442,57 @@ WHERE id = 1
     }
 
     #[test]
+    fn routing_recheck_observes_spend_committed_after_prefilter() {
+        const FEMTO: i64 = 1_000_000_000_000_000;
+        let dir = tempfile::tempdir().unwrap();
+        let db = crate::db::init_for_tests_with_pool_size(&dir.path().join("limit-recheck.db"), 3)
+            .unwrap();
+        let id = provider_limit_usage::tests::create_limited_provider(&db, "limit-recheck");
+        providers::default_route_set_order(&db, "codex", vec![id]).unwrap();
+        let reader = db.open_connection().unwrap();
+        let writer = db.open_connection().unwrap();
+        let now = crate::shared::time::now_unix_seconds();
+        for ledger_complete in [false, true] {
+            writer.execute("DELETE FROM request_logs", []).unwrap();
+            writer.execute("DELETE FROM usage_ledger", []).unwrap();
+            writer
+                .execute(
+                    "UPDATE usage_ledger_backfill_state SET status=?1 WHERE id=1",
+                    [if ledger_complete {
+                        "complete"
+                    } else {
+                        "incomplete"
+                    }],
+                )
+                .unwrap();
+            let (daily, total) = if ledger_complete {
+                (None, Some(10.0))
+            } else {
+                (Some(10.0), None)
+            };
+            writer
+                .execute(
+                    "UPDATE providers SET limit_5h_usd=NULL, limit_daily_usd=?1, daily_reset_mode='rolling',
+                     limit_weekly_usd=NULL, limit_monthly_usd=NULL, limit_total_usd=?2 WHERE id=?3",
+                    params![daily, total, id],
+                )
+                .unwrap();
+            let candidates =
+                providers::list_enabled_for_gateway_in_mode(&db, "codex", None).unwrap();
+            let (eligible, excluded) = filter_routing_candidates(&reader, candidates, now);
+            assert!(excluded.is_empty());
+            assert_eq!(eligible.len(), 1);
+
+            insert_request_log_cost(&writer, 1, Some(id), now, 10 * FEMTO, "[]");
+            insert_ledger_cost(&writer, 1, id, now, 10 * FEMTO);
+            assert!(matches!(
+                evaluate_provider_limits(&reader, &eligible[0], now),
+                ProviderLimitDecision::Limited { .. }
+            ));
+        }
+    }
+
+    #[test]
     fn reset_preserves_zero_limit_and_total_limit_gates() {
         const FEMTO: i64 = 1_000_000_000_000_000;
         let dir = tempfile::tempdir().unwrap();
@@ -1596,22 +1674,13 @@ WHERE id = 1
         .expect("complete backfill");
 
         let mut stmt = conn
-            .prepare(
-                r#"
-EXPLAIN QUERY PLAN
-SELECT created_at, cost_usd_femto
-FROM usage_ledger
-WHERE excluded_from_stats = 0
-  AND status >= 200 AND status < 300
-  AND error_present = 0
-  AND cost_usd_femto IS NOT NULL
-  AND final_provider_id = ?1
-  AND created_at >= ?2 AND created_at < ?3
-"#,
-            )
+            .prepare(&format!(
+                "EXPLAIN QUERY PLAN {}",
+                USAGE_LEDGER_COST_WINDOW_ROWS_SQL.1
+            ))
             .expect("prepare provider cost query plan");
         let details = stmt
-            .query_map(params![42i64, 100i64, 200i64], |row| {
+            .query_map(params![42i64, 200i64, 100i64], |row| {
                 row.get::<_, String>(3)
             })
             .expect("query provider cost plan")
@@ -1621,7 +1690,11 @@ WHERE excluded_from_stats = 0
 
         assert!(
             details.contains("idx_usage_ledger_provider_success_cost"),
-            "provider cost windows and buckets should use the partial success-cost index: {details}"
+            "provider cost windows should use the partial success-cost index: {details}"
+        );
+        assert!(
+            details.contains("created_at>? AND created_at<?"),
+            "both time bounds must constrain the index: {details}"
         );
     }
 

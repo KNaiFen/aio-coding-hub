@@ -16,9 +16,6 @@ const ImageGenPage = lazy(() =>
 );
 const LogsPage = lazy(() => import("../pages/LogsPage").then((m) => ({ default: m.LogsPage })));
 const McpPage = lazy(() => import("../pages/McpPage").then((m) => ({ default: m.McpPage })));
-const PluginsPage = lazy(() =>
-  import("../pages/PluginsPage").then((m) => ({ default: m.PluginsPage }))
-);
 const PromptsPage = lazy(() =>
   import("../pages/PromptsPage").then((m) => ({ default: m.PromptsPage }))
 );
@@ -83,7 +80,6 @@ export function AppRoutes() {
         <Route path="/workspaces" element={<LazyPage Page={WorkspacesPage} />} />
         <Route path="/prompts" element={<LazyPage Page={PromptsPage} />} />
         <Route path="/mcp" element={<LazyPage Page={McpPage} />} />
-        <Route path="/plugins" element={<LazyPage Page={PluginsPage} />} />
         <Route path="/logs" element={<LazyPage Page={LogsPage} />} />
         <Route path="/console" element={<LazyPage Page={ConsolePage} />} />
         <Route path="/usage" element={<LazyPage Page={UsagePage} />} />

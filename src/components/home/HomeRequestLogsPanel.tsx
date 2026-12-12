@@ -2,11 +2,12 @@
 // - Render as the right side column in `HomeOverviewPanel` to show realtime traces + request logs list.
 // - Selection state is controlled by parent; the detail dialog is rendered outside the grid layout.
 
-import { memo, useCallback, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState,
+} from "react";
 import { useNavigate } from "react-router-dom";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { cliBadgeToneStatic, cliShortLabel } from "../../constants/clis";
-import { useNowMs } from "../../hooks/useNowMs";
 import { useCliSessionsFolderLookupByIdsQuery } from "../../query/cliSessions";
 import type {
   CliSessionsFolderLookupEntry,
@@ -15,8 +16,9 @@ import type {
 } from "../../services/cli/cliSessions";
 import { type PersistedRequestLogActivityState } from "../../services/gateway/requestLogState";
 import {
-  buildRequestActivityProjection,
-  shouldTickRequestActivityClock,
+  buildRequestActivitySourceIndex,
+  nextRealtimeCardExpiry,
+  projectIndexedRequestActivity,
   type ActiveRequestSnapshotItem,
   type ProjectedRealtimeCard,
   type ProjectedRequestLogRow,
@@ -676,29 +678,27 @@ export function HomeRequestLogsPanel({
     displayedActiveRequestsAvailable === true
       ? countActiveInferenceRequests(displayedActiveRequests)
       : null;
-  const wallClockNowMs = activityClockNowMs ?? Date.now();
-  const clockEnabled =
-    activityClockNowMs == null &&
-    shouldTickRequestActivityClock({
-      requestLogs: displayedRequestLogs,
-      activeRequests: displayedActiveRequests,
-      traces: displayedTraces,
-      nowMs: wallClockNowMs,
-      requestLogOrder,
-    });
-  const tickingNowMs = useNowMs(clockEnabled, 250);
-  const nowMs = clockEnabled ? tickingNowMs : wallClockNowMs;
-  const activityProjection = useMemo(
+  const activityIndex = useMemo(
     () =>
-      buildRequestActivityProjection({
+      buildRequestActivitySourceIndex({
         requestLogs: displayedRequestLogs,
         activeRequests: displayedActiveRequests,
         traces: displayedTraces,
-        nowMs,
-        realtimeCardLimit: 5,
         requestLogOrder,
       }),
-    [displayedActiveRequests, displayedRequestLogs, displayedTraces, nowMs, requestLogOrder]
+    [displayedActiveRequests, displayedRequestLogs, displayedTraces, requestLogOrder]
+  );
+  const [, updateExpiredCards] = useReducer((revision: number) => revision + 1, 0);
+  const nextExpiry = nextRealtimeCardExpiry(activityIndex, activityClockNowMs ?? Date.now());
+  useEffect(() => {
+    if (activityClockNowMs != null || !Number.isFinite(nextExpiry)) return;
+    const timer = window.setTimeout(updateExpiredCards, Math.max(0, nextExpiry - Date.now()));
+    return () => window.clearTimeout(timer);
+  }, [activityClockNowMs, nextExpiry]);
+  // Membership is constant until the next settling card expires.
+  const activityProjection = useMemo(
+    () => projectIndexedRequestActivity(activityIndex, nextExpiry - 1, 5),
+    [activityIndex, nextExpiry]
   );
   const summaryText =
     summaryTextOverride ??
@@ -730,7 +730,10 @@ export function HomeRequestLogsPanel({
       pushIfNeeded(card.trace.cli_key, card.trace.session_id);
     }
 
-    return out;
+    return out.sort((a, b) => {
+      if (a.source !== b.source) return a.source < b.source ? -1 : 1;
+      return a.session_id < b.session_id ? -1 : a.session_id > b.session_id ? 1 : 0;
+    });
   }, [activityProjection]);
   const sessionFolderLookupQuery = useCliSessionsFolderLookupByIdsQuery(sessionFolderLookupItems);
   const sessionFolderLookupBySessionKey = useMemo(() => {
@@ -828,7 +831,7 @@ export function HomeRequestLogsPanel({
           showCustomTooltip={resolvedDisplayOptions.customTooltip}
           compactMode={effectiveCompactMode}
           folderLookupBySessionKey={sessionFolderLookupBySessionKey}
-          nowMs={nowMs}
+          activityClockNowMs={activityClockNowMs}
           requestLogsAvailable={requestLogsAvailable}
           requestRows={activityProjection.requestRows}
           requestLogsLoading={requestLogsLoading}
@@ -852,7 +855,7 @@ type RequestLogsListProps = {
   showCustomTooltip: boolean;
   compactMode: boolean;
   folderLookupBySessionKey: Map<string, CliSessionsFolderLookupEntry>;
-  nowMs: number;
+  activityClockNowMs?: number;
   requestLogsAvailable: boolean | null;
   requestRows: ProjectedRequestLogRow[];
   requestLogsLoading: boolean;
@@ -871,7 +874,7 @@ const RequestLogsList = memo(function RequestLogsList({
   showCustomTooltip,
   compactMode,
   folderLookupBySessionKey,
-  nowMs,
+  activityClockNowMs,
   requestLogsAvailable,
   requestRows,
   requestLogsLoading,
@@ -983,7 +986,7 @@ const RequestLogsList = memo(function RequestLogsList({
         <RealtimeTraceCards
           folderLookupBySessionKey={folderLookupBySessionKey}
           cards={realtimeCards}
-          nowMs={nowMs}
+          nowMs={activityClockNowMs}
           formatUnixSeconds={formatUnixSeconds}
           showCustomTooltip={showCustomTooltip}
         />

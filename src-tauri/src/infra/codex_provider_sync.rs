@@ -5,6 +5,7 @@ use crate::shared::fs::{
     is_symlink, read_open_file_with_max_len, read_optional_file_with_max_len,
     write_file_atomic_if_changed,
 };
+use crate::shared::safe_fs::{self, FileIdentity as ProviderSyncFileIdentity};
 use crate::shared::time::{now_unix_millis, now_unix_seconds};
 use serde::Serialize;
 use serde_json::Value;
@@ -58,10 +59,6 @@ pub struct CodexProviderSyncResult {
     pub trigger: String,
     pub backup_dir: Option<String>,
     pub changed_session_files: Vec<String>,
-    pub sqlite_provider_rows_updated: usize,
-    pub sqlite_user_event_rows_updated: usize,
-    pub sqlite_cwd_rows_updated: usize,
-    pub updated_workspace_roots: Vec<String>,
     pub warning: Option<String>,
 }
 
@@ -148,10 +145,6 @@ pub fn codex_provider_sync<R: tauri::Runtime>(
             trigger: context.trigger,
             backup_dir: None,
             changed_session_files: Vec::new(),
-            sqlite_provider_rows_updated: 0,
-            sqlite_user_event_rows_updated: 0,
-            sqlite_cwd_rows_updated: 0,
-            updated_workspace_roots: Vec::new(),
             warning: None,
         });
     }
@@ -173,10 +166,6 @@ pub fn codex_provider_sync<R: tauri::Runtime>(
             .iter()
             .map(|change| change.path.to_string_lossy().to_string())
             .collect(),
-        sqlite_provider_rows_updated: 0,
-        sqlite_user_event_rows_updated: 0,
-        sqlite_cwd_rows_updated: 0,
-        updated_workspace_roots: Vec::new(),
         warning,
     })
 }
@@ -251,12 +240,12 @@ fn read_current_provider(text: &str) -> AppResult<Option<String>> {
         return Ok(None);
     }
 
-    let value = toml::from_str::<toml::Value>(text)
+    let doc = toml_edit::Document::parse(text)
         .map_err(|err| format!("CODEX_PROVIDER_SYNC_INVALID_CONFIG: invalid config.toml: {err}"))?;
-    let provider = value
+    let provider = doc
         .as_table()
-        .and_then(|table| table.get("model_provider"))
-        .and_then(toml::Value::as_str)
+        .get("model_provider")
+        .and_then(toml_edit::Item::as_str)
         .map(str::trim)
         .filter(|provider| !provider.is_empty())
         .map(ToString::to_string);
@@ -773,7 +762,7 @@ fn restore_snapshots(snapshots: &mut [FileSnapshot]) -> AppResult<()> {
     for snapshot in snapshots.iter().rev() {
         if snapshot.existed {
             if let Some(bytes) = snapshot.bytes.as_ref() {
-                fs::write(&snapshot.path, bytes)
+                crate::shared::fs::write_file_atomic(&snapshot.path, bytes)
                     .map_err(|e| format!("failed to restore {}: {e}", snapshot.path.display()))?;
             }
         } else if snapshot.path.exists() {
@@ -1191,12 +1180,6 @@ fn provider_sync_backup_isolated_warning(
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct ProviderSyncFileIdentity {
-    volume: u64,
-    file: u64,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct ProviderSyncFileFingerprint {
     identity: ProviderSyncFileIdentity,
     size: u64,
@@ -1525,14 +1508,7 @@ fn rename_provider_sync_backup_no_replace(
     original_name: &OsStr,
     quarantine_name: &OsStr,
 ) -> std::io::Result<()> {
-    rustix::fs::renameat_with(
-        root,
-        original_name,
-        root,
-        quarantine_name,
-        rustix::fs::RenameFlags::NOREPLACE,
-    )
-    .map_err(Into::into)
+    safe_fs::rename_at_no_replace(root, original_name, root, quarantine_name)
 }
 
 #[cfg(windows)]
@@ -1544,69 +1520,20 @@ fn rename_provider_sync_backup_no_replace(
 ) -> std::io::Result<()> {
     use std::os::windows::ffi::OsStrExt as _;
     use std::os::windows::io::AsRawHandle as _;
-    use windows_sys::Win32::Storage::FileSystem::{
-        FileRenameInfo, SetFileInformationByHandle, FILE_RENAME_INFO,
-    };
 
     let name = quarantine_name.encode_wide().collect::<Vec<_>>();
-    let name_bytes = name
-        .len()
-        .checked_mul(std::mem::size_of::<u16>())
-        .and_then(|value| u32::try_from(value).ok())
-        .ok_or_else(|| {
-            std::io::Error::new(
-                std::io::ErrorKind::InvalidInput,
-                "provider sync quarantine name is too long",
-            )
-        })?;
-    let header = std::mem::offset_of!(FILE_RENAME_INFO, FileName);
-    let byte_len = header
-        .checked_add(name_bytes as usize)
-        .ok_or_else(|| std::io::Error::other("provider sync rename buffer overflow"))?;
-    let mut buffer = vec![0_u64; byte_len.div_ceil(std::mem::size_of::<u64>())];
-    let info = buffer.as_mut_ptr().cast::<FILE_RENAME_INFO>();
-    unsafe {
-        (*info).Anonymous.ReplaceIfExists = 0;
-        (*info).RootDirectory = root.as_raw_handle() as _;
-        (*info).FileNameLength = name_bytes;
-        std::ptr::copy_nonoverlapping(
-            name.as_ptr().cast::<u8>(),
-            (*info).FileName.as_mut_ptr().cast::<u8>(),
-            name_bytes as usize,
-        );
-    }
-    let ok = unsafe {
-        SetFileInformationByHandle(
-            candidate.as_raw_handle() as _,
-            FileRenameInfo,
-            buffer.as_ptr().cast(),
-            byte_len as u32,
-        )
-    };
-    if ok == 0 {
-        Err(std::io::Error::last_os_error())
-    } else {
-        Ok(())
-    }
+    safe_fs::rename_windows_handle_no_replace(candidate, root.as_raw_handle(), &name)
 }
 
 #[cfg(unix)]
 fn open_provider_sync_backup_dir_no_follow(path: &Path) -> AppResult<std::fs::File> {
-    let fd = rustix::fs::open(
-        path,
-        rustix::fs::OFlags::RDONLY
-            | rustix::fs::OFlags::DIRECTORY
-            | rustix::fs::OFlags::NOFOLLOW
-            | rustix::fs::OFlags::CLOEXEC,
-        rustix::fs::Mode::empty(),
-    )
-    .map_err(|err| {
+    safe_fs::open_dir_no_follow(path).map_err(|err| {
         format!(
             "SEC_INVALID_INPUT: failed to open provider sync backup directory {} without following links: {err}",
             path.display()
         )
-    })?;
-    Ok(fd.into())
+        .into()
+    })
 }
 
 #[cfg(windows)]
@@ -1734,20 +1661,22 @@ fn open_provider_sync_backup_child_no_follow(
     name: &OsStr,
     is_directory: bool,
 ) -> AppResult<std::fs::File> {
-    let flags = rustix::fs::OFlags::RDONLY
-        | rustix::fs::OFlags::NOFOLLOW
-        | rustix::fs::OFlags::CLOEXEC
-        | if is_directory {
-            rustix::fs::OFlags::DIRECTORY
-        } else {
-            rustix::fs::OFlags::NONBLOCK
-        };
-    let fd = rustix::fs::openat(parent, name, flags, rustix::fs::Mode::empty()).map_err(|err| {
+    let file = if is_directory {
+        safe_fs::open_dir_at_no_follow(parent, name)
+    } else {
+        let flags = rustix::fs::OFlags::RDONLY
+            | rustix::fs::OFlags::NOFOLLOW
+            | rustix::fs::OFlags::CLOEXEC
+            | rustix::fs::OFlags::NONBLOCK;
+        rustix::fs::openat(parent, name, flags, rustix::fs::Mode::empty())
+            .map(Into::into)
+            .map_err(Into::into)
+    }
+    .map_err(|err| {
         format!(
             "SEC_INVALID_INPUT: failed to open provider sync backup entry without following links: {err}"
         )
     })?;
-    let file: std::fs::File = fd.into();
     let stat = rustix::fs::fstat(&file)
         .map_err(|err| format!("failed to inspect provider sync backup entry: {err}"))?;
     let file_type = rustix::fs::FileType::from_raw_mode(stat.st_mode);
@@ -1779,42 +1708,14 @@ fn open_windows_provider_sync_backup_child_no_follow(
     name: &[u16],
     is_directory: bool,
 ) -> AppResult<std::fs::File> {
-    use std::os::windows::io::{AsRawHandle as _, FromRawHandle as _};
-    use windows_sys::Wdk::Foundation::OBJECT_ATTRIBUTES;
-    use windows_sys::Wdk::Storage::FileSystem::{
-        NtCreateFile, FILE_DIRECTORY_FILE, FILE_NON_DIRECTORY_FILE, FILE_OPEN,
-        FILE_OPEN_REPARSE_POINT, FILE_SYNCHRONOUS_IO_NONALERT,
-    };
-    use windows_sys::Win32::Foundation::{GENERIC_READ, HANDLE, UNICODE_STRING};
+    use safe_fs::WindowsChildOpenError::{NameTooLong, NtStatus};
+    use windows_sys::Wdk::Storage::FileSystem::{FILE_DIRECTORY_FILE, FILE_NON_DIRECTORY_FILE};
+    use windows_sys::Win32::Foundation::GENERIC_READ;
     use windows_sys::Win32::Storage::FileSystem::{
         DELETE, FILE_LIST_DIRECTORY, FILE_READ_ATTRIBUTES, FILE_SHARE_DELETE, FILE_SHARE_READ,
         FILE_SHARE_WRITE, FILE_TRAVERSE, SYNCHRONIZE,
     };
-    use windows_sys::Win32::System::IO::IO_STATUS_BLOCK;
 
-    let mut name = name.to_vec();
-    let byte_len = name
-        .len()
-        .checked_mul(std::mem::size_of::<u16>())
-        .and_then(|value| u16::try_from(value).ok())
-        .ok_or_else(|| {
-            "SEC_INVALID_INPUT: provider sync backup entry name is too long".to_string()
-        })?;
-    let unicode = UNICODE_STRING {
-        Length: byte_len,
-        MaximumLength: byte_len,
-        Buffer: name.as_mut_ptr(),
-    };
-    let attributes = OBJECT_ATTRIBUTES {
-        Length: std::mem::size_of::<OBJECT_ATTRIBUTES>() as u32,
-        RootDirectory: parent.as_raw_handle() as _,
-        ObjectName: &unicode,
-        Attributes: 0,
-        SecurityDescriptor: std::ptr::null(),
-        SecurityQualityOfService: std::ptr::null(),
-    };
-    let mut io_status = std::mem::MaybeUninit::<IO_STATUS_BLOCK>::zeroed();
-    let mut handle: HANDLE = std::ptr::null_mut();
     let desired_access = DELETE
         | FILE_READ_ATTRIBUTES
         | SYNCHRONIZE
@@ -1823,35 +1724,24 @@ fn open_windows_provider_sync_backup_child_no_follow(
         } else {
             GENERIC_READ
         };
-    let create_options = FILE_OPEN_REPARSE_POINT
-        | FILE_SYNCHRONOUS_IO_NONALERT
-        | if is_directory {
-            FILE_DIRECTORY_FILE
-        } else {
-            FILE_NON_DIRECTORY_FILE
-        };
-    let status = unsafe {
-        NtCreateFile(
-            &mut handle,
-            desired_access,
-            &attributes,
-            io_status.as_mut_ptr(),
-            std::ptr::null(),
-            0,
-            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-            FILE_OPEN,
-            create_options,
-            std::ptr::null(),
-            0,
-        )
+    let create_options = if is_directory {
+        FILE_DIRECTORY_FILE
+    } else {
+        FILE_NON_DIRECTORY_FILE
     };
-    if status < 0 || handle.is_null() {
-        return Err(format!(
+    let file = safe_fs::open_windows_child_no_follow(
+        parent,
+        &mut name.to_vec(),
+        desired_access,
+        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+        create_options,
+    )
+    .map_err(|err| match err {
+        NameTooLong => "SEC_INVALID_INPUT: provider sync backup entry name is too long".to_string(),
+        NtStatus(status) => format!(
             "SEC_INVALID_INPUT: failed to open provider sync backup entry relative to trusted handle: ntstatus {status:#x}"
-        )
-        .into());
-    }
-    let file = unsafe { std::fs::File::from_raw_handle(handle as _) };
+        ),
+    })?;
     let attributes = windows_provider_sync_backup_handle_attributes(&file)?;
     if attributes & windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT != 0
         || (attributes & windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_DIRECTORY != 0)
@@ -1866,32 +1756,17 @@ fn open_windows_provider_sync_backup_child_no_follow(
 fn provider_sync_file_identity_from_handle(
     file: &std::fs::File,
 ) -> AppResult<ProviderSyncFileIdentity> {
-    let stat = rustix::fs::fstat(file)
-        .map_err(|err| format!("failed to identify provider sync backup handle: {err}"))?;
-    Ok(ProviderSyncFileIdentity {
-        volume: stat.st_dev as u64,
-        file: stat.st_ino as u64,
-    })
+    safe_fs::file_identity_from_handle(file)
+        .map_err(|err| format!("failed to identify provider sync backup handle: {err}").into())
 }
 
 #[cfg(windows)]
 fn provider_sync_file_identity_from_handle(
     file: &std::fs::File,
 ) -> AppResult<ProviderSyncFileIdentity> {
-    use std::os::windows::io::AsRawHandle as _;
-    use windows_sys::Win32::Storage::FileSystem::{
-        GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION,
-    };
-
-    let mut info = std::mem::MaybeUninit::<BY_HANDLE_FILE_INFORMATION>::zeroed();
-    if unsafe { GetFileInformationByHandle(file.as_raw_handle() as _, info.as_mut_ptr()) } == 0 {
-        return Err("failed to identify provider sync backup handle".into());
-    }
-    let info = unsafe { info.assume_init() };
-    Ok(ProviderSyncFileIdentity {
-        volume: u64::from(info.dwVolumeSerialNumber),
-        file: (u64::from(info.nFileIndexHigh) << 32) | u64::from(info.nFileIndexLow),
-    })
+    safe_fs::windows_handle_info(file)
+        .map(|(identity, _)| identity)
+        .map_err(|_| "failed to identify provider sync backup handle".into())
 }
 
 #[cfg(unix)]
@@ -1922,19 +1797,15 @@ fn provider_sync_file_metadata_fingerprint_from_handle(
 ) -> AppResult<ProviderSyncFileFingerprint> {
     use std::os::windows::io::AsRawHandle as _;
     use windows_sys::Win32::Storage::FileSystem::{
-        FileBasicInfo, GetFileInformationByHandle, GetFileInformationByHandleEx,
-        BY_HANDLE_FILE_INFORMATION, FILE_BASIC_INFO,
+        FileBasicInfo, GetFileInformationByHandleEx, FILE_BASIC_INFO,
     };
 
-    let mut info = std::mem::MaybeUninit::<BY_HANDLE_FILE_INFORMATION>::zeroed();
-    if unsafe { GetFileInformationByHandle(file.as_raw_handle() as _, info.as_mut_ptr()) } == 0 {
-        return Err("failed to fingerprint provider sync backup handle".into());
-    }
-    let info = unsafe { info.assume_init() };
+    let info = safe_fs::windows_file_information(file)
+        .map_err(|_| "failed to fingerprint provider sync backup handle")?;
     let mut basic = std::mem::MaybeUninit::<FILE_BASIC_INFO>::zeroed();
     if unsafe {
         GetFileInformationByHandleEx(
-            file.as_raw_handle() as _,
+            file.as_raw_handle(),
             FileBasicInfo,
             basic.as_mut_ptr().cast(),
             std::mem::size_of::<FILE_BASIC_INFO>() as u32,
@@ -1948,10 +1819,7 @@ fn provider_sync_file_metadata_fingerprint_from_handle(
         i128::from((u64::from(value.dwHighDateTime) << 32) | u64::from(value.dwLowDateTime))
     };
     Ok(ProviderSyncFileFingerprint {
-        identity: ProviderSyncFileIdentity {
-            volume: u64::from(info.dwVolumeSerialNumber),
-            file: (u64::from(info.nFileIndexHigh) << 32) | u64::from(info.nFileIndexLow),
-        },
+        identity: ProviderSyncFileIdentity::from(&info),
         size: (u64::from(info.nFileSizeHigh) << 32) | u64::from(info.nFileSizeLow),
         modified: file_time(info.ftLastWriteTime),
         changed: i128::from(basic.ChangeTime),
@@ -2068,10 +1936,7 @@ fn capture_provider_sync_backup_tree_unix(
         let name = OsString::from_vec(raw_name.to_bytes().to_vec());
         let stat = rustix::fs::statat(dir, &name, rustix::fs::AtFlags::SYMLINK_NOFOLLOW)
             .map_err(|err| format!("failed to inspect provider sync backup entry: {err}"))?;
-        let stat_identity = ProviderSyncFileIdentity {
-            volume: stat.st_dev as u64,
-            file: stat.st_ino as u64,
-        };
+        let stat_identity = ProviderSyncFileIdentity::from(&stat);
         let file_type = rustix::fs::FileType::from_raw_mode(stat.st_mode);
         let (fingerprint, kind, children) = if file_type == rustix::fs::FileType::Directory {
             let child = open_provider_sync_backup_child_no_follow(dir, &name, true)?;
@@ -2177,124 +2042,51 @@ fn windows_provider_sync_backup_entries(
     dir: &std::fs::File,
     budget: &mut ProviderSyncPruneBudget,
 ) -> AppResult<Vec<WindowsProviderSyncBackupEntry>> {
-    use std::os::windows::io::AsRawHandle as _;
-    use windows_sys::Win32::Foundation::{GetLastError, ERROR_NO_MORE_FILES};
+    use crate::shared::error::AppError;
+    use safe_fs::WindowsDirEnumError::{Callback, Os, Record};
+    use safe_fs::WindowsDirRecordError::{
+        Alignment, Bounds, BoundsOverflow, HeaderOverflow, LengthOverflow, NameLength,
+    };
     use windows_sys::Win32::Storage::FileSystem::{
-        FileIdBothDirectoryInfo, FileIdBothDirectoryRestartInfo, GetFileInformationByHandleEx,
-        FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_REPARSE_POINT, FILE_ID_BOTH_DIR_INFO,
+        FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_REPARSE_POINT,
     };
 
     let mut entries = Vec::new();
-    let mut restart_scan = true;
-    loop {
-        let mut buffer = vec![0_u64; (64 * 1024) / std::mem::size_of::<u64>()];
-        let buffer_bytes = buffer.len() * std::mem::size_of::<u64>();
-        let info_class = if restart_scan {
-            FileIdBothDirectoryRestartInfo
-        } else {
-            FileIdBothDirectoryInfo
-        };
-        let ok = unsafe {
-            GetFileInformationByHandleEx(
-                dir.as_raw_handle() as _,
-                info_class,
-                buffer.as_mut_ptr().cast(),
-                buffer_bytes as u32,
-            )
-        };
-        if ok == 0 {
-            let error = unsafe { GetLastError() };
-            if error == ERROR_NO_MORE_FILES {
-                break;
-            }
-            return Err(format!(
-                "failed to enumerate quarantined provider sync backup: os error {error}"
-            )
-            .into());
+    safe_fs::read_windows_directory_entries(dir, true, |entry| {
+        budget.record_entry()?;
+        entries.push(WindowsProviderSyncBackupEntry {
+            name: entry.name,
+            is_directory: entry.attributes & FILE_ATTRIBUTE_DIRECTORY != 0,
+            is_reparse: entry.attributes & FILE_ATTRIBUTE_REPARSE_POINT != 0,
+            file_id: entry.file_id,
+        });
+        Ok::<_, AppError>(())
+    })
+    .map_err(|err| match err {
+        Callback(error) => error,
+        Os(error) => {
+            format!("failed to enumerate quarantined provider sync backup: os error {error}").into()
         }
-        restart_scan = false;
-
-        let header = std::mem::offset_of!(FILE_ID_BOTH_DIR_INFO, FileName);
-        let alignment = std::mem::align_of::<FILE_ID_BOTH_DIR_INFO>();
-        let mut offset = 0usize;
-        loop {
-            let fixed_end = offset
-                .checked_add(std::mem::size_of::<FILE_ID_BOTH_DIR_INFO>())
-                .ok_or_else(|| {
-                    "SEC_INVALID_INPUT: provider sync backup entry header overflow".to_string()
-                })?;
-            if offset % alignment != 0 || fixed_end > buffer_bytes {
-                return Err(
-                    "SEC_INVALID_INPUT: invalid provider sync backup directory entry alignment"
-                        .into(),
-                );
+        Record(error) => match error {
+            HeaderOverflow => "SEC_INVALID_INPUT: provider sync backup entry header overflow",
+            Alignment => {
+                "SEC_INVALID_INPUT: invalid provider sync backup directory entry alignment"
             }
-            let info = unsafe {
-                &*buffer
-                    .as_ptr()
-                    .cast::<u8>()
-                    .add(offset)
-                    .cast::<FILE_ID_BOTH_DIR_INFO>()
-            };
-            let name_bytes = info.FileNameLength as usize;
-            if name_bytes % std::mem::size_of::<u16>() != 0 {
-                return Err(
-                    "SEC_INVALID_INPUT: invalid provider sync backup entry name length".into(),
-                );
-            }
-            let minimum_record = header.checked_add(name_bytes).ok_or_else(|| {
-                "SEC_INVALID_INPUT: provider sync backup entry length overflow".to_string()
-            })?;
-            let record_len = if info.NextEntryOffset == 0 {
-                minimum_record
-            } else {
-                info.NextEntryOffset as usize
-            };
-            let record_end = offset.checked_add(record_len).ok_or_else(|| {
-                "SEC_INVALID_INPUT: provider sync backup entry bounds overflow".to_string()
-            })?;
-            if record_len < minimum_record
-                || info.NextEntryOffset != 0 && record_len % alignment != 0
-                || record_end > buffer_bytes
-            {
-                return Err(
-                    "SEC_INVALID_INPUT: invalid provider sync backup directory entry bounds".into(),
-                );
-            }
-            let name_len = name_bytes / std::mem::size_of::<u16>();
-            let name = unsafe { std::slice::from_raw_parts(info.FileName.as_ptr(), name_len) };
-            if name != [b'.' as u16] && name != [b'.' as u16, b'.' as u16] {
-                budget.record_entry()?;
-                entries.push(WindowsProviderSyncBackupEntry {
-                    name: name.to_vec(),
-                    is_directory: info.FileAttributes & FILE_ATTRIBUTE_DIRECTORY != 0,
-                    is_reparse: info.FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT != 0,
-                    file_id: info.FileId as u64,
-                });
-            }
-            if info.NextEntryOffset == 0 {
-                break;
-            }
-            offset = offset.checked_add(record_len).ok_or_else(|| {
-                "SEC_INVALID_INPUT: provider sync backup entry offset overflow".to_string()
-            })?;
+            NameLength => "SEC_INVALID_INPUT: invalid provider sync backup entry name length",
+            LengthOverflow => "SEC_INVALID_INPUT: provider sync backup entry length overflow",
+            BoundsOverflow => "SEC_INVALID_INPUT: provider sync backup entry bounds overflow",
+            Bounds => "SEC_INVALID_INPUT: invalid provider sync backup directory entry bounds",
         }
-    }
+        .into(),
+    })?;
     Ok(entries)
 }
 
 #[cfg(windows)]
 fn windows_provider_sync_backup_handle_attributes(file: &std::fs::File) -> AppResult<u32> {
-    use std::os::windows::io::AsRawHandle as _;
-    use windows_sys::Win32::Storage::FileSystem::{
-        GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION,
-    };
-
-    let mut info = std::mem::MaybeUninit::<BY_HANDLE_FILE_INFORMATION>::zeroed();
-    if unsafe { GetFileInformationByHandle(file.as_raw_handle() as _, info.as_mut_ptr()) } == 0 {
-        return Err("failed to inspect provider sync backup handle".into());
-    }
-    Ok(unsafe { info.assume_init() }.dwFileAttributes)
+    safe_fs::windows_handle_info(file)
+        .map(|(_, attributes)| attributes)
+        .map_err(|_| "failed to inspect provider sync backup handle".into())
 }
 
 #[cfg(unix)]
@@ -2310,19 +2102,10 @@ fn isolate_unix_provider_sync_backup_entry(
             ".provider-sync-delete-{}-{random:016x}",
             std::process::id()
         ));
-        match rustix::fs::renameat_with(
-            parent,
-            original_name,
-            parent,
-            &tombstone,
-            rustix::fs::RenameFlags::NOREPLACE,
-        ) {
+        match safe_fs::rename_at_no_replace(parent, original_name, parent, &tombstone) {
             Ok(()) => return Ok(tombstone),
-            Err(err) => {
-                let io_error: std::io::Error = err.into();
-                if provider_sync_rename_target_exists(&io_error) {
-                    continue;
-                }
+            Err(err) if provider_sync_rename_target_exists(&err) => continue,
+            Err(io_error) => {
                 return Err(format!(
                     "failed to isolate provider sync backup entry for deletion: {io_error}"
                 )
@@ -2573,41 +2356,27 @@ fn remove_windows_provider_sync_backup_snapshot_entries(
 #[cfg(windows)]
 fn delete_windows_provider_sync_backup_handle(file: &std::fs::File) -> AppResult<()> {
     use std::os::windows::io::AsRawHandle as _;
-    use windows_sys::Win32::Foundation::GetLastError;
     use windows_sys::Win32::Storage::FileSystem::{
-        FileDispositionInfo, FileDispositionInfoEx, SetFileInformationByHandle,
-        FILE_DISPOSITION_FLAG_DELETE, FILE_DISPOSITION_FLAG_IGNORE_READONLY_ATTRIBUTE,
-        FILE_DISPOSITION_FLAG_POSIX_SEMANTICS, FILE_DISPOSITION_INFO, FILE_DISPOSITION_INFO_EX,
+        FileDispositionInfo, SetFileInformationByHandle, FILE_DISPOSITION_INFO,
     };
 
-    let disposition_ex = FILE_DISPOSITION_INFO_EX {
-        Flags: FILE_DISPOSITION_FLAG_DELETE
-            | FILE_DISPOSITION_FLAG_POSIX_SEMANTICS
-            | FILE_DISPOSITION_FLAG_IGNORE_READONLY_ATTRIBUTE,
+    let ex_error = match safe_fs::delete_windows_handle_posix(file) {
+        Ok(()) => return Ok(()),
+        Err(error) => error.raw_os_error().expect("Windows disposition error"),
     };
-    let ex_ok = unsafe {
-        SetFileInformationByHandle(
-            file.as_raw_handle() as _,
-            FileDispositionInfoEx,
-            (&disposition_ex as *const FILE_DISPOSITION_INFO_EX).cast(),
-            std::mem::size_of::<FILE_DISPOSITION_INFO_EX>() as u32,
-        )
-    };
-    if ex_ok != 0 {
-        return Ok(());
-    }
-    let ex_error = unsafe { GetLastError() };
     let disposition = FILE_DISPOSITION_INFO { DeleteFile: 1 };
     let fallback_ok = unsafe {
         SetFileInformationByHandle(
-            file.as_raw_handle() as _,
+            file.as_raw_handle(),
             FileDispositionInfo,
             (&disposition as *const FILE_DISPOSITION_INFO).cast(),
             std::mem::size_of::<FILE_DISPOSITION_INFO>() as u32,
         )
     };
     if fallback_ok == 0 {
-        let fallback_error = unsafe { GetLastError() };
+        let fallback_error = std::io::Error::last_os_error()
+            .raw_os_error()
+            .expect("Windows disposition error");
         return Err(format!(
             "failed to delete provider sync backup handle: extended error {ex_error}; fallback error {fallback_error}"
         )

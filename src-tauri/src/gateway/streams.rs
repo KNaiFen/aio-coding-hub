@@ -12,9 +12,6 @@ pub(super) use relay::{FirstChunkStream, RelayBodyStream};
 mod gunzip;
 pub(super) use gunzip::GunzipStream;
 
-mod plugin_chunk;
-pub(super) use plugin_chunk::MaybePluginChunkStream;
-
 mod codex_responses_overload_rewrite;
 pub(super) use codex_responses_overload_rewrite::CodexResponsesOverloadErrorRewriter;
 

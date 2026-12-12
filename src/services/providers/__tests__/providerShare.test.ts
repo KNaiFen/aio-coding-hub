@@ -155,7 +155,7 @@ describe("services/providers/providerShare", () => {
               namespace: "providerConfig",
               requiredVersion: "1.0.0",
               installedVersion: null,
-              compatibility: "missing_plugin",
+              compatibility: "unsupported_extension",
             },
           ],
           canImport: true,

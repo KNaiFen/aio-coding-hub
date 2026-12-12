@@ -2,7 +2,6 @@ import { describe, expect, it, vi } from "vitest";
 import { commands } from "../../../generated/bindings";
 import { logToConsole } from "../../consoleLog";
 import {
-  type ClaudeEnvState,
   type ClaudeHooksState,
   type ClaudeSettingsState,
   type CodexConfigState,
@@ -11,7 +10,6 @@ import {
   type CodexModelCatalogState,
   type SimpleCliInfo,
   type GrokConfigState,
-  cliManagerClaudeEnvSet,
   cliManagerClaudeHooksGet,
   cliManagerClaudeHooksSet,
   cliManagerClaudeInfoGet,
@@ -48,7 +46,6 @@ vi.mock("../../../generated/bindings", async () => {
       cliManagerGrokInfoGet: vi.fn(),
       cliManagerGrokConfigGet: vi.fn(),
       cliManagerGrokConfigSet: vi.fn(),
-      cliManagerClaudeEnvSet: vi.fn(),
       cliManagerClaudeHooksGet: vi.fn(),
       cliManagerClaudeHooksSet: vi.fn(),
       cliManagerClaudeSettingsGet: vi.fn(),
@@ -178,16 +175,6 @@ function makeGrokConfigState(overrides: Partial<GrokConfigState> = {}): GrokConf
   };
 }
 
-function makeClaudeEnvState(overrides: Partial<ClaudeEnvState> = {}): ClaudeEnvState {
-  return {
-    config_dir: "/tmp/.claude",
-    settings_path: "/tmp/.claude/settings.json",
-    mcp_timeout_ms: null,
-    disable_error_reporting: false,
-    ...overrides,
-  };
-}
-
 function makeClaudeHooksState(overrides: Partial<ClaudeHooksState> = {}): ClaudeHooksState {
   return {
     settings_path: "/tmp/.claude/settings.json",
@@ -286,10 +273,6 @@ describe("services/cli/cliManager", () => {
       status: "ok",
       data: makeCodexConfigState(),
     });
-    vi.mocked(commands.cliManagerClaudeEnvSet).mockResolvedValue({
-      status: "ok",
-      data: makeClaudeEnvState(),
-    });
     vi.mocked(commands.cliManagerClaudeHooksGet).mockResolvedValue({
       status: "ok",
       data: makeClaudeHooksState(),
@@ -314,10 +297,6 @@ describe("services/cli/cliManager", () => {
         trigger: "manual",
         backup_dir: null,
         changed_session_files: [],
-        sqlite_provider_rows_updated: 0,
-        sqlite_user_event_rows_updated: 0,
-        sqlite_cwd_rows_updated: 0,
-        updated_workspace_roots: [],
         warning: null,
       },
     });
@@ -380,9 +359,6 @@ describe("services/cli/cliManager", () => {
 
     await cliManagerCodexConfigTomlSet('model = "gpt-5"');
     expect(commands.cliManagerCodexConfigTomlSet).toHaveBeenCalledWith('model = "gpt-5"');
-
-    await cliManagerClaudeEnvSet({ mcpTimeoutMs: 30_000, disableErrorReporting: true });
-    expect(commands.cliManagerClaudeEnvSet).toHaveBeenCalledWith(30_000, true);
 
     await cliManagerClaudeHooksGet();
     expect(commands.cliManagerClaudeHooksGet).toHaveBeenCalledWith();

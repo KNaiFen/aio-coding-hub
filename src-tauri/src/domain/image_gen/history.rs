@@ -7,6 +7,7 @@
 
 use crate::db;
 use crate::shared::error::{db_err, AppResult};
+use crate::shared::safe_fs::{self, FileIdentity};
 use base64::Engine as _;
 use rusqlite::OptionalExtension;
 use std::io::{Read as _, Write as _};
@@ -240,24 +241,10 @@ pub(crate) fn canonical_storage_root(storage_dir: &Path) -> AppResult<PathBuf> {
     Ok(root)
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-struct FileIdentity {
-    volume: u64,
-    file: u64,
-}
-
 #[cfg(unix)]
 fn open_trusted_dir(path: &Path) -> AppResult<std::fs::File> {
-    let fd = rustix::fs::open(
-        path,
-        rustix::fs::OFlags::RDONLY
-            | rustix::fs::OFlags::DIRECTORY
-            | rustix::fs::OFlags::NOFOLLOW
-            | rustix::fs::OFlags::CLOEXEC,
-        rustix::fs::Mode::empty(),
-    )
-    .map_err(|_| "SEC_INVALID_INPUT: trusted image gen directory cannot be opened".to_string())?;
-    Ok(fd.into())
+    safe_fs::open_dir_no_follow(path)
+        .map_err(|_| "SEC_INVALID_INPUT: trusted image gen directory cannot be opened".into())
 }
 
 #[cfg(windows)]
@@ -343,37 +330,13 @@ fn open_validated_task_handle(path: &Path) -> AppResult<std::fs::File> {
     open_identity_dir(path)
 }
 
-#[cfg(unix)]
 fn file_identity_from_handle(file: &std::fs::File) -> AppResult<FileIdentity> {
-    let stat = rustix::fs::fstat(file).map_err(|_| {
-        "SEC_INVALID_INPUT: trusted image gen path identity cannot be read".to_string()
-    })?;
-    Ok(FileIdentity {
-        volume: stat.st_dev as u64,
-        file: stat.st_ino as u64,
-    })
-}
+    #[cfg(unix)]
+    let identity = safe_fs::file_identity_from_handle(file);
+    #[cfg(windows)]
+    let identity = safe_fs::windows_handle_info(file).map(|(identity, _)| identity);
 
-#[cfg(windows)]
-fn file_identity_from_handle(file: &std::fs::File) -> AppResult<FileIdentity> {
-    use std::os::windows::io::AsRawHandle as _;
-    use windows_sys::Win32::Storage::FileSystem::{
-        GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION,
-    };
-    let mut info = std::mem::MaybeUninit::<BY_HANDLE_FILE_INFORMATION>::zeroed();
-    let ok = unsafe { GetFileInformationByHandle(file.as_raw_handle() as _, info.as_mut_ptr()) };
-    if ok == 0 {
-        return Err(
-            "SEC_INVALID_INPUT: trusted image gen path identity cannot be read"
-                .to_string()
-                .into(),
-        );
-    }
-    let info = unsafe { info.assume_init() };
-    Ok(FileIdentity {
-        volume: u64::from(info.dwVolumeSerialNumber),
-        file: (u64::from(info.nFileIndexHigh) << 32) | u64::from(info.nFileIndexLow),
-    })
+    identity.map_err(|_| "SEC_INVALID_INPUT: trusted image gen path identity cannot be read".into())
 }
 
 fn file_identity(path: &Path) -> AppResult<FileIdentity> {
@@ -657,12 +620,11 @@ fn rename_task_to_quarantine(
         .path
         .file_name()
         .ok_or_else(|| "SEC_INVALID_INPUT: invalid image gen task dir".to_string())?;
-    rustix::fs::renameat_with(
+    safe_fs::rename_at_no_replace(
         &validated.root_handle,
         id,
         &validated.root_handle,
-        quarantine,
-        rustix::fs::RenameFlags::NOREPLACE,
+        quarantine.as_ref(),
     )
     .map_err(|e| format!("SYSTEM_ERROR: failed to quarantine task dir: {e}"))?;
     Ok(())
@@ -675,11 +637,6 @@ fn rename_task_to_quarantine(
     quarantine: &str,
 ) -> AppResult<()> {
     use std::os::windows::ffi::OsStrExt as _;
-    use std::os::windows::io::AsRawHandle as _;
-    use windows_sys::Win32::Foundation::GetLastError;
-    use windows_sys::Win32::Storage::FileSystem::{
-        FileRenameInfo, SetFileInformationByHandle, FILE_RENAME_INFO,
-    };
 
     if file_identity_from_handle(delete_handle)? != validated.task_identity {
         return Err("SEC_INVALID_INPUT: image gen task identity changed"
@@ -691,35 +648,14 @@ fn rename_task_to_quarantine(
         .as_os_str()
         .encode_wide()
         .collect::<Vec<_>>();
-    let header = std::mem::offset_of!(FILE_RENAME_INFO, FileName);
-    let byte_len = header + name.len() * std::mem::size_of::<u16>();
-    let mut buffer = vec![0_u64; byte_len.div_ceil(std::mem::size_of::<u64>())];
-    let info = buffer.as_mut_ptr().cast::<FILE_RENAME_INFO>();
-    unsafe {
-        (*info).Anonymous.ReplaceIfExists = 0;
-        (*info).RootDirectory = std::ptr::null_mut();
-        (*info).FileNameLength = (name.len() * std::mem::size_of::<u16>()) as u32;
-        std::ptr::copy_nonoverlapping(
-            name.as_ptr().cast::<u8>(),
-            (*info).FileName.as_mut_ptr().cast::<u8>(),
-            name.len() * std::mem::size_of::<u16>(),
-        );
-    }
-    let ok = unsafe {
-        SetFileInformationByHandle(
-            delete_handle.as_raw_handle() as _,
-            FileRenameInfo,
-            buffer.as_ptr().cast(),
-            byte_len as u32,
-        )
-    };
-    if ok == 0 {
-        let error = unsafe { GetLastError() };
-        return Err(
-            format!("SYSTEM_ERROR: failed to quarantine task dir: os error {error}").into(),
-        );
-    }
-    Ok(())
+    safe_fs::rename_windows_handle_no_replace(delete_handle, std::ptr::null_mut(), &name).map_err(
+        |error| match error.raw_os_error() {
+            Some(code) => {
+                format!("SYSTEM_ERROR: failed to quarantine task dir: os error {code}").into()
+            }
+            None => format!("SYSTEM_ERROR: failed to quarantine task dir: {error}").into(),
+        },
+    )
 }
 
 #[cfg(unix)]
@@ -741,6 +677,8 @@ fn remove_quarantined_task(
 
 #[cfg(unix)]
 fn remove_dir_contents_at(dir: &std::fs::File) -> AppResult<()> {
+    use std::os::unix::ffi::OsStrExt as _;
+
     let entries = rustix::fs::Dir::read_from(dir)
         .map_err(|e| format!("SYSTEM_ERROR: failed to read quarantined task dir: {e}"))?;
     for entry in entries {
@@ -753,17 +691,11 @@ fn remove_dir_contents_at(dir: &std::fs::File) -> AppResult<()> {
         let stat = rustix::fs::statat(dir, name, rustix::fs::AtFlags::SYMLINK_NOFOLLOW)
             .map_err(|e| format!("SYSTEM_ERROR: failed to inspect quarantined task entry: {e}"))?;
         if rustix::fs::FileType::from_raw_mode(stat.st_mode) == rustix::fs::FileType::Directory {
-            let child = rustix::fs::openat(
+            let child = safe_fs::open_dir_at_no_follow(
                 dir,
-                name,
-                rustix::fs::OFlags::RDONLY
-                    | rustix::fs::OFlags::DIRECTORY
-                    | rustix::fs::OFlags::NOFOLLOW
-                    | rustix::fs::OFlags::CLOEXEC,
-                rustix::fs::Mode::empty(),
+                std::ffi::OsStr::from_bytes(name.to_bytes()),
             )
             .map_err(|e| format!("SYSTEM_ERROR: failed to open quarantined task entry: {e}"))?;
-            let child: std::fs::File = child.into();
             remove_dir_contents_at(&child)?;
             rustix::fs::unlinkat(dir, name, rustix::fs::AtFlags::REMOVEDIR).map_err(|e| {
                 format!("SYSTEM_ERROR: failed to remove quarantined directory: {e}")
@@ -788,75 +720,29 @@ fn remove_quarantined_task(
 }
 
 #[cfg(windows)]
-#[derive(Debug)]
-struct WindowsDirectoryEntry {
-    name: Vec<u16>,
-    is_directory: bool,
-    file_id: u64,
-}
-
-#[cfg(windows)]
-fn windows_directory_entries(dir: &std::fs::File) -> AppResult<Vec<WindowsDirectoryEntry>> {
-    use std::os::windows::io::AsRawHandle as _;
-    use windows_sys::Win32::Foundation::{GetLastError, ERROR_NO_MORE_FILES};
-    use windows_sys::Win32::Storage::FileSystem::{
-        FileIdBothDirectoryInfo, GetFileInformationByHandleEx, FILE_ATTRIBUTE_DIRECTORY,
-        FILE_ID_BOTH_DIR_INFO,
-    };
+fn windows_directory_entries(
+    dir: &std::fs::File,
+) -> AppResult<Vec<safe_fs::WindowsDirectoryEntry>> {
+    use crate::shared::error::AppError;
+    use safe_fs::WindowsDirEnumError::{Callback, Os, Record};
+    use safe_fs::WindowsDirRecordError::BoundsOverflow;
 
     let mut entries = Vec::new();
-    loop {
-        let mut buffer = vec![0_u64; (64 * 1024) / std::mem::size_of::<u64>()];
-        let ok = unsafe {
-            GetFileInformationByHandleEx(
-                dir.as_raw_handle() as _,
-                FileIdBothDirectoryInfo,
-                buffer.as_mut_ptr().cast(),
-                (buffer.len() * std::mem::size_of::<u64>()) as u32,
-            )
-        };
-        if ok == 0 {
-            let error = unsafe { GetLastError() };
-            if error == ERROR_NO_MORE_FILES {
-                break;
-            }
-            return Err(format!(
-                "SYSTEM_ERROR: failed to enumerate quarantined task handle: os error {error}"
-            )
-            .into());
+    safe_fs::read_windows_directory_entries(dir, false, |entry| {
+        entries.push(entry);
+        Ok::<_, std::convert::Infallible>(())
+    })
+    .map_err(|err| match err {
+        Callback(never) => match never {},
+        Os(error) => {
+            format!("SYSTEM_ERROR: failed to enumerate quarantined task handle: os error {error}")
+                .into()
         }
-
-        let mut offset = 0usize;
-        loop {
-            let info = unsafe {
-                &*buffer
-                    .as_ptr()
-                    .cast::<u8>()
-                    .add(offset)
-                    .cast::<FILE_ID_BOTH_DIR_INFO>()
-            };
-            let name_len = info.FileNameLength as usize / std::mem::size_of::<u16>();
-            let name = unsafe { std::slice::from_raw_parts(info.FileName.as_ptr(), name_len) };
-            if name != [b'.' as u16] && name != [b'.' as u16, b'.' as u16] {
-                entries.push(WindowsDirectoryEntry {
-                    name: name.to_vec(),
-                    is_directory: info.FileAttributes & FILE_ATTRIBUTE_DIRECTORY != 0,
-                    file_id: info.FileId as u64,
-                });
-            }
-            if info.NextEntryOffset == 0 {
-                break;
-            }
-            offset = offset
-                .checked_add(info.NextEntryOffset as usize)
-                .ok_or_else(|| "SYSTEM_ERROR: invalid quarantined task entry offset".to_string())?;
-            if offset >= buffer.len() * std::mem::size_of::<u64>() {
-                return Err("SYSTEM_ERROR: invalid quarantined task entry buffer"
-                    .to_string()
-                    .into());
-            }
+        Record(BoundsOverflow) => {
+            AppError::from("SYSTEM_ERROR: invalid quarantined task entry offset")
         }
-    }
+        Record(_) => AppError::from("SYSTEM_ERROR: invalid quarantined task entry buffer"),
+    })?;
     Ok(entries)
 }
 
@@ -866,72 +752,36 @@ fn open_windows_child_no_follow(
     name: &mut [u16],
     is_directory: bool,
 ) -> AppResult<std::fs::File> {
-    use std::os::windows::io::{AsRawHandle as _, FromRawHandle as _};
-    use windows_sys::Wdk::Foundation::OBJECT_ATTRIBUTES;
-    use windows_sys::Wdk::Storage::FileSystem::{
-        NtCreateFile, FILE_DIRECTORY_FILE, FILE_NON_DIRECTORY_FILE, FILE_OPEN,
-        FILE_OPEN_REPARSE_POINT, FILE_SYNCHRONOUS_IO_NONALERT,
-    };
-    use windows_sys::Win32::Foundation::{HANDLE, UNICODE_STRING};
+    use safe_fs::WindowsChildOpenError::{NameTooLong, NtStatus};
+    use windows_sys::Wdk::Storage::FileSystem::{FILE_DIRECTORY_FILE, FILE_NON_DIRECTORY_FILE};
     use windows_sys::Win32::Storage::FileSystem::{
         DELETE, FILE_LIST_DIRECTORY, FILE_READ_ATTRIBUTES, FILE_SHARE_DELETE, FILE_SHARE_READ,
         FILE_SHARE_WRITE, SYNCHRONIZE,
     };
-    use windows_sys::Win32::System::IO::IO_STATUS_BLOCK;
 
-    let byte_len = name
-        .len()
-        .checked_mul(std::mem::size_of::<u16>())
-        .and_then(|value| u16::try_from(value).ok())
-        .ok_or_else(|| "SEC_INVALID_INPUT: quarantined task entry name is too long".to_string())?;
-    let unicode = UNICODE_STRING {
-        Length: byte_len,
-        MaximumLength: byte_len,
-        Buffer: name.as_mut_ptr(),
-    };
-    let attributes = OBJECT_ATTRIBUTES {
-        Length: std::mem::size_of::<OBJECT_ATTRIBUTES>() as u32,
-        RootDirectory: parent.as_raw_handle() as _,
-        ObjectName: &unicode,
-        Attributes: 0,
-        SecurityDescriptor: std::ptr::null(),
-        SecurityQualityOfService: std::ptr::null(),
-    };
-    let mut io_status = std::mem::MaybeUninit::<IO_STATUS_BLOCK>::zeroed();
-    let mut handle: HANDLE = std::ptr::null_mut();
     let desired_access = DELETE
         | FILE_READ_ATTRIBUTES
         | SYNCHRONIZE
         | if is_directory { FILE_LIST_DIRECTORY } else { 0 };
-    let create_options = FILE_OPEN_REPARSE_POINT
-        | FILE_SYNCHRONOUS_IO_NONALERT
-        | if is_directory {
-            FILE_DIRECTORY_FILE
-        } else {
-            FILE_NON_DIRECTORY_FILE
-        };
-    let status = unsafe {
-        NtCreateFile(
-            &mut handle,
-            desired_access,
-            &attributes,
-            io_status.as_mut_ptr(),
-            std::ptr::null(),
-            0,
-            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-            FILE_OPEN,
-            create_options,
-            std::ptr::null(),
-            0,
-        )
+    let create_options = if is_directory {
+        FILE_DIRECTORY_FILE
+    } else {
+        FILE_NON_DIRECTORY_FILE
     };
-    if status < 0 || handle.is_null() {
-        return Err(format!(
+    safe_fs::open_windows_child_no_follow(
+        parent,
+        name,
+        desired_access,
+        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+        create_options,
+    )
+    .map_err(|err| match err {
+        NameTooLong => "SEC_INVALID_INPUT: quarantined task entry name is too long".into(),
+        NtStatus(status) => format!(
             "SYSTEM_ERROR: failed to open quarantined task entry relative to trusted handle: ntstatus {status:#x}"
         )
-        .into());
-    }
-    Ok(unsafe { std::fs::File::from_raw_handle(handle as _) })
+        .into(),
+    })
 }
 
 #[cfg(windows)]
@@ -1052,24 +902,6 @@ fn run_before_persist_file_create_test_hook() {
 }
 
 #[cfg(windows)]
-fn windows_handle_attributes(file: &std::fs::File) -> AppResult<u32> {
-    use std::os::windows::io::AsRawHandle as _;
-    use windows_sys::Win32::Storage::FileSystem::{
-        GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION,
-    };
-    let mut info = std::mem::MaybeUninit::<BY_HANDLE_FILE_INFORMATION>::zeroed();
-    let ok = unsafe { GetFileInformationByHandle(file.as_raw_handle() as _, info.as_mut_ptr()) };
-    if ok == 0 {
-        return Err(
-            "SYSTEM_ERROR: failed to inspect quarantined task entry handle"
-                .to_string()
-                .into(),
-        );
-    }
-    Ok(unsafe { info.assume_init() }.dwFileAttributes)
-}
-
-#[cfg(windows)]
 fn remove_windows_dir_contents(dir: &std::fs::File) -> AppResult<()> {
     use windows_sys::Win32::Storage::FileSystem::{
         FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_REPARSE_POINT,
@@ -1079,15 +911,17 @@ fn remove_windows_dir_contents(dir: &std::fs::File) -> AppResult<()> {
     #[cfg(test)]
     run_after_windows_directory_enumeration_test_hook();
     for mut entry in entries {
-        let child = open_windows_child_no_follow(dir, &mut entry.name, entry.is_directory)?;
+        let is_directory = entry.attributes & FILE_ATTRIBUTE_DIRECTORY != 0;
+        let child = open_windows_child_no_follow(dir, &mut entry.name, is_directory)?;
+        let (identity, attributes) = safe_fs::windows_handle_info(&child)
+            .map_err(|_| "SEC_INVALID_INPUT: trusted image gen path identity cannot be read")?;
         // A same-name object can replace an enumerated child before relative open.
         // Bind recursion/deletion to the exact enumerated file ID, not its name.
-        if file_identity_from_handle(&child)?.file != entry.file_id {
+        if identity.file != entry.file_id {
             return Err("SEC_INVALID_INPUT: quarantined task entry identity changed"
                 .to_string()
                 .into());
         }
-        let attributes = windows_handle_attributes(&child)?;
         if attributes & FILE_ATTRIBUTE_DIRECTORY != 0
             && attributes & FILE_ATTRIBUTE_REPARSE_POINT == 0
         {
@@ -1124,35 +958,10 @@ fn run_after_windows_directory_enumeration_test_hook() {
 
 #[cfg(windows)]
 fn delete_windows_handle(file: &std::fs::File) -> AppResult<()> {
-    use std::os::windows::io::AsRawHandle as _;
-    use windows_sys::Win32::Foundation::GetLastError;
-    use windows_sys::Win32::Storage::FileSystem::{
-        FileDispositionInfoEx, SetFileInformationByHandle, FILE_DISPOSITION_FLAG_DELETE,
-        FILE_DISPOSITION_FLAG_IGNORE_READONLY_ATTRIBUTE, FILE_DISPOSITION_FLAG_POSIX_SEMANTICS,
-        FILE_DISPOSITION_INFO_EX,
-    };
-
-    let disposition = FILE_DISPOSITION_INFO_EX {
-        Flags: FILE_DISPOSITION_FLAG_DELETE
-            | FILE_DISPOSITION_FLAG_POSIX_SEMANTICS
-            | FILE_DISPOSITION_FLAG_IGNORE_READONLY_ATTRIBUTE,
-    };
-    let ok = unsafe {
-        SetFileInformationByHandle(
-            file.as_raw_handle() as _,
-            FileDispositionInfoEx,
-            (&disposition as *const FILE_DISPOSITION_INFO_EX).cast(),
-            std::mem::size_of::<FILE_DISPOSITION_INFO_EX>() as u32,
-        )
-    };
-    if ok == 0 {
-        let error = unsafe { GetLastError() };
-        return Err(format!(
-            "SYSTEM_ERROR: failed to delete quarantined task handle: os error {error}"
-        )
-        .into());
-    }
-    Ok(())
+    safe_fs::delete_windows_handle_posix(file).map_err(|error| {
+        let code = error.raw_os_error().expect("Windows disposition error");
+        format!("SYSTEM_ERROR: failed to delete quarantined task handle: os error {code}").into()
+    })
 }
 
 /// Writes task files to `{storage_dir}/{id}` then upserts the DB row.

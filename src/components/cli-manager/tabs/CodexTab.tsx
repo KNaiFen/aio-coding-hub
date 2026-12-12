@@ -26,12 +26,14 @@ import { isWindowsRuntime } from "../../../utils/platform";
 import { cn } from "../../../utils/cn";
 import { confirmDesktopDialog } from "../../../services/desktop/confirm";
 import { openDesktopUrl } from "../../../services/desktop/opener";
-import { CliVersionBadge } from "../CliVersionBadge";
+import { CliInfoGrid, CliInfoTile } from "../CliInfoGrid";
+import { CliStatusHeader } from "../CliStatusHeader";
 import { Button } from "../../../ui/Button";
 import { Card } from "../../../ui/Card";
 import { Input } from "../../../ui/Input";
 import { RadioGroup } from "../../../ui/RadioGroup";
 import { Select } from "../../../ui/Select";
+import { SettingsRow } from "../../../ui/SettingsRow";
 import { Switch } from "../../../ui/Switch";
 import {
   resolveReasoningOptions,
@@ -46,7 +48,6 @@ import { useCodexModelMigration } from "./useCodexModelMigration";
 import {
   AlertTriangle,
   ArrowRight,
-  CheckCircle2,
   ExternalLink,
   FileJson,
   FolderOpen,
@@ -246,7 +247,11 @@ type CodexTabUiAction =
   | { type: "setSelectingCodexHomeDir"; value: boolean }
   | { type: "setTomlAdvancedOpen"; value: boolean }
   | { type: "setTomlState"; state: TomlDraftState }
-  | { type: "patchTomlState"; patch: Partial<Omit<TomlDraftState, "sourceKey" | "configPath">> };
+  | {
+      type: "patchTomlState";
+      patch: Partial<Omit<TomlDraftState, "sourceKey" | "configPath">>;
+      configPath?: TomlDraftState["configPath"];
+    };
 
 function initCodexTabUiState({
   codexConfig,
@@ -289,6 +294,9 @@ function codexTabUiReducer(state: CodexTabUiState, action: CodexTabUiAction): Co
     case "setTomlState":
       return { ...state, tomlState: action.state };
     case "patchTomlState":
+      if (action.configPath !== undefined && action.configPath !== state.tomlState.configPath) {
+        return state;
+      }
       return { ...state, tomlState: { ...state.tomlState, ...action.patch } };
   }
 }
@@ -335,98 +343,6 @@ type UpdateCodexDraft = (patch: Partial<Omit<CodexConfigDraft, "configKey">>) =>
 type UpdateConfigLocationDraft = (patch: Partial<Omit<ConfigLocationDraft, "settingsKey">>) => void;
 type UpdateTomlState = (patch: Partial<Omit<TomlDraftState, "sourceKey" | "configPath">>) => void;
 
-function SettingItem({
-  label,
-  subtitle,
-  children,
-  className,
-}: {
-  label: string;
-  subtitle: string;
-  children: ReactNode;
-  className?: string;
-}) {
-  return (
-    <div
-      className={cn(
-        "flex flex-col gap-2 py-3 sm:flex-row sm:items-start sm:justify-between",
-        className
-      )}
-    >
-      <div className="min-w-0">
-        <div className="text-sm text-secondary-foreground">{label}</div>
-        <div className="mt-1 text-xs leading-relaxed text-muted-foreground">{subtitle}</div>
-      </div>
-      <div className="flex flex-wrap items-center justify-end gap-2">{children}</div>
-    </div>
-  );
-}
-
-function CodexHeader({
-  codexAvailable,
-  codexInfo,
-  loading,
-  saving,
-  versionRefreshToken,
-  refreshCodexStatus,
-}: {
-  codexAvailable: CliManagerAvailability;
-  codexInfo: SimpleCliInfo | null;
-  loading: boolean;
-  saving: boolean;
-  versionRefreshToken: number;
-  refreshCodexStatus: () => Promise<void>;
-}) {
-  return (
-    <div className="flex flex-col items-start justify-between gap-4 md:flex-row md:items-center">
-      <div className="flex items-center gap-3.5">
-        <div className="flex h-12 w-12 items-center justify-center rounded-xl border border-line-subtle bg-surface-inset text-foreground">
-          <Terminal className="h-6 w-6" />
-        </div>
-        <div>
-          <h2 className="text-base font-semibold text-foreground">Codex</h2>
-          <div className="mt-1 flex flex-wrap items-center gap-2">
-            {codexAvailable === "available" && codexInfo?.found ? (
-              <>
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-0.5 font-mono text-xs font-medium tabular-nums text-emerald-700 dark:text-emerald-400">
-                  <CheckCircle2 className="h-3 w-3" />
-                  已安装 {codexInfo.version}
-                </span>
-                <CliVersionBadge
-                  cliKey="codex"
-                  installedVersion={codexInfo.version}
-                  refreshToken={versionRefreshToken}
-                  onUpdateComplete={refreshCodexStatus}
-                />
-              </>
-            ) : codexAvailable === "checking" || loading ? (
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-sky-500/25 bg-sky-500/10 px-2.5 py-0.5 text-xs font-medium text-sky-700 dark:text-sky-400">
-                <RefreshCw className="h-3 w-3 animate-spin" />
-                加载中...
-              </span>
-            ) : (
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-line-subtle bg-surface-inset px-2.5 py-0.5 text-xs font-medium text-muted-foreground">
-                未检测到
-              </span>
-            )}
-          </div>
-        </div>
-      </div>
-
-      <Button
-        onClick={() => void refreshCodexStatus()}
-        variant="secondary"
-        size="sm"
-        disabled={loading || saving}
-        className="gap-1.5"
-      >
-        <RefreshCw className={cn("h-3.5 w-3.5", loading && "animate-spin")} />
-        刷新
-      </Button>
-    </div>
-  );
-}
-
 function CodexInfoGrid({
   codexConfig,
   codexInfo,
@@ -439,12 +355,8 @@ function CodexInfoGrid({
   openCodexConfigDir: () => Promise<void> | void;
 }) {
   return (
-    <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-4">
-      <div className="rounded-xl border border-line-subtle bg-surface-inset/60 p-3">
-        <div className="mb-1.5 flex items-center gap-1.5 text-xs text-muted-foreground">
-          <FolderOpen className="h-3 w-3" />
-          当前 .codex 目录
-        </div>
+    <CliInfoGrid>
+      <CliInfoTile icon={<FolderOpen className="h-3 w-3" />} label="当前 .codex 目录">
         <div className="flex items-center gap-1.5">
           <div
             className="flex-1 truncate font-mono text-xs text-foreground"
@@ -468,13 +380,9 @@ function CodexInfoGrid({
           </Button>
         </div>
         <div className="mt-1 text-[11px] text-muted-foreground">{activeConfigDirSummaryText}</div>
-      </div>
+      </CliInfoTile>
 
-      <div className="rounded-xl border border-line-subtle bg-surface-inset/60 p-3">
-        <div className="mb-1.5 flex items-center gap-1.5 text-xs text-muted-foreground">
-          <FileJson className="h-3 w-3" />
-          config.toml
-        </div>
+      <CliInfoTile icon={<FileJson className="h-3 w-3" />} label="config.toml">
         <div
           className="truncate font-mono text-xs text-foreground"
           title={codexConfig.config_path}
@@ -484,26 +392,18 @@ function CodexInfoGrid({
         <div className="mt-1 text-[11px] text-muted-foreground">
           {codexConfig.exists ? "已存在" : "不存在（将自动创建）"}
         </div>
-      </div>
+      </CliInfoTile>
 
-      <div className="rounded-xl border border-line-subtle bg-surface-inset/60 p-3">
-        <div className="mb-1.5 flex items-center gap-1.5 text-xs text-muted-foreground">
-          <Terminal className="h-3 w-3" />
-          可执行文件
-        </div>
+      <CliInfoTile icon={<Terminal className="h-3 w-3" />} label="可执行文件">
         <div
           className="truncate font-mono text-xs text-foreground"
           title={codexInfo?.executable_path ?? "—"}
         >
           {codexInfo?.executable_path ?? "—"}
         </div>
-      </div>
+      </CliInfoTile>
 
-      <div className="rounded-xl border border-line-subtle bg-surface-inset/60 p-3">
-        <div className="mb-1.5 flex items-center gap-1.5 text-xs text-muted-foreground">
-          <Settings className="h-3 w-3" />
-          解析方式
-        </div>
+      <CliInfoTile icon={<Settings className="h-3 w-3" />} label="解析方式">
         <div
           className="truncate font-mono text-xs text-foreground"
           title={codexInfo?.resolved_via ?? "—"}
@@ -513,8 +413,8 @@ function CodexInfoGrid({
         <div className="mt-1 font-mono text-[11px] text-muted-foreground">
           SHELL: {codexInfo?.shell ?? "—"}
         </div>
-      </div>
-    </div>
+      </CliInfoTile>
+    </CliInfoGrid>
   );
 }
 
@@ -989,7 +889,8 @@ function CodexBasicConfigSection({
         基础配置
       </h3>
       <div className="divide-y divide-line-subtle">
-        <SettingItem
+        <SettingsRow
+          variant="cli"
           label="默认模型 (model)"
           subtitle="设置 Codex 默认使用的模型。留空表示不设置，交由 Codex 默认或上层配置决定。"
         >
@@ -1018,9 +919,10 @@ function CodexBasicConfigSection({
               />
             ))}
           </datalist>
-        </SettingItem>
+        </SettingsRow>
 
-        <SettingItem
+        <SettingsRow
+          variant="cli"
           label="model_context_window"
           subtitle="模型上下文窗口覆盖值。留空表示删除覆盖，使用 Codex 或上层默认行为。"
         >
@@ -1037,9 +939,10 @@ function CodexBasicConfigSection({
             className="w-[220px] max-w-full font-mono"
             disabled={saving}
           />
-        </SettingItem>
+        </SettingsRow>
 
-        <SettingItem
+        <SettingsRow
+          variant="cli"
           label="model_auto_compact_token_limit"
           subtitle="自动压缩 token 上限覆盖值。留空表示删除覆盖，使用 Codex 或上层默认行为。"
         >
@@ -1056,9 +959,10 @@ function CodexBasicConfigSection({
             className="w-[220px] max-w-full font-mono"
             disabled={saving}
           />
-        </SettingItem>
+        </SettingsRow>
 
-        <SettingItem
+        <SettingsRow
+          variant="cli"
           label="审批策略 (approval_policy)"
           subtitle="控制何时需要你确认才会执行命令。推荐 on-request 或 on-failure。"
         >
@@ -1074,9 +978,10 @@ function CodexBasicConfigSection({
             <option value="on-request">请求时（on-request）</option>
             <option value="never">从不询问（never）</option>
           </Select>
-        </SettingItem>
+        </SettingsRow>
 
-        <SettingItem
+        <SettingsRow
+          variant="cli"
           label="审批者 (approvals_reviewer)"
           subtitle="决定符合条件的审批请求由你处理，还是交给独立 reviewer 评估；不会扩大沙箱权限。"
         >
@@ -1106,9 +1011,10 @@ function CodexBasicConfigSection({
               persistCodexConfig={persistCodexConfig}
             />
           </div>
-        </SettingItem>
+        </SettingsRow>
 
-        <SettingItem
+        <SettingsRow
+          variant="cli"
           label="沙箱模式 (sandbox_mode)"
           subtitle="控制文件和网络访问策略。danger-full-access 风险极高，仅在完全信任的环境使用。"
         >
@@ -1138,9 +1044,10 @@ function CodexBasicConfigSection({
             <option value="workspace-write">工作区写入（workspace-write）</option>
             <option value="danger-full-access">危险：完全访问（danger-full-access）</option>
           </Select>
-        </SettingItem>
+        </SettingsRow>
 
-        <SettingItem
+        <SettingsRow
+          variant="cli"
           label={MODEL_REASONING_EFFORT_LABEL}
           subtitle={MODEL_REASONING_EFFORT_DESCRIPTION}
         >
@@ -1185,9 +1092,10 @@ function CodexBasicConfigSection({
               <span>{ultraConflictWarning}</span>
             </div>
           ) : null}
-        </SettingItem>
+        </SettingsRow>
 
-        <SettingItem
+        <SettingsRow
+          variant="cli"
           label={PLAN_MODE_REASONING_EFFORT_LABEL}
           subtitle="调整计划模式下的推理强度。值越高通常规划越充分但更慢。"
         >
@@ -1208,9 +1116,10 @@ function CodexBasicConfigSection({
             ]}
             disabled={saving}
           />
-        </SettingItem>
+        </SettingsRow>
 
-        <SettingItem
+        <SettingsRow
+          variant="cli"
           label={WEB_SEARCH_MODE_LABEL}
           subtitle="控制 Web Search 工具的行为。cached 使用缓存结果，live 获取最新数据，disabled 禁用。"
         >
@@ -1229,9 +1138,10 @@ function CodexBasicConfigSection({
             ]}
             disabled={saving}
           />
-        </SettingItem>
+        </SettingsRow>
 
-        <SettingItem
+        <SettingsRow
+          variant="cli"
           label={PERSONALITY_LABEL}
           subtitle="控制 web_search 结果的输出风格。none 会删除该配置，交给 Codex 默认行为。"
         >
@@ -1250,7 +1160,7 @@ function CodexBasicConfigSection({
             ]}
             disabled={saving}
           />
-        </SettingItem>
+        </SettingsRow>
       </div>
     </div>
   );
@@ -1280,7 +1190,8 @@ function CodexProviderSection({
         AIO Provider
       </h3>
       <div className="divide-y divide-line-subtle">
-        <SettingItem
+        <SettingsRow
+          variant="cli"
           label="供应商测试默认模型"
           subtitle={`Codex 供应商做可用性测试时使用的全局模型。Provider 页未单独填写时，会回退到这里；默认值是 ${DEFAULT_CODEX_PROVIDER_TEST_MODEL}。`}
         >
@@ -1292,9 +1203,10 @@ function CodexProviderSection({
             className="w-[280px] max-w-full font-mono"
             disabled={providerTestModelControlsDisabled}
           />
-        </SettingItem>
+        </SettingsRow>
 
-        <SettingItem
+        <SettingsRow
+          variant="cli"
           label="Provider Sync"
           subtitle="手动同步 Codex 历史到当前受管理的 provider。同步可能更新备份、历史会话和 session 关联信息。"
         >
@@ -1308,7 +1220,7 @@ function CodexProviderSection({
             <RefreshCw className={cn("h-4 w-4", codexProviderSyncing && "animate-spin")} />
             {codexProviderSyncing ? "同步中…" : "手动 Provider Sync"}
           </Button>
-        </SettingItem>
+        </SettingsRow>
       </div>
     </div>
   );
@@ -1332,7 +1244,8 @@ function CodexSandboxSection({
         Sandbox（workspace-write）
       </h3>
       <div className="divide-y divide-line-subtle">
-        <SettingItem
+        <SettingsRow
+          variant="cli"
           label="允许联网 (sandbox_workspace_write.network_access)"
           subtitle="仅在 sandbox_mode=workspace-write 时生效。开启写入 network_access=true；关闭删除该项。"
         >
@@ -1343,7 +1256,7 @@ function CodexSandboxSection({
             }
             disabled={saving}
           />
-        </SettingItem>
+        </SettingsRow>
       </div>
       {effectiveSandboxMode !== "workspace-write" ? (
         <div className="mt-3 flex items-start gap-2 rounded-lg border border-amber-500/25 bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-300">
@@ -1376,7 +1289,8 @@ function CodexFeaturesSection({
         Features（实验 / 可选能力）
       </h3>
       <div className="divide-y divide-line-subtle">
-        <SettingItem
+        <SettingsRow
+          variant="cli"
           label="remote_compaction"
           subtitle="实验性：启用 remote compaction（需要 ChatGPT 身份验证）。"
         >
@@ -1387,9 +1301,10 @@ function CodexFeaturesSection({
             }
             disabled={saving}
           />
-        </SettingItem>
+        </SettingsRow>
 
-        <SettingItem
+        <SettingsRow
+          variant="cli"
           label="fast_mode"
           subtitle='开启同时写入 fast_mode=true 与 service_tier="fast"；关闭则删除这两项。'
         >
@@ -1398,9 +1313,10 @@ function CodexFeaturesSection({
             onCheckedChange={(checked) => void persistCodexConfig(buildFastModePatch(checked))}
             disabled={saving}
           />
-        </SettingItem>
+        </SettingsRow>
 
-        <SettingItem
+        <SettingsRow
+          variant="cli"
           label="responses_websockets_v2"
           subtitle="实验性：启用 Responses API websocket 支持（需要中转站支持）。"
         >
@@ -1411,9 +1327,10 @@ function CodexFeaturesSection({
             }
             disabled={saving}
           />
-        </SettingItem>
+        </SettingsRow>
 
-        <SettingItem
+        <SettingsRow
+          variant="cli"
           label="multi_agent"
           subtitle={
             codexConfig.features_multi_agent == null
@@ -1428,7 +1345,7 @@ function CodexFeaturesSection({
             }
             disabled={saving}
           />
-        </SettingItem>
+        </SettingsRow>
       </div>
     </div>
   );
@@ -1685,16 +1602,20 @@ function useCodexTabController({
     tomlState.configPath !== nextTomlConfigPath ||
     (!tomlState.tomlDirty && tomlState.sourceKey !== nextTomlSourceKey)
   ) {
-    if (tomlState.configPath !== nextTomlConfigPath) {
-      if (validateTimerRef.current) {
+    effectiveTomlState = buildTomlDraftState(codexConfigToml);
+    dispatchUiState({ type: "setTomlState", state: effectiveTomlState });
+  }
+
+  useEffect(() => {
+    return () => {
+      // Invalidate validations from this committed config path.
+      if (validateTimerRef.current !== null) {
         window.clearTimeout(validateTimerRef.current);
         validateTimerRef.current = null;
       }
       validateSeqRef.current += 1;
-    }
-    effectiveTomlState = buildTomlDraftState(codexConfigToml);
-    dispatchUiState({ type: "setTomlState", state: effectiveTomlState });
-  }
+    };
+  }, [nextTomlConfigPath]);
 
   const {
     modelText,
@@ -1765,24 +1686,23 @@ function useCodexTabController({
 
   const validateToml = useCallback(
     async (toml: string): Promise<CodexConfigTomlValidationResult | null> => {
-      const seq = validateSeqRef.current + 1;
-      validateSeqRef.current = seq;
-      dispatchUiState({ type: "patchTomlState", patch: { tomlValidating: true } });
+      const seq = ++validateSeqRef.current;
+      const configPath = nextTomlConfigPath;
+      dispatchUiState({ type: "patchTomlState", configPath, patch: { tomlValidating: true } });
       try {
-        if (seq !== validateSeqRef.current) return null;
         const result = await cliManagerCodexConfigTomlValidate(toml);
         if (seq === validateSeqRef.current && result) {
-          dispatchUiState({ type: "patchTomlState", patch: { tomlValidation: result } });
+          dispatchUiState({ type: "patchTomlState", configPath, patch: { tomlValidation: result } });
           return result;
         }
         return null;
       } finally {
         if (seq === validateSeqRef.current) {
-          dispatchUiState({ type: "patchTomlState", patch: { tomlValidating: false } });
+          dispatchUiState({ type: "patchTomlState", configPath, patch: { tomlValidating: false } });
         }
       }
     },
-    []
+    [nextTomlConfigPath]
   );
 
   useEffect(() => {
@@ -2146,13 +2066,15 @@ export function CliManagerCodexTab(props: CliManagerCodexTabProps) {
   return (
     <div className="space-y-4">
       <Card className="space-y-4">
-        <CodexHeader
-          codexAvailable={codexAvailable}
-          codexInfo={codexInfo}
+        <CliStatusHeader
+          title="Codex"
+          icon={<Terminal className="h-6 w-6" />}
+          availability={codexAvailable}
+          info={codexInfo}
           loading={controller.loading}
           saving={controller.saving}
-          versionRefreshToken={controller.versionRefreshToken}
-          refreshCodexStatus={controller.refreshCodexStatus}
+          update={{ cliKey: "codex", refreshToken: controller.versionRefreshToken }}
+          onRefresh={controller.refreshCodexStatus}
         />
 
         {!codexConfig ? (

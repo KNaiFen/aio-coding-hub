@@ -35,10 +35,8 @@ pub struct AvailableSkillSummary {
     pub installed: bool,
 }
 
-#[derive(Debug, Clone, Serialize, specta::Type)]
 pub struct SkillsPaths {
     pub ssot_dir: String,
-    pub repos_dir: String,
     pub cli_dir: String,
 }
 
@@ -51,20 +49,6 @@ pub struct LocalSkillSummary {
     pub source_git_url: Option<String>,
     pub source_branch: Option<String>,
     pub source_subdir: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize, specta::Type)]
-pub struct SkillImportIssue {
-    pub dir_name: String,
-    pub error_code: Option<String>,
-    pub message: String,
-}
-
-#[derive(Debug, Clone, Serialize, specta::Type)]
-pub struct SkillImportLocalBatchReport {
-    pub imported: Vec<InstalledSkillSummary>,
-    pub skipped: Vec<SkillImportIssue>,
-    pub failed: Vec<SkillImportIssue>,
 }
 
 #[derive(Debug, Clone, Serialize, specta::Type)]

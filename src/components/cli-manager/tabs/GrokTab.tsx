@@ -1,4 +1,3 @@
-import type { ReactNode } from "react";
 import type { EnvConflict } from "../../../services/cli/envConflicts";
 import type {
   GrokApiBackend,
@@ -10,18 +9,11 @@ import { Button } from "../../../ui/Button";
 import { Card } from "../../../ui/Card";
 import { Input } from "../../../ui/Input";
 import { RadioGroup } from "../../../ui/RadioGroup";
+import { SettingsRow } from "../../../ui/SettingsRow";
 import { Switch } from "../../../ui/Switch";
-import { cn } from "../../../utils/cn";
-import {
-  AlertTriangle,
-  CheckCircle2,
-  ExternalLink,
-  FileJson,
-  FolderOpen,
-  RefreshCw,
-  Settings,
-  Terminal,
-} from "lucide-react";
+import { CliInfoGrid, CliInfoTile } from "../CliInfoGrid";
+import { CliStatusHeader } from "../CliStatusHeader";
+import { AlertTriangle, ExternalLink, FileJson, FolderOpen, Settings, Terminal } from "lucide-react";
 
 export type CliManagerAvailability = "checking" | "available" | "unavailable";
 
@@ -108,89 +100,6 @@ function ProfileRow({
   );
 }
 
-function SettingItem({
-  label,
-  subtitle,
-  children,
-  className,
-}: {
-  label: string;
-  subtitle: string;
-  children: ReactNode;
-  className?: string;
-}) {
-  return (
-    <div
-      className={cn(
-        "flex flex-col gap-2 py-3 sm:flex-row sm:items-start sm:justify-between",
-        className
-      )}
-    >
-      <div className="min-w-0">
-        <div className="text-sm text-secondary-foreground">{label}</div>
-        <div className="mt-1 text-xs text-muted-foreground leading-relaxed">{subtitle}</div>
-      </div>
-      <div className="flex flex-wrap items-center justify-end gap-2">{children}</div>
-    </div>
-  );
-}
-
-function GrokHeader({
-  grokAvailable,
-  grokInfo,
-  loading,
-  saving,
-  onRefresh,
-}: Pick<CliManagerGrokTabProps, "grokAvailable" | "grokInfo"> & {
-  loading: boolean;
-  saving?: boolean;
-  onRefresh: () => void;
-}) {
-  return (
-    <div className="flex flex-col items-start justify-between gap-4 md:flex-row md:items-center">
-      <div className="flex items-center gap-3.5">
-        <div className="flex h-12 w-12 items-center justify-center rounded-xl border border-line-subtle bg-surface-inset text-foreground">
-          <Terminal className="h-6 w-6" />
-        </div>
-        <div>
-          <h2 className="text-base font-semibold text-foreground">Grok</h2>
-          <div className="mt-1 flex items-center gap-2">
-            {grokAvailable === "available" && grokInfo?.found ? (
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-0.5 font-mono text-xs font-medium tabular-nums text-emerald-700 dark:text-emerald-400">
-                <CheckCircle2 className="h-3 w-3" />
-                已安装 {grokInfo.version ?? "版本未知"}
-              </span>
-            ) : grokAvailable === "checking" || loading ? (
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-sky-500/25 bg-sky-500/10 px-2.5 py-0.5 text-xs font-medium text-sky-700 dark:text-sky-400">
-                <RefreshCw className="h-3 w-3 animate-spin" />
-                加载中...
-              </span>
-            ) : (
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-line-subtle bg-surface-inset px-2.5 py-0.5 text-xs font-medium text-muted-foreground">
-                未检测到
-              </span>
-            )}
-            {grokInfo?.error ? (
-              <span className="text-xs text-destructive">检测失败：{grokInfo.error}</span>
-            ) : null}
-          </div>
-        </div>
-      </div>
-
-      <Button
-        onClick={onRefresh}
-        variant="secondary"
-        size="sm"
-        disabled={loading || !!saving}
-        className="gap-1.5"
-      >
-        <RefreshCw className={cn("h-3.5 w-3.5", loading && "animate-spin")} />
-        刷新
-      </Button>
-    </div>
-  );
-}
-
 function GrokInfoGrid({
   grokConfig,
   grokInfo,
@@ -207,12 +116,8 @@ function GrokInfoGrid({
   const configDir = deriveConfigDir(grokConfig.config_path);
 
   return (
-    <div className="mt-2 grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-4">
-      <div className="rounded-xl border border-line-subtle bg-surface-inset/60 p-3">
-        <div className="mb-1.5 flex items-center gap-1.5 text-xs text-muted-foreground">
-          <FolderOpen className="h-3 w-3" />
-          当前 .grok 目录
-        </div>
+    <CliInfoGrid className="mt-2">
+      <CliInfoTile icon={<FolderOpen className="h-3 w-3" />} label="当前 .grok 目录">
         <div className="flex items-center gap-1.5">
           <div
             className="flex-1 truncate font-mono text-xs text-foreground"
@@ -234,13 +139,9 @@ function GrokInfoGrid({
         {activeConfigDirSummaryText ? (
           <div className="mt-1 text-[11px] text-muted-foreground">{activeConfigDirSummaryText}</div>
         ) : null}
-      </div>
+      </CliInfoTile>
 
-      <div className="rounded-xl border border-line-subtle bg-surface-inset/60 p-3">
-        <div className="mb-1.5 flex items-center gap-1.5 text-xs text-muted-foreground">
-          <FileJson className="h-3 w-3" />
-          config.toml
-        </div>
+      <CliInfoTile icon={<FileJson className="h-3 w-3" />} label="config.toml">
         <div
           className="truncate font-mono text-xs text-foreground"
           title={grokConfig.config_path}
@@ -250,26 +151,18 @@ function GrokInfoGrid({
         <div className="mt-1 text-[11px] text-muted-foreground">
           {grokConfig.file_exists ? "已存在" : "不存在（将自动创建）"}
         </div>
-      </div>
+      </CliInfoTile>
 
-      <div className="rounded-xl border border-line-subtle bg-surface-inset/60 p-3">
-        <div className="mb-1.5 flex items-center gap-1.5 text-xs text-muted-foreground">
-          <Terminal className="h-3 w-3" />
-          可执行文件
-        </div>
+      <CliInfoTile icon={<Terminal className="h-3 w-3" />} label="可执行文件">
         <div
           className="truncate font-mono text-xs text-foreground"
           title={grokInfo?.executable_path ?? "—"}
         >
           {grokInfo?.executable_path ?? "—"}
         </div>
-      </div>
+      </CliInfoTile>
 
-      <div className="rounded-xl border border-line-subtle bg-surface-inset/60 p-3">
-        <div className="mb-1.5 flex items-center gap-1.5 text-xs text-muted-foreground">
-          <Settings className="h-3 w-3" />
-          解析方式
-        </div>
+      <CliInfoTile icon={<Settings className="h-3 w-3" />} label="解析方式">
         <div
           className="truncate font-mono text-xs text-foreground"
           title={grokInfo?.resolved_via ?? "—"}
@@ -279,8 +172,8 @@ function GrokInfoGrid({
         <div className="mt-1 font-mono text-[11px] text-muted-foreground">
           SHELL: {grokInfo?.shell ?? "—"}
         </div>
-      </div>
-    </div>
+      </CliInfoTile>
+    </CliInfoGrid>
   );
 }
 
@@ -301,12 +194,21 @@ export function CliManagerGrokTab(props: CliManagerGrokTabProps) {
     <div className="space-y-4">
       <Card padding="none" className="overflow-hidden">
         <div className="flex flex-col gap-4 p-5">
-          <GrokHeader
-            grokAvailable={grokAvailable}
-            grokInfo={grokInfo}
+          <CliStatusHeader
+            title="Grok"
+            icon={<Terminal className="h-6 w-6" />}
+            availability={grokAvailable}
+            info={grokInfo}
             loading={loading}
             saving={props.grokConfigSaving}
             onRefresh={() => void props.refreshGrok()}
+            unknownVersionLabel="版本未知"
+            wrapStatus={false}
+            alert={
+              grokInfo?.error ? (
+                <span className="text-xs text-destructive">检测失败：{grokInfo.error}</span>
+              ) : null
+            }
           />
 
           {grokConfig ? (
@@ -338,7 +240,8 @@ export function CliManagerGrokTab(props: CliManagerGrokTabProps) {
         </h3>
 
         <div className="divide-y divide-line-subtle">
-          <SettingItem
+          <SettingsRow
+            variant="cli"
             label="模型 ID (model_id)"
             subtitle="设置通过 AIO 网关使用 Grok 时的默认模型。模型 ID 不能为空。"
           >
@@ -352,9 +255,10 @@ export function CliManagerGrokTab(props: CliManagerGrokTabProps) {
               disabled={configControlsDisabled}
               mono
             />
-          </SettingItem>
+          </SettingsRow>
 
-          <SettingItem
+          <SettingsRow
+            variant="cli"
             label="API 协议 (api_backend)"
             subtitle="选择与上游的通信协议。Responses 后端推荐用于服务端搜索能力。"
           >
@@ -373,9 +277,10 @@ export function CliManagerGrokTab(props: CliManagerGrokTabProps) {
               ]}
               disabled={configControlsDisabled}
             />
-          </SettingItem>
+          </SettingsRow>
 
-          <SettingItem
+          <SettingsRow
+            variant="cli"
             label="context_window（可选）"
             subtitle="覆盖模型上下文窗口上限。留空表示不覆盖，使用 Grok 默认行为。"
           >
@@ -400,9 +305,10 @@ export function CliManagerGrokTab(props: CliManagerGrokTabProps) {
               disabled={configControlsDisabled}
               mono
             />
-          </SettingItem>
+          </SettingsRow>
 
-          <SettingItem
+          <SettingsRow
+            variant="cli"
             label="关闭客户端遥测 (features.telemetry)"
             subtitle="在 ~/.grok/config.toml 的 [features] 下设置 telemetry = false，关闭 Grok CLI 客户端遥测上报。留空表示不写入该项（交由 Grok 默认行为）。"
           >
@@ -416,9 +322,10 @@ export function CliManagerGrokTab(props: CliManagerGrokTabProps) {
               disabled={configControlsDisabled}
               aria-label="关闭客户端遥测"
             />
-          </SettingItem>
+          </SettingsRow>
 
-          <SettingItem
+          <SettingsRow
+            variant="cli"
             label="服务端搜索 (supports_backend_search)"
             subtitle="控制 AIO 网关模型配置是否声明 supports_backend_search = true（启用服务端 Web Search）。默认启用；关闭时显式写入 false。"
           >
@@ -432,7 +339,7 @@ export function CliManagerGrokTab(props: CliManagerGrokTabProps) {
               disabled={configControlsDisabled}
               aria-label="服务端搜索"
             />
-          </SettingItem>
+          </SettingsRow>
         </div>
 
         <div className="mt-3 text-xs text-muted-foreground">

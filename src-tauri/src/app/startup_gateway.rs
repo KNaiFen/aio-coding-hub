@@ -1,12 +1,13 @@
 //! Usage: Gateway startup and follow-up sync for bootstrap.
 
-use super::{gateway_control::app_start_gateway, gateway_service};
+use super::{gateway_control::app_start_gateway_with_wsl_host, gateway_service};
 use crate::blocking;
 
 pub(crate) async fn start(
     app_handle: &tauri::AppHandle,
     db: crate::db::Db,
     settings: &crate::settings::AppSettings,
+    resolved_wsl_host: Option<String>,
 ) -> Result<crate::gateway::GatewayStatus, String> {
     let preferred_port = settings.preferred_port;
     let enable_cli_proxy_startup_recovery = settings.enable_cli_proxy_startup_recovery;
@@ -15,7 +16,14 @@ pub(crate) async fn start(
     let status = match blocking::run("startup_gateway_autostart", {
         let app_handle = app_handle.clone();
         let db = db.clone();
-        move || app_start_gateway(&app_handle, db, Some(preferred_port))
+        move || {
+            app_start_gateway_with_wsl_host(
+                &app_handle,
+                db,
+                Some(preferred_port),
+                resolved_wsl_host,
+            )
+        }
     })
     .await
     {

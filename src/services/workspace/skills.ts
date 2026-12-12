@@ -3,26 +3,16 @@ import {
   type AvailableSkillSummary as GeneratedAvailableSkillSummary,
   type InstalledSkillSummary as GeneratedInstalledSkillSummary,
   type LocalSkillSummary as GeneratedLocalSkillSummary,
-  type SkillImportIssue as GeneratedSkillImportIssue,
-  type SkillImportLocalBatchReport as GeneratedSkillImportLocalBatchReport,
   type SkillRepoSummary as GeneratedSkillRepoSummary,
-  type SkillsPaths as GeneratedSkillsPaths,
   type SkillUpdateInfo as GeneratedSkillUpdateInfo,
 } from "../../generated/bindings";
 import { invokeGeneratedIpc, type GeneratedCommandResult } from "../generatedIpc";
 import { createRiskyIpcConfirm } from "../ipcConfirm";
-import type { CliKey } from "../providers/providers";
-import { CLI_KEYS } from "../../constants/clis";
-
-const CLI_KEY_VALUES = CLI_KEYS;
 
 export type SkillRepoSummary = GeneratedSkillRepoSummary;
 export type InstalledSkillSummary = GeneratedInstalledSkillSummary;
 export type AvailableSkillSummary = GeneratedAvailableSkillSummary;
-export type SkillsPaths = GeneratedSkillsPaths;
 export type LocalSkillSummary = GeneratedLocalSkillSummary;
-export type SkillImportIssue = GeneratedSkillImportIssue;
-export type SkillImportLocalBatchReport = GeneratedSkillImportLocalBatchReport;
 export type SkillUpdateInfo = GeneratedSkillUpdateInfo;
 
 export type SkillRepoUpsertInput = {
@@ -35,14 +25,6 @@ export type SkillRepoUpsertInput = {
 export type SkillRepoDiscoverAvailableInput = {
   repoId: number;
   refresh: boolean;
-};
-
-export type SkillInstallInput = {
-  workspaceId: number;
-  gitUrl: string;
-  branch: string;
-  sourceSubdir: string;
-  enabled: boolean;
 };
 
 export type SkillInstallToLocalInput = {
@@ -73,17 +55,10 @@ export type SkillImportLocalInput = {
   dirName: string;
 };
 
-export type SkillsImportLocalBatchInput = {
-  workspaceId: number;
-  dirNames: string[];
-};
-
 export type SkillUpdateInput = {
   workspaceId: number;
   skillId: number;
 };
-
-export const SKILLS_IMPORT_LOCAL_MAX_DIR_NAMES = 512;
 
 function validatePositiveSafeInteger(label: string, value: number): number {
   if (!Number.isSafeInteger(value) || value <= 0) {
@@ -102,14 +77,6 @@ export function validateSkillId(skillId: number): number {
 
 export function validateSkillRepoId(repoId: number): number {
   return validatePositiveSafeInteger("repoId", repoId);
-}
-
-export function validateSkillsCliKey(cliKey: string): CliKey {
-  const normalizedCliKey = cliKey.trim();
-  if ((CLI_KEY_VALUES as readonly string[]).includes(normalizedCliKey)) {
-    return normalizedCliKey as CliKey;
-  }
-  throw new Error(`SEC_INVALID_INPUT: invalid cliKey=${cliKey}`);
 }
 
 function normalizeOptionalSkillRepoId(repoId: number | null | undefined): number | null {
@@ -147,37 +114,6 @@ export function normalizeSkillLocalDirName(dirName: string): string {
   ) {
     throw new Error("SEC_INVALID_INPUT: dirName must be a single directory name");
   }
-  return normalized;
-}
-
-export function normalizeSkillsLocalDirNames(dirNames: readonly string[]): string[] {
-  if (!Array.isArray(dirNames)) {
-    throw new Error("SEC_INVALID_INPUT: dirNames must be an array");
-  }
-  if (dirNames.length === 0) {
-    throw new Error("SEC_INVALID_INPUT: dirNames is required");
-  }
-  if (dirNames.length > SKILLS_IMPORT_LOCAL_MAX_DIR_NAMES) {
-    throw new Error(
-      `SEC_INVALID_INPUT: dirNames must contain at most ${SKILLS_IMPORT_LOCAL_MAX_DIR_NAMES} entries`
-    );
-  }
-
-  const normalized: string[] = [];
-  const seen = new Set<string>();
-  for (const rawDirName of dirNames) {
-    const trimmed = rawDirName.trim();
-    if (!trimmed) continue;
-    const dirName = normalizeSkillLocalDirName(trimmed);
-    if (seen.has(dirName)) continue;
-    seen.add(dirName);
-    normalized.push(dirName);
-  }
-
-  if (normalized.length === 0) {
-    throw new Error("SEC_INVALID_INPUT: dirNames is required");
-  }
-
   return normalized;
 }
 
@@ -258,29 +194,6 @@ export async function skillRepoDiscoverAvailable(input: SkillRepoDiscoverAvailab
     invoke: () =>
       commands.skillRepoDiscoverAvailable(repoId, input.refresh) as Promise<
         GeneratedCommandResult<AvailableSkillSummary[]>
-      >,
-  });
-}
-
-export async function skillInstall(input: SkillInstallInput) {
-  const workspaceId = validateSkillsWorkspaceId(input.workspaceId);
-  const gitUrl = normalizeRequiredText(input.gitUrl, "gitUrl");
-  const branch = normalizeRequiredText(input.branch, "branch");
-  const sourceSubdir = normalizeSkillSourceSubdir(input.sourceSubdir);
-
-  return invokeGeneratedIpc<InstalledSkillSummary>({
-    title: "安装技能失败",
-    cmd: "skill_install",
-    args: {
-      workspaceId,
-      gitUrl,
-      branch,
-      sourceSubdir,
-      enabled: input.enabled,
-    },
-    invoke: () =>
-      commands.skillInstall(workspaceId, gitUrl, branch, sourceSubdir, input.enabled) as Promise<
-        GeneratedCommandResult<InstalledSkillSummary>
       >,
   });
 }
@@ -405,36 +318,6 @@ export async function skillImportLocal(input: SkillImportLocalInput) {
       commands.skillImportLocal(workspaceId, dirName) as Promise<
         GeneratedCommandResult<InstalledSkillSummary>
       >,
-  });
-}
-
-export async function skillsImportLocalBatch(input: SkillsImportLocalBatchInput) {
-  const workspaceId = validateSkillsWorkspaceId(input.workspaceId);
-  const dirNames = normalizeSkillsLocalDirNames(input.dirNames);
-
-  return invokeGeneratedIpc<SkillImportLocalBatchReport>({
-    title: "批量导入本地技能失败",
-    cmd: "skills_import_local_batch",
-    args: {
-      workspaceId,
-      dirNames,
-    },
-    invoke: () =>
-      commands.skillsImportLocalBatch(workspaceId, dirNames) as Promise<
-        GeneratedCommandResult<SkillImportLocalBatchReport>
-      >,
-  });
-}
-
-export async function skillsPathsGet(cliKey: CliKey) {
-  const normalizedCliKey = validateSkillsCliKey(cliKey);
-
-  return invokeGeneratedIpc<SkillsPaths>({
-    title: "读取技能路径失败",
-    cmd: "skills_paths_get",
-    args: { cliKey: normalizedCliKey },
-    invoke: () =>
-      commands.skillsPathsGet(normalizedCliKey) as Promise<GeneratedCommandResult<SkillsPaths>>,
   });
 }
 

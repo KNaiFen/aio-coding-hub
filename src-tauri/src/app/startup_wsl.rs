@@ -5,9 +5,10 @@ pub(crate) async fn finalize(
     db: crate::db::Db,
     gateway_port: Option<u16>,
     settings: crate::settings::AppSettings,
+    resolved_wsl_host: Option<String>,
 ) {
     repair_manifests(app_handle).await;
-    auto_configure(app_handle, db, gateway_port, settings).await;
+    auto_configure(app_handle, db, gateway_port, settings, resolved_wsl_host).await;
 }
 
 #[cfg_attr(not(windows), allow(unused_variables))]
@@ -31,6 +32,7 @@ async fn auto_configure(
     db: crate::db::Db,
     gateway_port: Option<u16>,
     settings: crate::settings::AppSettings,
+    resolved_wsl_host: Option<String>,
 ) {
     #[cfg(windows)]
     if settings.wsl_auto_config {
@@ -44,6 +46,7 @@ async fn auto_configure(
                 auto_cfg_db,
                 gateway_listen_mode,
                 gateway_port,
+                resolved_wsl_host,
             )
             .await
             {

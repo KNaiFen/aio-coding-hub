@@ -138,7 +138,8 @@ pub(super) async fn prepare_provider<R: tauri::Runtime>(
         provider_base_url_display: &provider_base_url_display,
     };
     let gate_allow =
-        match provider_checks::run_gates(ctx, input, provider, &identity, counters, attempts) {
+        match provider_checks::run_gates(ctx, input, provider, &identity, counters, attempts).await
+        {
             Some(allow) => allow,
             None => return PreparationOutcome::Skipped,
         };
@@ -149,8 +150,11 @@ pub(super) async fn prepare_provider<R: tauri::Runtime>(
         crate::providers::has_bridged_input_semantics(provider.source_provider_id, bridge_type);
     let is_non_cx2cc_bridge = bridge_type.is_some() && !is_cx2cc_bridge;
 
-    let mut effective_credential = if is_cx2cc_bridge || is_non_cx2cc_bridge {
-        String::new()
+    let crate::providers::EffectiveCredential {
+        access_token: mut effective_credential,
+        account_id,
+    } = if is_cx2cc_bridge || is_non_cx2cc_bridge {
+        crate::providers::EffectiveCredential::default()
     } else {
         match resolve_effective_credential(&input.state, &input.cli_key, provider).await {
             Ok(value) => value,
@@ -211,7 +215,7 @@ pub(super) async fn prepare_provider<R: tauri::Runtime>(
     let mut use_codex_chatgpt_backend =
         is_codex_chatgpt_backend(&input.cli_key, provider, &provider_base_url_base);
     let mut codex_chatgpt_account_id = if use_codex_chatgpt_backend {
-        provider_checks::extract_codex_chatgpt_account_id(&input.state.db, provider.id)
+        account_id
     } else {
         None
     };
@@ -286,8 +290,6 @@ pub(super) async fn prepare_provider<R: tauri::Runtime>(
             source_id: provider.source_provider_id,
             anthropic_stream_requested,
             upstream_body_bytes,
-            use_codex_chatgpt_backend,
-            codex_chatgpt_account_id,
         })
         .await;
         match outcome {

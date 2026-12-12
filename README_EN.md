@@ -89,15 +89,6 @@
 - Repository management, filtering, and sorting
 - Batch management linked to workspaces
 
-### Plugin System
-
-- Official bundled Privacy Filter and community Extension Host plugins
-- Gateway and log hooks, commands, provider extension values, and host-rendered UI contributions
-- Capability-gated APIs, manifest validation, configuration schemas, audit reports, quarantine, and rollback
-- SDK and scaffolder: `@aio-coding-hub/plugin-sdk` and `create-aio-plugin`
-
-Start with the [Plugin Development Guide](docs/plugins/README.md). Community plugins use the Extension Host; WASM, process, and native runtimes are unsupported pre-release legacy paths.
-
 ### CLI Management
 
 - Direct editing of Claude Code settings
@@ -234,7 +225,7 @@ curl http://127.0.0.1:37123/health
 
 ## Project Documentation
 
-- [Project knowledge base](docs/README.md): the canonical map for product, architecture, plugin, operations, task, and historical documentation.
+- [Project knowledge base](docs/README.md): the canonical map for product, architecture, operations, task, and historical documentation.
 - [Pending work](PENDING.md): deferred items; completed task archives are kept only on the local `dev` branch.
 
 Current code takes precedence over historical audits, superseded plans, and session journals.
@@ -254,7 +245,7 @@ Current code takes precedence over historical audits, superseded plans, and sess
 
 ## Quality Assurance
 
-GitHub Actions selects quality gates by changed paths. The frontend gate covers dependency auditing, lint, TypeScript, plugin SDK/scaffolder tests, E2E, coverage, and the Vite build; the Rust gate covers formatting, `Cargo.lock`, generated bindings, Clippy, tests, and audit. `ci-gate` requires selected jobs to succeed and unselected jobs to be `skipped`. Cross-platform desktop packaging remains a main-candidate or on-demand `dev-build` concern, not a required job for every PR.
+GitHub Actions selects quality gates by changed paths. The frontend gate covers dependency auditing, lint, test coverage, TypeScript checks, and the Vite build; the Rust gate covers formatting, `Cargo.lock`, generated bindings, Clippy, tests, and audit. `ci-gate` requires selected jobs to succeed and unselected jobs to be `skipped`. Cross-platform desktop packaging remains a main-candidate or on-demand `dev-build` concern, not a required job for every PR.
 
 When CI reports formatting, lockfile, or generated-binding drift, download and review its bounded patch instead of regenerating files locally.
 

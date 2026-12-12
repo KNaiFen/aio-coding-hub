@@ -2,6 +2,7 @@
 
 use crate::db;
 use crate::shared::error::db_err;
+#[cfg(test)]
 use crate::shared::time::now_unix_seconds;
 use rusqlite::{params, OptionalExtension};
 use serde::Serialize;
@@ -67,6 +68,7 @@ pub fn list_by_cli(
     Ok(items)
 }
 
+#[cfg(test)]
 pub fn upsert(
     db: &db::Db,
     cli_key: &str,

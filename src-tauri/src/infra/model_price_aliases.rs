@@ -170,41 +170,6 @@ fn validate_aliases(
     Ok(aliases)
 }
 
-fn write_json_atomically(path: &Path, json_bytes: Vec<u8>) -> crate::shared::error::AppResult<()> {
-    if json_bytes.len() > ALIASES_FILE_MAX_BYTES {
-        return Err(format!(
-            "SEC_INVALID_INPUT: price aliases file too large (max {ALIASES_FILE_MAX_BYTES} bytes)"
-        )
-        .into());
-    }
-
-    let tmp_path = path.with_extension("json.tmp");
-    let backup_path = path.with_extension("json.bak");
-
-    std::fs::write(&tmp_path, json_bytes)
-        .map_err(|e| format!("failed to write temp aliases file: {e}"))?;
-
-    if backup_path.exists() {
-        let _ = std::fs::remove_file(&backup_path);
-    }
-
-    if path.exists() {
-        std::fs::rename(path, &backup_path)
-            .map_err(|e| format!("failed to create aliases backup: {e}"))?;
-    }
-
-    if let Err(e) = std::fs::rename(&tmp_path, path) {
-        let _ = std::fs::rename(&backup_path, path);
-        return Err(format!("failed to finalize aliases file: {e}").into());
-    }
-
-    if backup_path.exists() {
-        let _ = std::fs::remove_file(&backup_path);
-    }
-
-    Ok(())
-}
-
 pub fn read_fail_open<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> ModelPriceAliasesV1 {
     match read(app) {
         Ok(v) => v,
@@ -232,6 +197,16 @@ pub fn read<R: tauri::Runtime>(
     validate_aliases(parsed)
 }
 
+fn write_json_atomically(path: &Path, json_bytes: &[u8]) -> crate::shared::error::AppResult<()> {
+    if json_bytes.len() > ALIASES_FILE_MAX_BYTES {
+        return Err(format!(
+            "SEC_INVALID_INPUT: price aliases file too large (max {ALIASES_FILE_MAX_BYTES} bytes)"
+        )
+        .into());
+    }
+    crate::shared::fs::write_file_atomic(path, json_bytes)
+}
+
 pub fn write<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     aliases: ModelPriceAliasesV1,
@@ -240,7 +215,7 @@ pub fn write<R: tauri::Runtime>(
     let path = aliases_path(app)?;
     let bytes = serde_json::to_vec_pretty(&aliases)
         .map_err(|e| format!("failed to serialize aliases: {e}"))?;
-    write_json_atomically(&path, bytes)?;
+    write_json_atomically(&path, &bytes)?;
     Ok(aliases)
 }
 

@@ -4,7 +4,7 @@
 
 This repository prohibits local checks that generate large amounts of file
 artifacts or sustain high CPU usage. The contract applies to README instructions,
-root/workspace package scripts, Tauri build hooks, active AIO specs, `ci.yml`,
+root package scripts, Tauri build hooks, active AIO specs, `ci.yml`,
 `codeql.yml`, `pr-title.yml`, `performance.yml`, and `dev-build.yml`.
 
 ## 2. Local Resource Boundary
@@ -16,10 +16,10 @@ constraints are recorded in [AGENTS.md](../../../../AGENTS.md).
 
 ## 3. Package And Tauri Boundaries
 
-- Root and workspace package scripts are GitHub-Actions-only. Every retained
+- Root package scripts are GitHub-Actions-only. Every retained
   script starts with the repository Actions environment guard; direct local use
   fails before a dependency-backed command starts.
-- Root/workspace `preinstall` guards reject normal local package installation.
+- Root `preinstall` guards reject normal local package installation.
   Package-manager flags that suppress lifecycle scripts are still prohibited by
   repository policy and are not a supported bypass.
 - The root `dev`, `preview`, precommit, and prepush entry points are absent.
@@ -41,9 +41,9 @@ both desktop domains. Unknown paths fail closed to all domains.
 - `contracts` is the only dependency-free static contract job. It runs the
   cloud-only checker for checked documentation or either selected source
   domain, and runs the cloud-only self-test when a source domain is selected.
-- `frontend` installs frozen dependencies, audits them, runs lint, both plugin
-  package type checks and tests, root unit coverage, and the Vite build. The
-  root coverage run discovers `src/e2e`; there is no separate E2E command.
+- `frontend` installs frozen dependencies, audits them, runs lint, checks
+  gateway error codes, runs root tests with coverage, then checks TypeScript and builds with Vite.
+  Root test discovery covers all test files under `src/`.
   When selected, it starts only after `contracts` succeeds; the gate requires
   both to succeed. An unselected frontend domain is skipped.
 - `float` calls the reusable `float-build.yml` after contracts. It checks only
@@ -98,7 +98,7 @@ not supported.
 
 `scripts/check-cloud-only-verification.selftest.mjs` covers failures when:
 
-- a root/workspace script lacks the Actions guard or a local dev/precommit
+- a root script lacks the Actions guard or a local dev/precommit
   entry reappears;
 - README presents an unavailable local package/native command, or an active
   AIO spec adds a bare package/native command or local quality-gate instruction;
@@ -119,7 +119,7 @@ regressions, including failures when:
   or status expression needed to handle the skipped automatic manual guard;
 - `contracts` stops invoking the production checker, or source-only self-tests
   become eligible on process-documentation-only changes;
-- frontend install/audit/lint/typecheck/test/build or Rust
+- frontend install/audit/lint/test/typecheck/build or Rust
   format/bindings/Clippy/tests/audit disappears;
 - the automatic `ci-gate` no longer owns the selectable contracts/frontend/Rust
   results, or manual CI can report the same required check name;

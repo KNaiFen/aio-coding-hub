@@ -55,8 +55,7 @@ When changing Codex request-body encoding:
 When changing Codex context-compaction observation:
 
 1. Read [Codex context compaction observation contract](./codex-context-compaction-observation-contract.md).
-2. Capture only bounded evidence from the original decoded request before
-   plugins.
+2. Capture only bounded evidence from the original decoded request.
 3. Keep every classifier outcome observational; malformed or future input must
    continue forwarding without a marker.
 4. Test local, remote v1, remote v2, unknown, and conflicting metadata.
@@ -71,16 +70,6 @@ When changing the local observer runtime:
 4. Bound trace-ID query inputs without silently truncating the active registry;
    global concurrency remains registry-wide, while an over-limit database
    projection must degrade explicitly instead of changing active semantics.
-
-When changing plugin runtime quarantine:
-
-1. Persist the lifecycle transition before exposing quarantine to callers.
-2. Remove the quarantined plugin from the live gateway snapshot, runtime cache,
-   and hook circuits before attempting a full database-backed refresh. A failed
-   refresh must retain the already-pruned snapshot.
-3. Dispose the extension host independently of full snapshot refresh success;
-   in-flight calls may finish under their existing deadline, but no later
-   snapshot lookup may start the quarantined plugin.
 
 When changing Provider availability probe scheduling:
 
@@ -176,9 +165,6 @@ environment boundary is recorded in the [cloud-only contract](../cross-layer/clo
   bookkeeping cannot silently depend on spare pool capacity.
 - Exercise invalid workspace stash preflight before managed MCP writes, then
   repair the stash and prove the same unresolved journal replays to completion.
-- Exercise command, startup, and gateway quarantine while a full plugin refresh
-  fails; the target plugin must remain absent and disposed while unrelated
-  plugin snapshot/circuit state survives.
 - Exercise Provider probe pagination beyond one page, partial-scan preservation,
   full-epoch removal, cross-generation single-flight handoff, stale-result
   suppression, due-grace expiry, and the global scheduled concurrency bound.

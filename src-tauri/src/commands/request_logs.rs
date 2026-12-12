@@ -75,23 +75,6 @@ fn request_logs_snapshot_page_response(
 
 #[tauri::command]
 #[specta::specta]
-pub(crate) async fn request_logs_list(
-    app: tauri::AppHandle,
-    db_state: tauri::State<'_, DbInitState>,
-    cli_key: String,
-    limit: Option<u32>,
-) -> Result<Vec<request_logs::RequestLogSummary>, String> {
-    let db = ensure_db_ready(app, db_state.inner()).await?;
-    let limit = request_logs_limit(limit);
-    blocking::run("request_logs_list", move || {
-        request_logs::list_recent(&db, &cli_key, limit)
-    })
-    .await
-    .map_err(Into::into)
-}
-
-#[tauri::command]
-#[specta::specta]
 pub(crate) async fn request_logs_list_all(
     app: tauri::AppHandle,
     db_state: tauri::State<'_, DbInitState>,
@@ -190,24 +173,6 @@ pub(crate) async fn request_logs_snapshot_page_all(
     })?;
 
     request_logs_snapshot_page_response(slice, items)
-}
-
-#[tauri::command]
-#[specta::specta]
-pub(crate) async fn request_logs_list_after_id(
-    app: tauri::AppHandle,
-    db_state: tauri::State<'_, DbInitState>,
-    cli_key: String,
-    after_id: i64,
-    limit: Option<u32>,
-) -> Result<Vec<request_logs::RequestLogSummary>, String> {
-    let db = ensure_db_ready(app, db_state.inner()).await?;
-    let limit = request_logs_limit(limit);
-    blocking::run("request_logs_list_after_id", move || {
-        request_logs::list_after_id(&db, &cli_key, after_id, limit)
-    })
-    .await
-    .map_err(Into::into)
 }
 
 #[tauri::command]

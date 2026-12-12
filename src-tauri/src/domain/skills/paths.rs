@@ -56,12 +56,10 @@ pub fn paths_get<R: tauri::Runtime>(
 ) -> crate::shared::error::AppResult<SkillsPaths> {
     validate_cli_key(cli_key)?;
     let ssot = ssot_skills_root(app)?;
-    let repos = repos_root(app)?;
     let cli = cli_skills_root(app, cli_key)?;
 
     Ok(SkillsPaths {
         ssot_dir: ssot.to_string_lossy().to_string(),
-        repos_dir: repos.to_string_lossy().to_string(),
         cli_dir: cli.to_string_lossy().to_string(),
     })
 }

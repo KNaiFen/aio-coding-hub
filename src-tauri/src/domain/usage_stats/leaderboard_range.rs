@@ -1,13 +1,17 @@
+#[cfg(test)]
 use crate::db;
+#[cfg(test)]
 use crate::shared::error::db_err;
+#[cfg(test)]
 use rusqlite::{params, Connection};
 
-use super::{
-    compute_start_ts, normalize_cli_filter, parse_range, sql_effective_input_tokens_expr,
-    UsageDayRow, UsageProviderRow,
-};
+#[cfg(test)]
+use super::types::{UsageDayRow, UsageProviderRow};
+#[cfg(test)]
+use super::{compute_start_ts, normalize_cli_filter, parse_range, sql_effective_input_tokens_expr};
 
 const USD_FEMTO_DENOM: f64 = 1_000_000_000_000_000.0;
+#[cfg(test)]
 const SQL_CANONICAL_BUCKETS_MISSING: &str = "input_tokens IS NULL
         AND output_tokens IS NULL
         AND cache_read_input_tokens IS NULL
@@ -165,6 +169,7 @@ pub(super) fn has_valid_provider_key(key: &ProviderKey) -> bool {
     true
 }
 
+#[cfg(test)]
 fn resolve_range_filters<'a>(
     conn: &Connection,
     range: &str,
@@ -176,6 +181,7 @@ fn resolve_range_filters<'a>(
     Ok((start_ts, cli_key))
 }
 
+#[cfg(test)]
 fn provider_leaderboard_query() -> String {
     let effective_input_expr = sql_effective_input_tokens_expr();
     let canonical_buckets_missing_expr = SQL_CANONICAL_BUCKETS_MISSING;
@@ -264,7 +270,8 @@ LIMIT ?3
     )
 }
 
-pub fn leaderboard_provider(
+#[cfg(test)]
+pub(super) fn leaderboard_provider(
     db: &db::Db,
     range: &str,
     cli_key: Option<&str>,
@@ -328,7 +335,8 @@ pub fn leaderboard_provider(
     Ok(out)
 }
 
-pub fn leaderboard_day(
+#[cfg(test)]
+pub(super) fn leaderboard_day(
     db: &db::Db,
     range: &str,
     cli_key: Option<&str>,

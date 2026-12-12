@@ -65,12 +65,12 @@ export function getGridLineStyle(isDark: boolean) {
  */
 export function getTooltipStyle(isDark: boolean) {
   return {
-    backgroundColor: isDark ? "rgba(24, 26, 30, 0.96)" : "rgba(255, 255, 255, 0.98)",
+    backgroundColor: "hsl(var(--surface-panel))",
     border: isDark ? "1px solid rgba(255, 255, 255, 0.08)" : "1px solid rgba(15, 23, 42, 0.08)",
     borderRadius: "8px",
     boxShadow: isDark ? "0 8px 24px rgba(0, 0, 0, 0.45)" : "0 4px 12px rgba(15, 23, 42, 0.1)",
     padding: "12px",
-    color: isDark ? "#ECEEF2" : undefined,
+    color: "hsl(var(--foreground))",
   };
 }
 
@@ -96,7 +96,7 @@ export function getAxisLineStroke(isDark: boolean) {
  * Cursor stroke color for tooltips (dark-mode aware)
  */
 export function getCursorStroke(isDark: boolean) {
-  return isDark ? "rgba(76, 130, 247, 0.25)" : "rgba(38, 92, 224, 0.15)";
+  return `hsl(var(--primary) / ${isDark ? 0.25 : 0.15})`;
 }
 
 /**

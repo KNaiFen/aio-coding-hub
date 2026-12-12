@@ -60,7 +60,6 @@ where
     let attempt_ctx = AttemptCtx {
         attempt_index: indices.attempt_index,
         retry_index: indices.retry_index,
-        provider_max_attempts: prepared.provider_max_attempts,
         attempt_started_ms: timing.attempt_started_ms,
         attempt_started: timing.attempt_started,
         circuit_before: &circuit_before,
@@ -168,7 +167,6 @@ where
     let attempt_ctx = AttemptCtx {
         attempt_index: indices.attempt_index,
         retry_index: indices.retry_index,
-        provider_max_attempts: prepared.provider_max_attempts,
         attempt_started_ms: timing.attempt_started_ms,
         attempt_started: timing.attempt_started,
         circuit_before: &circuit_before,
@@ -299,7 +297,10 @@ async fn try_oauth_reactive_refresh<R: tauri::Runtime>(
     );
     match refresh_oauth_credential_after_401(&input.state, target_cli_key, target_provider).await {
         Ok(refreshed_credential) => {
-            prepared.effective_credential = refreshed_credential;
+            prepared.effective_credential = refreshed_credential.access_token;
+            if prepared.use_codex_chatgpt_backend {
+                prepared.codex_chatgpt_account_id = refreshed_credential.account_id;
+            }
             tracing::info!(
                 provider_id = prepared.provider_id,
                 target_provider_id = target_provider.id,

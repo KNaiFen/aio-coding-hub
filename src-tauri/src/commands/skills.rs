@@ -2,6 +2,7 @@
 
 use crate::app_state::{ensure_db_ready, DbInitState};
 use crate::infra::recovery_journal::{self, JournalContext};
+#[cfg(test)]
 use crate::shared::cli_key::CliKey;
 use crate::shared::ipc_confirm::RiskyIpcConfirm;
 use crate::{blocking, skills};
@@ -97,42 +98,6 @@ pub(crate) async fn skill_repo_discover_available(
     blocking::run("skill_repo_discover_available", move || {
         skills::discover_repo_available(&app, &db, repo_id, refresh)
     })
-    .await
-    .map_err(Into::into)
-}
-
-#[tauri::command]
-#[specta::specta]
-#[allow(clippy::too_many_arguments)]
-pub(crate) async fn skill_install(
-    app: tauri::AppHandle,
-    db_state: tauri::State<'_, DbInitState>,
-    workspace_id: i64,
-    git_url: String,
-    branch: String,
-    source_subdir: String,
-    enabled: bool,
-) -> Result<skills::InstalledSkillSummary, String> {
-    let db = ensure_db_ready(app.clone(), db_state.inner()).await?;
-    recovery_journal::run_blocking_operation(
-        "skill_install",
-        app.clone(),
-        db.clone(),
-        "skill.install",
-        JournalContext::for_workspace(workspace_id),
-        move |operation| {
-            skills::install(
-                &app,
-                &db,
-                workspace_id,
-                &git_url,
-                &branch,
-                &source_subdir,
-                enabled,
-                operation,
-            )
-        },
-    )
     .await
     .map_err(Into::into)
 }
@@ -313,103 +278,7 @@ pub(crate) async fn skill_import_local(
     .map_err(Into::into)
 }
 
-#[tauri::command]
-#[specta::specta]
-pub(crate) async fn skills_import_local_batch(
-    app: tauri::AppHandle,
-    db_state: tauri::State<'_, DbInitState>,
-    workspace_id: i64,
-    dir_names: Vec<String>,
-) -> Result<skills::SkillImportLocalBatchReport, String> {
-    if dir_names.is_empty() {
-        return Err("SEC_INVALID_INPUT: dir_names is required".to_string());
-    }
-    let db = ensure_db_ready(app.clone(), db_state.inner()).await?;
-    let mut imported = Vec::new();
-    let mut skipped = Vec::new();
-    let mut failed = Vec::new();
-
-    for dir_name in dir_names {
-        let trimmed = dir_name.trim().to_string();
-        if trimmed.is_empty() {
-            skipped.push(skills::SkillImportIssue {
-                dir_name,
-                error_code: Some("SEC_INVALID_INPUT".to_string()),
-                message: "SEC_INVALID_INPUT: dir_name is required".to_string(),
-            });
-            continue;
-        }
-
-        let operation_app = app.clone();
-        let operation_db = db.clone();
-        let operation_dir_name = trimmed.clone();
-        match recovery_journal::run_blocking_operation(
-            "skills_import_local_batch_item",
-            app.clone(),
-            db.clone(),
-            "skill.import_local",
-            JournalContext::for_workspace(workspace_id),
-            move |operation| {
-                skills::import_local(
-                    &operation_app,
-                    &operation_db,
-                    workspace_id,
-                    &operation_dir_name,
-                    operation,
-                )
-            },
-        )
-        .await
-        {
-            Ok(row) => imported.push(row),
-            Err(error) => {
-                let message = error.to_string();
-                let error_code = message
-                    .split(':')
-                    .next()
-                    .map(str::trim)
-                    .filter(|code| !code.is_empty())
-                    .map(ToString::to_string);
-                let issue = skills::SkillImportIssue {
-                    dir_name: trimmed,
-                    error_code,
-                    message: message.clone(),
-                };
-                if message.starts_with("SKILL_IMPORT_CONFLICT")
-                    || message.starts_with("SKILL_ALREADY_MANAGED")
-                    || message.starts_with("SKILL_LOCAL_NOT_FOUND")
-                    || message.starts_with("SEC_INVALID_INPUT")
-                {
-                    skipped.push(issue);
-                } else {
-                    failed.push(issue);
-                }
-            }
-        }
-    }
-
-    Ok(skills::SkillImportLocalBatchReport {
-        imported,
-        skipped,
-        failed,
-    })
-}
-
-#[tauri::command]
-#[specta::specta]
-pub(crate) async fn skills_paths_get(
-    app: tauri::AppHandle,
-    cli_key: String,
-) -> Result<skills::SkillsPaths, String> {
-    let cli_key = normalize_skills_cli_key(&cli_key)?;
-
-    blocking::run("skills_paths_get", move || {
-        skills::paths_get(&app, &cli_key)
-    })
-    .await
-    .map_err(Into::into)
-}
-
+#[cfg(test)]
 fn normalize_skills_cli_key(cli_key: &str) -> Result<String, String> {
     Ok(CliKey::parse(cli_key.trim())
         .map_err(String::from)?

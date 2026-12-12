@@ -15,6 +15,7 @@ use super::types::{
 
 pub const OBSERVER_TRACE_ID_QUERY_LIMIT: usize = 400;
 
+#[cfg(test)]
 const CLAUDE_VISIBLE_LOG_PATH: &str = "/v1/messages";
 const CLAUDE_VISIBLE_LOG_CONDITION: &str = "(cli_key != 'claude' OR path = '/v1/messages')";
 const OBSERVER_MODEL_INFERENCE_CONDITION: &str = r#"
@@ -791,7 +792,8 @@ fn attach_source_provider_info_to_detail(
     Ok(())
 }
 
-pub fn list_recent(
+#[cfg(test)]
+fn list_recent(
     db: &db::Db,
     cli_key: &str,
     limit: usize,
@@ -1067,49 +1069,6 @@ pub fn summaries_by_ids(
             ));
         };
         items.push(item);
-    }
-    attach_source_provider_info(&conn, &mut items)?;
-    Ok(items)
-}
-
-pub fn list_after_id(
-    db: &db::Db,
-    cli_key: &str,
-    after_id: i64,
-    limit: usize,
-) -> crate::shared::error::AppResult<Vec<RequestLogSummary>> {
-    validate_cli_key(cli_key)?;
-    let conn = db.open_connection()?;
-
-    let after_id = after_id.max(0);
-    let sql = if cli_key == "claude" {
-        format!(
-            "SELECT{}FROM request_logs WHERE cli_key = ?1 AND path = ?2 AND id > ?3 ORDER BY id ASC LIMIT ?4",
-            REQUEST_LOG_SUMMARY_FIELDS
-        )
-    } else {
-        format!(
-            "SELECT{}FROM request_logs WHERE cli_key = ?1 AND id > ?2 ORDER BY id ASC LIMIT ?3",
-            REQUEST_LOG_SUMMARY_FIELDS
-        )
-    };
-    let mut stmt = conn
-        .prepare(&sql)
-        .map_err(|e| db_err!("failed to prepare query: {e}"))?;
-
-    let rows = if cli_key == "claude" {
-        stmt.query_map(
-            params![cli_key, CLAUDE_VISIBLE_LOG_PATH, after_id, limit as i64],
-            row_to_summary,
-        )
-    } else {
-        stmt.query_map(params![cli_key, after_id, limit as i64], row_to_summary)
-    }
-    .map_err(|e| db_err!("failed to list request_logs: {e}"))?;
-
-    let mut items = Vec::new();
-    for row in rows {
-        items.push(row.map_err(|e| db_err!("failed to read request_log row: {e}"))?);
     }
     attach_source_provider_info(&conn, &mut items)?;
     Ok(items)

@@ -163,6 +163,7 @@ impl Bridge {
 
     /// Create a streaming translator that processes upstream SSE events
     /// one-by-one through the Outbound → IR → Inbound pipeline.
+    #[cfg(test)]
     pub fn create_stream_translator(&self) -> StreamTranslator<'_> {
         StreamTranslator {
             inbound: &*self.inbound,
@@ -180,13 +181,15 @@ impl Bridge {
 }
 
 /// Per-stream translator that holds mutable `StreamState`.
+#[cfg(test)]
 pub(crate) struct StreamTranslator<'b> {
     inbound: &'b dyn Inbound,
     outbound: &'b dyn Outbound,
     state: StreamState,
 }
 
-impl<'b> StreamTranslator<'b> {
+#[cfg(test)]
+impl StreamTranslator<'_> {
     /// Translate a single upstream SSE event into client-facing SSE bytes.
     pub fn translate_event(
         &mut self,

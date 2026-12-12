@@ -10,9 +10,8 @@ import { noticeSend } from "../../services/notification/notice";
 export type NoticePermissionStatus = "checking" | "granted" | "not_granted" | "denied" | "unknown";
 
 /**
- * Check notification permission via Tauri IPC (native), bypassing the Web API
- * wrapper in `@tauri-apps/plugin-notification` which uses `window.Notification`
- * — a permission state that does NOT persist across WKWebView sessions.
+ * Check native notification permission via Tauri IPC. WKWebView does not
+ * persist `window.Notification` permission across sessions.
  *
  * The Rust desktop plugin always returns `Some(true)` (Granted).
  */

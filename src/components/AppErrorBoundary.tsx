@@ -1,5 +1,6 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
 import { reportRenderError } from "../services/frontendErrorReporter";
+import { MinimalWindowHeader } from "./app/MinimalWindowHeader";
 
 type Props = {
   children: ReactNode;
@@ -29,21 +30,24 @@ export class AppErrorBoundary extends Component<Props, State> {
   render() {
     if (this.state.hasError) {
       return (
-        <div className="flex min-h-screen items-center justify-center bg-background p-6 text-foreground">
-          <div className="max-w-md rounded-2xl border border-line-subtle bg-surface-panel p-6 shadow-card">
-            <div className="text-base font-semibold text-foreground">页面渲染异常</div>
-            <div className="mt-2 text-xs leading-relaxed text-muted-foreground">
-              已记录错误日志，请重启应用后重试。如果问题重复出现，请在"设置 →
-              数据管理"打开数据目录并提供 logs 文件。
+        <div className="flex min-h-screen flex-col bg-background text-foreground">
+          <MinimalWindowHeader />
+          <main className="flex flex-1 items-center justify-center p-6">
+            <div className="max-w-md rounded-2xl border border-line-subtle bg-surface-panel p-6 shadow-card">
+              <div className="text-base font-semibold text-foreground">页面渲染异常</div>
+              <div className="mt-2 text-xs leading-relaxed text-muted-foreground">
+                已记录错误日志，请重启应用后重试。如果问题重复出现，请在"设置 →
+                数据管理"打开数据目录并提供 logs 文件。
+              </div>
+              <button
+                type="button"
+                onClick={this.handleReload}
+                className="mt-4 inline-flex h-8 items-center justify-center rounded-lg bg-primary px-3.5 text-sm font-medium text-primary-foreground shadow-sm transition-colors hover:bg-primary/90"
+              >
+                重新加载
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={this.handleReload}
-              className="mt-4 inline-flex h-8 items-center justify-center rounded-lg bg-primary px-3.5 text-sm font-medium text-primary-foreground shadow-sm transition-colors hover:bg-primary/90"
-            >
-              重新加载
-            </button>
-          </div>
+          </main>
         </div>
       );
     }

@@ -4,7 +4,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   mcpImportFromWorkspaceCli,
-  mcpImportServers,
   type McpImportServer,
   type McpImportReport,
   type McpSecretPatchInput,
@@ -90,19 +89,6 @@ export function useMcpServerDeleteMutation(workspaceId: number) {
         mcpKeys.serversList(normalizedWorkspaceId),
         (cur) => (cur ?? []).filter((s) => s.id !== serverId)
       );
-    },
-  });
-}
-
-export function useMcpImportServersMutation(workspaceId: number) {
-  const normalizedWorkspaceId = validateMcpWorkspaceId(workspaceId);
-  const queryClient = useQueryClient();
-
-  return useMutation({
-    mutationFn: async (servers: McpImportServer[]) =>
-      mcpImportServers({ workspaceId: normalizedWorkspaceId, servers }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: mcpKeys.serversList(normalizedWorkspaceId) });
     },
   });
 }

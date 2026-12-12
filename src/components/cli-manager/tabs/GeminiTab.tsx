@@ -1,26 +1,18 @@
-import { useReducer, useState, type ReactNode } from "react";
+import { useReducer, useState } from "react";
 import { toast } from "sonner";
 import type {
   GeminiConfigPatch,
   GeminiConfigState,
   SimpleCliInfo,
 } from "../../../services/cli/cliManager";
-import { cn } from "../../../utils/cn";
-import { Button } from "../../../ui/Button";
 import { Card } from "../../../ui/Card";
 import { Input } from "../../../ui/Input";
 import { Select } from "../../../ui/Select";
+import { SettingsRow } from "../../../ui/SettingsRow";
 import { Switch } from "../../../ui/Switch";
-import { CliVersionBadge } from "../CliVersionBadge";
-import {
-  AlertTriangle,
-  CheckCircle2,
-  Cpu,
-  FileJson,
-  FolderOpen,
-  RefreshCw,
-  Settings,
-} from "lucide-react";
+import { CliInfoGrid, CliInfoTile } from "../CliInfoGrid";
+import { CliStatusHeader } from "../CliStatusHeader";
+import { AlertTriangle, Cpu, FileJson, FolderOpen, Settings } from "lucide-react";
 
 export type CliManagerAvailability = "checking" | "available" | "unavailable";
 
@@ -34,33 +26,6 @@ export type CliManagerGeminiTabProps = {
   refreshGeminiInfo: () => Promise<void> | void;
   persistGeminiConfig: (patch: GeminiConfigPatch) => Promise<void> | void;
 };
-
-function SettingItem({
-  label,
-  subtitle,
-  children,
-  className,
-}: {
-  label: string;
-  subtitle: string;
-  children: ReactNode;
-  className?: string;
-}) {
-  return (
-    <div
-      className={cn(
-        "flex flex-col gap-2 py-3 sm:flex-row sm:items-start sm:justify-between",
-        className
-      )}
-    >
-      <div className="min-w-0">
-        <div className="text-sm text-secondary-foreground">{label}</div>
-        <div className="mt-1 text-xs text-muted-foreground leading-relaxed">{subtitle}</div>
-      </div>
-      <div className="flex flex-wrap items-center justify-end gap-2">{children}</div>
-    </div>
-  );
-}
 
 function boolOrDefault(value: boolean | null, fallback = false) {
   return value ?? fallback;
@@ -165,100 +130,6 @@ function geminiDraftReducer(state: GeminiDraftState, action: GeminiDraftAction):
   };
 }
 
-function GeminiHeader({
-  geminiAvailable,
-  geminiInfo,
-  loading,
-  versionRefreshToken,
-  onRefresh,
-}: {
-  geminiAvailable: CliManagerAvailability;
-  geminiInfo: SimpleCliInfo | null;
-  loading: boolean;
-  versionRefreshToken: number;
-  onRefresh: () => void;
-}) {
-  return (
-    <div className="border-b border-line-subtle">
-      <div className="flex flex-col gap-4 p-5">
-        <div className="flex flex-col items-start justify-between gap-4 md:flex-row md:items-center">
-          <div className="flex items-center gap-3.5">
-            <div className="flex h-12 w-12 items-center justify-center rounded-xl border border-line-subtle bg-surface-inset text-foreground">
-              <Cpu className="h-6 w-6" />
-            </div>
-            <div>
-              <h2 className="text-base font-semibold text-foreground">Gemini</h2>
-              <div className="mt-1 flex flex-wrap items-center gap-2">
-                {geminiAvailable === "available" && geminiInfo?.found ? (
-                  <>
-                    <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-0.5 font-mono text-xs font-medium tabular-nums text-emerald-700 dark:text-emerald-400">
-                      <CheckCircle2 className="h-3 w-3" />
-                      已安装 {geminiInfo.version}
-                    </span>
-                    <CliVersionBadge
-                      cliKey="gemini"
-                      installedVersion={geminiInfo.version}
-                      refreshToken={versionRefreshToken}
-                      onUpdateComplete={onRefresh}
-                    />
-                  </>
-                ) : geminiAvailable === "checking" || loading ? (
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-sky-500/25 bg-sky-500/10 px-2.5 py-0.5 text-xs font-medium text-sky-700 dark:text-sky-400">
-                    <RefreshCw className="h-3 w-3 animate-spin" />
-                    检测中...
-                  </span>
-                ) : (
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-line-subtle bg-surface-inset px-2.5 py-0.5 text-xs font-medium text-muted-foreground">
-                    未检测到
-                  </span>
-                )}
-              </div>
-            </div>
-          </div>
-
-          <Button
-            onClick={onRefresh}
-            variant="secondary"
-            size="sm"
-            disabled={loading}
-            className="gap-1.5"
-          >
-            <RefreshCw className={cn("h-3.5 w-3.5", loading && "animate-spin")} />
-            刷新状态
-          </Button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function GeminiInfoTile({
-  icon,
-  label,
-  title,
-  value,
-  detail,
-}: {
-  icon: ReactNode;
-  label: string;
-  title: string;
-  value: string;
-  detail?: ReactNode;
-}) {
-  return (
-    <div className="rounded-xl border border-line-subtle bg-surface-inset/60 p-3">
-      <div className="mb-1.5 flex items-center gap-1.5 text-xs text-muted-foreground">
-        {icon}
-        {label}
-      </div>
-      <div className="truncate font-mono text-xs text-foreground" title={title}>
-        {value}
-      </div>
-      {detail}
-    </div>
-  );
-}
-
 function GeminiInfoGrid({
   configDir,
   configPath,
@@ -271,44 +142,42 @@ function GeminiInfoGrid({
   geminiInfo: SimpleCliInfo | null;
 }) {
   return (
-    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3 mt-2">
-      <GeminiInfoTile
-        icon={<FolderOpen className="h-3 w-3" />}
-        label="配置目录"
-        title={configDir}
-        value={configDir}
-      />
-      <GeminiInfoTile
-        icon={<FileJson className="h-3 w-3" />}
-        label="settings.json"
-        title={configPath}
-        value={configPath}
-        detail={
-          geminiConfig ? (
-            <div className="mt-1 text-[11px] text-muted-foreground">
-              {geminiConfig.exists ? "已存在" : "不存在（保存时自动创建）"}
-            </div>
-          ) : null
-        }
-      />
-      <GeminiInfoTile
-        icon={<Cpu className="h-3 w-3" />}
-        label="可执行文件"
-        title={geminiInfo?.executable_path ?? "—"}
-        value={geminiInfo?.executable_path ?? "—"}
-      />
-      <GeminiInfoTile
-        icon={<Settings className="h-3 w-3" />}
-        label="解析方式"
-        title={geminiInfo?.resolved_via ?? "—"}
-        value={geminiInfo?.resolved_via ?? "—"}
-        detail={
-          <div className="mt-1 font-mono text-[11px] text-muted-foreground">
-            SHELL: {geminiInfo?.shell ?? "—"}
+    <CliInfoGrid className="mt-2">
+      <CliInfoTile icon={<FolderOpen className="h-3 w-3" />} label="配置目录">
+        <div className="truncate font-mono text-xs text-foreground" title={configDir}>
+          {configDir}
+        </div>
+      </CliInfoTile>
+      <CliInfoTile icon={<FileJson className="h-3 w-3" />} label="settings.json">
+        <div className="truncate font-mono text-xs text-foreground" title={configPath}>
+          {configPath}
+        </div>
+        {geminiConfig ? (
+          <div className="mt-1 text-[11px] text-muted-foreground">
+            {geminiConfig.exists ? "已存在" : "不存在（保存时自动创建）"}
           </div>
-        }
-      />
-    </div>
+        ) : null}
+      </CliInfoTile>
+      <CliInfoTile icon={<Cpu className="h-3 w-3" />} label="可执行文件">
+        <div
+          className="truncate font-mono text-xs text-foreground"
+          title={geminiInfo?.executable_path ?? "—"}
+        >
+          {geminiInfo?.executable_path ?? "—"}
+        </div>
+      </CliInfoTile>
+      <CliInfoTile icon={<Settings className="h-3 w-3" />} label="解析方式">
+        <div
+          className="truncate font-mono text-xs text-foreground"
+          title={geminiInfo?.resolved_via ?? "—"}
+        >
+          {geminiInfo?.resolved_via ?? "—"}
+        </div>
+        <div className="mt-1 font-mono text-[11px] text-muted-foreground">
+          SHELL: {geminiInfo?.shell ?? "—"}
+        </div>
+      </CliInfoTile>
+    </CliInfoGrid>
   );
 }
 
@@ -348,7 +217,8 @@ function GeminiModelBehaviorSection({
         模型与行为
       </h3>
       <div className="divide-y divide-line-subtle">
-        <SettingItem
+        <SettingsRow
+          variant="cli"
           label="默认模型 (model.name)"
           subtitle="留空会删除该配置，交给 Gemini CLI 默认行为。"
         >
@@ -360,9 +230,10 @@ function GeminiModelBehaviorSection({
             className="font-mono w-[280px] max-w-full"
             disabled={saving}
           />
-        </SettingItem>
+        </SettingsRow>
 
-        <SettingItem
+        <SettingsRow
+          variant="cli"
           label="审批模式 (general.defaultApprovalMode)"
           subtitle="default / auto_edit / plan。"
         >
@@ -380,9 +251,10 @@ function GeminiModelBehaviorSection({
             <option value="auto_edit">auto_edit</option>
             <option value="plan">plan</option>
           </Select>
-        </SettingItem>
+        </SettingsRow>
 
-        <SettingItem
+        <SettingsRow
+          variant="cli"
           label="最大尝试次数 (general.maxAttempts)"
           subtitle="输入整数；留空会恢复当前显示值。"
         >
@@ -402,9 +274,10 @@ function GeminiModelBehaviorSection({
             className="font-mono w-[180px] max-w-full"
             disabled={saving}
           />
-        </SettingItem>
+        </SettingsRow>
 
-        <SettingItem
+        <SettingsRow
+          variant="cli"
           label="会话轮次上限 (model.maxSessionTurns)"
           subtitle="输入整数，支持 -1 表示 unlimited。"
         >
@@ -424,9 +297,13 @@ function GeminiModelBehaviorSection({
             className="font-mono w-[180px] max-w-full"
             disabled={saving}
           />
-        </SettingItem>
+        </SettingsRow>
 
-        <SettingItem label="压缩阈值 (model.compressionThreshold)" subtitle="输入数字，例如 0.7。">
+        <SettingsRow
+          variant="cli"
+          label="压缩阈值 (model.compressionThreshold)"
+          subtitle="输入数字，例如 0.7。"
+        >
           <Input
             type="number"
             step="0.1"
@@ -449,7 +326,7 @@ function GeminiModelBehaviorSection({
             className="font-mono w-[180px] max-w-full"
             disabled={saving}
           />
-        </SettingItem>
+        </SettingsRow>
       </div>
     </div>
   );
@@ -479,7 +356,7 @@ function GeminiUiSettingsSection({
         界面设置
       </h3>
       <div className="divide-y divide-line-subtle">
-        <SettingItem label="主题 (ui.theme)" subtitle="输入主题名；留空会删除该配置。">
+        <SettingsRow variant="cli" label="主题 (ui.theme)" subtitle="输入主题名；留空会删除该配置。">
           <Input
             value={uiThemeText}
             onChange={(e) => setUiThemeText(e.currentTarget.value)}
@@ -487,33 +364,33 @@ function GeminiUiSettingsSection({
             className="font-mono w-[220px] max-w-full"
             disabled={saving}
           />
-        </SettingItem>
+        </SettingsRow>
 
-        <SettingItem label="隐藏 Banner (ui.hideBanner)" subtitle="开启后隐藏欢迎 Banner。">
+        <SettingsRow variant="cli" label="隐藏 Banner (ui.hideBanner)" subtitle="开启后隐藏欢迎 Banner。">
           <Switch
             checked={boolOrDefault(geminiConfig.uiHideBanner)}
             onCheckedChange={(checked) => void persistGeminiConfig({ uiHideBanner: checked })}
             disabled={saving}
           />
-        </SettingItem>
+        </SettingsRow>
 
-        <SettingItem label="隐藏 Tips (ui.hideTips)" subtitle="开启后隐藏提示文本。">
+        <SettingsRow variant="cli" label="隐藏 Tips (ui.hideTips)" subtitle="开启后隐藏提示文本。">
           <Switch
             checked={boolOrDefault(geminiConfig.uiHideTips)}
             onCheckedChange={(checked) => void persistGeminiConfig({ uiHideTips: checked })}
             disabled={saving}
           />
-        </SettingItem>
+        </SettingsRow>
 
-        <SettingItem label="显示行号 (ui.showLineNumbers)" subtitle="开启后显示行号。">
+        <SettingsRow variant="cli" label="显示行号 (ui.showLineNumbers)" subtitle="开启后显示行号。">
           <Switch
             checked={boolOrDefault(geminiConfig.uiShowLineNumbers)}
             onCheckedChange={(checked) => void persistGeminiConfig({ uiShowLineNumbers: checked })}
             disabled={saving}
           />
-        </SettingItem>
+        </SettingsRow>
 
-        <SettingItem label="思考展示模式 (ui.inlineThinkingMode)" subtitle="off / full。">
+        <SettingsRow variant="cli" label="思考展示模式 (ui.inlineThinkingMode)" subtitle="off / full。">
           <Select
             value={uiInlineThinkingModeText}
             onChange={(e) => {
@@ -527,15 +404,15 @@ function GeminiUiSettingsSection({
             <option value="off">off</option>
             <option value="full">full</option>
           </Select>
-        </SettingItem>
+        </SettingsRow>
 
-        <SettingItem label="Vim 模式 (general.vimMode)" subtitle="开启后启用 Vim 风格编辑交互。">
+        <SettingsRow variant="cli" label="Vim 模式 (general.vimMode)" subtitle="开启后启用 Vim 风格编辑交互。">
           <Switch
             checked={boolOrDefault(geminiConfig.vimMode)}
             onCheckedChange={(checked) => void persistGeminiConfig({ vimMode: checked })}
             disabled={saving}
           />
-        </SettingItem>
+        </SettingsRow>
       </div>
     </div>
   );
@@ -557,15 +434,15 @@ function GeminiFeatureTogglesSection({
         功能开关
       </h3>
       <div className="divide-y divide-line-subtle">
-        <SettingItem label="自动更新 (general.enableAutoUpdate)" subtitle="控制 CLI 自更新。">
+        <SettingsRow variant="cli" label="自动更新 (general.enableAutoUpdate)" subtitle="控制 CLI 自更新。">
           <Switch
             checked={boolOrDefault(geminiConfig.enableAutoUpdate)}
             onCheckedChange={(checked) => void persistGeminiConfig({ enableAutoUpdate: checked })}
             disabled={saving}
           />
-        </SettingItem>
+        </SettingsRow>
 
-        <SettingItem label="通知 (general.enableNotifications)" subtitle="控制通知开关。">
+        <SettingsRow variant="cli" label="通知 (general.enableNotifications)" subtitle="控制通知开关。">
           <Switch
             checked={boolOrDefault(geminiConfig.enableNotifications)}
             onCheckedChange={(checked) =>
@@ -573,9 +450,10 @@ function GeminiFeatureTogglesSection({
             }
             disabled={saving}
           />
-        </SettingItem>
+        </SettingsRow>
 
-        <SettingItem
+        <SettingsRow
+          variant="cli"
           label="重试抓取错误 (general.retryFetchErrors)"
           subtitle="开启后自动重试 fetch 失败。"
         >
@@ -584,9 +462,10 @@ function GeminiFeatureTogglesSection({
             onCheckedChange={(checked) => void persistGeminiConfig({ retryFetchErrors: checked })}
             disabled={saving}
           />
-        </SettingItem>
+        </SettingsRow>
 
-        <SettingItem
+        <SettingsRow
+          variant="cli"
           label="使用统计 (privacy.usageStatisticsEnabled)"
           subtitle="控制匿名使用统计上报。"
         >
@@ -597,7 +476,7 @@ function GeminiFeatureTogglesSection({
             }
             disabled={saving}
           />
-        </SettingItem>
+        </SettingsRow>
       </div>
     </div>
   );
@@ -627,7 +506,8 @@ function GeminiSessionAuthSection({
         会话与认证
       </h3>
       <div className="divide-y divide-line-subtle">
-        <SettingItem
+        <SettingsRow
+          variant="cli"
           label="会话保留 (general.sessionRetention.enabled)"
           subtitle="开启后保留历史会话。"
         >
@@ -638,9 +518,10 @@ function GeminiSessionAuthSection({
             }
             disabled={saving}
           />
-        </SettingItem>
+        </SettingsRow>
 
-        <SettingItem
+        <SettingsRow
+          variant="cli"
           label="会话保留时长 (general.sessionRetention.maxAge)"
           subtitle="例如：30d, 7d。留空删除配置。"
         >
@@ -656,9 +537,10 @@ function GeminiSessionAuthSection({
             className="font-mono w-[180px] max-w-full"
             disabled={saving}
           />
-        </SettingItem>
+        </SettingsRow>
 
-        <SettingItem
+        <SettingsRow
+          variant="cli"
           label="计划模式模型路由 (general.plan.modelRouting)"
           subtitle="自动在 Pro/Flash 模型间切换。"
         >
@@ -667,9 +549,10 @@ function GeminiSessionAuthSection({
             onCheckedChange={(checked) => void persistGeminiConfig({ planModelRouting: checked })}
             disabled={saving}
           />
-        </SettingItem>
+        </SettingsRow>
 
-        <SettingItem
+        <SettingsRow
+          variant="cli"
           label="认证类型 (security.auth.selectedType)"
           subtitle="例如：gemini-api-key。留空删除配置。"
         >
@@ -685,7 +568,7 @@ function GeminiSessionAuthSection({
             className="font-mono w-[220px] max-w-full"
             disabled={saving}
           />
-        </SettingItem>
+        </SettingsRow>
       </div>
     </div>
   );
@@ -788,13 +671,21 @@ export function CliManagerGeminiTab({
   return (
     <div className="space-y-4">
       <Card padding="none" className="overflow-hidden">
-        <GeminiHeader
-          geminiAvailable={geminiAvailable}
-          geminiInfo={geminiInfo}
-          loading={loading}
-          versionRefreshToken={versionRefreshToken}
-          onRefresh={() => void refreshGeminiStatus()}
-        />
+        <div className="border-b border-line-subtle">
+          <div className="flex flex-col gap-4 p-5">
+            <CliStatusHeader
+              title="Gemini"
+              icon={<Cpu className="h-6 w-6" />}
+              availability={geminiAvailable}
+              info={geminiInfo}
+              loading={loading}
+              update={{ cliKey: "gemini", refreshToken: versionRefreshToken }}
+              onRefresh={() => void refreshGeminiStatus()}
+              checkingLabel="检测中..."
+              refreshLabel="刷新状态"
+            />
+          </div>
+        </div>
         <div className="px-5 pb-4 pt-3">
           <GeminiInfoGrid
             configDir={configDir}

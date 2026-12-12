@@ -2,7 +2,6 @@ use super::{resolve_session_bound_provider_id, select_providers_with_session_bin
 use crate::circuit_breaker;
 use crate::gateway::active_requests::ActiveRequestRegistry;
 use crate::gateway::codex_session_id::CodexSessionIdCache;
-use crate::gateway::plugins::pipeline::GatewayPluginPipeline;
 use crate::gateway::proxy::{ProviderBaseUrlPingCache, RecentErrorCache};
 use crate::gateway::runtime::GatewayAppState;
 use crate::{providers, session_manager};
@@ -134,7 +133,6 @@ fn gateway_state_for_selection(
         codex_session_cache: Arc::new(Mutex::new(CodexSessionIdCache::default())),
         recent_errors: Arc::new(Mutex::new(RecentErrorCache::default())),
         latency_cache: Arc::new(Mutex::new(ProviderBaseUrlPingCache::default())),
-        plugin_pipeline: GatewayPluginPipeline::empty_shared(),
         provider_enable_gate: Arc::new(crate::gateway::runtime::ProviderEnableGate::default()),
         http_client_override: None,
         active_requests: Arc::new(ActiveRequestRegistry::default()),

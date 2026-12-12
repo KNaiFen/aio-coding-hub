@@ -71,66 +71,87 @@ function createRectifierPatch(): GatewayRectifierSettingsPatch {
 }
 
 type DefaultPropsOverrides = {
-  appSettings?: ReturnType<typeof createTestAppSettings>;
-  onPersistCommonSettings?: CliManagerGeneralTabProps["onPersistCommonSettings"];
-  onGatewayListenSaved?: CliManagerGeneralTabProps["onGatewayListenSaved"];
-  onRotateGatewayToken?: CliManagerGeneralTabProps["onRotateGatewayToken"];
+  appSettings?: ReturnType<typeof createTestAppSettings> | null;
+  onPersistCommonSettings?: CliManagerGeneralTabProps["commonSettings"]["persist"];
+  onGatewayListenSaved?: CliManagerGeneralTabProps["gatewayToken"]["onGatewayListenSaved"];
+  onRotateGatewayToken?: CliManagerGeneralTabProps["gatewayToken"]["onRotateGatewayToken"];
+  gatewayTokenActionPending?: boolean;
+  policies?: CliManagerGeneralTabProps["policies"];
 };
 
-function createDefaultTabProps(overrides: DefaultPropsOverrides = {}) {
+function createDefaultTabProps(overrides: DefaultPropsOverrides = {}): CliManagerGeneralTabProps {
   return {
-    rectifierAvailable: "available" as const,
+    availability: "available",
     settingsReadErrorMessage: null,
     settingsWriteBlocked: false,
-    rectifierSaving: false,
-    rectifier: createRectifierPatch(),
-    onPersistRectifier: vi.fn(),
-    circuitBreakerNoticeEnabled: false,
-    circuitBreakerNoticeSaving: false,
-    onPersistCircuitBreakerNotice: vi.fn(),
-    sessionReuseEnabled: true,
-    sessionReuseSaving: false,
-    onPersistSessionReuse: vi.fn(),
-    codexSessionIdCompletionEnabled: true,
-    codexSessionIdCompletionSaving: false,
-    onPersistCodexSessionIdCompletion: vi.fn(),
-    cacheAnomalyMonitorEnabled: false,
-    cacheAnomalyMonitorSaving: false,
-    onPersistCacheAnomalyMonitor: vi.fn(),
-    taskCompleteNotifyEnabled: true,
-    taskCompleteNotifySaving: false,
-    onPersistTaskCompleteNotify: vi.fn(),
-    notificationSoundEnabled: true,
-    notificationSoundSaving: false,
-    onPersistNotificationSound: vi.fn(),
-    appSettings:
-      overrides.appSettings ??
-      createTestAppSettings({ upstream_proxy_enabled: false, upstream_proxy_url: "" }),
-    commonSettingsSaving: false,
-    onPersistCommonSettings: overrides.onPersistCommonSettings ?? vi.fn(),
-    onGatewayListenSaved: overrides.onGatewayListenSaved ?? vi.fn(),
-    onRotateGatewayToken: overrides.onRotateGatewayToken ?? vi.fn(),
-    gatewayTokenActionPending: false,
-    upstreamFirstByteTimeoutSeconds: 0,
-    setUpstreamFirstByteTimeoutSeconds: vi.fn(),
-    upstreamStreamIdleTimeoutSeconds: 0,
-    setUpstreamStreamIdleTimeoutSeconds: vi.fn(),
-    streamInternalErrorGuardMs: 500,
-    setStreamInternalErrorGuardMs: vi.fn(),
-    upstreamRequestTimeoutNonStreamingSeconds: 0,
-    setUpstreamRequestTimeoutNonStreamingSeconds: vi.fn(),
-    providerCooldownSeconds: 30,
-    setProviderCooldownSeconds: vi.fn(),
-    providerBaseUrlPingCacheTtlSeconds: 60,
-    setProviderBaseUrlPingCacheTtlSeconds: vi.fn(),
-    circuitBreakerFailureThreshold: 5,
-    setCircuitBreakerFailureThreshold: vi.fn(),
-    circuitBreakerOpenDurationMinutes: 30,
-    setCircuitBreakerOpenDurationMinutes: vi.fn(),
-    upstreamRetryPolicy: DEFAULT_UPSTREAM_RETRY_POLICY,
-    setUpstreamRetryPolicy: vi.fn(),
-    modelRoutingPolicy: DEFAULT_MODEL_ROUTING_POLICY,
-    setModelRoutingPolicy: vi.fn(),
+    rectifier: {
+      draft: createRectifierPatch(),
+      saving: false,
+      persist: vi.fn(),
+    },
+    toggles: {
+      circuitBreakerNotice: {
+        enabled: false,
+        saving: false,
+        persist: vi.fn(),
+      },
+      sessionReuse: {
+        enabled: true,
+        saving: false,
+        persist: vi.fn(),
+      },
+      codexSessionIdCompletion: {
+        enabled: true,
+        saving: false,
+        persist: vi.fn(),
+      },
+      cacheAnomalyMonitor: {
+        enabled: false,
+        saving: false,
+        persist: vi.fn(),
+      },
+      taskCompleteNotify: {
+        enabled: true,
+        saving: false,
+        persist: vi.fn(),
+      },
+      notificationSound: {
+        enabled: true,
+        saving: false,
+        persist: vi.fn(),
+      },
+    },
+    commonSettings: {
+      appSettings:
+        overrides.appSettings === undefined
+          ? createTestAppSettings({ upstream_proxy_enabled: false, upstream_proxy_url: "" })
+          : overrides.appSettings,
+      saving: false,
+      persist: overrides.onPersistCommonSettings ?? vi.fn(),
+    },
+    gatewayToken: {
+      onGatewayListenSaved: overrides.onGatewayListenSaved ?? vi.fn(),
+      onRotateGatewayToken: overrides.onRotateGatewayToken ?? vi.fn(),
+      gatewayTokenActionPending: overrides.gatewayTokenActionPending ?? false,
+    },
+    timeouts: {
+      firstByte: { value: 0, setValue: vi.fn() },
+      streamErrorGuard: { value: 500, setValue: vi.fn() },
+      streamIdle: { value: 0, setValue: vi.fn() },
+      nonStreaming: { value: 0, setValue: vi.fn() },
+    },
+    circuitBreaker: {
+      cooldown: { value: 30, setValue: vi.fn() },
+      pingCacheTtl: { value: 60, setValue: vi.fn() },
+      failureThreshold: { value: 5, setValue: vi.fn() },
+      openDuration: { value: 30, setValue: vi.fn() },
+    },
+    policies: overrides.policies ?? {
+      upstreamRetryPolicy: DEFAULT_UPSTREAM_RETRY_POLICY,
+      setUpstreamRetryPolicy: vi.fn(),
+      modelRoutingPolicy: DEFAULT_MODEL_ROUTING_POLICY,
+      setModelRoutingPolicy: vi.fn(),
+    },
     blurOnEnter: vi.fn(),
   };
 }
@@ -141,8 +162,11 @@ describe("cli-manager/GeneralTab", () => {
     const onRotateGatewayToken = vi.fn();
     renderTab(
       <CliManagerGeneralTab
-        {...createDefaultTabProps({ onGatewayListenSaved, onRotateGatewayToken })}
-        gatewayTokenActionPending={true}
+        {...createDefaultTabProps({
+          onGatewayListenSaved,
+          onRotateGatewayToken,
+          gatewayTokenActionPending: true,
+        })}
       />
     );
 
@@ -223,57 +247,8 @@ describe("cli-manager/GeneralTab", () => {
   it("renders unavailable state", () => {
     renderTab(
       <CliManagerGeneralTab
-        rectifierAvailable="unavailable"
-        settingsReadErrorMessage={null}
-        settingsWriteBlocked={false}
-        rectifierSaving={false}
-        rectifier={createRectifierPatch()}
-        onPersistRectifier={vi.fn()}
-        circuitBreakerNoticeEnabled={false}
-        circuitBreakerNoticeSaving={false}
-        onPersistCircuitBreakerNotice={vi.fn()}
-        sessionReuseEnabled={true}
-        sessionReuseSaving={false}
-        onPersistSessionReuse={vi.fn()}
-        codexSessionIdCompletionEnabled={true}
-        codexSessionIdCompletionSaving={false}
-        onPersistCodexSessionIdCompletion={vi.fn()}
-        cacheAnomalyMonitorEnabled={false}
-        cacheAnomalyMonitorSaving={false}
-        onPersistCacheAnomalyMonitor={vi.fn()}
-        taskCompleteNotifyEnabled={true}
-        taskCompleteNotifySaving={false}
-        onPersistTaskCompleteNotify={vi.fn()}
-        notificationSoundEnabled={true}
-        notificationSoundSaving={false}
-        onPersistNotificationSound={vi.fn()}
-        appSettings={null}
-        commonSettingsSaving={false}
-        onPersistCommonSettings={vi.fn()}
-        onGatewayListenSaved={vi.fn()}
-        onRotateGatewayToken={vi.fn()}
-        gatewayTokenActionPending={false}
-        upstreamFirstByteTimeoutSeconds={0}
-        setUpstreamFirstByteTimeoutSeconds={vi.fn()}
-        upstreamStreamIdleTimeoutSeconds={0}
-        setUpstreamStreamIdleTimeoutSeconds={vi.fn()}
-        streamInternalErrorGuardMs={500}
-        setStreamInternalErrorGuardMs={vi.fn()}
-        upstreamRequestTimeoutNonStreamingSeconds={0}
-        setUpstreamRequestTimeoutNonStreamingSeconds={vi.fn()}
-        providerCooldownSeconds={30}
-        setProviderCooldownSeconds={vi.fn()}
-        providerBaseUrlPingCacheTtlSeconds={60}
-        setProviderBaseUrlPingCacheTtlSeconds={vi.fn()}
-        circuitBreakerFailureThreshold={5}
-        setCircuitBreakerFailureThreshold={vi.fn()}
-        circuitBreakerOpenDurationMinutes={30}
-        setCircuitBreakerOpenDurationMinutes={vi.fn()}
-        upstreamRetryPolicy={DEFAULT_UPSTREAM_RETRY_POLICY}
-        setUpstreamRetryPolicy={vi.fn()}
-        modelRoutingPolicy={DEFAULT_MODEL_ROUTING_POLICY}
-        setModelRoutingPolicy={vi.fn()}
-        blurOnEnter={vi.fn()}
+        {...createDefaultTabProps({ appSettings: null })}
+        availability="unavailable"
       />
     );
 
@@ -305,60 +280,71 @@ describe("cli-manager/GeneralTab", () => {
     const setCircuitBreakerOpenDurationMinutes = vi.fn();
     const blurOnEnter = vi.fn();
 
+    const props = createDefaultTabProps({
+      appSettings: createTestAppSettings({
+        wsl_target_cli: { claude: true, codex: false, gemini: false },
+      }),
+      onPersistCommonSettings,
+    });
     renderTab(
       <CliManagerGeneralTab
-        rectifierAvailable="available"
-        settingsReadErrorMessage={null}
-        settingsWriteBlocked={false}
-        rectifierSaving={false}
-        rectifier={rectifier}
-        onPersistRectifier={onPersistRectifier}
-        circuitBreakerNoticeEnabled={false}
-        circuitBreakerNoticeSaving={false}
-        onPersistCircuitBreakerNotice={onPersistCircuitBreakerNotice}
-        sessionReuseEnabled={true}
-        sessionReuseSaving={false}
-        onPersistSessionReuse={onPersistSessionReuse}
-        codexSessionIdCompletionEnabled={true}
-        codexSessionIdCompletionSaving={false}
-        onPersistCodexSessionIdCompletion={onPersistCodexSessionIdCompletion}
-        cacheAnomalyMonitorEnabled={false}
-        cacheAnomalyMonitorSaving={false}
-        onPersistCacheAnomalyMonitor={onPersistCacheAnomalyMonitor}
-        taskCompleteNotifyEnabled={true}
-        taskCompleteNotifySaving={false}
-        onPersistTaskCompleteNotify={vi.fn()}
-        notificationSoundEnabled={true}
-        notificationSoundSaving={false}
-        onPersistNotificationSound={vi.fn()}
-        appSettings={createTestAppSettings({
-          wsl_target_cli: { claude: true, codex: false, gemini: false },
-        })}
-        commonSettingsSaving={false}
-        onPersistCommonSettings={onPersistCommonSettings}
-        onGatewayListenSaved={vi.fn()}
-        onRotateGatewayToken={vi.fn()}
-        gatewayTokenActionPending={false}
-        upstreamFirstByteTimeoutSeconds={0}
-        setUpstreamFirstByteTimeoutSeconds={setUpstreamFirstByteTimeoutSeconds}
-        upstreamStreamIdleTimeoutSeconds={0}
-        setUpstreamStreamIdleTimeoutSeconds={setUpstreamStreamIdleTimeoutSeconds}
-        streamInternalErrorGuardMs={500}
-        setStreamInternalErrorGuardMs={setStreamInternalErrorGuardMs}
-        upstreamRequestTimeoutNonStreamingSeconds={0}
-        setUpstreamRequestTimeoutNonStreamingSeconds={setUpstreamRequestTimeoutNonStreamingSeconds}
-        providerCooldownSeconds={30}
-        setProviderCooldownSeconds={setProviderCooldownSeconds}
-        providerBaseUrlPingCacheTtlSeconds={60}
-        setProviderBaseUrlPingCacheTtlSeconds={setProviderBaseUrlPingCacheTtlSeconds}
-        circuitBreakerFailureThreshold={5}
-        setCircuitBreakerFailureThreshold={setCircuitBreakerFailureThreshold}
-        circuitBreakerOpenDurationMinutes={30}
-        setCircuitBreakerOpenDurationMinutes={setCircuitBreakerOpenDurationMinutes}
-        upstreamRetryPolicy={DEFAULT_UPSTREAM_RETRY_POLICY}
-        setUpstreamRetryPolicy={vi.fn()}
-        modelRoutingPolicy={DEFAULT_MODEL_ROUTING_POLICY}
-        setModelRoutingPolicy={vi.fn()}
+        {...props}
+        rectifier={{ draft: rectifier, saving: false, persist: onPersistRectifier }}
+        toggles={{
+          ...props.toggles,
+          circuitBreakerNotice: {
+            ...props.toggles.circuitBreakerNotice,
+            persist: onPersistCircuitBreakerNotice,
+          },
+          sessionReuse: {
+            ...props.toggles.sessionReuse,
+            persist: onPersistSessionReuse,
+          },
+          codexSessionIdCompletion: {
+            ...props.toggles.codexSessionIdCompletion,
+            persist: onPersistCodexSessionIdCompletion,
+          },
+          cacheAnomalyMonitor: {
+            ...props.toggles.cacheAnomalyMonitor,
+            persist: onPersistCacheAnomalyMonitor,
+          },
+        }}
+        timeouts={{
+          firstByte: {
+            ...props.timeouts.firstByte,
+            setValue: setUpstreamFirstByteTimeoutSeconds,
+          },
+          streamErrorGuard: {
+            ...props.timeouts.streamErrorGuard,
+            setValue: setStreamInternalErrorGuardMs,
+          },
+          streamIdle: {
+            ...props.timeouts.streamIdle,
+            setValue: setUpstreamStreamIdleTimeoutSeconds,
+          },
+          nonStreaming: {
+            ...props.timeouts.nonStreaming,
+            setValue: setUpstreamRequestTimeoutNonStreamingSeconds,
+          },
+        }}
+        circuitBreaker={{
+          cooldown: {
+            ...props.circuitBreaker.cooldown,
+            setValue: setProviderCooldownSeconds,
+          },
+          pingCacheTtl: {
+            ...props.circuitBreaker.pingCacheTtl,
+            setValue: setProviderBaseUrlPingCacheTtlSeconds,
+          },
+          failureThreshold: {
+            ...props.circuitBreaker.failureThreshold,
+            setValue: setCircuitBreakerFailureThreshold,
+          },
+          openDuration: {
+            ...props.circuitBreaker.openDuration,
+            setValue: setCircuitBreakerOpenDurationMinutes,
+          },
+        }}
         blurOnEnter={blurOnEnter}
       />
     );
@@ -455,9 +441,13 @@ describe("cli-manager/GeneralTab", () => {
         {...createDefaultTabProps({
           appSettings: createTestAppSettings({ upstream_retry_policy: upstreamRetryPolicy }),
           onPersistCommonSettings,
+          policies: {
+            upstreamRetryPolicy,
+            setUpstreamRetryPolicy,
+            modelRoutingPolicy: DEFAULT_MODEL_ROUTING_POLICY,
+            setModelRoutingPolicy: vi.fn(),
+          },
         })}
-        upstreamRetryPolicy={upstreamRetryPolicy}
-        setUpstreamRetryPolicy={setUpstreamRetryPolicy}
       />
     );
 
@@ -479,57 +469,9 @@ describe("cli-manager/GeneralTab", () => {
   it("shows readonly banner and disables settings controls", () => {
     renderTab(
       <CliManagerGeneralTab
-        rectifierAvailable="available"
+        {...createDefaultTabProps({ appSettings: createTestAppSettings() })}
         settingsReadErrorMessage="设置文件读取失败"
-        settingsWriteBlocked={true}
-        rectifierSaving={false}
-        rectifier={createRectifierPatch()}
-        onPersistRectifier={vi.fn()}
-        circuitBreakerNoticeEnabled={false}
-        circuitBreakerNoticeSaving={false}
-        onPersistCircuitBreakerNotice={vi.fn()}
-        sessionReuseEnabled={true}
-        sessionReuseSaving={false}
-        onPersistSessionReuse={vi.fn()}
-        codexSessionIdCompletionEnabled={true}
-        codexSessionIdCompletionSaving={false}
-        onPersistCodexSessionIdCompletion={vi.fn()}
-        cacheAnomalyMonitorEnabled={false}
-        cacheAnomalyMonitorSaving={false}
-        onPersistCacheAnomalyMonitor={vi.fn()}
-        taskCompleteNotifyEnabled={true}
-        taskCompleteNotifySaving={false}
-        onPersistTaskCompleteNotify={vi.fn()}
-        notificationSoundEnabled={true}
-        notificationSoundSaving={false}
-        onPersistNotificationSound={vi.fn()}
-        appSettings={createTestAppSettings()}
-        commonSettingsSaving={false}
-        onPersistCommonSettings={vi.fn()}
-        onGatewayListenSaved={vi.fn()}
-        onRotateGatewayToken={vi.fn()}
-        gatewayTokenActionPending={false}
-        upstreamFirstByteTimeoutSeconds={0}
-        setUpstreamFirstByteTimeoutSeconds={vi.fn()}
-        upstreamStreamIdleTimeoutSeconds={0}
-        setUpstreamStreamIdleTimeoutSeconds={vi.fn()}
-        streamInternalErrorGuardMs={500}
-        setStreamInternalErrorGuardMs={vi.fn()}
-        upstreamRequestTimeoutNonStreamingSeconds={0}
-        setUpstreamRequestTimeoutNonStreamingSeconds={vi.fn()}
-        providerCooldownSeconds={30}
-        setProviderCooldownSeconds={vi.fn()}
-        providerBaseUrlPingCacheTtlSeconds={60}
-        setProviderBaseUrlPingCacheTtlSeconds={vi.fn()}
-        circuitBreakerFailureThreshold={5}
-        setCircuitBreakerFailureThreshold={vi.fn()}
-        circuitBreakerOpenDurationMinutes={30}
-        setCircuitBreakerOpenDurationMinutes={vi.fn()}
-        upstreamRetryPolicy={DEFAULT_UPSTREAM_RETRY_POLICY}
-        setUpstreamRetryPolicy={vi.fn()}
-        modelRoutingPolicy={DEFAULT_MODEL_ROUTING_POLICY}
-        setModelRoutingPolicy={vi.fn()}
-        blurOnEnter={vi.fn()}
+        settingsWriteBlocked
       />
     );
 

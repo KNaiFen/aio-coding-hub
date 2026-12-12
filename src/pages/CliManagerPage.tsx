@@ -48,7 +48,7 @@ const TAB_FALLBACK = <div className="p-6 text-sm text-muted-foreground">加载�
 export function CliManagerPage() {
   const model = useCliManagerPageDataModel();
   const gatewayTokenController = useGatewayTokenController(
-    model.generalTabProps.rectifierAvailable === "available"
+    model.generalTabProps.availability === "available"
   );
 
   return (
@@ -73,9 +73,11 @@ export function CliManagerPage() {
         {model.tab === "general" ? (
           <CliManagerGeneralTab
             {...model.generalTabProps}
-            onGatewayListenSaved={gatewayTokenController.revealPendingGatewayTokenAfterSave}
-            onRotateGatewayToken={gatewayTokenController.rotateGatewayToken}
-            gatewayTokenActionPending={gatewayTokenController.tokenActionPending}
+            gatewayToken={{
+              onGatewayListenSaved: gatewayTokenController.revealPendingGatewayTokenAfterSave,
+              onRotateGatewayToken: gatewayTokenController.rotateGatewayToken,
+              gatewayTokenActionPending: gatewayTokenController.tokenActionPending,
+            }}
           />
         ) : null}
 

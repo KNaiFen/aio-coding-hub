@@ -9,6 +9,7 @@ pub(super) const DEFAULT_FAILOVER_MAX_PROVIDERS_TO_TRY: u32 = 5;
 #[derive(Debug, Clone)]
 pub(super) struct HandlerRuntimeSettings {
     pub(super) verbose_provider_error: bool,
+    pub(super) enable_debug_log: bool,
     pub(super) intercept_warmup: bool,
     pub(super) enable_thinking_signature_rectifier: bool,
     pub(super) enable_thinking_budget_rectifier: bool,
@@ -97,6 +98,7 @@ pub(super) fn handler_runtime_settings(
 
     HandlerRuntimeSettings {
         verbose_provider_error,
+        enable_debug_log: settings_cfg.is_some_and(|cfg| cfg.enable_debug_log),
         intercept_warmup: settings_cfg
             .map(|cfg| cfg.intercept_anthropic_warmup_requests)
             .unwrap_or(false),

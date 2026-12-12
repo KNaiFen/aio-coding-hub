@@ -755,7 +755,6 @@ async fn finalize_buffered_stream_error_response<R: tauri::Runtime>(
                 &common.state.app,
                 &common.state.db,
                 &common.state.log_tx,
-                &common.state.plugin_pipeline,
                 &common.state.active_requests,
             ),
             trace_id: common.trace_id.as_str(),
@@ -1451,9 +1450,6 @@ where
             common.cli_key.as_str(),
             common.forwarded_path.as_str(),
         );
-        let plugin_pipeline = common.state.plugin_pipeline.clone();
-        let plugin_db = common.state.db.clone();
-        let trace_id = common.trace_id.clone();
         let upstream_route_tracker = ctx.upstream_route_tracker.clone();
         let observed_upstream_model = ctx.observed_upstream_model.clone();
         let observed_upstream_conflicting_model = ctx.observed_upstream_conflicting_model.clone();
@@ -1470,40 +1466,34 @@ where
         let upstream = spawn_upstream_output_timing_stream(
             upstream,
             upstream_protocol_key,
-            upstream_output_timing.clone(),
+            upstream_output_timing,
             attempt_started,
             buffered_output_event_count,
         );
 
+        let upstream =
+            gemini_oauth::GeminiOAuthSseStream::new(upstream, gemini_oauth_response_mode);
+        let upstream = UpstreamModelObserverStream::new(
+            upstream,
+            upstream_route_tracker,
+            observed_upstream_model,
+            observed_upstream_conflicting_model,
+            observed_upstream_reasoning_effort,
+        );
+        let upstream = protocol_bridge::stream::BridgeStream::for_bridge_type_with_cache(
+            upstream,
+            active_bridge_type,
+            active_requested_model_for_bridge,
+            common.cx2cc_settings.clone(),
+            responses_cache_namespace.map(str::to_string),
+            responses_cache_input.map(<[_]>::to_vec),
+        );
         let body = if enable_response_fixer_for_this_response {
-            let upstream =
-                gemini_oauth::GeminiOAuthSseStream::new(upstream, gemini_oauth_response_mode);
-            let upstream = UpstreamModelObserverStream::new(
-                upstream,
-                upstream_route_tracker.clone(),
-                observed_upstream_model.clone(),
-                observed_upstream_conflicting_model.clone(),
-                observed_upstream_reasoning_effort.clone(),
-            );
-            let upstream = protocol_bridge::stream::BridgeStream::for_bridge_type_with_cache(
-                upstream,
-                active_bridge_type,
-                active_requested_model_for_bridge.clone(),
-                common.cx2cc_settings.clone(),
-                responses_cache_namespace.map(str::to_string),
-                responses_cache_input.map(|items| items.to_vec()),
-            );
             let upstream = response_fixer::ResponseFixerStream::new(
                 upstream,
                 response_fixer_stream_config,
                 common.special_settings.clone(),
             );
-            let upstream = MaybePluginChunkStream::new(
-                upstream,
-                plugin_pipeline.clone(),
-                plugin_db.clone(),
-                trace_id.clone(),
-            );
             if use_sse_relay {
                 spawn_usage_sse_relay_body(
                     upstream,
@@ -1521,47 +1511,22 @@ where
                 );
                 Body::from_stream(stream)
             }
+        } else if use_sse_relay {
+            spawn_usage_sse_relay_body(
+                upstream,
+                ctx,
+                upstream_stream_idle_timeout,
+                initial_first_byte_ms,
+                rewrite_codex_responses_overload_errors,
+            )
         } else {
-            let upstream =
-                gemini_oauth::GeminiOAuthSseStream::new(upstream, gemini_oauth_response_mode);
-            let upstream = UpstreamModelObserverStream::new(
+            let stream = UsageSseTeeStream::new(
                 upstream,
-                upstream_route_tracker,
-                observed_upstream_model,
-                observed_upstream_conflicting_model,
-                observed_upstream_reasoning_effort,
+                ctx,
+                upstream_stream_idle_timeout,
+                initial_first_byte_ms,
             );
-            let upstream = protocol_bridge::stream::BridgeStream::for_bridge_type_with_cache(
-                upstream,
-                active_bridge_type,
-                active_requested_model_for_bridge.clone(),
-                common.cx2cc_settings.clone(),
-                responses_cache_namespace.map(str::to_string),
-                responses_cache_input.map(|items| items.to_vec()),
-            );
-            let upstream = MaybePluginChunkStream::new(
-                upstream,
-                plugin_pipeline.clone(),
-                plugin_db.clone(),
-                trace_id.clone(),
-            );
-            if use_sse_relay {
-                spawn_usage_sse_relay_body(
-                    upstream,
-                    ctx,
-                    upstream_stream_idle_timeout,
-                    initial_first_byte_ms,
-                    rewrite_codex_responses_overload_errors,
-                )
-            } else {
-                let stream = UsageSseTeeStream::new(
-                    upstream,
-                    ctx,
-                    upstream_stream_idle_timeout,
-                    initial_first_byte_ms,
-                );
-                Body::from_stream(stream)
-            }
+            Body::from_stream(stream)
         };
 
         let mut builder = Response::builder().status(status);

@@ -9,6 +9,8 @@ import {
 } from "../../query/requestLogs";
 import { subscribeGatewayEvent } from "../../services/gateway/gatewayEventBus";
 import { requestLogGetByTraceId } from "../../services/gateway/requestLogs";
+import { createRequestLogDetail, createRequestLogSummary } from "../../services/gateway/requestLogFixtures";
+import { createDeferred } from "../../test/utils/deferred";
 import { reconcileTraceFromRequestLog } from "../../services/gateway/traceStore";
 import { useDocumentVisibility } from "../useDocumentVisibility";
 import { useWindowForeground } from "../useWindowForeground";
@@ -44,18 +46,18 @@ describe("hooks/useRequestLogsFeed", () => {
     vi.clearAllMocks();
     vi.useRealTimers();
     vi.mocked(useDocumentVisibility).mockReturnValue(true);
-    vi.mocked(useRequestLogsIncrementalRefreshMutation).mockReturnValue({
+    vi.mocked(useRequestLogsIncrementalRefreshMutation, { partial: true }).mockReturnValue({
       mutateAsync: vi.fn().mockResolvedValue(null),
       isPending: false,
-    } as any);
-    vi.mocked(requestLogGetByTraceId).mockResolvedValue({ trace_id: "t-1" } as any);
+    });
+    vi.mocked(requestLogGetByTraceId).mockResolvedValue(createRequestLogDetail({ trace_id: "t-1" }));
     vi.mocked(reconcileTraceFromRequestLog).mockReturnValue(true);
-    vi.mocked(useActiveRequestLogsSnapshotQuery).mockReturnValue({
+    vi.mocked(useActiveRequestLogsSnapshotQuery, { partial: true }).mockReturnValue({
       data: [],
       isLoading: false,
       isFetching: false,
       refetch: vi.fn().mockResolvedValue({ data: [] }),
-    } as any);
+    });
     vi.mocked(subscribeGatewayEvent).mockReturnValue({
       ready: Promise.resolve(),
       unsubscribe: vi.fn(),
@@ -65,12 +67,12 @@ describe("hooks/useRequestLogsFeed", () => {
   it("disables live subscription and foreground refresh when the feed is disabled", () => {
     const requestRefetch = vi.fn();
 
-    vi.mocked(useRequestLogsListAllQuery).mockReturnValue({
-      data: null,
+    vi.mocked(useRequestLogsListAllQuery, { partial: true }).mockReturnValue({
+      data: undefined,
       isLoading: true,
       isFetching: false,
       refetch: requestRefetch,
-    } as any);
+    });
 
     const { result } = renderHook(() =>
       useRequestLogsFeed({
@@ -101,13 +103,13 @@ describe("hooks/useRequestLogsFeed", () => {
   });
 
   it("exposes active request snapshots from the feed", () => {
-    vi.mocked(useRequestLogsListAllQuery).mockReturnValue({
-      data: [{ id: 1 }],
+    vi.mocked(useRequestLogsListAllQuery, { partial: true }).mockReturnValue({
+      data: [createRequestLogSummary()],
       isLoading: false,
       isFetching: false,
       refetch: vi.fn(),
-    } as any);
-    vi.mocked(useActiveRequestLogsSnapshotQuery).mockReturnValue({
+    });
+    vi.mocked(useActiveRequestLogsSnapshotQuery, { partial: true }).mockReturnValue({
       data: [
         {
           trace_id: "trace-active",
@@ -117,14 +119,16 @@ describe("hooks/useRequestLogsFeed", () => {
           query: null,
           session_id: "sess-1",
           requested_model: "gpt-5",
+          special_settings_json: null,
           created_at_ms: 1_000,
           last_activity_ms: 2_000,
+          current_attempt: null,
         },
       ],
       isLoading: false,
       isFetching: false,
       refetch: vi.fn(),
-    } as any);
+    });
 
     const { result } = renderHook(() => useRequestLogsFeed({ limit: 20 }));
 
@@ -134,19 +138,19 @@ describe("hooks/useRequestLogsFeed", () => {
   });
 
   it("marks active requests unavailable when the snapshot query fails", () => {
-    vi.mocked(useRequestLogsListAllQuery).mockReturnValue({
-      data: [{ id: 1 }],
+    vi.mocked(useRequestLogsListAllQuery, { partial: true }).mockReturnValue({
+      data: [createRequestLogSummary()],
       isLoading: false,
       isFetching: false,
       refetch: vi.fn(),
-    } as any);
-    vi.mocked(useActiveRequestLogsSnapshotQuery).mockReturnValue({
+    });
+    vi.mocked(useActiveRequestLogsSnapshotQuery, { partial: true }).mockReturnValue({
       data: undefined,
       isLoading: false,
       isFetching: false,
       isError: true,
       refetch: vi.fn(),
-    } as any);
+    });
 
     const { result } = renderHook(() => useRequestLogsFeed({ limit: 20 }));
 
@@ -158,18 +162,18 @@ describe("hooks/useRequestLogsFeed", () => {
     const requestRefetch = vi.fn().mockResolvedValue({ data: [] });
     const activeRefetch = vi.fn().mockResolvedValue({ data: [] });
 
-    vi.mocked(useRequestLogsListAllQuery).mockReturnValue({
+    vi.mocked(useRequestLogsListAllQuery, { partial: true }).mockReturnValue({
       data: [],
       isLoading: false,
       isFetching: false,
       refetch: requestRefetch,
-    } as any);
-    vi.mocked(useActiveRequestLogsSnapshotQuery).mockReturnValue({
+    });
+    vi.mocked(useActiveRequestLogsSnapshotQuery, { partial: true }).mockReturnValue({
       data: [],
       isLoading: false,
       isFetching: false,
       refetch: activeRefetch,
-    } as any);
+    });
 
     const { result } = renderHook(() => useRequestLogsFeed({ limit: 20 }));
 
@@ -195,23 +199,23 @@ describe("hooks/useRequestLogsFeed", () => {
         }) => void)
       | null = null;
 
-    vi.mocked(useRequestLogsListAllQuery).mockReturnValue({
-      data: [{ id: 1 }],
+    vi.mocked(useRequestLogsListAllQuery, { partial: true }).mockReturnValue({
+      data: [createRequestLogSummary()],
       isLoading: false,
       isFetching: false,
       refetch: requestRefetch,
-    } as any);
-    vi.mocked(useRequestLogsIncrementalRefreshMutation).mockReturnValue({
+    });
+    vi.mocked(useRequestLogsIncrementalRefreshMutation, { partial: true }).mockReturnValue({
       mutateAsync: incrementalRefresh,
       isPending: true,
-    } as any);
-    vi.mocked(useActiveRequestLogsSnapshotQuery).mockReturnValue({
+    });
+    vi.mocked(useActiveRequestLogsSnapshotQuery, { partial: true }).mockReturnValue({
       data: [],
       isLoading: false,
       isFetching: false,
       refetch: activeRefetch,
-    } as any);
-    vi.mocked(subscribeGatewayEvent).mockImplementation((event: string, handler: any) => {
+    });
+    vi.mocked(subscribeGatewayEvent).mockImplementation((event: string, handler) => {
       expect(event).toBe(gatewayEventNames.requestSignal);
       eventHandler = handler;
       return {
@@ -248,20 +252,20 @@ describe("hooks/useRequestLogsFeed", () => {
 
     expect(incrementalRefresh).toHaveBeenCalledTimes(1);
     expect(requestLogGetByTraceId).toHaveBeenCalledTimes(1);
-    expect(activeRefetch).toHaveBeenCalledTimes(2);
+    expect(activeRefetch).toHaveBeenCalledTimes(1);
     expect(requestRefetch).not.toHaveBeenCalled();
     vi.useRealTimers();
   });
 
-  it("reconciles complete signals by trace id while hidden without refreshing the visible list", async () => {
+  it("defers complete signals and trace reconciliation until the window is visible", async () => {
     vi.useFakeTimers();
     vi.mocked(useDocumentVisibility).mockReturnValue(false);
     const incrementalRefresh = vi.fn().mockResolvedValue(null);
-    const terminalLog = {
+    const terminalLog = createRequestLogDetail({
       trace_id: "t-hidden",
       status: 200,
       error_code: null,
-    };
+    });
     let eventHandler:
       | ((payload: {
           trace_id: string;
@@ -271,19 +275,19 @@ describe("hooks/useRequestLogsFeed", () => {
         }) => void)
       | null = null;
 
-    vi.mocked(requestLogGetByTraceId).mockResolvedValue(terminalLog as any);
+    vi.mocked(requestLogGetByTraceId).mockResolvedValue(terminalLog);
     vi.mocked(reconcileTraceFromRequestLog).mockReturnValue(true);
-    vi.mocked(useRequestLogsListAllQuery).mockReturnValue({
-      data: [{ id: 1 }],
+    vi.mocked(useRequestLogsListAllQuery, { partial: true }).mockReturnValue({
+      data: [createRequestLogSummary()],
       isLoading: false,
       isFetching: false,
       refetch: vi.fn(),
-    } as any);
-    vi.mocked(useRequestLogsIncrementalRefreshMutation).mockReturnValue({
+    });
+    vi.mocked(useRequestLogsIncrementalRefreshMutation, { partial: true }).mockReturnValue({
       mutateAsync: incrementalRefresh,
       isPending: false,
-    } as any);
-    vi.mocked(subscribeGatewayEvent).mockImplementation((event: string, handler: any) => {
+    });
+    vi.mocked(subscribeGatewayEvent).mockImplementation((event: string, handler) => {
       expect(event).toBe(gatewayEventNames.requestSignal);
       eventHandler = handler;
       return {
@@ -292,7 +296,7 @@ describe("hooks/useRequestLogsFeed", () => {
       };
     });
 
-    renderHook(() =>
+    const view = renderHook(() =>
       useRequestLogsFeed({
         limit: 10,
         liveUpdatesEnabled: true,
@@ -310,6 +314,15 @@ describe("hooks/useRequestLogsFeed", () => {
     });
 
     expect(incrementalRefresh).not.toHaveBeenCalled();
+    expect(requestLogGetByTraceId).not.toHaveBeenCalled();
+
+    vi.mocked(useDocumentVisibility).mockReturnValue(true);
+    view.rerender();
+    await act(async () => {
+      await vi.runOnlyPendingTimersAsync();
+    });
+
+    expect(incrementalRefresh).toHaveBeenCalledTimes(1);
     expect(requestLogGetByTraceId).toHaveBeenCalledWith("t-hidden");
     expect(reconcileTraceFromRequestLog).toHaveBeenCalledWith(terminalLog);
     vi.useRealTimers();
@@ -318,11 +331,11 @@ describe("hooks/useRequestLogsFeed", () => {
   it("keeps retrying trace reconciliation until a terminal request log is available", async () => {
     vi.useFakeTimers();
     const incrementalRefresh = vi.fn().mockResolvedValue(null);
-    const terminalLog = {
+    const terminalLog = createRequestLogDetail({
       trace_id: "t-delayed",
       status: 200,
       error_code: null,
-    };
+    });
     let eventHandler:
       | ((payload: {
           trace_id: string;
@@ -334,19 +347,19 @@ describe("hooks/useRequestLogsFeed", () => {
 
     vi.mocked(requestLogGetByTraceId)
       .mockResolvedValueOnce(null)
-      .mockResolvedValueOnce(terminalLog as any);
+      .mockResolvedValueOnce(terminalLog);
     vi.mocked(reconcileTraceFromRequestLog).mockReturnValueOnce(false).mockReturnValueOnce(true);
-    vi.mocked(useRequestLogsListAllQuery).mockReturnValue({
-      data: [{ id: 1 }],
+    vi.mocked(useRequestLogsListAllQuery, { partial: true }).mockReturnValue({
+      data: [createRequestLogSummary()],
       isLoading: false,
       isFetching: false,
       refetch: vi.fn(),
-    } as any);
-    vi.mocked(useRequestLogsIncrementalRefreshMutation).mockReturnValue({
+    });
+    vi.mocked(useRequestLogsIncrementalRefreshMutation, { partial: true }).mockReturnValue({
       mutateAsync: incrementalRefresh,
       isPending: false,
-    } as any);
-    vi.mocked(subscribeGatewayEvent).mockImplementation((event: string, handler: any) => {
+    });
+    vi.mocked(subscribeGatewayEvent).mockImplementation((event: string, handler) => {
       expect(event).toBe(gatewayEventNames.requestSignal);
       eventHandler = handler;
       return {
@@ -407,19 +420,19 @@ describe("hooks/useRequestLogsFeed", () => {
         }) => void)
       | null = null;
 
-    vi.mocked(useRequestLogsListAllQuery).mockReturnValue({
+    vi.mocked(useRequestLogsListAllQuery, { partial: true }).mockReturnValue({
       data: [],
       isLoading: false,
       isFetching: false,
       refetch: vi.fn(),
-    } as any);
-    vi.mocked(useActiveRequestLogsSnapshotQuery).mockReturnValue({
+    });
+    vi.mocked(useActiveRequestLogsSnapshotQuery, { partial: true }).mockReturnValue({
       data: [],
       isLoading: false,
       isFetching: false,
       refetch: activeRefetch,
-    } as any);
-    vi.mocked(subscribeGatewayEvent).mockImplementation((_event: string, handler: any) => {
+    });
+    vi.mocked(subscribeGatewayEvent).mockImplementation((_event: string, handler) => {
       eventHandler = handler;
       return { ready: Promise.resolve(), unsubscribe: vi.fn() };
     });
@@ -462,17 +475,17 @@ describe("hooks/useRequestLogsFeed", () => {
     const incrementalRefresh = vi.fn().mockResolvedValue(null);
     let eventHandler: ((payload: Record<string, unknown>) => void) | null = null;
 
-    vi.mocked(useRequestLogsListAllQuery).mockReturnValue({
-      data: [{ id: 1 }],
+    vi.mocked(useRequestLogsListAllQuery, { partial: true }).mockReturnValue({
+      data: [createRequestLogSummary()],
       isLoading: false,
       isFetching: false,
       refetch: vi.fn(),
-    } as any);
-    vi.mocked(useRequestLogsIncrementalRefreshMutation).mockReturnValue({
+    });
+    vi.mocked(useRequestLogsIncrementalRefreshMutation, { partial: true }).mockReturnValue({
       mutateAsync: incrementalRefresh,
       isPending: false,
-    } as any);
-    vi.mocked(subscribeGatewayEvent).mockImplementation((event: string, handler: any) => {
+    });
+    vi.mocked(subscribeGatewayEvent).mockImplementation((event: string, handler) => {
       expect(event).toBe(gatewayEventNames.requestSignal);
       eventHandler = handler;
       return {
@@ -531,17 +544,17 @@ describe("hooks/useRequestLogsFeed", () => {
     const incrementalRefresh = vi.fn().mockResolvedValue(null);
     let foregroundArgs: { onForeground: () => void } | null = null;
 
-    vi.mocked(useRequestLogsListAllQuery).mockReturnValue({
-      data: [{ id: 1 }],
+    vi.mocked(useRequestLogsListAllQuery, { partial: true }).mockReturnValue({
+      data: [createRequestLogSummary()],
       isLoading: false,
       isFetching: false,
       refetch: vi.fn(),
-    } as any);
-    vi.mocked(useRequestLogsIncrementalRefreshMutation).mockReturnValue({
+    });
+    vi.mocked(useRequestLogsIncrementalRefreshMutation, { partial: true }).mockReturnValue({
       mutateAsync: incrementalRefresh,
       isPending: false,
-    } as any);
-    vi.mocked(useWindowForeground).mockImplementation((args: any) => {
+    });
+    vi.mocked(useWindowForeground).mockImplementation((args) => {
       foregroundArgs = args;
     });
 
@@ -564,13 +577,13 @@ describe("hooks/useRequestLogsFeed", () => {
     const requestRefetch = vi.fn();
     let foregroundArgs: { onForeground: () => void } | null = null;
 
-    vi.mocked(useRequestLogsListAllQuery).mockReturnValue({
-      data: [{ id: 1 }],
+    vi.mocked(useRequestLogsListAllQuery, { partial: true }).mockReturnValue({
+      data: [createRequestLogSummary()],
       isLoading: false,
       isFetching: true,
       refetch: requestRefetch,
-    } as any);
-    vi.mocked(useWindowForeground).mockImplementation((args: any) => {
+    });
+    vi.mocked(useWindowForeground).mockImplementation((args) => {
       foregroundArgs = args;
     });
 
@@ -593,12 +606,12 @@ describe("hooks/useRequestLogsFeed", () => {
 
   it("keeps signal subscription while hidden but pauses visible list refresh state", () => {
     vi.mocked(useDocumentVisibility).mockReturnValue(false);
-    vi.mocked(useRequestLogsListAllQuery).mockReturnValue({
-      data: null,
+    vi.mocked(useRequestLogsListAllQuery, { partial: true }).mockReturnValue({
+      data: undefined,
       isLoading: false,
       isFetching: false,
       refetch: vi.fn(),
-    } as any);
+    });
 
     const { result } = renderHook(() =>
       useRequestLogsFeed({
@@ -631,17 +644,17 @@ describe("hooks/useRequestLogsFeed", () => {
     let visible = true;
 
     vi.mocked(useDocumentVisibility).mockImplementation(() => visible);
-    vi.mocked(useRequestLogsListAllQuery).mockReturnValue({
-      data: [{ id: 1 }],
+    vi.mocked(useRequestLogsListAllQuery, { partial: true }).mockReturnValue({
+      data: [createRequestLogSummary()],
       isLoading: false,
       isFetching: false,
       refetch: vi.fn(),
-    } as any);
-    vi.mocked(useRequestLogsIncrementalRefreshMutation).mockReturnValue({
+    });
+    vi.mocked(useRequestLogsIncrementalRefreshMutation, { partial: true }).mockReturnValue({
       mutateAsync: incrementalRefresh,
       isPending: false,
-    } as any);
-    vi.mocked(subscribeGatewayEvent).mockImplementation((event: string, handler: any) => {
+    });
+    vi.mocked(subscribeGatewayEvent).mockImplementation((event: string, handler) => {
       expect(event).toBe(gatewayEventNames.requestSignal);
       eventHandler = handler;
       return {
@@ -674,6 +687,46 @@ describe("hooks/useRequestLogsFeed", () => {
     vi.useRealTimers();
   });
 
+  it("drops an in-flight trace read on unmount without scheduling a retry", async () => {
+    vi.useFakeTimers();
+    const traceRead = createDeferred<null>();
+    vi.mocked(requestLogGetByTraceId).mockReturnValue(traceRead.promise);
+    const reconcile = vi.mocked(reconcileTraceFromRequestLog).mockReturnValue(false);
+    vi.mocked(useRequestLogsListAllQuery, { partial: true }).mockReturnValue({ data: [] });
+    let emit!: (payload: unknown) => void;
+    vi.mocked(subscribeGatewayEvent).mockImplementation((_event, handler) => {
+      emit = handler;
+      return { ready: Promise.resolve(), unsubscribe: vi.fn() };
+    });
+    const view = renderHook(() => useRequestLogsFeed({ limit: 10, liveUpdatesEnabled: true }));
+    emit({ trace_id: "slow", cli_key: "codex", phase: "complete", ts: 1 });
+    await act(async () => { await vi.advanceTimersByTimeAsync(400); });
+    expect(requestLogGetByTraceId).toHaveBeenCalledTimes(1);
+    view.unmount();
+    await act(async () => {
+      traceRead.resolve(null);
+      await vi.runAllTimersAsync();
+    });
+    expect(reconcile).not.toHaveBeenCalled();
+    expect(requestLogGetByTraceId).toHaveBeenCalledTimes(1);
+  });
+
+  it("ends trace reconciliation after ten unsuccessful reads", async () => {
+    vi.useFakeTimers();
+    vi.mocked(requestLogGetByTraceId).mockResolvedValue(null);
+    vi.mocked(reconcileTraceFromRequestLog).mockReturnValue(false);
+    vi.mocked(useRequestLogsListAllQuery, { partial: true }).mockReturnValue({ data: [] });
+    let emit!: (payload: unknown) => void;
+    vi.mocked(subscribeGatewayEvent).mockImplementation((_event, handler) => {
+      emit = handler;
+      return { ready: Promise.resolve(), unsubscribe: vi.fn() };
+    });
+    renderHook(() => useRequestLogsFeed({ limit: 10, liveUpdatesEnabled: true }));
+    emit({ trace_id: "missing", cli_key: "codex", phase: "complete", ts: 1 });
+    await act(async () => { await vi.runAllTimersAsync(); });
+    expect(requestLogGetByTraceId).toHaveBeenCalledTimes(10);
+  });
+
   it("drops queued follow-up refreshes after the window hides during an in-flight refresh", async () => {
     vi.useFakeTimers();
     let resolveRefresh: (() => void) | null = null;
@@ -694,17 +747,17 @@ describe("hooks/useRequestLogsFeed", () => {
     let visible = true;
 
     vi.mocked(useDocumentVisibility).mockImplementation(() => visible);
-    vi.mocked(useRequestLogsListAllQuery).mockReturnValue({
-      data: [{ id: 1 }],
+    vi.mocked(useRequestLogsListAllQuery, { partial: true }).mockReturnValue({
+      data: [createRequestLogSummary()],
       isLoading: false,
       isFetching: false,
       refetch: vi.fn(),
-    } as any);
-    vi.mocked(useRequestLogsIncrementalRefreshMutation).mockReturnValue({
+    });
+    vi.mocked(useRequestLogsIncrementalRefreshMutation, { partial: true }).mockReturnValue({
       mutateAsync: incrementalRefresh,
       isPending: false,
-    } as any);
-    vi.mocked(subscribeGatewayEvent).mockImplementation((event: string, handler: any) => {
+    });
+    vi.mocked(subscribeGatewayEvent).mockImplementation((event: string, handler) => {
       expect(event).toBe(gatewayEventNames.requestSignal);
       eventHandler = handler;
       return {

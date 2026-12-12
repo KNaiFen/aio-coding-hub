@@ -1328,7 +1328,7 @@ pub async fn refresh(
     )
     .await
     {
-        Ok(Ok(credential)) => credential,
+        Ok(Ok(credential)) => credential.access_token,
         Ok(Err(error)) => match classify_credential_resolution_error(error) {
             DiscoveryAttemptError::Catalog(error) => {
                 return finish_refresh_attempt(

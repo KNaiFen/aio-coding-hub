@@ -17,8 +17,6 @@ const packageJson = {
   scripts: {
     "check:no-instant-now-sub":
       `${guard}node scripts/check-no-instant-now-sub.selftest.mjs && node scripts/check-no-instant-now-sub.mjs`,
-    "create-aio-plugin:typecheck":
-      `${guard}node scripts/check-create-aio-plugin-typecheck.selftest.mjs && pnpm --filter create-aio-plugin typecheck`,
     "check:ci-quality-gates":
       `${guard}node scripts/check-ci-quality-gates.selftest.mjs && node scripts/check-ci-quality-gates.mjs`,
     "test:unit:coverage": `${guard}vitest run --coverage`,
@@ -118,7 +116,7 @@ for (const [name, fixture, expected] of [
       ...valid,
       ciWorkflow: ciWorkflow.replace(
         "      - name: Unit tests\n",
-        "      - name: Plugin GUI E2E smoke\n        run: pnpm test:e2e\n\n      - name: Unit tests\n"
+        "      - name: GUI E2E smoke\n        run: pnpm test:e2e\n\n      - name: Unit tests\n"
       ),
     },
     /ci\.yml frontend must not run a dedicated pnpm test:e2e step/,

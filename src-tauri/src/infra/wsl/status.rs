@@ -2,9 +2,7 @@
 
 use crate::settings;
 use crate::shared::error::AppResult;
-use std::io::Read;
-use std::process::{ExitStatus, Stdio};
-use std::thread::JoinHandle;
+use std::process::Stdio;
 
 use super::config_claude::configure_wsl_claude;
 use super::config_codex::configure_wsl_codex;
@@ -13,6 +11,9 @@ use super::constants::{WSL_CODEX_PREFERRED_AUTH_METHOD, WSL_CODEX_PROVIDER_KEY};
 use super::detection::resolve_wsl_home_unc;
 use super::manifest::{read_wsl_current_values, read_wsl_manifest, write_wsl_manifest};
 use super::mcp_sync::{read_wsl_mcp_manifest, sync_wsl_mcp_for_cli, write_wsl_mcp_manifest};
+use super::process::{
+    drain_output_readers, spawn_limited_output_reader, LimitedOutput, OutputReadError,
+};
 use super::prompt_sync::sync_wsl_prompt_for_cli;
 use super::shell::{decode_utf16_le, hide_window_cmd, wsl_resolve_codex_home_script};
 use super::skills_sync::{
@@ -21,7 +22,6 @@ use super::skills_sync::{
 use super::types::*;
 
 const WSL_STATUS_OUTPUT_STREAM_LIMIT: usize = 16 * 1024;
-const WSL_STATUS_OUTPUT_READ_CHUNK_SIZE: usize = 8 * 1024;
 
 pub(crate) struct WslConfigureData<'a> {
     pub(crate) gateway_bearer_token: Option<&'a str>,
@@ -30,91 +30,17 @@ pub(crate) struct WslConfigureData<'a> {
     pub(crate) skills_data: Option<&'a WslSkillsSyncData>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct LimitedWslStatusOutput {
-    bytes: Vec<u8>,
-    truncated: bool,
-    limit: usize,
-}
-
-impl LimitedWslStatusOutput {
-    fn empty(limit: usize) -> Self {
-        Self {
-            bytes: Vec::new(),
-            truncated: false,
-            limit,
-        }
-    }
-}
-
-#[derive(Debug)]
-struct LimitedWslStatusProcessOutput {
-    status: ExitStatus,
-    stdout: LimitedWslStatusOutput,
-    stderr: LimitedWslStatusOutput,
-}
-
-fn read_limited_wsl_status_output<R: Read>(
-    mut reader: R,
-    limit: usize,
-) -> std::io::Result<LimitedWslStatusOutput> {
-    let mut bytes = Vec::with_capacity(limit.min(WSL_STATUS_OUTPUT_READ_CHUNK_SIZE));
-    let mut truncated = false;
-    let mut chunk = [0_u8; WSL_STATUS_OUTPUT_READ_CHUNK_SIZE];
-
-    loop {
-        let read = reader.read(&mut chunk)?;
-        if read == 0 {
-            break;
-        }
-
-        let remaining = limit.saturating_sub(bytes.len());
-        if remaining > 0 {
-            let keep = read.min(remaining);
-            bytes.extend_from_slice(&chunk[..keep]);
-            if keep < read {
-                truncated = true;
-            }
-        } else {
-            truncated = true;
-        }
-    }
-
-    Ok(LimitedWslStatusOutput {
-        bytes,
-        truncated,
-        limit,
-    })
-}
-
-fn spawn_limited_wsl_status_output_reader<R>(
-    reader: R,
-) -> JoinHandle<std::io::Result<LimitedWslStatusOutput>>
-where
-    R: Read + Send + 'static,
-{
-    std::thread::spawn(move || {
-        read_limited_wsl_status_output(reader, WSL_STATUS_OUTPUT_STREAM_LIMIT)
-    })
-}
-
-fn collect_wsl_status_output_reader(
-    task: Option<JoinHandle<std::io::Result<LimitedWslStatusOutput>>>,
+fn report_wsl_status_output(
+    result: Result<LimitedOutput, OutputReadError>,
     stream_name: &str,
-) -> Option<LimitedWslStatusOutput> {
-    let Some(task) = task else {
-        return Some(LimitedWslStatusOutput::empty(
-            WSL_STATUS_OUTPUT_STREAM_LIMIT,
-        ));
-    };
-
-    match task.join() {
-        Ok(Ok(output)) => Some(output),
-        Ok(Err(error)) => {
+) -> Option<LimitedOutput> {
+    match result {
+        Ok(output) => Some(output),
+        Err(OutputReadError::Read(error)) => {
             tracing::warn!(stream = stream_name, error = %error, "WSL config status output read failed");
             None
         }
-        Err(_) => {
+        Err(OutputReadError::Panicked) => {
             tracing::warn!(
                 stream = stream_name,
                 "WSL config status output reader panicked"
@@ -124,30 +50,8 @@ fn collect_wsl_status_output_reader(
     }
 }
 
-fn collect_limited_wsl_status_process_output(
-    status: ExitStatus,
-    stdout_task: Option<JoinHandle<std::io::Result<LimitedWslStatusOutput>>>,
-    stderr_task: Option<JoinHandle<std::io::Result<LimitedWslStatusOutput>>>,
-) -> Option<LimitedWslStatusProcessOutput> {
-    let stdout = collect_wsl_status_output_reader(stdout_task, "stdout")?;
-    let stderr = collect_wsl_status_output_reader(stderr_task, "stderr")?;
-    Some(LimitedWslStatusProcessOutput {
-        status,
-        stdout,
-        stderr,
-    })
-}
-
-fn drain_wsl_status_output_readers(
-    stdout_task: Option<JoinHandle<std::io::Result<LimitedWslStatusOutput>>>,
-    stderr_task: Option<JoinHandle<std::io::Result<LimitedWslStatusOutput>>>,
-) {
-    let _ = collect_wsl_status_output_reader(stdout_task, "stdout");
-    let _ = collect_wsl_status_output_reader(stderr_task, "stderr");
-}
-
 fn render_limited_wsl_status_output(
-    output: &LimitedWslStatusOutput,
+    output: &LimitedOutput,
     stream_name: &str,
     decode_utf16_when_null: bool,
 ) -> String {
@@ -294,37 +198,41 @@ printf 'AIO_WSL_STATUS=%s%s%s%s%s%s%s%s%s\n' "$claude" "$codex" "$gemini" "$clau
                     return None;
                 }
             };
+            let limit = WSL_STATUS_OUTPUT_STREAM_LIMIT;
             let stdout_task = child
                 .stdout
                 .take()
-                .map(spawn_limited_wsl_status_output_reader);
+                .map(|stdout| spawn_limited_output_reader(stdout, limit));
             let stderr_task = child
                 .stderr
                 .take()
-                .map(spawn_limited_wsl_status_output_reader);
+                .map(|stderr| spawn_limited_output_reader(stderr, limit));
 
             if let Some(mut stdin) = child.stdin.take() {
                 use std::io::Write;
                 let _ = stdin.write_all(status_script.as_bytes());
             }
 
-            let status = match child.wait() {
+            let waited = child.wait();
+            let (stdout, stderr) = drain_output_readers(stdout_task, stderr_task, limit, limit);
+            let status = match waited {
                 Ok(status) => status,
                 Err(err) => {
-                    drain_wsl_status_output_readers(stdout_task, stderr_task);
+                    let _ = report_wsl_status_output(stdout, "stdout");
+                    let _ = report_wsl_status_output(stderr, "stderr");
                     tracing::warn!(distro = distro, error = %err, "WSL config status wait failed");
                     return None;
                 }
             };
-            let output =
-                collect_limited_wsl_status_process_output(status, stdout_task, stderr_task)?;
+            let stdout = report_wsl_status_output(stdout, "stdout")?;
+            let stderr = report_wsl_status_output(stderr, "stderr")?;
 
-            if !output.status.success() {
-                let stdout = render_limited_wsl_status_output(&output.stdout, "stdout", false);
-                let stderr = render_limited_wsl_status_output(&output.stderr, "stderr", true);
+            if !status.success() {
+                let stdout = render_limited_wsl_status_output(&stdout, "stdout", false);
+                let stderr = render_limited_wsl_status_output(&stderr, "stderr", true);
                 tracing::warn!(
                     distro = distro,
-                    code = ?output.status.code(),
+                    code = ?status.code(),
                     stdout = stdout,
                     stderr = stderr,
                     "WSL config status script failed"
@@ -332,7 +240,7 @@ printf 'AIO_WSL_STATUS=%s%s%s%s%s%s%s%s%s\n' "$claude" "$codex" "$gemini" "$clau
                 return None;
             }
 
-            let stdout = String::from_utf8_lossy(&output.stdout.bytes);
+            let stdout = String::from_utf8_lossy(&stdout.bytes);
             match parse_status_bits(&stdout) {
                 Some(v) => Some(v),
                 None => {
@@ -698,12 +606,12 @@ fn remove_managed_gateway_credential(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::wsl::process::read_limited_output;
     use std::io::Cursor;
 
     #[test]
     fn read_limited_wsl_status_output_keeps_bounded_prefix() {
-        let output = read_limited_wsl_status_output(Cursor::new(b"abcdefghijklmnop".to_vec()), 8)
-            .expect("read");
+        let output = read_limited_output(Cursor::new(b"abcdefghijklmnop"), 8).expect("read");
 
         assert_eq!(output.bytes, b"abcdefgh");
         assert!(output.truncated);
@@ -713,7 +621,7 @@ mod tests {
     #[test]
     fn render_limited_wsl_status_output_marks_truncated_utf8_stream() {
         let rendered = render_limited_wsl_status_output(
-            &LimitedWslStatusOutput {
+            &LimitedOutput {
                 bytes: b"status warning".to_vec(),
                 truncated: true,
                 limit: 14,
@@ -764,7 +672,7 @@ mod tests {
         }
 
         let rendered = render_limited_wsl_status_output(
-            &LimitedWslStatusOutput {
+            &LimitedOutput {
                 bytes,
                 truncated: false,
                 limit: 16,

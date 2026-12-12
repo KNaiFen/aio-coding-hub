@@ -15,7 +15,7 @@ Apply this contract when changing any of the following:
 - provider credentials, configuration fields, bridge behavior, or extension
   values included in a share;
 - the six `provider_share_*` Tauri commands or their generated bindings;
-- preview token storage, file binding, plugin compatibility, or import
+- preview token storage, file binding, extension compatibility, or import
   transaction behavior;
 - the provider card share action or provider-page import flow.
 
@@ -147,7 +147,7 @@ OAuth authentication replaces `api_key` with `provider_type`, `access_token`,
 `counts_toward_circuit_breaker`. The v2 equivalent replaces `status_codes`
 with `http_rules`; each rule contains `enabled`, `status_code`,
 `body_contains`, and `description`. Each extension contains `plugin_id`,
-`plugin_version`, `namespace`, and plugin-owned open JSON `values`.
+`plugin_version`, `namespace`, and JSON `values` for the extension.
 
 All controlled v1 and v2 objects use `deny_unknown_fields`; only extension
 `values` is open. Each version rejects fields owned by the other version, as
@@ -252,24 +252,18 @@ source-provider ID field and rejects bridge values that imply an external
 provider. A Claude `cx2cc` provider with no source provider is the only
 standalone bridge form allowed.
 
-#### Plugin Compatibility
+#### Extension Compatibility
 
-`core.provider-account-usage` may recreate its internal owner through the
-existing domain helper, but its namespace must still be exact. Every other
-extension must satisfy all of these at preview and confirm time:
+Export includes only the built-in `core.provider-account-usage/accountUsage`
+extension, with version `1.0.0`. Legacy third-party rows stay in the local
+database when a provider is edited and are excluded from new shares.
 
-- the plugin row exists and has status `installed`, `enabled`, `disabled`, or
-  `update_available`;
-- `plugins.current_version`, share `plugin_version`, and parsed
-  `manifest.version` are exactly equal;
-- database `plugin_id`, share `plugin_id`, and parsed `manifest.id` are exactly
-  equal;
-- the manifest declares capability `provider.extensionValues` and contributes
-  the same namespace for the target CLI.
-
-Do not infer compatibility from semver while extension values have no separate
-schema version. Missing or changed compatibility blocks the whole transaction;
-partial extension import is forbidden.
+A legacy share containing a third-party extension previews as
+`unsupported_extension` and cannot be imported. A namespace mismatch for the
+built-in extension is also incompatible. Confirm rejects the entire import
+with `PROVIDER_SHARE_EXTENSION_INCOMPATIBLE`; it never imports a subset.
+Import recreates the built-in extension owner when needed to satisfy the
+historical database foreign key.
 
 ### 4. Validation & Error Matrix
 
@@ -279,16 +273,14 @@ partial extension import is forbidden.
 | Empty, oversized, non-UTF-8, malformed, unknown-field, invalid-field, or unsupported-version content | `SEC_INVALID_INPUT`; create no preview/import row |
 | Export target does not exist | `DB_NOT_FOUND` |
 | Export target references another provider | `PROVIDER_SHARE_REFERENCED_PROVIDER`; write no output |
-| Exported extension has no installed owner version | `PROVIDER_SHARE_EXTENSION_UNAVAILABLE` |
 | Preview token malformed | `SEC_INVALID_INPUT` |
 | Preview token expired, consumed, or absent | `PROVIDER_SHARE_PREVIEW_EXPIRED` |
-| Preview file digest, final name, or complete plugin projection changed | `PROVIDER_SHARE_PREVIEW_STALE`; require a new preview |
+| Preview file digest, final name, or extension compatibility projection changed | `PROVIDER_SHARE_PREVIEW_STALE`; require a new preview |
 | Preview still contains any incompatible extension | `PROVIDER_SHARE_EXTENSION_INCOMPATIBLE`; roll back all writes |
 | Clipboard, native dialog, serialization, or atomic file operation fails | redacted `SYSTEM_ERROR`; do not include content or path |
 
 Errors may identify a field, plugin ID, namespace, or stable error code. They
-must not contain credentials, pasted JSON, full URLs, native paths, or plugin
-extension values.
+must not contain credentials, pasted JSON, full URLs, native paths, or extension values.
 
 ### 5. Good/Base/Bad Cases
 
@@ -306,7 +298,7 @@ extension values.
   round-trips without a source-provider ID.
 - Bad: unknown or cross-version v1/v2 fields, a future schema version, an
   external provider bridge, a changed preview file, an expired token, or
-  plugin manifest/version drift fails before commit and leaves provider counts
+  an unsupported legacy extension fails before commit and leaves provider counts
   unchanged.
 - Bad: cancelling file selection or save returns `null`/`false` and causes no
   filesystem, clipboard, or database side effect.
@@ -322,10 +314,9 @@ extension values.
   no mode/cross/target-provider UUID field. Assert duplication creates a fresh
   UUID with no route membership/cross policy and does not mutate the source
   member policy.
-- Plugin tests: missing/unavailable owner, exact version mismatch, manifest
-  ID/version mismatch, missing capability/namespace/target CLI, built-in owner
-  recreation, and a compatibility change between preview and confirm. Assert
-  provider counts and extension rows are unchanged on every failure.
+- Extension tests: built-in owner recreation, repair of a blank owner version,
+  legacy rows preserved on provider save and excluded from export, and atomic
+  rejection of any legacy third-party extension or incorrect built-in namespace.
 - Preview-service tests: 64-hex token validation, single use, explicit discard,
   TTL expiry without a follow-up request, one-worker cleanup, entry/byte
   eviction, file digest changes, and sensitive DTOs without `Debug`.
@@ -357,7 +348,7 @@ await save(json, rendererSelectedPath);
 // Trusts a point-in-time preview after target state may have changed.
 let preview = preview_provider_share(db, &share)?;
 cache.insert(token, (share, preview.final_name));
-// Later: insert without rechecking name, file digest, or plugin state.
+// Later: insert without rechecking name, file digest, or extension compatibility.
 ```
 
 #### Correct
@@ -370,7 +361,7 @@ await providerShareSaveToFile(providerId);
 ```rust
 // A single-use capability binds content and previewed target state.
 let pending = share_service.take_preview(&preview_token)?;
-pending.verify_and_import(db)?; // digest + name + full plugin projection + transaction
+pending.verify_and_import(db)?; // digest + name + extension compatibility + transaction
 ```
 
 ## Scenario: Account-Usage Secrets In A Single-Provider Share
@@ -430,8 +421,7 @@ extension value may contain only
   includes private account credentials under its separately warned backup
   contract.
 - Built-in owner recreation and exact-namespace validation remain mandatory.
-  No account-specific exception may weaken the rest of the plugin compatibility
-  projection or the disabled/no-route import posture.
+  Legacy third-party extensions block the entire import.
 
 ### 4. Validation & Error Matrix
 
@@ -470,7 +460,7 @@ extension value may contain only
   row, no route/template writes, and configuration-required account usage.
 - Duplicate the same local provider and assert private credentials are copied
   transactionally while no frontend response or log contains the token.
-- Keep strict schema, built-in namespace, preview capability, rollback, plugin
+- Keep strict schema, built-in namespace, preview capability, rollback, extension
   compatibility, and full credential/config/extension share tests green.
 
 ### 7. Wrong vs Correct

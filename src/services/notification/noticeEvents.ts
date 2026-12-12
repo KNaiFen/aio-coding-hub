@@ -5,9 +5,7 @@
  * - 在 `src/App.tsx` 启动时调用 `listenNoticeEvents()`（只需要注册一次）
  * - 权限请求由 Settings 页面负责；此监听器仅在已授权时发送通知
  *
- * 注意：直接使用 Tauri IPC 调用原生通知，绕过 `@tauri-apps/plugin-notification`
- * JS 包装层中基于 `window.Notification`（Web API）的权限检查和通知发送——
- * WebView 的 Web Notification 权限不会跨会话持久化，导致每次重启都需要重新授权。
+ * 直接使用 Tauri IPC 调用原生通知；WebView 的 `window.Notification` 权限不会跨会话持久化。
  */
 
 import { appEventNames } from "../../constants/appEvents";

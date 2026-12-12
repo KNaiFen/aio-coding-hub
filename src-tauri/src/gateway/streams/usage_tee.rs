@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll};
 use std::time::{Duration, Instant};
 
-use super::super::events::{emit_gateway_debug_log, emit_gateway_debug_log_lazy};
+use super::super::events::{emit_gateway_debug_log, emit_gateway_debug_log_if_enabled};
 use super::super::model_route_mapping;
 use super::super::proxy::{
     is_fake_200_non_stream_body, upstream_client_error_rules, GatewayErrorCode,
@@ -18,7 +18,6 @@ use super::super::proxy::{
 use super::super::util::{
     lossy_utf8_preview, now_unix_millis, now_unix_seconds, MAX_DEBUG_BODY_PREVIEW_BYTES,
 };
-use super::plugin_chunk::PLUGIN_STREAM_ERROR_MARKER;
 use super::request_end::{emit_request_event_and_spawn_request_log, StreamRequestCompletion};
 use super::{
     CodexResponsesOverloadErrorRewriter, RelayBodyStream, StreamFinalizeCtx, UpstreamOutputTiming,
@@ -385,12 +384,6 @@ fn is_codex_body_buffer_drop_successish(
         && usage_seen
 }
 
-fn is_plugin_stream_error_chunk(chunk: &[u8]) -> bool {
-    chunk
-        .windows(PLUGIN_STREAM_ERROR_MARKER.len())
-        .any(|window| window == PLUGIN_STREAM_ERROR_MARKER.as_bytes())
-}
-
 fn spawn_touch_activity<R: tauri::Runtime>(
     ctx: &StreamFinalizeCtx<R>,
     last_activity_ms: i64,
@@ -447,7 +440,6 @@ where
     idle_sleep: Option<Pin<Box<tokio::time::Sleep>>>,
     finalized: bool,
     defer_terminal_error: bool,
-    stop_after_terminal_error: bool,
 }
 
 impl<S, B, R> UsageSseTeeStream<S, B, R>
@@ -487,7 +479,6 @@ where
             idle_sleep: idle_timeout.map(|d| Box::pin(tokio::time::sleep(d))),
             finalized: false,
             defer_terminal_error: false,
-            stop_after_terminal_error: false,
         }
     }
 
@@ -502,10 +493,6 @@ where
         enforce_idle_timeout: bool,
         defer_finalization: bool,
     ) -> Poll<Option<Result<B, reqwest::Error>>> {
-        if self.stop_after_terminal_error {
-            return Poll::Ready(None);
-        }
-
         let next = Pin::new(&mut self.upstream).poll_next(cx);
 
         match next {
@@ -544,7 +531,7 @@ where
                         self.idle_sleep = Some(Box::pin(tokio::time::sleep(d)));
                     }
                 }
-                emit_gateway_debug_log_lazy(&self.ctx.app, || {
+                emit_gateway_debug_log_if_enabled(self.ctx.enable_debug_log, || {
                     format!(
                         "[SSE_CHUNK] trace_id={} len={}\n  {}",
                         self.ctx.trace_id,
@@ -565,16 +552,15 @@ where
                 }
                 if self.tracker.terminal_error_seen() {
                     if !was_terminal_error {
-                        emit_gateway_debug_log(
-                            &self.ctx.app,
+                        emit_gateway_debug_log_if_enabled(self.ctx.enable_debug_log, || {
                             format!(
                                 "[SSE] terminal_error_seen triggered — trace_id={} cli_key={} path={} fake_200={}",
                                 self.ctx.trace_id,
                                 self.ctx.cli_key,
                                 self.ctx.path,
                                 self.tracker.fake_200_detected(),
-                            ),
-                        );
+                            )
+                        });
                     }
                     if !self.defer_terminal_error {
                         let code = if self.tracker.fake_200_detected() {
@@ -583,10 +569,6 @@ where
                             GatewayErrorCode::StreamError.as_str()
                         };
                         self.finalize(Some(code));
-                        if is_plugin_stream_error_chunk(chunk.as_ref()) {
-                            self.stop_after_terminal_error = true;
-                            return Poll::Ready(Some(Ok(chunk)));
-                        }
                         return Poll::Ready(None);
                     }
                 }
@@ -1360,9 +1342,9 @@ mod tests {
         invalidate_for_downstream_backpressure, is_codex_body_buffer_drop_successish,
         is_codex_client_abort_successish, is_codex_drop_successish, is_codex_responses_path,
         is_codex_stream_tail_error_successish, is_codex_stream_terminal_error_successish,
-        is_plugin_stream_error_chunk, next_item, spawn_touch_activity,
-        spawn_upstream_output_timing_stream, spawn_usage_sse_relay_body, RelayBodyStream,
-        StreamFinalizeCtx, UpstreamModelObserverStream, UsageSseTeeStream,
+        next_item, spawn_touch_activity, spawn_upstream_output_timing_stream,
+        spawn_usage_sse_relay_body, RelayBodyStream, StreamFinalizeCtx,
+        UpstreamModelObserverStream, UsageSseTeeStream,
     };
     use crate::gateway::active_requests::{ActiveRequestRegistry, ActiveRequestStart};
     use crate::gateway::proxy::GatewayErrorCode;
@@ -1382,11 +1364,10 @@ mod tests {
         let session = Arc::new(session_manager::SessionManager::new());
         let route_generation = session.capture_route_generation("codex");
         StreamFinalizeCtx {
+            enable_debug_log: false,
             app,
             db,
             log_tx,
-            plugin_pipeline: crate::gateway::plugins::pipeline::GatewayPluginPipeline::empty_shared(
-            ),
             circuit: Arc::new(circuit_breaker::CircuitBreaker::new(
                 circuit_breaker::CircuitBreakerConfig::default(),
                 HashMap::new(),
@@ -1494,18 +1475,6 @@ mod tests {
         assert_eq!(
             active_requests.snapshot()[0].last_activity_ms,
             1_700_000_045_000
-        );
-    }
-
-    #[test]
-    fn plugin_stream_error_chunk_is_still_detected_without_rewriting_marker() {
-        let chunk = Bytes::from_static(
-            b": aio-plugin-error\nevent: error\ndata: {\"error\":\"plugin_failed\"}\n\n",
-        );
-        assert!(is_plugin_stream_error_chunk(chunk.as_ref()));
-        assert_eq!(
-            std::str::from_utf8(chunk.as_ref()).expect("utf8"),
-            ": aio-plugin-error\nevent: error\ndata: {\"error\":\"plugin_failed\"}\n\n"
         );
     }
 

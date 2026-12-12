@@ -1,4 +1,4 @@
-import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { QueryClient, QueryFunctionContext } from "@tanstack/react-query";
 import {
   codexManagedProfileCreate,
@@ -158,17 +158,6 @@ function fetchProviderModelCatalog({ queryKey }: QueryFunctionContext<ProviderMo
     throw new Error("SEC_INVALID_INPUT: missing provider identity");
   }
   return providerModelsGet(validateProviderId(providerId), validateProviderUuid(providerUuid));
-}
-
-export function providerModelCatalogQueryOptions(providerId: number, providerUuid: string) {
-  const normalizedProviderId = validateProviderId(providerId);
-  const normalizedProviderUuid = validateProviderUuid(providerUuid);
-  return queryOptions({
-    queryKey: providerModelsKeys.catalog(normalizedProviderId, normalizedProviderUuid),
-    queryFn: fetchProviderModelCatalog,
-    staleTime: Infinity,
-    retry: false,
-  });
 }
 
 export function useProviderModelCatalogQuery(

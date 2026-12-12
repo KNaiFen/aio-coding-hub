@@ -46,6 +46,7 @@ pub(super) struct CommonCtxArgs<'a, R: tauri::Runtime = tauri::Wry> {
     pub(super) stream_internal_error_guard: Duration,
     pub(super) upstream_request_timeout_non_streaming: Option<Duration>,
     pub(super) verbose_provider_error: bool,
+    pub(super) enable_debug_log: bool,
     pub(super) enable_response_fixer: bool,
     pub(super) enable_codex_responses_overload_error_rewrite: bool,
     pub(super) response_fixer_stream_config: response_fixer::ResponseFixerConfig,
@@ -82,6 +83,7 @@ pub(super) struct CommonCtx<'a, R: tauri::Runtime = tauri::Wry> {
     pub(super) stream_internal_error_guard: Duration,
     pub(super) upstream_request_timeout_non_streaming: Option<Duration>,
     pub(super) verbose_provider_error: bool,
+    pub(super) enable_debug_log: bool,
     pub(super) enable_response_fixer: bool,
     pub(super) enable_codex_responses_overload_error_rewrite: bool,
     pub(super) response_fixer_stream_config: response_fixer::ResponseFixerConfig,
@@ -127,6 +129,7 @@ impl<'a, R: tauri::Runtime> CommonCtx<'a, R> {
             stream_internal_error_guard: args.stream_internal_error_guard,
             upstream_request_timeout_non_streaming: args.upstream_request_timeout_non_streaming,
             verbose_provider_error: args.verbose_provider_error,
+            enable_debug_log: args.enable_debug_log,
             enable_response_fixer: args.enable_response_fixer,
             enable_codex_responses_overload_error_rewrite: args
                 .enable_codex_responses_overload_error_rewrite,
@@ -167,6 +170,7 @@ pub(super) struct CommonCtxOwned<'a, R: tauri::Runtime = tauri::Wry> {
     pub(super) upstream_first_byte_timeout_secs: u32,
     pub(super) upstream_first_byte_timeout: Option<Duration>,
     pub(super) upstream_stream_idle_timeout: Option<Duration>,
+    pub(super) enable_debug_log: bool,
     pub(super) stream_internal_error_guard: Duration,
     pub(super) upstream_request_timeout_non_streaming: Option<Duration>,
     pub(super) enable_response_fixer: bool,
@@ -202,6 +206,7 @@ impl<'a, R: tauri::Runtime> From<CommonCtx<'a, R>> for CommonCtxOwned<'a, R> {
             upstream_first_byte_timeout_secs: ctx.upstream_first_byte_timeout_secs,
             upstream_first_byte_timeout: ctx.upstream_first_byte_timeout,
             upstream_stream_idle_timeout: ctx.upstream_stream_idle_timeout,
+            enable_debug_log: ctx.enable_debug_log,
             stream_internal_error_guard: ctx.stream_internal_error_guard,
             upstream_request_timeout_non_streaming: ctx.upstream_request_timeout_non_streaming,
             enable_response_fixer: ctx.enable_response_fixer,
@@ -277,9 +282,9 @@ pub(super) fn build_stream_finalize_ctx<R: tauri::Runtime>(
 
     StreamFinalizeCtx {
         app: ctx.state.app.clone(),
+        enable_debug_log: ctx.enable_debug_log,
         db: ctx.state.db.clone(),
         log_tx: ctx.state.log_tx.clone(),
-        plugin_pipeline: ctx.state.plugin_pipeline.clone(),
         circuit: ctx.state.circuit.clone(),
         session: ctx.state.session.clone(),
         route_generation: ctx.route_generation,
@@ -345,8 +350,6 @@ pub(super) fn build_stream_finalize_ctx<R: tauri::Runtime>(
 pub(super) struct AttemptCtx<'a> {
     pub(super) attempt_index: u32,
     pub(super) retry_index: u32,
-    #[allow(dead_code)]
-    pub(super) provider_max_attempts: u32,
     pub(super) attempt_started_ms: u128,
     pub(super) attempt_started: Instant,
     pub(super) circuit_before: &'a circuit_breaker::CircuitSnapshot,

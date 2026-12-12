@@ -45,17 +45,17 @@ const processDocuments = [
 ];
 expectScope(processDocuments, { scope: "process-docs", fullCi: false, docsChecks: false });
 expectScope(["AGENTS.md"], { scope: "checked-docs", fullCi: false, docsChecks: true });
-expectScope(["README.md", "docs/plugins/authoring.md", "docs/contracts/aio-coding-hub/example.md"], {
+expectScope(["README.md", "docs/product/overview.md", "docs/contracts/aio-coding-hub/example.md"], {
   scope: "checked-docs",
   fullCi: false,
   docsChecks: true,
 });
-expectScope(["PENDING.md", "docs/plugins/authoring.md"], {
+expectScope(["PENDING.md", "docs/product/overview.md"], {
   scope: "checked-docs",
   fullCi: false,
   docsChecks: true,
 });
-expectScope(["src/main.tsx", "docs/plugins/authoring.md"], {
+expectScope(["src/main.tsx", "docs/product/overview.md"], {
   scope: "frontend",
   fullCi: false,
   frontendCi: true,
@@ -67,7 +67,7 @@ expectScope(["src/main.tsx", "docs/plugins/authoring.md"], {
 for (const path of [
   ".github/workflows/ci.yml",
   ".github/ci-scope.json",
-  "docs/plugins/plugin-api-v1-contract.json",
+  "docs/product/metadata.json",
   "docs/image.png",
   "package.json",
   "pnpm-lock.yaml",
@@ -78,7 +78,7 @@ for (const path of [
 ]) {
   assert.equal(classifyPath(path, policy).tier, "shared", path);
 }
-for (const path of ["src/main.tsx", "src/styles.css", "packages/plugin-sdk/src/index.ts"]) {
+for (const path of ["src/main.tsx", "src/styles.css"]) {
   assert.equal(classifyPath(path, policy).tier, "frontend", path);
 }
 for (const path of ["src-tauri/src/lib.rs", "src-tauri/Cargo.lock"]) {
