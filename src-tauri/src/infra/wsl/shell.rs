@@ -141,7 +141,8 @@ fn run_wsl_bash_script_with_limits(
         }
     };
 
-    let (stdout, stderr) = drain_output_readers(stdout_task, stderr_task, stdout_limit, stderr_limit);
+    let (stdout, stderr) =
+        drain_output_readers(stdout_task, stderr_task, stdout_limit, stderr_limit);
     let render_error = |stream_name, error| match error {
         OutputReadError::Read(error) => format!("failed to read wsl {stream_name}: {error}"),
         OutputReadError::Panicked => format!("failed to join wsl {stream_name} reader"),

@@ -2473,16 +2473,16 @@ describe("pages/providers/ProvidersView", () => {
       .mockReturnValueOnce(currentReset.promise);
     vi.mocked(useGatewayCircuitResetCliMutation).mockReturnValue({
       mutateAsync,
-    } as ReturnType<typeof useGatewayCircuitResetCliMutation>);
+    } as unknown as ReturnType<typeof useGatewayCircuitResetCliMutation>);
     vi.mocked(useProvidersListQuery).mockReturnValue({
       data: [],
       isFetching: false,
-    } as ReturnType<typeof useProvidersListQuery>);
+    } as unknown as ReturnType<typeof useProvidersListQuery>);
     vi.mocked(useGatewayCircuitStatusQuery).mockReturnValue({
       data: [],
       isFetching: false,
       refetch: vi.fn(),
-    } as ReturnType<typeof useGatewayCircuitStatusQuery>);
+    } as unknown as ReturnType<typeof useGatewayCircuitStatusQuery>);
 
     const initialProps: { cli: CliKey } = { cli: "claude" };
     const { result, rerender } = renderHook(({ cli }) => useProvidersViewDataModel(cli), {

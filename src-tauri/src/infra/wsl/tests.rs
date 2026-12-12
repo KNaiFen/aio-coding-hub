@@ -544,7 +544,9 @@ future_option = { enabled = true } # Preserve unknown fields
 
         let error = crate::wsl::manifest::restore_codex_config_toml("model_provider =", &backup)
             .expect_err("invalid TOML must fail");
-        assert!(error.to_string().contains("failed to parse Codex config.toml:"));
+        assert!(error
+            .to_string()
+            .contains("failed to parse Codex config.toml:"));
     }
 
     #[test]

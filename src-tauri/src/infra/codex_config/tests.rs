@@ -931,7 +931,10 @@ fn codex_config_set_invalid_provider_target_preserves_live_config_and_proxy_back
     );
     assert_eq!(fs::read(config_path).expect("live config"), live_bytes);
     assert_eq!(fs::read(backup_path).expect("proxy backup"), backup_bytes);
-    assert_eq!(fs::read(manifest_path).expect("proxy manifest"), manifest_bytes);
+    assert_eq!(
+        fs::read(manifest_path).expect("proxy manifest"),
+        manifest_bytes
+    );
 }
 
 #[test]
