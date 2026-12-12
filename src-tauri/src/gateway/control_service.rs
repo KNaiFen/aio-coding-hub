@@ -1,8 +1,6 @@
 //! Usage: Gateway start and circuit-control orchestration.
 
-use crate::{
-    circuit_breaker, db, provider_circuit_breakers, providers, session_manager, settings,
-};
+use crate::{circuit_breaker, db, provider_circuit_breakers, providers, session_manager, settings};
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 use tokio::sync::oneshot;

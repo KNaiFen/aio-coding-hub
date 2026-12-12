@@ -525,8 +525,15 @@ pub(crate) async fn wsl_auto_configure_on_startup(
     }
 
     // 3. Execute configuration with existing settings
-    do_wsl_auto_configure(app, db, &detection.distros, listen_mode, gateway_port, resolved_wsl_host)
-        .await
+    do_wsl_auto_configure(
+        app,
+        db,
+        &detection.distros,
+        listen_mode,
+        gateway_port,
+        resolved_wsl_host,
+    )
+    .await
 }
 
 #[cfg(windows)]
@@ -559,8 +566,8 @@ async fn do_wsl_auto_configure(
     .await
     .map_err(|e| e.to_string())?;
 
-    let host = if let Some(host) =
-        resolved_wsl_host.filter(|_| cfg.wsl_host_address_mode == settings::WslHostAddressMode::Auto)
+    let host = if let Some(host) = resolved_wsl_host
+        .filter(|_| cfg.wsl_host_address_mode == settings::WslHostAddressMode::Auto)
     {
         host
     } else {

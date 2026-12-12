@@ -97,19 +97,31 @@ INSERT OR IGNORE INTO usage_provider_daily_rollup_backfill_state(
 }
 
 pub(super) const PROVIDER_DAILY_ROLLUP_TRIGGERS: [(&str, &str); 3] = [
-    ("trg_usage_ledger_daily_rollup_insert", DAILY_ROLLUP_INSERT_SQL),
-    ("trg_usage_ledger_daily_rollup_update", DAILY_ROLLUP_UPDATE_SQL),
-    ("trg_usage_ledger_daily_rollup_delete", DAILY_ROLLUP_DELETE_SQL),
+    (
+        "trg_usage_ledger_daily_rollup_insert",
+        DAILY_ROLLUP_INSERT_SQL,
+    ),
+    (
+        "trg_usage_ledger_daily_rollup_update",
+        DAILY_ROLLUP_UPDATE_SQL,
+    ),
+    (
+        "trg_usage_ledger_daily_rollup_delete",
+        DAILY_ROLLUP_DELETE_SQL,
+    ),
 ];
 
 pub(super) fn recreate_provider_daily_rollup_triggers(conn: &Connection) -> Result<(), String> {
     for (name, _) in PROVIDER_DAILY_ROLLUP_TRIGGERS {
         conn.execute_batch(&format!("DROP TRIGGER IF EXISTS {name};"))
-            .map_err(|error| format!("failed to drop Provider daily rollup trigger {name}: {error}"))?;
+            .map_err(|error| {
+                format!("failed to drop Provider daily rollup trigger {name}: {error}")
+            })?;
     }
     for (name, sql) in PROVIDER_DAILY_ROLLUP_TRIGGERS {
-        conn.execute_batch(sql)
-            .map_err(|error| format!("failed to create Provider daily rollup trigger {name}: {error}"))?;
+        conn.execute_batch(sql).map_err(|error| {
+            format!("failed to create Provider daily rollup trigger {name}: {error}")
+        })?;
     }
     Ok(())
 }

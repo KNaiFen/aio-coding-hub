@@ -1343,8 +1343,8 @@ mod tests {
         is_codex_client_abort_successish, is_codex_drop_successish, is_codex_responses_path,
         is_codex_stream_tail_error_successish, is_codex_stream_terminal_error_successish,
         next_item, spawn_touch_activity, spawn_upstream_output_timing_stream,
-        spawn_usage_sse_relay_body, RelayBodyStream, StreamFinalizeCtx, UpstreamModelObserverStream,
-        UsageSseTeeStream,
+        spawn_usage_sse_relay_body, RelayBodyStream, StreamFinalizeCtx,
+        UpstreamModelObserverStream, UsageSseTeeStream,
     };
     use crate::gateway::active_requests::{ActiveRequestRegistry, ActiveRequestStart};
     use crate::gateway::proxy::GatewayErrorCode;

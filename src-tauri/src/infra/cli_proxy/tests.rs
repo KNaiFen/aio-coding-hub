@@ -103,10 +103,14 @@ fn invalid_claude_settings_live_or_backup_preserves_both_files() {
     let app = test.handle();
     let live = crate::claude_settings::claude_settings_path(&app).expect("live settings path");
     write_cli_proxy_manifest(&app, "claude", true, Some("http://127.0.0.1:37123"));
-    let backup =
-        backup_file_path_for_enabled_manifest(&app, "claude", "claude_settings_json", "settings.json")
-            .expect("manifest")
-            .expect("backup settings path");
+    let backup = backup_file_path_for_enabled_manifest(
+        &app,
+        "claude",
+        "claude_settings_json",
+        "settings.json",
+    )
+    .expect("manifest")
+    .expect("backup settings path");
     let valid = br#"{ "env": { "KEEP": "1" } }"#;
 
     for (live_bytes, backup_bytes, expected_error) in [
@@ -139,10 +143,14 @@ fn claude_hooks_set_and_clear_update_proxy_backup_without_copying_live_env() {
     let app = test.handle();
     let live = crate::claude_settings::claude_settings_path(&app).expect("live settings path");
     write_cli_proxy_manifest(&app, "claude", true, Some("http://127.0.0.1:37123"));
-    let backup =
-        backup_file_path_for_enabled_manifest(&app, "claude", "claude_settings_json", "settings.json")
-            .expect("manifest")
-            .expect("backup settings path");
+    let backup = backup_file_path_for_enabled_manifest(
+        &app,
+        "claude",
+        "claude_settings_json",
+        "settings.json",
+    )
+    .expect("manifest")
+    .expect("backup settings path");
     let backup_original = serde_json::json!({
         "env": { "ANTHROPIC_BASE_URL": "https://example.com", "KEEP": "1" },
         "language": "en"
@@ -151,8 +159,11 @@ fn claude_hooks_set_and_clear_update_proxy_backup_without_copying_live_env() {
         "env": { "ANTHROPIC_BASE_URL": "http://127.0.0.1:37123", "ANTHROPIC_AUTH_TOKEN": "proxy" },
         "language": "zh"
     });
-    write_file_atomic(&live, &serde_json::to_vec(&live_original).expect("live JSON"))
-        .expect("seed live");
+    write_file_atomic(
+        &live,
+        &serde_json::to_vec(&live_original).expect("live JSON"),
+    )
+    .expect("seed live");
     write_file_atomic(
         &backup,
         &serde_json::to_vec(&backup_original).expect("backup JSON"),
@@ -171,8 +182,11 @@ fn claude_hooks_set_and_clear_update_proxy_backup_without_copying_live_env() {
             timeout: None,
         }],
     }];
-    crate::claude_hooks::claude_hooks_set(&app, crate::claude_hooks::ClaudeHooksSetInput { groups })
-        .expect("set hooks");
+    crate::claude_hooks::claude_hooks_set(
+        &app,
+        crate::claude_hooks::ClaudeHooksSetInput { groups },
+    )
+    .expect("set hooks");
     let mut live_with_hooks = read(&live);
     let mut backup_with_hooks = read(&backup);
     assert_eq!(backup_with_hooks["hooks"], live_with_hooks["hooks"]);

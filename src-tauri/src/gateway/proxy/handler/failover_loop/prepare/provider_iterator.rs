@@ -138,7 +138,8 @@ pub(super) async fn prepare_provider<R: tauri::Runtime>(
         provider_base_url_display: &provider_base_url_display,
     };
     let gate_allow =
-        match provider_checks::run_gates(ctx, input, provider, &identity, counters, attempts).await {
+        match provider_checks::run_gates(ctx, input, provider, &identity, counters, attempts).await
+        {
             Some(allow) => allow,
             None => return PreparationOutcome::Skipped,
         };

@@ -32,9 +32,8 @@ const GROK_CAPABILITIES: u32 = CliCapability::Gateway as u32
     | CliCapability::Skills as u32
     | CliCapability::Prompts as u32
     | CliCapability::Workspaces as u32;
-const LEGACY_CLI_CAPABILITIES: u32 = GROK_CAPABILITIES
-    | CliCapability::Wsl as u32
-    | CliCapability::ManagedUpdate as u32;
+const LEGACY_CLI_CAPABILITIES: u32 =
+    GROK_CAPABILITIES | CliCapability::Wsl as u32 | CliCapability::ManagedUpdate as u32;
 
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct CliSpec {

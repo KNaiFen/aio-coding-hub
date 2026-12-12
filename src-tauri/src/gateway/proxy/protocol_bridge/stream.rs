@@ -338,7 +338,10 @@ where
                     self.responses_cache_response_id.as_deref(),
                 ) {
                     response_cache::cache_completed_response_items(
-                        namespace, input, response_id, &output,
+                        namespace,
+                        input,
+                        response_id,
+                        &output,
                     );
                 }
             }

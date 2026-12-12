@@ -1686,11 +1686,8 @@ async fn resolve_effective_transport_credential_inner(
             .into());
     }
 
-    let credential = EffectiveCredential::from_oauth(
-        cli_key,
-        raw_token,
-        details.oauth_id_token.as_deref(),
-    );
+    let credential =
+        EffectiveCredential::from_oauth(cli_key, raw_token, details.oauth_id_token.as_deref());
     let now_unix = crate::shared::time::now_unix_seconds();
     if crate::gateway::oauth::refresh::should_refresh_now(
         details.oauth_expires_at,

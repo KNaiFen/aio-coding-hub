@@ -356,5 +356,5 @@ export function Sidebar({ className, collapsed = false }: SidebarProps) {
   );
 }
 
-export { NAV, NAV_SECTIONS };
+export { NAV_SECTIONS };
 export type { NavItem, NavSection };

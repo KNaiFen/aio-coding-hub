@@ -89,7 +89,9 @@ async fn run(app_handle: tauri::AppHandle) {
         let resolved = crate::blocking::run("startup_wsl_resolve_host", {
             let settings = settings.clone();
             move || {
-                Ok::<_, crate::shared::error::AppError>(crate::infra::wsl::resolve_wsl_host(&settings))
+                Ok::<_, crate::shared::error::AppError>(crate::infra::wsl::resolve_wsl_host(
+                    &settings,
+                ))
             }
         })
         .await;
@@ -102,7 +104,11 @@ async fn run(app_handle: tauri::AppHandle) {
                 Some(host)
             }
             Err(err) => {
-                fail_startup_run(&app_handle, AppStartupStage::ReadingSettings, err.to_string());
+                fail_startup_run(
+                    &app_handle,
+                    AppStartupStage::ReadingSettings,
+                    err.to_string(),
+                );
                 return;
             }
         }

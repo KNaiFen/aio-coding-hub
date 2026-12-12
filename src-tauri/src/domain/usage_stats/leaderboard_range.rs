@@ -8,9 +8,7 @@ use rusqlite::{params, Connection};
 #[cfg(test)]
 use super::types::{UsageDayRow, UsageProviderRow};
 #[cfg(test)]
-use super::{
-    compute_start_ts, normalize_cli_filter, parse_range, sql_effective_input_tokens_expr,
-};
+use super::{compute_start_ts, normalize_cli_filter, parse_range, sql_effective_input_tokens_expr};
 
 const USD_FEMTO_DENOM: f64 = 1_000_000_000_000_000.0;
 #[cfg(test)]

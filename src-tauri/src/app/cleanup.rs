@@ -241,7 +241,11 @@ async fn reconcile_gateway_stop_pending_logs_best_effort<R: tauri::Runtime>(
     };
 
     match crate::blocking::run("request_log_shutdown_reconcile", move || {
-        reconcile_unresolved_pending(&db, RequestLogReconcileReason::GatewayStop, now_unix_millis())
+        reconcile_unresolved_pending(
+            &db,
+            RequestLogReconcileReason::GatewayStop,
+            now_unix_millis(),
+        )
     })
     .await
     {

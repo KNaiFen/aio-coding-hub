@@ -1406,12 +1406,7 @@ where
     let duration_ms = started.elapsed().as_millis();
     emit_request_event_and_enqueue_request_log(
         RequestEndArgs::from_context(RequestEndContextArgs {
-            deps: RequestEndDeps::new(
-                &state.app,
-                &state.db,
-                &state.log_tx,
-                &state.active_requests,
-            ),
+            deps: RequestEndDeps::new(&state.app, &state.db, &state.log_tx, &state.active_requests),
             trace_id: common.trace_id.as_str(),
             cli_key: common.cli_key.as_str(),
             method: common.method_hint.as_str(),

@@ -132,7 +132,8 @@ macro_rules! cost_window_sql {
     };
 }
 
-const USAGE_LEDGER_COST_WINDOW_ROWS_SQL: (&str, &str) = cost_window_sql!(r#"
+const USAGE_LEDGER_COST_WINDOW_ROWS_SQL: (&str, &str) = cost_window_sql!(
+    r#"
 SELECT
   created_at,
   cost_usd_femto,
@@ -143,9 +144,11 @@ WHERE excluded_from_stats = 0
   AND cost_usd_femto IS NOT NULL
   AND final_provider_id = ?1
   AND created_at < ?2
-"#);
+"#
+);
 
-const REQUEST_LOG_COST_WINDOW_ROWS_SQL: (&str, &str) = cost_window_sql!(r#"
+const REQUEST_LOG_COST_WINDOW_ROWS_SQL: (&str, &str) = cost_window_sql!(
+    r#"
 SELECT
   created_at,
   cost_usd_femto,
@@ -156,12 +159,14 @@ WHERE excluded_from_stats = 0
   AND cost_usd_femto IS NOT NULL
   AND final_provider_id = ?1
   AND created_at < ?2
-"#);
+"#
+);
 
 // Older request-log rows can lack the persisted final provider id. Keep the
 // expensive attempts fallback strictly scoped to that indexed NULL subset;
 // current rows use the fast provider-id branch above.
-const REQUEST_LOG_NULL_PROVIDER_COST_WINDOW_ROWS_SQL: (&str, &str) = cost_window_sql!(r#"
+const REQUEST_LOG_NULL_PROVIDER_COST_WINDOW_ROWS_SQL: (&str, &str) = cost_window_sql!(
+    r#"
 SELECT
   r.created_at,
   r.cost_usd_femto,
@@ -208,7 +213,8 @@ WHERE r.excluded_from_stats = 0
       LIMIT 1
     )
   ) = ?1
-"#);
+"#
+);
 
 const USAGE_LEDGER_COST_BUCKET_ROWS_SQL: &str = r#"
 SELECT
@@ -1439,9 +1445,8 @@ WHERE id = 1
     fn routing_recheck_observes_spend_committed_after_prefilter() {
         const FEMTO: i64 = 1_000_000_000_000_000;
         let dir = tempfile::tempdir().unwrap();
-        let db =
-            crate::db::init_for_tests_with_pool_size(&dir.path().join("limit-recheck.db"), 3)
-                .unwrap();
+        let db = crate::db::init_for_tests_with_pool_size(&dir.path().join("limit-recheck.db"), 3)
+            .unwrap();
         let id = provider_limit_usage::tests::create_limited_provider(&db, "limit-recheck");
         providers::default_route_set_order(&db, "codex", vec![id]).unwrap();
         let reader = db.open_connection().unwrap();
@@ -1453,7 +1458,11 @@ WHERE id = 1
             writer
                 .execute(
                     "UPDATE usage_ledger_backfill_state SET status=?1 WHERE id=1",
-                    [if ledger_complete { "complete" } else { "incomplete" }],
+                    [if ledger_complete {
+                        "complete"
+                    } else {
+                        "incomplete"
+                    }],
                 )
                 .unwrap();
             let (daily, total) = if ledger_complete {
@@ -1468,7 +1477,8 @@ WHERE id = 1
                     params![daily, total, id],
                 )
                 .unwrap();
-            let candidates = providers::list_enabled_for_gateway_in_mode(&db, "codex", None).unwrap();
+            let candidates =
+                providers::list_enabled_for_gateway_in_mode(&db, "codex", None).unwrap();
             let (eligible, excluded) = filter_routing_candidates(&reader, candidates, now);
             assert!(excluded.is_empty());
             assert_eq!(eligible.len(), 1);

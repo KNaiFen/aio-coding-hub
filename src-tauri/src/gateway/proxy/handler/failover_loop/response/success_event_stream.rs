@@ -1471,7 +1471,8 @@ where
             buffered_output_event_count,
         );
 
-        let upstream = gemini_oauth::GeminiOAuthSseStream::new(upstream, gemini_oauth_response_mode);
+        let upstream =
+            gemini_oauth::GeminiOAuthSseStream::new(upstream, gemini_oauth_response_mode);
         let upstream = UpstreamModelObserverStream::new(
             upstream,
             upstream_route_tracker,

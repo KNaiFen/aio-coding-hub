@@ -1,6 +1,8 @@
 //! Usage: Read / write the `hooks` section of Claude Code's `settings.json`.
 
-use super::claude_settings::{claude_settings_path, json_to_bytes, read_optional_claude_settings_root};
+use super::claude_settings::{
+    claude_settings_path, json_to_bytes, read_optional_claude_settings_root,
+};
 use crate::shared::fs::write_file_atomic_if_changed;
 use serde::{Deserialize, Serialize};
 

@@ -142,7 +142,7 @@ describe("hooks/useGatewayQuerySync", () => {
     setTauriRuntime();
     const handlers = new Map<string, (event: { payload: unknown }) => void>();
     vi.mocked(tauriListen).mockImplementation(async (event, handler) => {
-      handlers.set(event, (message) => handler({ ...message, event, id: 0 }));
+      handlers.set(event, (message) => handler({ ...message, event }));
       return tauriUnlisten;
     });
     const client = createTestQueryClient();

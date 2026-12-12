@@ -84,8 +84,7 @@ use attempt_record::{
 use codex_chatgpt::{
     is_codex_chatgpt_backend, maybe_apply_codex_chatgpt_request_compat,
     maybe_inject_codex_chatgpt_headers, original_anthropic_stream_requested,
-    should_apply_claude_model_mapping,
-    strip_incompatible_protocol_headers,
+    should_apply_claude_model_mapping, strip_incompatible_protocol_headers,
 };
 use event_helpers::{
     emit_attempt_event_and_log, emit_attempt_event_and_log_with_circuit_before,
@@ -137,9 +136,8 @@ use crate::gateway::events::{
 use crate::gateway::response_fixer;
 use crate::gateway::streams::{
     spawn_upstream_body_timing_stream, spawn_upstream_output_timing_stream,
-    spawn_usage_sse_relay_body, FirstChunkStream, GunzipStream,
-    TimingOnlyTeeStream, UpstreamModelObserverStream, UpstreamOutputTiming,
-    UsageBodyBufferTeeStream, UsageSseTeeStream,
+    spawn_usage_sse_relay_body, FirstChunkStream, GunzipStream, TimingOnlyTeeStream,
+    UpstreamModelObserverStream, UpstreamOutputTiming, UsageBodyBufferTeeStream, UsageSseTeeStream,
 };
 use crate::gateway::thinking_signature_rectifier;
 use crate::gateway::util::{

@@ -1,7 +1,9 @@
 //! WSL manifest (config lifecycle): backup, restore, and startup repair.
 
 use crate::shared::error::AppResult;
-use crate::shared::fs::{read_file_with_max_len, read_optional_file_with_max_len, write_file_atomic};
+use crate::shared::fs::{
+    read_file_with_max_len, read_optional_file_with_max_len, write_file_atomic,
+};
 
 use super::detection::{resolve_wsl_codex_home_host_path, resolve_wsl_home_unc};
 use super::types::{WslCliBackup, WslDistroManifest};

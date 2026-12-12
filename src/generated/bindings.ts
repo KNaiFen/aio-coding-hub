@@ -3007,6 +3007,9 @@ export type GrokProxyPreferences = {
   supports_backend_search?: boolean | null;
 };
 export type HomeUsagePeriod = "last7" | "last15" | "last30" | "month";
+/**
+ * IPC-facing view: intentionally has no api_key field, only a configured flag.
+ */
 export type ImageGenConfigView = {
   adapterId: string;
   baseUrl: string;

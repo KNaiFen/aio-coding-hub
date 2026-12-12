@@ -17,7 +17,12 @@ pub(crate) async fn start(
         let app_handle = app_handle.clone();
         let db = db.clone();
         move || {
-            app_start_gateway_with_wsl_host(&app_handle, db, Some(preferred_port), resolved_wsl_host)
+            app_start_gateway_with_wsl_host(
+                &app_handle,
+                db,
+                Some(preferred_port),
+                resolved_wsl_host,
+            )
         }
     })
     .await

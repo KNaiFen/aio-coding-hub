@@ -10,7 +10,10 @@ use crate::domain::providers::{
 };
 const BRIDGES: [(&str, fn() -> Bridge); 4] = [
     (CX2CC_BRIDGE_TYPE, cx2cc_factory),
-    (CODEX_TO_OPENAI_CHAT_BRIDGE_TYPE, codex_to_openai_chat_factory),
+    (
+        CODEX_TO_OPENAI_CHAT_BRIDGE_TYPE,
+        codex_to_openai_chat_factory,
+    ),
     (
         CODEX_TO_ANTHROPIC_MESSAGES_BRIDGE_TYPE,
         codex_to_anthropic_messages_factory,

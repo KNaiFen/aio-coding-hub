@@ -135,12 +135,7 @@ impl<R: tauri::Runtime> Drop for RequestAbortGuard<R> {
         let abort_attempts: Vec<FailoverAttempt> = self.in_flight_attempt.iter().cloned().collect();
         emit_request_event_and_spawn_request_log(
             RequestEndArgs::from_context(RequestEndContextArgs {
-                deps: RequestEndDeps::new(
-                    &self.app,
-                    &self.db,
-                    &self.log_tx,
-                    &self.active_requests,
-                ),
+                deps: RequestEndDeps::new(&self.app, &self.db, &self.log_tx, &self.active_requests),
                 trace_id: self.trace_id.as_str(),
                 cli_key: self.cli_key.as_str(),
                 method: self.method.as_str(),

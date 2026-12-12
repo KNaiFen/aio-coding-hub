@@ -1019,7 +1019,11 @@ fn query_provider_share_extensions(
         .query_row(
             "SELECT values_json FROM provider_extension_values
              WHERE provider_id = ?1 AND plugin_id = ?2 AND namespace = ?3",
-            params![provider_id, ACCOUNT_USAGE_PLUGIN_ID, ACCOUNT_USAGE_NAMESPACE],
+            params![
+                provider_id,
+                ACCOUNT_USAGE_PLUGIN_ID,
+                ACCOUNT_USAGE_NAMESPACE
+            ],
             |row| row.get(0),
         )
         .optional()
@@ -1028,7 +1032,10 @@ fn query_provider_share_extensions(
         return Ok(Vec::new());
     };
     let values = serde_json::from_str(&values_json).map_err(|_| {
-        AppError::new("DB_INVALID_DATA", "provider account usage values are invalid")
+        AppError::new(
+            "DB_INVALID_DATA",
+            "provider account usage values are invalid",
+        )
     })?;
     Ok(vec![ProviderShareExtensionV1 {
         plugin_id: ACCOUNT_USAGE_PLUGIN_ID.to_string(),
@@ -2301,8 +2308,11 @@ mod tests {
         let dir = tempfile::tempdir().expect("tempdir");
         let db = crate::db::init_for_tests(&dir.path().join("provider-share-legacy-extension.db"))
             .expect("init db");
-        let share =
-            share_with_extension("Legacy Third Party Extension", "example.provider-share", "1.0.0");
+        let share = share_with_extension(
+            "Legacy Third Party Extension",
+            "example.provider-share",
+            "1.0.0",
+        );
         let preview = preview_provider_share(&db, &share).expect("preview legacy extension");
         assert!(!preview.can_import);
         assert_eq!(preview.extensions.len(), 1);
