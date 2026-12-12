@@ -3,269 +3,192 @@
 
 # AIO Coding Hub
 
-**本地 AI CLI 统一网关** — 让 Claude Code / Codex / Gemini CLI 请求走同一个入口
+**本地 AI CLI 统一网关** — 让 Claude Code / Codex / Gemini CLI / Grok CLI 共用同一个本机入口
 
 [![Release](https://img.shields.io/github/v/release/KNaiFen/aio-coding-hub?style=flat-square)](https://github.com/KNaiFen/aio-coding-hub/releases)
 [![License](https://img.shields.io/badge/license-MIT-blue?style=flat-square)](LICENSE)
-[![Platform](https://img.shields.io/badge/platform-Windows%20|%20macOS%20|%20Linux-lightgrey?style=flat-square)](#安装)
-
-简体中文 | [English](./README_EN.md)
+[![Platform](https://img.shields.io/badge/platform-Windows%20x64%20%7C%20macOS%20Apple%20Silicon-lightgrey?style=flat-square)](#安装与更新)
 
 </div>
 
-> **致谢** — 本项目借鉴了 [cc-switch](https://github.com/farion1231/cc-switch)、[claude-code-hub](https://github.com/ding113/claude-code-hub)、[code-switch-R](https://github.com/Rogers-F/code-switch-R) 等优秀开源项目。
-
-> **Fork 说明** — 本仓库是个人 fork，主要用于 `vibe coding`、试验和随手折腾。代码可能随时改动，**不保证任何可用性、稳定性或兼容性**，也不适合默认用于生产环境；如需参考原始能力，请以 upstream 仓库为准。
->
----
-
-## 为什么需要它？
-
-| 痛点 | AIO Coding Hub 的解决方案 |
-|------|--------------------------|
-| 每个 CLI 都要单独配置 API | **统一网关** — 所有 CLI 走 `127.0.0.1` 本机入口 |
-| 上游不稳定时请求失败 | **智能 Failover** — 自动切换供应商，熔断保护 |
-| 不同场景需要不同的供应商组合 | **排序模板** — 多套组合按 CLI 激活，一键切换 |
-| 不知道用了多少 Token 和花了多少钱 | **全链路可观测** — Trace 追踪、用量统计、花费估算 |
-| 不同项目需要不同的 Prompts / MCP 配置 | **工作区隔离** — 按项目管理 CLI 配置，一键切换 |
+> **Fork 说明**：本仓库为个人维护的 Fork，主要用于日常试验与按需迭代，不保证与上游完全兼容或适用于生产环境；如需原始版本，请参考上游仓库。
 
 ---
 
-## 产品截图
+## 这是什么？能帮你解决什么？
 
-### 首页 — 热力图、用量趋势、活跃 Session、请求日志
+如果你平时同时在用多个 AI 编程工具（Claude Code、Codex、Gemini CLI、Grok CLI），经常会遇到切换 API 麻烦、单个上游抽风就断流、不知道花了多少钱、不同项目配置串味等问题。
 
-![首页](public/screenshots/home.png)
+**AIO Coding Hub** 在你的电脑本机启动一个统一的 HTTP 网关（默认监听 `http://127.0.0.1:37123`），所有数据都保存在本机，帮你把日常使用收拢到一个桌面端里：
 
-### 用量 — Token 统计、缓存命中率、耗时、花费排行
-
-![用量](public/screenshots/usage.png)
-
-### 模型验证 — 多维度渠道鉴别与供应商验证
-
-![模型验证](public/screenshots/modelValidate.png)
+| 常见痛点 | AIO Coding Hub 的处理方式 |
+| --- | --- |
+| 每个 CLI 都要反复改 Key 和 Base URL | 统一走本机网关，侧边栏一键接管或手动指向本机入口 |
+| 上游限流、超时或报错导致对话中断 | 多供应商优先级排序、自动故障转移（Failover）与熔断保护 |
+| 不同任务想切换不同供应商组合 | 支持「排序模板」，每个 CLI 各自激活一套组合并即时生效 |
+| 看不清 Token 消耗、缓存命中率和真实花费 | 首页概览、用量趋势、请求日志、实时控制台与模型价格估算 |
+| 不同项目需要不同的 Prompts / MCP / Skill | 按「工作区」隔离管理，一键切换并自动同步到各 CLI |
+| SSH 远程开发或副屏想随时盯状态 | 附带终端面板 `aio-tui` 与独立悬浮窗 `AIO Float` |
 
 ---
 
 ## 核心功能
 
-### 网关代理
-
-- 单一入口代理 Claude Code / Codex / Gemini CLI 请求
-- 首页每个 CLI 独立代理开关，一键启停
-- 自定义模型名称映射
-- SSE / JSON 响应自动修复
-
-### 智能路由与容错
-
-- 多供应商优先级排序 + 自动故障转移
-- 熔断器模式（可配置阈值与恢复时间）
-- Sticky Session 保持会话粘滞
-- 排序模板：多套供应商组合，三个 CLI 各自激活
-- 模板内拖拽排序、独立 enabled 开关、切换即时生效
-
-### 用量与可观测
-
-- Token 用量统计（按 CLI / 供应商 / 模型维度）
-- 花费估算 + 模型价格自动同步
-- 请求 Trace 与实时控制台日志
-- 请求热力图（按时段分布）
-- 缓存走势图：分供应商命中率折线，60% 预警线
-- 可用率：供应商时间线点阵，15s 自动刷新
-
-编辑已保存供应商时，在「限流配置」中点击 5 小时、每日、每周或每月旁的刷新图标并确认，可独立清零该周期用量并从现在重新开始整个周期，运行中的网关立即生效。5 小时、日、周分别按 5、24、168 小时持续递推；月按本机时区同日同时刻递推，月末自动取有效日期。历史费用、总累计、金额配置和其他周期不变，未保存表单也会保留。以后修改并保存每日重置模式或时间，会恢复该日调度配置。
-
-### 工作区管理
-
-- 按项目隔离 Prompts、MCP、Skill 配置
-- 工作区对比、克隆、切换与回滚
-- 配置自动同步到各 CLI
-
-### Skill 市场
-
-- 从 Git 仓库发现并安装 Skill
-- 仓库管理、过滤、排序
-- 关联工作区批量管理
-
-### CLI 管理
-
-- Claude Code 设置直接编辑
-- Codex config.toml 代码编辑器
-- 环境变量冲突检测
-- 本地 Session 历史浏览（项目 → 会话 → 消息）
-
-### 模型验证
-
-- 多维度验证模板（Token 截断、Extended Thinking 等）
-- 跨供应商签名验证
-- 批量验证 + 历史记录
-
-### 其他
-
-- 自动更新、开机自启、单实例
-- 数据导入 / 导出 / 清空
-- WSL 环境支持
+- **多 CLI 统一代理与路由**
+  - 支持 **Claude Code / Codex / Gemini CLI / Grok CLI**；在侧边栏底部「CLI 代理」快捷坞可一键开关接管，也可手动把客户端请求指向已启动的本机网关。
+  - 支持多供应商排序、自动故障转移、熔断器、会话粘滞（Sticky Session）、模型映射与自定义路由规则、CX2CC 跨协议桥接、SSE/JSON 响应修复。
+  - 支持 OAuth 设备流授权、账号用量查询、单供应商导出与导入分享，以及 5 小时 / 每日 / 每周 / 每月独立限额管理。
+- **用量统计与全链路观测**
+  - 首页概览、Token 与费用统计、缓存命中率趋势、供应商可用性时间线、请求日志明细与实时控制台。
+  - 支持模型价格自动同步与自定义单价/倍率规则（只影响新请求，不改写历史费用）。
+  - 支持任务完成系统通知与提示音，以及托盘快捷面板快速查看状态。
+- **工作区、配置与会话管理**
+  - 按工作区管理并同步 Prompts、MCP 与 Skill（内置 Skill 市场，可从 Git 仓库发现与安装）。
+  - 在「CLI 管理」集中编辑 Claude Code、Codex（含 `config.toml` 代码编辑器）、Gemini、Grok 配置，检测环境变量冲突，并支持 Windows WSL 一键配置。
+  - 内置「Session 会话」历史浏览与「生图（Image Gen）」页面及本地历史管理。
+- **独立观测端（终端 + 悬浮窗）**
+  - **`aio-tui`**：轻量终端面板与状态栏，适合 SSH 或终端常驻查看请求与供应商状态。
+  - **`AIO Float`**：独立透明悬浮仪表盘，支持同机或局域网连接主应用，支持单视图/分屏组合布局、窗口置顶、鼠标穿透与锁定。
 
 ---
 
-## 安装
+## 安装与更新
 
-### 从 Release 下载（推荐）
+前往 [GitHub Releases](https://github.com/KNaiFen/aio-coding-hub/releases) 下载对应资产，所有发布文件均可对照同版本下的 `SHA256SUMS.txt` 校验完整性。
 
-前往 [Releases](https://github.com/KNaiFen/aio-coding-hub/releases) 下载对应平台安装包。
-本 Fork 的标签发布当前只提供 Windows x64 与 macOS Apple Silicon；其他目标通过手动云端开发构建提供，或使用 upstream 发布：
+### 1. 桌面主应用
 
-<!-- SUPPORT_MATRIX_RELEASE_DOWNLOAD:START -->
-| 平台 | 官方发布安装包 |
-| --- | --- |
-| Windows x64 | `.msi` / `-portable.zip` |
-| macOS Apple Silicon | `.zip` |
-<!-- SUPPORT_MATRIX_RELEASE_DOWNLOAD:END -->
+| 平台 | 安装包 | 说明 |
+| --- | --- | --- |
+| Windows x64 | `aio-coding-hub-win64.msi` / `aio-coding-hub-win64-portable.zip` | 推荐安装版 `.msi`，也提供免安装便携压缩包 |
+| macOS Apple Silicon | `aio-coding-hub-macos-arm.zip` | 解压后将 `AIO Coding Hub.app` 拖入「应用程序」 |
 
-桌面安装器的自动更新矩阵仍只覆盖上表 2 个目标；每个正式 Release 还会附带四个平台的独立 `aio-tui` 终端信息面板压缩包。
-
-### SSH / Codex CLI 终端信息面板
-
-桌面 AIO 运行后会在本机回环地址提供只读观测服务。它不会改变网关转发，也不会让 TUI 启动桌面应用。根据 Release 中的 `aio-tui-*` 制品选择平台并加入 `PATH`：
-
-| 平台 | TUI 制品 |
-| --- | --- |
-| Windows x64 | `aio-tui-win64.zip` |
-| macOS Intel | `aio-tui-macos-intel.tar.gz` |
-| macOS Apple Silicon | `aio-tui-macos-arm.tar.gz` |
-| Linux x64 | `aio-tui-linux-x64.tar.gz` |
-
-```bash
-# macOS / Linux
-tar -xzf aio-tui-macos-arm.tar.gz   # Intel 使用 aio-tui-macos-intel.tar.gz
-chmod +x aio-tui
-sudo install -m 0755 aio-tui /usr/local/bin/aio-tui
-
-# 默认进入请求/供应商面板；status 显示状态栏
-aio-tui
-aio-tui status
-aio-tui status --once --cli codex
-aio-tui status --items preferred-provider,last-request,concurrency,today-cost
-aio-tui statusline
-```
-
-Windows 解压 `aio-tui-win64.zip` 后，把目录加入 `PATH`。默认面板用 `←/→` 在最近 50 条请求和供应商状态之间切换；供应商按当前路由顺序显示，每张卡固定五行，`Enter` 查看只读详情。支持 `--cli claude|codex|grok|gemini|all`；`all` 的状态栏会按最近一条终态模型推理请求选择 CLI。`aio-tui statusline` 中使用空格启用项目、`←/→` 调整顺序、`c` 切换颜色并按 Enter 保存；`--items` 只覆盖当前运行。默认显示首选供应商、上次请求、近 10 次主供应商、并发、今日费用和今日 Token，设置 `NO_COLOR` 可强制禁用颜色。状态栏中的并发是全局活跃模型推理请求数，同一会话和子代理的每个请求都计 1。观测服务离线或短暂繁忙时 TUI 保留最后快照并显示陈旧标记，不会崩溃或自动启动 AIO。
-
-独立 TUI 资产不会进入桌面 updater 的 `latest.json`，并由发布中的 `SHA256SUMS.txt` 校验。
-
-<details>
-<summary>Linux Arch / Wayland 用户</summary>
-
-**推荐：AUR 软件包**（使用系统库，兼容性最好）
-
-```bash
-paru -S aio-coding-hub-bin
-# 或
-yay -S aio-coding-hub-bin
-```
-
-**AppImage 用户**
-
-应用在 Wayland 下启动时会自动检测并注入 `WEBKIT_DISABLE_COMPOSITING_MODE=1` 以避免 EGL 冲突崩溃（见 [issue #93](https://github.com/FingerCaster/aio-coding-hub/issues/93)）。仓库不提供本地原生重打包入口；需要桌面制品时请使用 `dev-build` 云端工作流。
-
-</details>
-
-<details>
-<summary>macOS 安全提示</summary>
-
-若遇到"无法打开 / 来源未验证"提示：
+- **更新方式**：桌面端支持内置自动更新（覆盖 Windows x64 与 macOS Apple Silicon），也可在「设置」右侧卡片手动检查更新，或直接从 Releases 下载新版本覆盖安装。
+- **macOS 首次打开提示「来源未验证 / 无法打开」**：在终端执行：
 
 ```bash
 sudo xattr -cr /Applications/"AIO Coding Hub.app"
 ```
 
-</details>
+### 2. 终端面板 `aio-tui`（可选）
 
-### 本地资源约束与云端验证
+每个正式 Release 均附带以下四个平台的独立 `aio-tui` 压缩包（不参与桌面自动更新，升级时直接替换二进制即可）：
 
-任务流程与本地资源约束见 [AGENTS.md](AGENTS.md)，提交和发布规则见[GitHub Actions 治理](docs/operations/github-actions-governance.md)。依赖安装、完整测试/覆盖率、编译、打包和长时性能检查使用 GitHub Actions。
+| 平台 | 发布文件 |
+| --- | --- |
+| Windows x64 | `aio-tui-win64.zip` |
+| macOS Apple Silicon | `aio-tui-macos-arm.tar.gz` |
+| macOS Intel | `aio-tui-macos-intel.tar.gz` |
+| Linux x64 | `aio-tui-linux-x64.tar.gz` |
 
-普通 PR 与受保护分支推送自动触发 `ci`，PR 需要对应的 `ci-gate` 和独立 `pr-title`；常规 PR 验证不重复触发手动 `ci`。`workflow_dispatch` 仅用于 `main` 的恢复或候选构建，Provider trend release benchmark 由相关自动 CI 路径或独立 `performance` 工作流执行；需要桌面集成制品时，在 Actions 页面按需运行 `dev-build` 并选择目标。
+macOS / Linux 解压并安装到 `PATH`（Windows 解压 `aio-tui-win64.zip` 后把所在目录加入系统 `PATH`）：
 
-纯文档 PR 与纯文档主干推送保留轻量分类；过程文档不触发前端或 Rust 构建，README、AGENTS 和规范变更仍执行文档合同。纯前端或纯 Rust PR 只运行相应域，shared、混合或未知路径运行两端；含代码或未知文件的主干推送仍跑完整 CI，CodeQL 保持独立运行。版本标签只指向已生成成功签名候选的实际 main 合并提交。详见[提交与发版](docs/operations/github-actions-governance.md#提交与发版)。
+```bash
+tar -xzf aio-tui-macos-arm.tar.gz   # Intel Mac 替换为 aio-tui-macos-intel.tar.gz，Linux 替换为 aio-tui-linux-x64.tar.gz
+chmod +x aio-tui
+sudo install -m 0755 aio-tui /usr/local/bin/aio-tui
+```
 
-<!-- SUPPORT_MATRIX_SOURCE_BUILD:START -->
-| 分类 | 云端工作流目标 | 说明 |
-| --- | --- | --- |
-| 正式发布 / 开发制品 | Actions `dev-build`: `windows-x64` | Windows x64；`main` CI 生成签名候选；手动工作流生成无签名开发制品 |
-| 开发制品 | Actions `dev-build`: `macos-x64` | macOS Intel；手动工作流生成无签名开发制品；不进入 Release / updater 矩阵 |
-| 正式发布 / 开发制品 | Actions `dev-build`: `macos-arm64` | macOS Apple Silicon；`main` CI 生成签名候选；手动工作流生成无签名开发制品 |
-| 开发制品 | Actions `dev-build`: `linux-x64` | Linux x64；手动工作流生成无签名开发制品；不进入 Release / updater 矩阵 |
-<!-- SUPPORT_MATRIX_SOURCE_BUILD:END -->
+### 3. 独立悬浮窗 `AIO Float`（可选）
 
-手动云端制品均不签名且不会被 Release 晋升。正式 Release 只晋升成功 `main` CI 为 Windows x64 与 macOS Apple Silicon 生成的签名候选。
+悬浮窗无需在展示电脑上安装主应用（Windows 需系统自带 WebView2），可在主版本 Release 或独立 `aio-float-v*` Release 中下载：
+
+- Windows x64：`aio-float-windows-x64.exe`
+- macOS Apple Silicon：`aio-float-macos-arm64.zip`
+
+更新时先退出旧版本，直接用新文件替换即可。
 
 ---
 
-## 快速开始
+## 日常使用
 
-```
-1. 供应商页 → 添加上游（官方 API / 自建代理 / 公司网关）
-2. 首页 → 打开目标 CLI 的"代理"开关
-3. 终端发起请求 → 在控制台 / 用量页查看 Trace 与统计
-```
+### 快速上手（3 步）
 
-验证网关运行：
+1. **添加供应商**：打开左侧「供应商」，选择目标 CLI 并添加你的上游 API（官方 Key、中转服务或 OAuth 授权）。
+2. **开启代理**：在左侧边栏底部「CLI 代理」快捷坞打开对应 CLI 的开关（也可以不改本机 CLI 文件，手动将客户端地址指向 `http://127.0.0.1:37123`）。
+3. **正常使用并观察**：回到终端照常运行 Claude Code / Codex / Gemini / Grok，即可在「首页」「请求日志」「用量」「控制台」实时查看请求走向、耗时与花费。
+
+验证本机网关是否正常运行：
 
 ```bash
 curl http://127.0.0.1:37123/health
-# {"status":"ok"}
+# 返回包含 {"status":"ok","app":"aio-coding-hub",...} 的 JSON
 ```
 
----
+### 使用 `aio-tui` 终端面板
 
-## 项目文档与维护
+桌面主应用运行时，会自动在本机回环地址提供只读观测接口（不会影响网关转发，TUI 离线时也不会崩溃或拉起主应用）：
 
-- [项目知识库入口](docs/README.md)：产品、架构、运维、任务和历史资料的权威导航。
-- [待处理事项](PENDING.md)：延后工作；已完成任务的归档仅保存在本地 `dev` 分支。
+```bash
+# 打开交互式面板（←/→ 切换最近 50 条请求与供应商状态，Enter 查看只读详情，q 退出）
+aio-tui
 
-现行实现优先于历史审计、旧计划和会话日志；完整文档维护规则见 [知识库维护规则](docs/README.md#维护规则)。
+# 实时状态栏 / 单次输出指定 CLI 状态
+aio-tui status
+aio-tui status --once --cli codex
 
-## 技术栈
+# 临时自定义展示项，或进入交互式状态栏配置（空格启停、←/→ 调序、c 切色、Enter 保存）
+aio-tui status --items preferred-provider,last-request,concurrency,today-cost
+aio-tui statusline
+```
 
-| 层级 | 技术 |
-|------|------|
-| **前端** | React 19 · TypeScript · Tailwind CSS · Vite |
-| **状态管理** | TanStack Query · React Hooks |
-| **桌面框架** | Tauri 2 |
-| **后端** | Rust · Axum (HTTP Gateway) |
-| **数据库** | SQLite (rusqlite) |
-| **测试** | Vitest · Testing Library · MSW · Cargo Test |
+- 支持 `--cli claude|codex|grok|gemini|all`；`all` 模式下状态栏自动跟随最近一条模型推理请求所属的 CLI。
+- 设置环境变量 `NO_COLOR=1` 可强制纯文本无色输出。
 
----
+### 使用 `AIO Float` 悬浮窗
 
-## 质量保证
+1. 在运行主应用的电脑上打开「设置 → 局域网观察」，开启服务并确认状态为「运行中」。
+2. 记下页面显示的局域网 IP、端口（默认 `13799`）并复制观察令牌。
+3. 打开 `AIO Float`，在设置窗口填入 IP、端口和令牌，点击「测试并保存连接」（同机使用填写 `127.0.0.1` 同样需要先开启主应用的局域网观察）。
 
-GitHub Actions 按改动分类运行相应质量门：前端包括依赖审计、Lint、测试覆盖率、TypeScript 检查和 Vite 构建；Rust 包括格式、`Cargo.lock`、生成绑定、Clippy、测试与 audit。`ci-gate` 要求所选 job 成功、未选 job 为 `skipped`；跨平台桌面打包仍是 main 候选或按需 `dev-build`，不是每个 PR 的必需任务。
+常用操作与快捷键：
 
-CI 检测到格式、锁文件或生成绑定漂移时，下载并审查它提供的有界补丁，不要在本地重新生成。
-
----
-
-## 不适用场景
-
-- 公网部署 / 远程访问 / 多租户
-- 企业级 RBAC 权限管理
-
-> 本项目定位为 **单机桌面工具 + 本地网关**，所有数据保存在本机。
+- 拖动顶部汇总栏移动窗口，拖动边缘或四角缩放；右键菜单或系统托盘/菜单栏可打开设置、置顶、鼠标穿透、隐藏与退出（`q` 键在悬浮窗中不退出，避免误触）。
+- `m` 循环切换单视图 / 左右双列 / 上下单列；`s` 互换分屏位置；`l` 锁定/解锁窗口位置与大小（锁定后仍可点击、滚动和调分界）。
+- 调整分屏分界：Windows 用 `Ctrl + 方向键`，macOS 用 `Command + Option + Shift + 方向键`。
+- 缩放字体：`Ctrl`/`Cmd` + `+` / `-` / `0` 或 `Ctrl`/`Cmd` + 滚轮。
+- Windows 下主悬浮窗与设置窗默认不占用任务栏，可随时从系统托盘找回窗口或解除鼠标穿透。
 
 ---
 
-## 参与贡献
+## 常用配置怎么改
 
-欢迎提交 Issue 和 PR！项目约束见 [AGENTS.md](AGENTS.md)，提交规则见[GitHub Actions 治理](docs/operations/github-actions-governance.md)。
+- **修改网关端口 / 监听范围 / 上游代理**：
+  - 在「设置 → 网关服务」修改端口（默认 `37123`，可选 `1024–65535`）并启停网关。
+  - 在「CLI 管理 → 通用」可调整网关监听模式（切换到非本机回环监听时会自动启用 Bearer Token 认证）以及全局上游代理。
+- **独立清零供应商限额周期**：
+  - 编辑已保存供应商时，在「限流配置」里点击 5 小时、每日、每周或每月旁的刷新图标并确认，即可只清零该周期用量并从当前时刻起重新计算周期，运行中的网关立即生效，不影响历史费用、总累计和其他周期。
+- **外观、启动、通知与日志保留**：
+  - 在「设置 → 参数配置」可切换浅色 / 暗色 / 跟随系统主题，配置开机自启、静默启动、托盘常驻、调试日志、日志/请求记录保留天数（默认 7 天）、首页显示项以及系统通知测试。
+- **数据存储与换机迁移**：
+  - 应用数据默认保存在本机 `~/.aio-coding-hub` 目录（完全本地化，不上传云端）。
+  - 换机或备份时，在「设置」右侧的数据管理卡片中使用**导出 / 导入**功能即可完整迁移配置与数据。
 
 ---
 
-## 许可证
+## 常见问题（FAQ）
 
-[MIT License](LICENSE)
+**1. 开启 CLI 代理后，终端请求没有出现在首页或请求日志里？**
+- 先确认左侧边栏底部对应 CLI 的代理开关已开启；如果旁边出现「修复」按钮，点一次重新同步配置。
+- 执行 `curl http://127.0.0.1:37123/health` 确认网关正在运行。
+- 打开「CLI 管理」检查是否存在系统环境变量冲突（例如终端里手动设置了旧的 `ANTHROPIC_BASE_URL` / `OPENAI_BASE_URL`）。
 
-## Star History
+**2. Windows 下如何在 WSL 里使用宿主机网关？**
+- 打开「CLI 管理 → 通用」中的 WSL 配置区域，检测发行版并按提示一键配置 WSL 内的客户端；如跨虚拟网卡访问，请确认宿主网关监听模式与 Windows 防火墙规则已放行对应端口。
 
-[![Stargazers over time](https://starchart.cc/KNaiFen/aio-coding-hub.svg?variant=adaptive)](https://starchart.cc/KNaiFen/aio-coding-hub)
+**3. AIO Float 跨电脑连接失败怎么办？**
+- 确认提供数据的电脑已保持 AIO Coding Hub 运行，且「设置 → 局域网观察」处于「运行中」。
+- 确认两台电脑处于可互通的局域网（路由器未开启 Wi-Fi 客户端隔离），并在主机防火墙中仅对「专用网络 / 本地子网」放行观察端口（默认 TCP `13799`）；主应用与 Float 均不会自动修改系统防火墙。
+- 若之前在主应用重置过观察令牌，需在 Float 设置中更新新令牌。
+
+**4. 适合部署到公网服务器给多人共用吗？**
+- **不适合**。本项目定位为**单机桌面工具 + 本地网关**，不包含公网安全隔离、多租户或企业级 RBAC 权限管理；局域网观察仅用于可信局域网内的个人多设备查看。
+
+---
+
+## 致谢与协议
+
+- 致谢与灵感来源：[cc-switch](https://github.com/farion1231/cc-switch)、[claude-code-hub](https://github.com/ding113/claude-code-hub)、[code-switch-R](https://github.com/Rogers-F/code-switch-R)。
+- Fork 侧参考设计：[codex-retry-gateway](https://github.com/nonononull/codex-retry-gateway)、[CodexCont](https://github.com/neteroster/CodexCont)。
+- 版本变更记录见 [CHANGELOG.md](CHANGELOG.md)。
+- 本项目基于 [MIT License](LICENSE) 开源。

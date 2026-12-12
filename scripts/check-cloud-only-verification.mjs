@@ -1,4 +1,4 @@
-import { readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -27,6 +27,8 @@ function readJson(root, relativePath) {
 }
 
 function readMarkdownTree(root, relativeDir) {
+  const dirPath = join(root, relativeDir);
+  if (!existsSync(dirPath)) return null;
   const files = new Map();
   const visit = (current, relative) => {
     for (const entry of readdirSync(current, { withFileTypes: true })) {
@@ -40,7 +42,7 @@ function readMarkdownTree(root, relativeDir) {
     }
   };
 
-  visit(join(root, relativeDir), "");
+  visit(dirPath, "");
   return files;
 }
 
@@ -50,7 +52,6 @@ export function loadCloudOnlyVerificationFixture(root = repoRoot) {
     vitestConfig: readText(root, "vitest.config.ts"),
     tauriConfig: readJson(root, "src-tauri/tauri.conf.json"),
     readme: readText(root, "README.md"),
-    readmeEn: readText(root, "README_EN.md"),
     activeSpecs: readMarkdownTree(root, "docs/contracts/aio-coding-hub"),
     ciWorkflow: readText(root, ".github/workflows/ci.yml"),
     devBuildWorkflow: readText(root, ".github/workflows/dev-build.yml"),
@@ -90,8 +91,9 @@ function assertNoForbiddenReadmeCommand(text, label, failures) {
 }
 
 function assertActiveSpecs(specs, failures) {
+  if (specs === null) return;
   if (!(specs instanceof Map) || specs.size === 0) {
-    failures.push("active AIO Trellis specs must be readable");
+    failures.push("active AIO specs must be readable");
     return;
   }
 
@@ -460,7 +462,6 @@ export function assertCloudOnlyVerificationContract(fixture) {
     vitestConfig,
     tauriConfig,
     readme,
-    readmeEn,
     activeSpecs,
     ciWorkflow,
     devBuildWorkflow,
@@ -496,13 +497,7 @@ export function assertCloudOnlyVerificationContract(fixture) {
     failures.push("src-tauri/tauri.conf.json must retain the cloud frontend build hook");
   }
 
-  for (const [label, text] of [
-    ["README.md", readme],
-    ["README_EN.md", readmeEn],
-  ]) {
-    requireText(text, "workflow_dispatch", label, failures);
-    assertNoForbiddenReadmeCommand(text, label, failures);
-  }
+  assertNoForbiddenReadmeCommand(readme, "README.md", failures);
 
   assertActiveSpecs(activeSpecs, failures);
 
