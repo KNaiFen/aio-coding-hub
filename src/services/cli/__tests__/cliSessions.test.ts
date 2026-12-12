@@ -127,20 +127,16 @@ describe("services/cli/cliSessions", () => {
     });
 
     it("handles Windows platform", () => {
-      const originalUA = navigator.userAgent;
-      Object.defineProperty(navigator, "userAgent", {
-        value: "Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
-        configurable: true,
+      vi.stubGlobal("navigator", {
+        userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
       });
-
-      expect(escapeShellArg("hello")).toBe('"hello"');
-      expect(escapeShellArg("")).toBe('""');
-      expect(escapeShellArg('say "hi"')).toBe('"say ""hi"""');
-
-      Object.defineProperty(navigator, "userAgent", {
-        value: originalUA,
-        configurable: true,
-      });
+      try {
+        expect(escapeShellArg("hello")).toBe('"hello"');
+        expect(escapeShellArg("")).toBe('""');
+        expect(escapeShellArg('say "hi"')).toBe('"say ""hi"""');
+      } finally {
+        vi.unstubAllGlobals();
+      }
     });
   });
 

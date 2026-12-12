@@ -65,7 +65,7 @@ async function waitForOAuthDevicePollInterval(
         return;
       }
 
-      window.setTimeout(check, Math.min(remainingMs, 250));
+      globalThis.setTimeout(check, Math.min(remainingMs, 250));
     };
 
     check();

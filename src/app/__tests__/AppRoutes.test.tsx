@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 import { AppRoutes } from "../AppRoutes";
@@ -93,15 +93,15 @@ describe("app/AppRoutes", () => {
   ])("renders %s", async (path, heading) => {
     renderRoute(path);
 
-    expect(await screen.findByRole("heading", { name: heading })).toBeInTheDocument();
+    const headingEl = await screen.findByText(heading);
+    expect(headingEl.tagName).toBe("H1");
     expect(screen.getByText("layout-shell")).toBeInTheDocument();
   });
 
   it("redirects unknown paths to home", async () => {
     renderRoute("/missing");
 
-    await waitFor(() => {
-      expect(screen.getByRole("heading", { name: "home-route" })).toBeInTheDocument();
-    });
+    const headingEl = await screen.findByText("home-route");
+    expect(headingEl.tagName).toBe("H1");
   });
 });

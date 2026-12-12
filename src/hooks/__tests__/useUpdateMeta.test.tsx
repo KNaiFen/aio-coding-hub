@@ -241,6 +241,14 @@ describe("hooks/useUpdateMeta", () => {
 
     const { queryClient } = await import("../../query/queryClient");
     queryClient.clear();
+    const defaults = queryClient.getDefaultOptions();
+    queryClient.setDefaultOptions({
+      ...defaults,
+      queries: {
+        ...defaults.queries,
+        retry: false,
+      },
+    });
 
     const { UPDATE_CHECK_INTERVAL_MS, updateCheckNow } = await import("../useUpdateMeta");
     const previous = String(Date.now() - UPDATE_CHECK_INTERVAL_MS - 1);

@@ -12,14 +12,11 @@ const DOM_TS_TEST_FILES = [
   "src/hooks/__tests__/useStartupTask.test.ts",
   "src/hooks/__tests__/useTheme.test.ts",
   "src/pages/image-gen/__tests__/imageGenPersistence.test.ts",
-  "src/pages/providers/__tests__/providerEditorOAuthActions.test.ts",
   "src/pages/settings/__tests__/useSettingsPersistenceReadState.test.ts",
   "src/services/__tests__/clipboard.test.ts",
   "src/services/__tests__/consoleLog.test.ts",
   "src/services/__tests__/consoleLogFormatting.test.ts",
   "src/services/__tests__/frontendErrorReporter.test.ts",
-  "src/services/app/__tests__/memoryDiagnostics.test.ts",
-  "src/services/cli/__tests__/cliSessions.test.ts",
   "src/services/gateway/__tests__/cacheAnomalyMonitor.test.ts",
   "src/services/gateway/__tests__/gatewayEvents.test.ts",
   "src/services/gateway/__tests__/traceStore.test.ts",
@@ -38,6 +35,7 @@ export default defineConfig({
     },
   },
   test: {
+    pool: "threads",
     testTimeout: 15000,
     restoreMocks: true,
     projects: [
