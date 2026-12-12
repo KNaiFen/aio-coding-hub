@@ -4,7 +4,7 @@ use crate::shared::fs::{read_optional_file_with_max_len, write_file_atomic_if_ch
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
-const CLAUDE_SETTINGS_MAX_BYTES: usize = 1024 * 1024;
+pub(super) const CLAUDE_SETTINGS_MAX_BYTES: usize = 1024 * 1024;
 
 const ENV_KEY_MCP_TIMEOUT: &str = "MCP_TIMEOUT";
 const ENV_KEY_MCP_TOOL_TIMEOUT: &str = "MCP_TOOL_TIMEOUT";
@@ -146,18 +146,27 @@ fn ensure_claude_settings_len(bytes: &[u8], label: &str) -> crate::shared::error
     Ok(())
 }
 
-pub(super) fn read_optional_claude_settings_root(
+pub(super) fn read_optional_claude_settings_root_with_action(
     path: &Path,
+    action: &str,
 ) -> crate::shared::error::AppResult<Option<serde_json::Value>> {
     let Some(bytes) = read_optional_file_with_max_len(path, CLAUDE_SETTINGS_MAX_BYTES)? else {
         return Ok(None);
     };
+    let display = path.display();
     let root: serde_json::Value = serde_json::from_slice(&bytes)
-        .map_err(|e| format!("{}: settings.json 解析失败: {e}", path.display()))?;
+        .map_err(|e| format!("{display}: settings.json 解析失败，拒绝{action}以保护现有配置: {e}"))?;
     if !root.is_object() {
-        return Err(format!("{}: settings.json 根节点不是 JSON 对象", path.display()).into());
+        let msg = format!("{display}: settings.json 根节点不是 JSON 对象，拒绝{action}以保护现有配置");
+        return Err(msg.into());
     }
     Ok(Some(root))
+}
+
+pub(super) fn read_optional_claude_settings_root(
+    path: &Path,
+) -> crate::shared::error::AppResult<Option<serde_json::Value>> {
+    read_optional_claude_settings_root_with_action(path, "覆写")
 }
 
 fn trimmed_string(value: &serde_json::Value) -> Option<String> {
@@ -244,7 +253,7 @@ pub fn claude_settings_get<R: tauri::Runtime>(
     let settings_path = claude_settings_path(app)?;
     let exists = settings_path.exists();
 
-    let root = read_optional_claude_settings_root(&settings_path)?
+    let root = read_optional_claude_settings_root_with_action(&settings_path, "读取")?
         .unwrap_or_else(|| serde_json::json!({}));
     let obj = root.as_object().expect("root must be object");
 

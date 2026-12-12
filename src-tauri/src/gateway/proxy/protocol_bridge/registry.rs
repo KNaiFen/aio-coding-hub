@@ -8,7 +8,9 @@ use crate::domain::providers::{
     CODEX_TO_ANTHROPIC_MESSAGES_BRIDGE_TYPE, CODEX_TO_OPENAI_CHAT_BRIDGE_TYPE,
     CODEX_TO_OPENAI_RESPONSES_BRIDGE_TYPE, CX2CC_BRIDGE_TYPE,
 };
-const BRIDGES: [(&str, fn() -> Bridge); 4] = [
+type BridgeEntry = (&'static str, fn() -> Bridge);
+
+const BRIDGES: [BridgeEntry; 4] = [
     (CX2CC_BRIDGE_TYPE, cx2cc_factory),
     (
         CODEX_TO_OPENAI_CHAT_BRIDGE_TYPE,

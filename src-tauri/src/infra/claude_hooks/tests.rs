@@ -1,5 +1,8 @@
 use super::*;
 
+const CLAUDE_HOOKS_SETTINGS_MAX_BYTES: usize =
+    crate::infra::claude_settings::CLAUDE_SETTINGS_MAX_BYTES;
+
 fn group(command: &str) -> ClaudeHookGroup {
     ClaudeHookGroup {
         event: "PreToolUse".to_string(),
@@ -15,7 +18,8 @@ fn group(command: &str) -> ClaudeHookGroup {
 #[test]
 fn missing_settings_file_reads_as_empty_hooks() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let root = read_optional_claude_settings_root(&dir.path().join("settings.json"))
+    let path = dir.path().join("settings.json");
+    let root = read_optional_claude_settings_root_with_action(&path, "读取 Hooks 空配置")
         .expect("read missing")
         .unwrap_or_else(|| serde_json::json!({}));
 
@@ -125,7 +129,7 @@ fn read_optional_claude_hooks_settings_file_rejects_oversized_file() {
     let path = temp.path().join("settings.json");
     std::fs::write(&path, vec![b'x'; CLAUDE_HOOKS_SETTINGS_MAX_BYTES + 1]).expect("write settings");
 
-    let err = read_optional_claude_hooks_settings_file(&path)
+    let err = read_optional_claude_settings_root_with_action(&path, "读取 Hooks 空配置")
         .unwrap_err()
         .to_string();
 
@@ -134,9 +138,11 @@ fn read_optional_claude_hooks_settings_file_rejects_oversized_file() {
 
 #[test]
 fn ensure_claude_hooks_settings_len_rejects_oversized_output() {
-    let bytes = vec![b'x'; CLAUDE_HOOKS_SETTINGS_MAX_BYTES + 1];
+    let value = serde_json::json!({
+        "unknown": "x".repeat(CLAUDE_HOOKS_SETTINGS_MAX_BYTES + 1)
+    });
 
-    let err = ensure_claude_hooks_settings_len(&bytes, "claude/hooks settings.json")
+    let err = json_to_bytes(&value, "claude/hooks settings.json")
         .unwrap_err()
         .to_string();
 

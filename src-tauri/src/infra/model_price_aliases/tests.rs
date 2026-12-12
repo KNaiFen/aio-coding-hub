@@ -189,7 +189,8 @@ fn write_json_atomically_rejects_oversized_aliases_file() {
     let temp = tempfile::tempdir().expect("tempdir");
     let path = temp.path().join("price-aliases.json");
 
-    let err = write_json_atomically(&path, vec![b'x'; ALIASES_FILE_MAX_BYTES + 1])
+    let bytes = vec![b'x'; ALIASES_FILE_MAX_BYTES + 1];
+    let err = write_json_atomically(&path, &bytes)
         .unwrap_err()
         .to_string();
 

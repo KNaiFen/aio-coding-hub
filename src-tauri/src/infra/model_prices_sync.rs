@@ -10,7 +10,7 @@ use rusqlite::params;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 const BASELLM_ALL_JSON_URL: &str = "https://basellm.github.io/llm-metadata/api/all.json";
@@ -69,6 +69,16 @@ fn read_basellm_cache(app: &tauri::AppHandle) -> BasellmCacheMeta {
     serde_json::from_str::<BasellmCacheMeta>(&content).unwrap_or_default()
 }
 
+fn write_json_atomically(path: &Path, json_bytes: &[u8]) -> crate::shared::error::AppResult<()> {
+    if json_bytes.len() > BASELLM_CACHE_MAX_BYTES {
+        return Err(format!(
+            "SEC_INVALID_INPUT: basellm cache file too large (max {BASELLM_CACHE_MAX_BYTES} bytes)"
+        )
+        .into());
+    }
+    crate::shared::fs::write_file_atomic(path, json_bytes)
+}
+
 fn write_basellm_cache(
     app: &tauri::AppHandle,
     cache: &BasellmCacheMeta,
@@ -76,13 +86,7 @@ fn write_basellm_cache(
     let path = basellm_cache_path(app)?;
     let content = serde_json::to_vec_pretty(cache)
         .map_err(|e| format!("failed to serialize basellm cache: {e}"))?;
-    if content.len() > BASELLM_CACHE_MAX_BYTES {
-        return Err(format!(
-            "SEC_INVALID_INPUT: basellm cache file too large (max {BASELLM_CACHE_MAX_BYTES} bytes)"
-        )
-        .into());
-    }
-    crate::shared::fs::write_file_atomic(&path, &content)
+    write_json_atomically(&path, &content)
 }
 
 fn cli_key_from_basellm_provider(provider: &str) -> Option<&'static str> {

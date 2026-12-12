@@ -19,7 +19,6 @@ const REQUEST_LOG_SHORT_TEXT_MAX_CHARS: usize = 512;
 const REQUEST_LOG_PATH_MAX_CHARS: usize = 2048;
 const REQUEST_LOG_QUERY_MAX_CHARS: usize = 4096;
 const REQUEST_LOG_JSON_MAX_BYTES: usize = 256 * 1024;
-const CODEX_CONTEXT_COMPACTION_SETTING_TYPE: &str = "codex_context_compaction";
 static REQUEST_LOG_ENQUEUE_TASK_LIMITER: OnceLock<Arc<Semaphore>> = OnceLock::new();
 static REQUEST_LOG_WRITE_THROUGH_WINDOW_UNIX: AtomicU64 = AtomicU64::new(0);
 static REQUEST_LOG_WRITE_THROUGH_COUNT: AtomicU32 = AtomicU32::new(0);

@@ -15,6 +15,7 @@ use super::types::{
 
 pub const OBSERVER_TRACE_ID_QUERY_LIMIT: usize = 400;
 
+#[cfg(test)]
 const CLAUDE_VISIBLE_LOG_PATH: &str = "/v1/messages";
 const CLAUDE_VISIBLE_LOG_CONDITION: &str = "(cli_key != 'claude' OR path = '/v1/messages')";
 const OBSERVER_MODEL_INFERENCE_CONDITION: &str = r#"

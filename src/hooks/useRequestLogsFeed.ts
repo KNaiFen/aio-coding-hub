@@ -259,11 +259,13 @@ export function useRequestLogsFeed({
 
   useEffect(() => {
     if (!signalSubscriptionEnabled) return;
+    const pendingTraceIds = pendingTraceReconciliationIdsRef.current;
+    const traceAttempts = traceReconciliationAttemptsRef.current;
     return () => {
       traceReconciliationGenerationRef.current += 1;
       clearTraceReconciliationTimer();
-      pendingTraceReconciliationIdsRef.current.clear();
-      traceReconciliationAttemptsRef.current.clear();
+      pendingTraceIds.clear();
+      traceAttempts.clear();
       traceReconciliationInFlightRef.current = false;
       dirty.current = { activeRequests: false, logs: false };
     };

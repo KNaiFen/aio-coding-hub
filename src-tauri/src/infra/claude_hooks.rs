@@ -1,7 +1,7 @@
 //! Usage: Read / write the `hooks` section of Claude Code's `settings.json`.
 
 use super::claude_settings::{
-    claude_settings_path, json_to_bytes, read_optional_claude_settings_root,
+    claude_settings_path, json_to_bytes, read_optional_claude_settings_root_with_action,
 };
 use crate::shared::fs::write_file_atomic_if_changed;
 use serde::{Deserialize, Serialize};
@@ -252,7 +252,8 @@ pub fn claude_hooks_get<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
 ) -> crate::shared::error::AppResult<ClaudeHooksState> {
     let path = claude_settings_path(app)?;
-    let root = read_optional_claude_settings_root(&path)?.unwrap_or_else(|| serde_json::json!({}));
+    let root = read_optional_claude_settings_root_with_action(&path, "读取 Hooks 空配置")?
+        .unwrap_or_else(|| serde_json::json!({}));
     let groups = parse_hooks_from_root(&root);
     Ok(ClaudeHooksState {
         settings_path: path.to_string_lossy().to_string(),
@@ -273,10 +274,11 @@ pub fn claude_hooks_set<R: tauri::Runtime>(
         .into());
     }
 
-    let root = read_optional_claude_settings_root(&path)?.unwrap_or_else(|| serde_json::json!({}));
+    let root = read_optional_claude_settings_root_with_action(&path, "覆写")?
+        .unwrap_or_else(|| serde_json::json!({}));
     let live_bytes = patched_hooks_bytes(root, &input.groups)?;
     let backup = match super::cli_proxy::enabled_claude_settings_backup_path(app)? {
-        Some(path) => read_optional_claude_settings_root(&path)?
+        Some(path) => read_optional_claude_settings_root_with_action(&path, "覆写")?
             .map(|root| patched_hooks_bytes(root, &input.groups).map(|bytes| (path, bytes)))
             .transpose()?,
         None => None,

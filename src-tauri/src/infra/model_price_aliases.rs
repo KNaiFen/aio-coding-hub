@@ -6,7 +6,7 @@
 use crate::app_paths;
 use crate::shared::fs::read_file_with_max_len;
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 const MODEL_PRICE_DIR_NAME: &str = "model-prices";
 const ALIASES_FILE_NAME: &str = "price-aliases.json";
@@ -197,6 +197,16 @@ pub fn read<R: tauri::Runtime>(
     validate_aliases(parsed)
 }
 
+fn write_json_atomically(path: &Path, json_bytes: &[u8]) -> crate::shared::error::AppResult<()> {
+    if json_bytes.len() > ALIASES_FILE_MAX_BYTES {
+        return Err(format!(
+            "SEC_INVALID_INPUT: price aliases file too large (max {ALIASES_FILE_MAX_BYTES} bytes)"
+        )
+        .into());
+    }
+    crate::shared::fs::write_file_atomic(path, json_bytes)
+}
+
 pub fn write<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     aliases: ModelPriceAliasesV1,
@@ -205,13 +215,7 @@ pub fn write<R: tauri::Runtime>(
     let path = aliases_path(app)?;
     let bytes = serde_json::to_vec_pretty(&aliases)
         .map_err(|e| format!("failed to serialize aliases: {e}"))?;
-    if bytes.len() > ALIASES_FILE_MAX_BYTES {
-        return Err(format!(
-            "SEC_INVALID_INPUT: price aliases file too large (max {ALIASES_FILE_MAX_BYTES} bytes)"
-        )
-        .into());
-    }
-    crate::shared::fs::write_file_atomic(&path, &bytes)?;
+    write_json_atomically(&path, &bytes)?;
     Ok(aliases)
 }
 

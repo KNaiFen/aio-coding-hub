@@ -1511,24 +1511,22 @@ where
                 );
                 Body::from_stream(stream)
             }
+        } else if use_sse_relay {
+            spawn_usage_sse_relay_body(
+                upstream,
+                ctx,
+                upstream_stream_idle_timeout,
+                initial_first_byte_ms,
+                rewrite_codex_responses_overload_errors,
+            )
         } else {
-            if use_sse_relay {
-                spawn_usage_sse_relay_body(
-                    upstream,
-                    ctx,
-                    upstream_stream_idle_timeout,
-                    initial_first_byte_ms,
-                    rewrite_codex_responses_overload_errors,
-                )
-            } else {
-                let stream = UsageSseTeeStream::new(
-                    upstream,
-                    ctx,
-                    upstream_stream_idle_timeout,
-                    initial_first_byte_ms,
-                );
-                Body::from_stream(stream)
-            }
+            let stream = UsageSseTeeStream::new(
+                upstream,
+                ctx,
+                upstream_stream_idle_timeout,
+                initial_first_byte_ms,
+            );
+            Body::from_stream(stream)
         };
 
         let mut builder = Response::builder().status(status);

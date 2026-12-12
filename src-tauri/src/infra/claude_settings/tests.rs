@@ -393,7 +393,7 @@ fn read_optional_claude_settings_file_rejects_oversized_file() {
     let path = temp.path().join("settings.json");
     std::fs::write(&path, vec![b'x'; CLAUDE_SETTINGS_MAX_BYTES + 1]).expect("write settings");
 
-    let err = read_optional_claude_settings_file(&path)
+    let err = read_optional_claude_settings_root(&path)
         .unwrap_err()
         .to_string();
 
