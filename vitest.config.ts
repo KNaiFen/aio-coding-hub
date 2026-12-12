@@ -12,6 +12,7 @@ const DOM_TS_TEST_FILES = [
   "src/hooks/__tests__/useStartupTask.test.ts",
   "src/hooks/__tests__/useTheme.test.ts",
   "src/pages/image-gen/__tests__/imageGenPersistence.test.ts",
+  "src/pages/providers/__tests__/providerEditorOAuthActions.test.ts",
   "src/pages/settings/__tests__/useSettingsPersistenceReadState.test.ts",
   "src/services/__tests__/clipboard.test.ts",
   "src/services/__tests__/consoleLog.test.ts",
