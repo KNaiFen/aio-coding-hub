@@ -16,6 +16,11 @@ import { useProvidersListQuery } from "../../query/providers";
 
 vi.mock("sonner", () => ({ toast: vi.fn() }));
 
+vi.mock(import("../../services/gateway/gateway"), async (importOriginal) => ({
+  ...(await importOriginal()),
+  gatewayCircuitStatus: async () => [],
+}));
+
 vi.mock("../../hooks/useCustomDateRange", async () => {
   const actual = await vi.importActual<typeof import("../../hooks/useCustomDateRange")>(
     "../../hooks/useCustomDateRange"

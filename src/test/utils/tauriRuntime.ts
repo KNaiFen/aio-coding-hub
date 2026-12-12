@@ -1,7 +1,9 @@
+const runtime = globalThis as typeof globalThis & { __TAURI_INTERNALS__?: Record<string, unknown> };
+
 export function setTauriRuntime() {
-  (window as any).__TAURI_INTERNALS__ = {};
+  runtime.__TAURI_INTERNALS__ = {};
 }
 
 export function clearTauriRuntime() {
-  delete (window as any).__TAURI_INTERNALS__;
+  delete runtime.__TAURI_INTERNALS__;
 }

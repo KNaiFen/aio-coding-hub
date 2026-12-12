@@ -2,7 +2,7 @@ name: codeql
 
 on:
   push:
-    branches: [dev, main]
+    branches: [main]
   pull_request:
     branches: [dev, main]
   schedule:
@@ -28,6 +28,7 @@ jobs:
       scope: ${{ steps.scope.outputs.scope }}
       frontend_ci: ${{ steps.scope.outputs.frontend_ci }}
       rust_ci: ${{ steps.scope.outputs.rust_ci }}
+      float_ci: ${{ steps.scope.outputs.float_ci }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -47,31 +48,25 @@ jobs:
           CI_BASE_SHA: ${{ github.event.pull_request.base.sha || '' }}
           CI_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           CI_BEFORE_SHA: ${{ github.event.before || '' }}
+          CI_REF: ${{ github.ref }}
         run: >-
           node scripts/ci-change-scope.mjs
           --event "$CI_EVENT_NAME"
           --base "$CI_BASE_SHA"
           --head "$CI_HEAD_SHA"
           --before "$CI_BEFORE_SHA"
+          --ref "$CI_REF"
 
-  analyze:
-    name: codeql (${{ matrix.language }})
+  analyze-js:
+    name: codeql (javascript-typescript)
     needs: change-scope
     if: >-
-      ${{ !cancelled() && !(needs.change-scope.result == 'success' &&
-      (needs.change-scope.outputs.scope == 'process-docs' || needs.change-scope.outputs.scope == 'checked-docs') &&
-      needs.change-scope.outputs.frontend_ci == 'false' && needs.change-scope.outputs.rust_ci == 'false') }}
+      ${{ !cancelled() &&
+      (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
+      needs.change-scope.result != 'success' || needs.change-scope.outputs.frontend_ci == 'true' ||
+      needs.change-scope.outputs.float_ci == 'true') }}
     runs-on: ubuntu-22.04
     timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - language: javascript-typescript
-            build-mode: none
-          - language: rust
-            build-mode: none
-
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -80,11 +75,38 @@ jobs:
       - name: Initialize CodeQL
         uses: github/codeql-action/init@5595ccaf912efad79be6eef63a5619ff05969be3 # v4.37.6
         with:
-          languages: ${{ matrix.language }}
-          build-mode: ${{ matrix.build-mode }}
+          languages: javascript-typescript
+          build-mode: none
           config-file: ${{ needs.change-scope.outputs.scope == 'float' && './.github/codeql-float.yml' || '' }}
 
       - name: Analyze
         uses: github/codeql-action/analyze@5595ccaf912efad79be6eef63a5619ff05969be3 # v4.37.6
         with:
-          category: ${{ needs.change-scope.outputs.scope == 'float' && '/float' || '' }}/language:${{ matrix.language }}
+          category: ${{ needs.change-scope.outputs.scope == 'float' && '/float' || '' }}/language:javascript-typescript
+
+  analyze-rust:
+    name: codeql (rust)
+    needs: change-scope
+    if: >-
+      ${{ !cancelled() &&
+      (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
+      needs.change-scope.result != 'success' || needs.change-scope.outputs.rust_ci == 'true' ||
+      needs.change-scope.outputs.float_ci == 'true') }}
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@5595ccaf912efad79be6eef63a5619ff05969be3 # v4.37.6
+        with:
+          languages: rust
+          build-mode: none
+          config-file: ${{ needs.change-scope.outputs.scope == 'float' && './.github/codeql-float.yml' || '' }}
+
+      - name: Analyze
+        uses: github/codeql-action/analyze@5595ccaf912efad79be6eef63a5619ff05969be3 # v4.37.6
+        with:
+          category: ${{ needs.change-scope.outputs.scope == 'float' && '/float' || '' }}/language:rust

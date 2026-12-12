@@ -47,3 +47,16 @@ pub fn run_account_usage_script_worker() {
 pub fn export_typescript_bindings(output_path: &str) -> Result<(), String> {
     commands::registry::export_typescript_bindings(output_path)
 }
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    #[ignore = "binding export helper invoked by CI"]
+    fn export_typescript_bindings_for_ci() {
+        crate::export_typescript_bindings(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../src/generated/bindings.ts"
+        ))
+        .expect("export typescript bindings");
+    }
+}

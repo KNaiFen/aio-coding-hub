@@ -1,5 +1,4 @@
 import { vi } from "vitest";
-import { TAURI_ENDPOINT } from "../tauriEndpoint";
 
 type TauriEvent<TPayload = unknown> = {
   event: string;
@@ -24,27 +23,6 @@ export const clearTauriEventListeners = () => {
 
 // Back-compat alias (older tests may refer to the reset name).
 export const resetTauriEventListeners = clearTauriEventListeners;
-
-async function parseTauriInvokeResponse(response: Response) {
-  const text = await response.text();
-  if (!text) return undefined;
-
-  const contentType = response.headers.get("content-type") ?? "";
-  const looksJson = contentType.includes("application/json") || contentType.includes("+json");
-  if (looksJson) {
-    try {
-      return JSON.parse(text);
-    } catch {
-      // fallthrough
-    }
-  }
-
-  try {
-    return JSON.parse(text);
-  } catch {
-    return text;
-  }
-}
 
 async function maybeHandleMockDesktopCommand(
   commandPath: string,
@@ -87,33 +65,11 @@ async function maybeHandleMockDesktopCommand(
   return undefined;
 }
 
-export const tauriInvoke = vi.fn(async (command: string, payload?: Record<string, unknown>) => {
+export const tauriInvoke = vi.fn<
+  (command: string, payload?: Record<string, unknown>) => Promise<unknown>
+>(async (command, payload) => {
   const commandPath = String(command).replace(/^\/+/, "");
-  const desktopMockResult = await maybeHandleMockDesktopCommand(commandPath, payload);
-  if (desktopMockResult !== undefined) {
-    return desktopMockResult;
-  }
-
-  const url = `${TAURI_ENDPOINT}/${commandPath}`;
-
-  const response = await fetch(url, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(payload ?? {}),
-  });
-
-  if (!response.ok) {
-    const parsed = await parseTauriInvokeResponse(response);
-    const message =
-      typeof parsed === "string"
-        ? parsed
-        : parsed == null
-          ? `Invoke failed for ${command}`
-          : `Invoke failed for ${command}: ${JSON.stringify(parsed)}`;
-    throw new Error(message);
-  }
-
-  return parseTauriInvokeResponse(response);
+  return (await maybeHandleMockDesktopCommand(commandPath, payload)) ?? null;
 });
 
 export const tauriUnlisten = vi.fn();

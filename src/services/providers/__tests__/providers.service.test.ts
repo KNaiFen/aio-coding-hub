@@ -200,12 +200,15 @@ describe("services/providers/providers", () => {
   });
 
   it("builds provider_upsert args as before", async () => {
-    vi.mocked(commands.providerUpsert).mockResolvedValueOnce({
-      status: "ok",
+    const response = {
+      status: "ok" as const,
       data: createProviderSummary(),
-    });
+    };
+    vi.mocked(commands.providerUpsert)
+      .mockResolvedValueOnce(response)
+      .mockResolvedValueOnce(response);
 
-    await providerUpsert({
+    const input = {
       providerId: null,
       cliKey: "claude",
       name: "P1",
@@ -224,7 +227,8 @@ describe("services/providers/providers", () => {
       limitWeeklyUsd: null,
       limitMonthlyUsd: null,
       limitTotalUsd: null,
-    });
+    } satisfies Parameters<typeof providerUpsert>[0];
+    await providerUpsert(input);
 
     expect(commands.providerUpsert).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -244,9 +248,17 @@ describe("services/providers/providers", () => {
         upstreamRetryPolicyOverrideSpecified: expect.anything(),
       })
     );
+    expect(vi.mocked(commands.providerUpsert).mock.lastCall?.[0]).not.toHaveProperty(
+      "streamIdleTimeoutSeconds"
+    );
+
+    await providerUpsert({ ...input, providerId: 1, streamIdleTimeoutSeconds: null });
+    expect(commands.providerUpsert).toHaveBeenLastCalledWith(
+      expect.objectContaining({ streamIdleTimeoutSeconds: 0 })
+    );
   });
 
-  it("passes explicit availability probe settings and rejects invalid intervals", async () => {
+  it("passes explicit probe settings, leaves omitted edits unset, and rejects invalid intervals", async () => {
     vi.mocked(commands.providerUpsert).mockResolvedValue({
       status: "ok",
       data: createProviderSummary({
@@ -284,6 +296,14 @@ describe("services/providers/providers", () => {
       expect.objectContaining({
         availabilityProbeEnabled: true,
         availabilityProbeIntervalMinutes: 30,
+      })
+    );
+
+    await providerUpsert(baseInput);
+    expect(commands.providerUpsert).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        availabilityProbeEnabled: undefined,
+        availabilityProbeIntervalMinutes: undefined,
       })
     );
 

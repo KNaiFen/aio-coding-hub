@@ -4,9 +4,9 @@ import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactElement } from "react";
 import { toast } from "sonner";
+import { createTestAppSettings } from "../../test/fixtures/settings";
 import { createTestQueryClient } from "../../test/utils/reactQuery";
 import { setTauriRuntime } from "../../test/utils/tauriRuntime";
-import { mergeSettingsState, resetMswState } from "../../test/msw/state";
 import { HomePage } from "../HomePage";
 import { logToConsole } from "../../services/consoleLog";
 import { gatewayKeys, mcpKeys, promptsKeys, skillsKeys, workspacesKeys } from "../../query/keys";
@@ -31,6 +31,7 @@ import { useProviderLimitUsageV1Query } from "../../query/providerLimitUsage";
 import { useHomeWorkspaceConfigs } from "../home/hooks/useHomeWorkspaceConfigs";
 import { useWorkspaceApplyMutation } from "../../query/workspaces";
 import { emitBackgroundTaskVisibilityTrigger } from "../../services/backgroundTasks";
+import { settingsGet } from "../../services/settings/settings";
 import { backgroundTaskVisibilityTriggers } from "../../constants/backgroundTaskContracts";
 
 const homeOverviewPanelMock = vi.hoisted(() => ({
@@ -43,6 +44,16 @@ vi.mock("sonner", () => ({
 vi.mock("../../services/consoleLog", () => ({ logToConsole: vi.fn() }));
 vi.mock("../../services/backgroundTasks", () => ({
   emitBackgroundTaskVisibilityTrigger: vi.fn(),
+}));
+
+vi.mock(import("../../services/settings/settings"), async (importOriginal) => ({
+  ...(await importOriginal()),
+  settingsGet: vi.fn(),
+}));
+
+vi.mock(import("../../services/gateway/activeRequests"), async (importOriginal) => ({
+  ...(await importOriginal()),
+  activeRequestLogsSnapshot: async () => [],
 }));
 
 vi.mock("../../components/home/HomeOverviewPanel", () => ({
@@ -283,7 +294,7 @@ describe("pages/HomePage", () => {
     localStorage.removeItem("devPreview.enabled");
     localStorage.removeItem("aio-home-overview-visibility");
     localStorage.removeItem("aio-home-workspace-config-show-all");
-    resetMswState();
+    vi.mocked(settingsGet).mockResolvedValue(createTestAppSettings());
     vi.mocked(useProviderLimitUsageV1Query).mockReturnValue({
       data: null,
       isLoading: false,
@@ -693,7 +704,7 @@ describe("pages/HomePage", () => {
     const client = createTestQueryClient();
     mockHomePageBaseQueries();
 
-    mergeSettingsState({ show_home_usage: false });
+    vi.mocked(settingsGet).mockResolvedValue(createTestAppSettings({ show_home_usage: false }));
 
     renderWithProviders(client, <HomePage />);
 

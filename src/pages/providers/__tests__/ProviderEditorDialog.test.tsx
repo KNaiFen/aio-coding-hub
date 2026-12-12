@@ -14,6 +14,7 @@ import { ProviderEditorDialog } from "../ProviderEditorDialog";
 import { copyText } from "../../../services/clipboard";
 import { logToConsole } from "../../../services/consoleLog";
 import { openDesktopUrl } from "../../../services/desktop/opener";
+import { gatewayStatus } from "../../../services/gateway/gateway";
 import { DEFAULT_UPSTREAM_RETRY_POLICY } from "../../../services/gateway/upstreamRetryPolicy";
 import { providerModelsRefresh } from "../../../services/providers/providerModels";
 import {
@@ -36,7 +37,8 @@ import {
   type ProviderOAuthStatusResult,
   type ProviderSummary,
 } from "../../../services/providers/providers";
-import type { UpstreamRetryPolicy } from "../../../services/settings/settings";
+import { settingsGet, type UpstreamRetryPolicy } from "../../../services/settings/settings";
+import { createTestAppSettings } from "../../../test/fixtures/settings";
 import { createTestQueryClient } from "../../../test/utils/reactQuery";
 import type { ProviderEditorInitialValues } from "../providerDuplicate";
 import { providerLimitReset, providerLimitUsageV1, type ProviderLimitUsageRow } from "../../../services/providers/providerLimitUsage";
@@ -45,6 +47,14 @@ vi.mock("sonner", () => ({ toast: vi.fn() }));
 vi.mock("../../../services/consoleLog", () => ({ logToConsole: vi.fn() }));
 vi.mock("../../../services/clipboard", () => ({ copyText: vi.fn() }));
 vi.mock("../../../services/desktop/opener", () => ({ openDesktopUrl: vi.fn() }));
+vi.mock(import("../../../services/settings/settings"), async (importOriginal) => ({
+  ...(await importOriginal()),
+  settingsGet: vi.fn(),
+}));
+vi.mock(import("../../../services/gateway/gateway"), async (importOriginal) => ({
+  ...(await importOriginal()),
+  gatewayStatus: vi.fn(),
+}));
 vi.mock("../../../services/providers/providerLimitUsage", async () => {
   const actual = await vi.importActual<typeof import("../../../services/providers/providerLimitUsage")>("../../../services/providers/providerLimitUsage");
   return { ...actual, providerLimitReset: vi.fn(), providerLimitUsageV1: vi.fn() };
@@ -298,6 +308,13 @@ function openAccountUsageDisclosure(dialog: HTMLElement) {
 
 describe("pages/providers/ProviderEditorDialog", () => {
   beforeEach(() => {
+    vi.mocked(settingsGet).mockResolvedValue(createTestAppSettings());
+    vi.mocked(gatewayStatus).mockResolvedValue({
+      running: false,
+      port: null,
+      base_url: null,
+      listen_addr: null,
+    });
     vi.mocked(providerLimitReset).mockReset().mockResolvedValue(undefined);
     vi.mocked(providerLimitUsageV1).mockReset().mockResolvedValue([]);
     vi.mocked(providerAccountUsageTestCustomScript).mockReset();

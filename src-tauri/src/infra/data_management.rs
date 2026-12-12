@@ -362,6 +362,12 @@ INSERT INTO request_logs (
             .execute_batch("BEGIN IMMEDIATE;")
             .expect("begin immediate");
 
+        {
+            let conn = db.open_connection().expect("open connection");
+            conn.busy_timeout(std::time::Duration::from_millis(50))
+                .expect("set short busy timeout");
+        }
+
         let err = db_compact_at(&db_path, &db).expect_err("vacuum must fail while db is locked");
         assert!(
             err.to_string().contains("failed to vacuum database"),

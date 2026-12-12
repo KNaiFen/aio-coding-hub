@@ -104,3 +104,6 @@ auto-launch = { path = "patches/auto-launch" }
 lto = true
 strip = true
 opt-level = "s"
+
+[profile.test]
+debug = "line-tables-only"

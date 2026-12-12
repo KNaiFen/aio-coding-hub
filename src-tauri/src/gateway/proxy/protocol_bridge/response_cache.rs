@@ -394,21 +394,39 @@ mod tests {
     fn fill_cache_to_byte_budget() -> Vec<ResponsesCacheKey> {
         assert_eq!(CACHE_MAX_TOTAL_BYTES % CACHE_MAX_BYTES_PER_ENTRY, 0);
         let entry_count = CACHE_MAX_TOTAL_BYTES / CACHE_MAX_BYTES_PER_ENTRY;
-        (0..entry_count)
+        let keys: Vec<_> = (0..entry_count)
             .map(|index| {
-                let key = ResponsesCacheKey::new(
-                    "bridge:source=1:session=a",
-                    format!("resp_budget_{index}"),
-                )
-                .unwrap();
-                set(
-                    key.clone(),
-                    items_with_serialized_size(CACHE_MAX_BYTES_PER_ENTRY),
-                );
-                set_age_for_tests(&key, Duration::from_secs((entry_count - index) as u64));
-                key
+                let response_id = format!("resp_budget_{index}");
+                ResponsesCacheKey::new("bridge:source=1:session=a", response_id).unwrap()
             })
-            .collect()
+            .collect();
+        let items = items_with_serialized_size(CACHE_MAX_BYTES_PER_ENTRY);
+        let items_json = serde_json::to_vec(&items)
+            .expect("test cache items should serialize")
+            .into_boxed_slice();
+
+        {
+            let mut guard = cache().write().expect("write test cache");
+            let now = Instant::now();
+            for (index, key) in keys[..entry_count - 1].iter().enumerate() {
+                let age = Duration::from_secs((entry_count - index) as u64);
+                guard.insert(
+                    key.clone(),
+                    CacheEntry {
+                        created_at: now
+                            .checked_sub(age)
+                            .expect("test cache age should be within Instant range"),
+                        items_json: items_json.clone(),
+                    },
+                );
+            }
+        }
+
+        let last_key = keys.last().expect("final cache key");
+        set(last_key.clone(), items);
+        set_age_for_tests(last_key, Duration::from_secs(1));
+        assert_eq!(total_serialized_bytes_for_tests(), CACHE_MAX_TOTAL_BYTES);
+        keys
     }
 
     #[test]

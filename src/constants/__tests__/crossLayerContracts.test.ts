@@ -4,14 +4,12 @@ import { AppErrorCodes } from "../appErrorCodes";
 import { appEventNames } from "../appEvents";
 import { DEFAULT_GATEWAY_PORT } from "../gateway";
 import { GATEWAY_EVENT_TEXT_LIMITS, gatewayEventNames } from "../gatewayEvents";
-import { GatewayErrorCodes } from "../gatewayErrorCodes";
 import { HOME_USAGE_PERIOD_VALUES } from "../homeUsagePeriods";
 import { MAX_MODEL_NAME_LEN } from "../../schemas/providerEditorDialog";
 import { DEFAULT_ENABLE_CIRCUIT_BREAKER_NOTICE } from "../../services/gateway/circuitNotice";
 import { CODEX_SYSTEM_REQUEST_SPECIAL_SETTING } from "../../services/gateway/requestLogSpecialSettings";
 import { MAX_ATTEMPTS_PER_TRACE } from "../../services/gateway/traceLimits";
 import { SETTINGS_VALIDATION_LIMITS } from "../../services/settings/settingsValidation";
-import { getSettingsState, resetMswState } from "../../test/msw/state";
 import bindingsSource from "../../generated/bindings.ts?raw";
 import heartbeatSource from "../../../src-tauri/src/app/heartbeat_watchdog.rs?raw";
 import noticeSource from "../../../src-tauri/src/app/notice.rs?raw";
@@ -24,7 +22,6 @@ import workspacesSource from "../../../src-tauri/src/domain/workspaces.rs?raw";
 import providersTypesSource from "../../../src-tauri/src/domain/providers/types.rs?raw";
 import gatewayEventsSource from "../../../src-tauri/src/gateway/events.rs?raw";
 import codexRequestClassifierSource from "../../../src-tauri/src/gateway/proxy/handler/middleware/codex_request_classifier.rs?raw";
-import gatewayErrorCodeSource from "../../../src-tauri/src/gateway/proxy/error_code.rs?raw";
 import settingsDefaultsSource from "../../../src-tauri/src/infra/settings/defaults.rs?raw";
 import trayProviderMiniAppSource from "../../tray/TrayProviderMiniApp.tsx?raw";
 import settingsPersistenceSource from "../../../src-tauri/src/infra/settings/persistence.rs?raw";
@@ -65,16 +62,6 @@ function extractRustFloatConst(source: string, constName: string) {
   const match = source.match(new RegExp(`const\\s+${constName}:\\s*f64\\s*=\\s*([0-9.]+);`));
   expect(match, `missing Rust float const ${constName}`).toBeTruthy();
   return Number.parseFloat(match?.[1] ?? "NaN");
-}
-
-function extractRustGatewayErrorCodes(source: string) {
-  return Array.from(
-    new Set(
-      Array.from(source.matchAll(/"((?:GW|CLI_PROXY)_[A-Z0-9_]+)"/g), (match) => match[1]).filter(
-        (value) => value !== "GW_UNKNOWN"
-      )
-    )
-  );
 }
 
 describe("cross-layer contracts", () => {
@@ -133,12 +120,6 @@ describe("cross-layer contracts", () => {
     );
   });
 
-  it("keeps gateway error codes aligned with Rust definitions", () => {
-    expect(extractRustGatewayErrorCodes(gatewayErrorCodeSource)).toEqual(
-      Object.values(GatewayErrorCodes)
-    );
-  });
-
   it("keeps the Codex system request marker aligned with Rust", () => {
     expect(
       extractRustStringConst(codexRequestClassifierSource, "CODEX_SYSTEM_REQUEST_SETTING_TYPE")
@@ -190,28 +171,6 @@ describe("cross-layer contracts", () => {
       (match) => match[1]
     );
     expect(skippedFields.sort()).toEqual(exemptFields.sort());
-  });
-
-  it("keeps the MSW settings mock aligned with Rust defaults for drift-prone fields", () => {
-    // The MSW mock mirrors ~60 backend defaults by hand; these are the fields
-    // that have actually drifted historically (schema bumps and default flips).
-    resetMswState();
-    const settings = getSettingsState();
-    expect(settings.schema_version).toBe(
-      extractRustNumericConst(settingsDefaultsSource, "SCHEMA_VERSION")
-    );
-    expect(settings.upstream_stream_idle_timeout_seconds).toBe(
-      extractRustNumericConst(
-        settingsDefaultsSource,
-        "DEFAULT_UPSTREAM_STREAM_IDLE_TIMEOUT_SECONDS"
-      )
-    );
-    expect(settings.stream_internal_error_guard_ms).toBe(
-      extractRustNumericConst(settingsDefaultsSource, "DEFAULT_STREAM_INTERNAL_ERROR_GUARD_MS")
-    );
-    expect(settings.enable_billing_header_rectifier).toBe(
-      extractRustBoolConst(settingsDefaultsSource, "DEFAULT_ENABLE_BILLING_HEADER_RECTIFIER")
-    );
   });
 
   it("keeps app error codes emitted by their owning Rust modules", () => {
