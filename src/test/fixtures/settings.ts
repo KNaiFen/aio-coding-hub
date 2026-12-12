@@ -1,6 +1,5 @@
 // Shared AppSettings factory for tests. Single source of truth for test defaults.
 // NOTE: These are TEST defaults (schema_version:1, empty URLs, etc.).
-// For MSW defaults matching the Rust backend, see `src/test/msw/state.ts`.
 
 import type { AppSettings } from "../../services/settings/settings";
 import { DEFAULT_MODEL_ROUTING_POLICY } from "../../services/gateway/modelRoutingPolicy";

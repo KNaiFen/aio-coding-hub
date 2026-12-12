@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { gatewayEventNames } from "../../../constants/gatewayEvents";
 import { clearTauriEventListeners, tauriListen, tauriUnlisten } from "../../../test/mocks/tauri";
 import { setTauriRuntime } from "../../../test/utils/tauriRuntime";
+import { MAX_ATTEMPTS_PER_TRACE } from "../traceLimits";
 
 describe("services/gateway/gatewayEvents", () => {
   it("cleans up successful listeners when one subscription fails", async () => {
@@ -476,5 +477,159 @@ describe("services/gateway/gatewayEvents", () => {
 
     unlisten();
     vi.useRealTimers();
+  });
+
+  it("normalizes request-signal text while rejecting oversized identity fields", async () => {
+    vi.resetModules();
+    const { normalizeGatewayRequestSignalEvent } = await import("../gatewayEvents");
+
+    const signal = {
+      trace_id: "trace-1",
+      cli_key: "claude",
+      session_id: "session-1",
+      requested_model: "m".repeat(5000),
+      phase: "complete",
+      ts: 1,
+    };
+
+    expect(normalizeGatewayRequestSignalEvent(signal)?.requested_model).toHaveLength(512);
+    expect(normalizeGatewayRequestSignalEvent({ ...signal, trace_id: "t".repeat(300) })).toBeNull();
+  });
+
+  it("bounds high-frequency gateway event text fields before forwarding consumers", async () => {
+    setTauriRuntime();
+    vi.resetModules();
+    tauriListen.mockResolvedValue(tauriUnlisten);
+
+    const consoleLog = await import("../../consoleLog");
+    vi.spyOn(consoleLog, "shouldLogToConsole").mockReturnValue(false);
+    const traceStore = await import("../traceStore");
+    const traceStart = vi.spyOn(traceStore, "ingestTraceStart").mockImplementation(() => {});
+    const traceAttempt = vi.spyOn(traceStore, "ingestTraceAttempt").mockImplementation(() => {});
+    const traceRequest = vi.spyOn(traceStore, "ingestTraceRequest").mockImplementation(() => {});
+    const { listenGatewayEvents } = await import("../gatewayEvents");
+    const unlisten = await listenGatewayEvents();
+
+    const long = "x".repeat(5000);
+    const common = {
+      cli_key: "claude",
+      method: "POST".repeat(20),
+      path: `/${long}`,
+      query: long,
+      requested_model: long,
+    };
+    const attemptFields = {
+      provider_name: long,
+      base_url: `https://${long}.example`,
+      outcome: long,
+    };
+    const handlerFor = (name: string) =>
+      tauriListen.mock.calls.find(([event]) => event === name)?.[1];
+    const { requestStart, attempt, request } = gatewayEventNames;
+
+    handlerFor(requestStart)?.({
+      event: requestStart,
+      payload: { ...common, trace_id: "text-start", ts: 0 },
+    });
+    handlerFor(attempt)?.({
+      event: attempt,
+      payload: {
+        ...common,
+        ...attemptFields,
+        trace_id: "text-attempt",
+        attempt_index: 1,
+        provider_id: 1,
+        status: null,
+        attempt_started_ms: 1,
+        attempt_duration_ms: 0,
+      },
+    });
+    handlerFor(request)?.({
+      event: request,
+      payload: {
+        ...common,
+        trace_id: "text-request",
+        status: 500,
+        error_category: long,
+        error_code: long,
+        duration_ms: 100,
+        ttfb_ms: 10,
+        attempts: [{ ...attemptFields, provider_id: 7, status: 500 }],
+      },
+    });
+    unlisten();
+
+    const startPayload = traceStart.mock.calls[0]?.[0];
+    const attemptPayload = traceAttempt.mock.calls[0]?.[0];
+    const requestPayload = traceRequest.mock.calls[0]?.[0];
+    for (const payload of [startPayload, attemptPayload, requestPayload]) {
+      expect(payload?.method).toHaveLength(32);
+      expect(payload?.path).toHaveLength(2048);
+      expect(payload?.query).toHaveLength(4096);
+      expect(payload?.requested_model).toHaveLength(512);
+    }
+    expect(requestPayload?.error_category).toHaveLength(512);
+    expect(requestPayload?.error_code).toHaveLength(512);
+    for (const payload of [attemptPayload, requestPayload?.attempts[0]]) {
+      expect(payload?.provider_name).toHaveLength(512);
+      expect(payload?.base_url).toHaveLength(2048);
+      expect(payload?.outcome).toHaveLength(64);
+    }
+  });
+
+  it("bounds oversized request attempts before forwarding to trace and anomaly consumers", async () => {
+    setTauriRuntime();
+    vi.resetModules();
+    tauriListen.mockResolvedValue(tauriUnlisten);
+
+    const traceStore = await import("../traceStore");
+    const cacheAnomalyMonitor = await import("../cacheAnomalyMonitor");
+    const traceRequest = vi.spyOn(traceStore, "ingestTraceRequest").mockImplementation(() => {});
+    const anomalyRequest = vi
+      .spyOn(cacheAnomalyMonitor, "ingestCacheAnomalyRequest")
+      .mockImplementation(() => {});
+    const { listenGatewayEvents } = await import("../gatewayEvents");
+    const unlisten = await listenGatewayEvents();
+
+    const finalProviderId = MAX_ATTEMPTS_PER_TRACE + 49;
+    const attempts = Array.from({ length: MAX_ATTEMPTS_PER_TRACE + 50 }, (_, index) => ({
+      provider_id: index,
+      provider_name: `P${index}`,
+      base_url: `https://p${index}.example`,
+      outcome: index === finalProviderId ? "success" : "failed",
+      status: index === finalProviderId ? 200 : 500,
+    }));
+    const { request } = gatewayEventNames;
+
+    tauriListen.mock.calls.find(([event]) => event === request)?.[1]({
+      event: request,
+      payload: {
+        trace_id: "large-attempts",
+        cli_key: "claude",
+        method: "POST",
+        path: "/v1/messages",
+        query: null,
+        status: 200,
+        error_category: null,
+        error_code: null,
+        duration_ms: 100,
+        ttfb_ms: 10,
+        attempts,
+        output_tokens: 10,
+      },
+    });
+    unlisten();
+
+    for (const consumer of [traceRequest, anomalyRequest]) {
+      const forwarded = consumer.mock.calls[0]?.[0].attempts;
+      expect(forwarded).toHaveLength(MAX_ATTEMPTS_PER_TRACE);
+      expect(forwarded?.[0]?.provider_id).toBe(50);
+      expect(forwarded?.[MAX_ATTEMPTS_PER_TRACE - 1]).toMatchObject({
+        provider_id: finalProviderId,
+        outcome: "success",
+        status: 200,
+      });
+    }
+    expect(attempts).toHaveLength(MAX_ATTEMPTS_PER_TRACE + 50);
   });
 });

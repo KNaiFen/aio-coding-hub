@@ -8,6 +8,7 @@ import {
   collectChangedPaths,
   floatVersionOnlyLockChange,
   loadPolicy,
+  parseCliOptions,
   parseNameStatus,
   runClassifier,
   shouldRunProviderTrendBenchmark,
@@ -25,6 +26,7 @@ function expectScope(paths, expected) {
   assert.equal(result.frontendCi, expected.frontendCi ?? expected.fullCi);
   assert.equal(result.rustCi, expected.rustCi ?? expected.fullCi);
   assert.equal(result.sharedCi, expected.sharedCi ?? expected.fullCi);
+  assert.equal(result.floatCi, expected.floatCi ?? false);
   assert.equal(result.docsChecks, expected.docsChecks);
   assert.equal(result.providerTrendBenchmark, expected.providerTrendBenchmark ?? false);
 }
@@ -108,10 +110,12 @@ const ambiguousPolicy = structuredClone(policy);
 ambiguousPolicy.checkedDocumentation.exactPaths.push("PENDING.md");
 validatePolicy(ambiguousPolicy);
 assert.equal(classifyPath("PENDING.md", ambiguousPolicy).reason, "ambiguous-policy");
+assert.equal(classifyPaths(["PENDING.md"], ambiguousPolicy).floatCi, true);
 
 expectScope([], {
   scope: "full",
   fullCi: true,
+  floatCi: true,
   docsChecks: false,
   providerTrendBenchmark: true,
 });
@@ -136,19 +140,28 @@ expectScope(["src/main.tsx"], {
 expectScope(["src/main.tsx", "src-tauri/src/lib.rs"], {
   scope: "full",
   fullCi: true,
-  frontendCi: true,
-  rustCi: true,
-  sharedCi: true,
+  floatCi: false,
   docsChecks: false,
 });
-expectScope(["src/generated/bindings.ts"], {
-  scope: "full",
-  fullCi: true,
-  frontendCi: true,
-  rustCi: true,
-  sharedCi: true,
-  docsChecks: false,
-});
+for (const path of [
+  "package.json",
+  "pnpm-lock.yaml",
+  "src/generated/bindings.ts",
+  "scripts/check-repo-guards.mjs",
+  ".github/workflows/codeql.yml",
+]) {
+  expectScope([path], { scope: "full", fullCi: true, floatCi: false, docsChecks: false });
+}
+for (const path of [
+  ".github/workflows/ci.yml",
+  ".github/ci-scope.json",
+  "scripts/ci-change-scope.mjs",
+  "scripts/ci-change-scope.selftest.mjs",
+  "unknown/state.json",
+  "../README.md",
+]) {
+  expectScope([path], { scope: "full", fullCi: true, floatCi: true, docsChecks: false });
+}
 assert.equal(
   shouldRunProviderTrendBenchmark(["src-tauri/src/infra/usage_provider_daily_rollup.rs"]),
   true
@@ -258,6 +271,7 @@ assert.equal(failedClosed.scope, "full");
 assert.equal(failedClosed.fullCi, true);
 assert.equal(failedClosed.frontendCi, true);
 assert.equal(failedClosed.rustCi, true);
+assert.equal(failedClosed.floatCi, true);
 assert.equal(failedClosed.sharedCi, true);
 assert.equal(failedClosed.providerTrendBenchmark, true);
 assert.equal(failedClosed.reason, "classification-error");
@@ -267,19 +281,41 @@ assert.equal(manual.providerTrendBenchmark, false);
 assert.equal(manual.fullCi, true);
 assert.equal(manual.frontendCi, true);
 assert.equal(manual.rustCi, true);
+assert.equal(manual.floatCi, true);
 assert.equal(manual.sharedCi, true);
 assert.equal(manual.reason, "manual-dispatch");
 
-const branchPush = runClassifier(
-  { eventName: "push", beforeSha: baseSha, headSha, policyPath },
-  () => "M\0src/styles.css\0"
-);
-assert.equal(branchPush.scope, "full");
-assert.equal(branchPush.fullCi, true);
-assert.equal(branchPush.frontendCi, true);
-assert.equal(branchPush.rustCi, true);
-assert.equal(branchPush.sharedCi, true);
-assert.equal(branchPush.providerTrendBenchmark, false);
+const pushArgs = ["--event", "push", "--before", baseSha, "--head", headSha, "--policy", policyPath];
+const devRef = "refs/heads/dev";
+const mainRef = "refs/heads/main";
+assert.equal(parseCliOptions(pushArgs, { GITHUB_REF: devRef }).ref, devRef);
+assert.equal(parseCliOptions(pushArgs, { CI_REF: mainRef, GITHUB_REF: devRef }).ref, mainRef);
+assert.equal(parseCliOptions([...pushArgs, "--ref", devRef], { CI_REF: mainRef }).ref, devRef);
+
+for (const [path, domain] of [
+  ["src/styles.css", "frontend"],
+  ["src-tauri/src/lib.rs", "rust"],
+]) {
+  for (const [refArgs, expectedScope] of [
+    [["--ref", devRef], domain],
+    [["--ref", mainRef], "full"],
+    [["--ref", "refs/heads/feature"], "full"],
+    [["--ref", ""], "full"],
+    [[], "full"],
+  ]) {
+    const options = parseCliOptions([...pushArgs, ...refArgs], {});
+    const result = runClassifier(options, () => `M\0${path}\0`);
+    const full = expectedScope === "full";
+    assert.equal(result.scope, expectedScope, `${options.ref || "missing ref"}: ${path}`);
+    assert.equal(result.reason, full ? "branch-push" : `${domain}-path`);
+    assert.equal(result.fullCi, full);
+    assert.equal(result.frontendCi, full || domain === "frontend");
+    assert.equal(result.rustCi, full || domain === "rust");
+    assert.equal(result.sharedCi, full);
+    assert.equal(result.floatCi, false);
+    assert.equal(result.providerTrendBenchmark, false);
+  }
+}
 
 const floatPaths = [
   "src-tauri/crates/aio-float/src/main.rs",
@@ -294,7 +330,6 @@ const floatPaths = [
   ".github/workflows/float-release.yml",
   ".github/codeql-float.yml",
   "scripts/float-release.mjs",
-  "scripts/float-release.selftest.mjs",
 ];
 for (const eventName of ["pull_request", "push"]) {
   for (const path of floatPaths) {
@@ -309,7 +344,14 @@ for (const eventName of ["pull_request", "push"]) {
     assert.equal(result.fullCi, false);
   }
 }
-for (const path of ["src-tauri/crates/aio-observer-protocol/src/lib.rs", "src-tauri/Cargo.toml", "src-tauri/Cargo.lock"]) {
+for (const path of [
+  "src-tauri/crates/aio-observer-protocol/src/lib.rs",
+  "src-tauri/Cargo.toml",
+  "src-tauri/Cargo.lock",
+  "src-tauri/build.rs",
+  "src-tauri/icons/icon.ico",
+  "src-tauri/patches/example/lib.rs",
+]) {
   const result = classifyPaths([path], policy);
   assert.equal(result.floatCi, true);
   assert.equal(result.rustCi, true);

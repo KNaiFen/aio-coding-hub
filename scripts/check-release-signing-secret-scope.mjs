@@ -4,8 +4,7 @@ import { fileURLToPath } from "node:url";
 
 const modulePath = fileURLToPath(import.meta.url);
 const repoRoot = dirname(dirname(modulePath));
-const contractCommand =
-  "node scripts/check-release-signing-secret-scope.selftest.mjs && node scripts/check-release-signing-secret-scope.mjs";
+const contractCommand = "node scripts/check-release-signing-secret-scope.mjs";
 const crossStepCommandFiles = [
   "GITHUB_ENV",
   "GITHUB_OUTPUT",

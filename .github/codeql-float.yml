@@ -5,4 +5,3 @@ paths:
   - src-tauri/crates/aio-observer-protocol
   - scripts/float-visual-check.mjs
   - scripts/float-release.mjs
-  - scripts/float-release.selftest.mjs

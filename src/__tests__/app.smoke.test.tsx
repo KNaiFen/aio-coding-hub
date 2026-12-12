@@ -25,6 +25,11 @@ vi.mock("../services/notification/noticeEvents", () => ({
   listenNoticeEvents: vi.fn().mockResolvedValue(() => {}),
 }));
 
+vi.mock(import("../services/app/startup"), () => ({
+  startupSyncDefaultPromptsFromFilesOncePerSession: async () => {},
+  startupSyncModelPricesOnce: async () => {},
+}));
+
 vi.mock("../services/settings/settings", async () => {
   const actual = await vi.importActual<typeof import("../services/settings/settings")>(
     "../services/settings/settings"

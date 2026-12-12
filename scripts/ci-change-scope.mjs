@@ -17,6 +17,8 @@ const PREFIX_RULE_KEYS = ["extensions", "prefix"];
 const SHA_PATTERN = /^[0-9a-f]{40,64}$/i;
 const UNSAFE_PATH_PATTERN = /[\\\u0000-\u001f\u007f]/;
 const CONTROL_PLANE_EXACT_PATHS = new Set([
+  ".github/workflows/ci.yml",
+  ".github/ci-scope.json",
   "scripts/ci-change-scope.mjs",
   "scripts/ci-change-scope.selftest.mjs",
 ]);
@@ -28,7 +30,6 @@ const FLOAT_PATHS = new Set([
   ".github/codeql-float.yml",
   "scripts/float-visual-check.mjs",
   "scripts/float-release.mjs",
-  "scripts/float-release.selftest.mjs",
 ]);
 const PROVIDER_TREND_BENCHMARK_EXACT_PATHS = new Set([
   "src-tauri/src/infra/db/migrations/v46_to_v47.rs",
@@ -242,11 +243,17 @@ export function classifyPaths(paths, policy) {
   const fullCi = sharedCi;
   const frontendCi = sharedCi || frontendSource;
   const rustCi = sharedCi || rustSource;
-  const floatCi = sharedCi || floatSource || uniquePaths.some((path) =>
-    path.startsWith("src-tauri/crates/aio-observer-protocol/") ||
-    ["src-tauri/Cargo.lock", "src-tauri/Cargo.toml", "src-tauri/build.rs"].includes(path) ||
-    path.startsWith("src-tauri/icons/") || path.startsWith("src-tauri/patches/")
-  );
+  const floatCi =
+    floatSource ||
+    classifications.some(
+      ({ path, reason }) =>
+        ["unsafe-path", "ambiguous-policy", "unclassified-path"].includes(reason) ||
+        CONTROL_PLANE_EXACT_PATHS.has(path) ||
+        ["src-tauri/Cargo.lock", "src-tauri/Cargo.toml", "src-tauri/build.rs"].includes(path) ||
+        path.startsWith("src-tauri/crates/aio-observer-protocol/") ||
+        path.startsWith("src-tauri/icons/") ||
+        path.startsWith("src-tauri/patches/")
+    );
   const docsChecks = classifications.some(({ tier }) => tier === "checked-docs");
   return {
     scope: fullCi
@@ -402,7 +409,9 @@ export function runClassifier(options, runGit = runGitCommand) {
       }
     }
     const result = classifyPaths(paths, policy);
-    return options.eventName === "push" && (result.frontendCi || result.rustCi)
+    return options.eventName === "push" &&
+      options.ref !== "refs/heads/dev" &&
+      (result.frontendCi || result.rustCi)
       ? forceFullResult(result, "branch-push")
       : result;
   } catch (error) {
@@ -410,19 +419,21 @@ export function runClassifier(options, runGit = runGitCommand) {
   }
 }
 
-function parseCliOptions(argv) {
+export function parseCliOptions(argv, env = process.env) {
   const options = {
-    eventName: process.env.GITHUB_EVENT_NAME || "",
-    baseSha: process.env.CI_BASE_SHA || "",
-    headSha: process.env.CI_HEAD_SHA || "",
-    beforeSha: process.env.CI_BEFORE_SHA || "",
-    policyPath: process.env.CI_SCOPE_POLICY || DEFAULT_POLICY_PATH,
+    eventName: env.GITHUB_EVENT_NAME || "",
+    baseSha: env.CI_BASE_SHA || "",
+    headSha: env.CI_HEAD_SHA || "",
+    beforeSha: env.CI_BEFORE_SHA || "",
+    ref: env.CI_REF || env.GITHUB_REF || "",
+    policyPath: env.CI_SCOPE_POLICY || DEFAULT_POLICY_PATH,
   };
   const fields = new Map([
     ["--event", "eventName"],
     ["--base", "baseSha"],
     ["--head", "headSha"],
     ["--before", "beforeSha"],
+    ["--ref", "ref"],
     ["--policy", "policyPath"],
   ]);
   for (let index = 0; index < argv.length; index += 2) {

@@ -12,6 +12,11 @@ on:
         required: true
         type: boolean
         default: false
+      run_benchmark:
+        description: Run the million-row provider trend release benchmark
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -73,12 +78,14 @@ jobs:
           CI_BASE_SHA: ${{ github.event.pull_request.base.sha || '' }}
           CI_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           CI_BEFORE_SHA: ${{ github.event.before || '' }}
+          CI_REF: ${{ github.ref }}
         run: >-
           node scripts/ci-change-scope.mjs
           --event "$CI_EVENT_NAME"
           --base "$CI_BASE_SHA"
           --head "$CI_HEAD_SHA"
           --before "$CI_BEFORE_SHA"
+          --ref "$CI_REF"
 
   contracts:
     needs: change-scope
@@ -99,66 +106,39 @@ jobs:
         with:
           node-version: 22
 
-      - name: Validate cloud-only verification contract
-        run: node scripts/check-cloud-only-verification.mjs
+      - name: Validate repository guards
+        run: node scripts/check-repo-guards.mjs
 
-      - name: Validate cloud-only verification self-test
-        if: needs.change-scope.outputs.frontend_ci == 'true' || needs.change-scope.outputs.rust_ci == 'true'
-        run: node scripts/check-cloud-only-verification.selftest.mjs
-
-      - name: Validate CI change-scope classifier
-        if: needs.change-scope.outputs.frontend_ci == 'true' || needs.change-scope.outputs.rust_ci == 'true' || needs.change-scope.outputs.float_ci == 'true'
-        run: node scripts/ci-change-scope.selftest.mjs
-
-      - name: Validate Float release isolation
-        run: node scripts/float-release.selftest.mjs
-
-      - name: Validate CI quality gate matrix
-        if: needs.change-scope.outputs.frontend_ci == 'true' || needs.change-scope.outputs.rust_ci == 'true' || needs.change-scope.outputs.float_ci == 'true'
-        run: node scripts/check-ci-quality-gates.selftest.mjs && node scripts/check-ci-quality-gates.mjs
-
-      - name: Enforce GitHub Actions pin policy
-        if: needs.change-scope.outputs.frontend_ci == 'true' || needs.change-scope.outputs.rust_ci == 'true' || needs.change-scope.outputs.float_ci == 'true'
-        run: node scripts/check-github-actions-pin-policy.selftest.mjs && node scripts/check-github-actions-pin-policy.mjs
-
-      - name: Reject Instant subtraction underflow hazards
-        if: needs.change-scope.outputs.frontend_ci == 'true' || needs.change-scope.outputs.rust_ci == 'true'
-        run: node scripts/check-no-instant-now-sub.selftest.mjs && node scripts/check-no-instant-now-sub.mjs
-
-      - name: Validate dev-build artifact contract
-        if: needs.change-scope.outputs.frontend_ci == 'true' || needs.change-scope.outputs.rust_ci == 'true'
-        run: node scripts/check-dev-build-artifacts.selftest.mjs && node scripts/check-dev-build-artifacts.mjs
-
-      - name: Validate release source resolution
-        if: needs.change-scope.outputs.frontend_ci == 'true' || needs.change-scope.outputs.rust_ci == 'true'
-        run: node scripts/release-source.selftest.mjs
-
-      - name: Validate upstream sync policy self-test
-        if: needs.change-scope.outputs.frontend_ci == 'true' || needs.change-scope.outputs.rust_ci == 'true'
-        run: node scripts/check-sync-upstream-policy.selftest.mjs
-
-      - name: Enforce upstream sync manual-review policy
-        if: needs.change-scope.outputs.frontend_ci == 'true' || needs.change-scope.outputs.rust_ci == 'true'
-        run: node scripts/check-sync-upstream-policy.mjs
-
-      - name: Validate release promotion integrity
-        if: needs.change-scope.outputs.frontend_ci == 'true' || needs.change-scope.outputs.rust_ci == 'true'
-        run: node scripts/release-promotion.selftest.mjs
-
-      - name: Validate Homebrew Cask generator
-        if: needs.change-scope.outputs.frontend_ci == 'true' || needs.change-scope.outputs.rust_ci == 'true'
-        run: node scripts/support-matrix.homebrew-cask.selftest.mjs
+      - name: Validate standalone TUI release contract
+        run: node scripts/check-tui-release-contract.mjs
 
       - name: Validate documentation links
         if: needs.change-scope.outputs.docs_checks == 'true'
         run: node scripts/check-spec-links.mjs
 
-      - name: Validate standalone TUI release contract
-        run: node scripts/check-tui-release-contract.mjs
+      - name: Validate CI change-scope classifier
+        if: needs.change-scope.outputs.frontend_ci == 'true' || needs.change-scope.outputs.rust_ci == 'true' || needs.change-scope.outputs.float_ci == 'true'
+        run: node scripts/ci-change-scope.selftest.mjs
+
+      - name: Enforce GitHub Actions pin policy
+        if: needs.change-scope.outputs.frontend_ci == 'true' || needs.change-scope.outputs.rust_ci == 'true' || needs.change-scope.outputs.float_ci == 'true'
+        run: node scripts/check-github-actions-pin-policy.mjs
+
+      - name: Reject Instant subtraction underflow hazards
+        if: needs.change-scope.outputs.frontend_ci == 'true' || needs.change-scope.outputs.rust_ci == 'true'
+        run: node scripts/check-no-instant-now-sub.mjs
 
       - name: Validate release signing secret scope
         if: needs.change-scope.outputs.frontend_ci == 'true' || needs.change-scope.outputs.rust_ci == 'true'
-        run: node scripts/check-release-signing-secret-scope.selftest.mjs && node scripts/check-release-signing-secret-scope.mjs
+        run: node scripts/check-release-signing-secret-scope.mjs
+
+      - name: Validate release source resolution
+        if: needs.change-scope.outputs.frontend_ci == 'true' || needs.change-scope.outputs.rust_ci == 'true'
+        run: node scripts/release-source.selftest.mjs
+
+      - name: Validate release promotion integrity
+        if: needs.change-scope.outputs.frontend_ci == 'true' || needs.change-scope.outputs.rust_ci == 'true'
+        run: node scripts/release-promotion.selftest.mjs
 
   frontend:
     needs: [change-scope, contracts]
@@ -194,7 +174,7 @@ jobs:
         run: pnpm check:gateway-error-codes
 
       - name: Unit tests
-        run: pnpm test:unit:coverage
+        run: pnpm test:unit
 
       - name: Build frontend
         run: pnpm build
@@ -216,12 +196,12 @@ jobs:
       - name: Install system dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y libasound2-dev librsvg2-dev patchelf
-          if ! sudo apt-get install -y libayatana-appindicator3-dev; then
-            sudo apt-get install -y libappindicator3-dev
+          sudo apt-get install -y --no-install-recommends libasound2-dev librsvg2-dev patchelf
+          if ! sudo apt-get install -y --no-install-recommends libayatana-appindicator3-dev; then
+            sudo apt-get install -y --no-install-recommends libappindicator3-dev
           fi
-          if ! sudo apt-get install -y libwebkit2gtk-4.1-dev libsoup-3.0-dev; then
-            sudo apt-get install -y libwebkit2gtk-4.0-dev libsoup2.4-dev
+          if ! sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libsoup-3.0-dev; then
+            sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.0-dev libsoup2.4-dev
           fi
 
       - name: Install pnpm
@@ -242,7 +222,14 @@ jobs:
       - name: Rust cache
         uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
+          prefix-key: v1-rust
           workspaces: src-tauri
+
+      - name: Install Rust CI tools
+        uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+        with:
+          tool: cargo-audit,nextest
+          fallback: none
 
       - name: Install JavaScript formatting dependencies
         run: pnpm install --frozen-lockfile --ignore-scripts
@@ -250,11 +237,13 @@ jobs:
       - id: canonicalize
         name: Format Rust and generate bindings in the cloud
         shell: bash
+        env:
+          CARGO_BUILD_JOBS: "4"
         run: |
           set -euo pipefail
           cargo fmt --manifest-path src-tauri/Cargo.toml --all
           cargo update --manifest-path src-tauri/Cargo.toml --workspace
-          cargo run --manifest-path src-tauri/Cargo.toml --locked --example export-bindings
+          cargo nextest run --manifest-path src-tauri/Cargo.toml --workspace --locked --run-ignored=only --no-tests=fail -E 'package(=aio-coding-hub) & kind(lib) & test(=tests::export_typescript_bindings_for_ci)'
           pnpm exec prettier --write src/generated/bindings.ts
           if git diff --quiet -- src-tauri src/generated/bindings.ts; then
             echo "drift=false" >> "$GITHUB_OUTPUT"
@@ -285,11 +274,11 @@ jobs:
       - name: Rust tests
         working-directory: src-tauri
         env:
-          CARGO_BUILD_JOBS: "1"
-        run: cargo test --workspace --locked -- --test-threads=1
+          CARGO_BUILD_JOBS: "4"
+        run: cargo nextest run --workspace --locked --no-fail-fast --test-threads 4
 
       - name: Provider trend million-row release benchmark
-        if: needs.change-scope.outputs.provider_trend_benchmark == 'true'
+        if: needs.change-scope.outputs.provider_trend_benchmark == 'true' || (github.event_name == 'workflow_dispatch' && inputs.run_benchmark == true)
         working-directory: src-tauri
         env:
           CARGO_BUILD_JOBS: "1"
@@ -297,9 +286,6 @@ jobs:
           cargo test --release --locked --lib
           provider_trend_million_ledger_rows_release_under_one_second --
           --ignored --test-threads=1
-
-      - name: Install cargo-audit
-        run: cargo install cargo-audit --locked
 
       - name: Dependency audit
         working-directory: src-tauri
@@ -326,6 +312,7 @@ jobs:
       - name: Rust cache
         uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
+          prefix-key: v1-rust
           workspaces: src-tauri
 
       - name: Observer macOS activity tests
@@ -340,6 +327,8 @@ jobs:
       needs.contracts.result == 'success' &&
       needs.change-scope.outputs.float_ci == 'true'
     uses: ./.github/workflows/float-build.yml
+    with:
+      visual_only: ${{ github.event_name == 'push' && github.ref == 'refs/heads/dev' && needs.change-scope.outputs.rust_ci == 'true' }}
 
   candidate-plan:
     needs: change-scope

@@ -4,52 +4,47 @@ import { describe, expect, it, vi } from "vitest";
 import { UsageTokensChart } from "../UsageTokensChart";
 import type { UsageHourlyRow } from "../../services/usage/usage";
 
-vi.mock("../charts/lazyRecharts", async () => {
-  const actual =
-    await vi.importActual<typeof import("../charts/lazyRecharts")>("../charts/lazyRecharts");
-  return {
-    ...actual,
-    ResponsiveContainer: ({ children }: any) => (
-      <div data-testid="responsive-container">
-        {typeof children === "function" ? children({ width: 400, height: 300 }) : children}
+vi.mock("../charts/lazyRecharts", () => ({
+  ResponsiveContainer: ({ children }: any) => (
+    <div data-testid="responsive-container">
+      {typeof children === "function" ? children({ width: 400, height: 300 }) : children}
+    </div>
+  ),
+  AreaChart: ({ children, data }: any) => (
+    <div data-testid="area-chart" data-points={data.length}>
+      {children}
+    </div>
+  ),
+  CartesianGrid: (props: any) => <div data-testid="grid" data-stroke={props.stroke} />,
+  XAxis: (props: any) => <div data-testid="x-axis" data-ticks={(props.ticks ?? []).join("|")} />,
+  YAxis: (props: any) => (
+    <div
+      data-testid="y-axis"
+      data-ticks={(props.ticks ?? []).join("|")}
+      data-formatted-ticks={(props.ticks ?? [])
+        .map((tick: number) => props.tickFormatter?.(tick) ?? String(tick))
+        .join("|")}
+      data-width={props.width}
+    >
+      {props.tickFormatter?.(1_500_000)}
+    </div>
+  ),
+  Tooltip: ({ content }: any) => (
+    <div data-testid="tooltip">
+      {createElement(content.type, {
+        active: true,
+        payload: [{ value: 1_500_000 }],
+        label: "03/12",
+      })}
+      <div data-testid="empty-tooltip">
+        {createElement(content.type, { active: false, payload: [], label: "03/12" })}
       </div>
-    ),
-    AreaChart: ({ children, data }: any) => (
-      <div data-testid="area-chart" data-points={data.length}>
-        {children}
-      </div>
-    ),
-    CartesianGrid: (props: any) => <div data-testid="grid" data-stroke={props.stroke} />,
-    XAxis: (props: any) => <div data-testid="x-axis" data-ticks={(props.ticks ?? []).join("|")} />,
-    YAxis: (props: any) => (
-      <div
-        data-testid="y-axis"
-        data-ticks={(props.ticks ?? []).join("|")}
-        data-formatted-ticks={(props.ticks ?? [])
-          .map((tick: number) => props.tickFormatter?.(tick) ?? String(tick))
-          .join("|")}
-        data-width={props.width}
-      >
-        {props.tickFormatter?.(1_500_000)}
-      </div>
-    ),
-    Tooltip: ({ content }: any) => (
-      <div data-testid="tooltip">
-        {createElement(content.type, {
-          active: true,
-          payload: [{ value: 1_500_000 }],
-          label: "03/12",
-        })}
-        <div data-testid="empty-tooltip">
-          {createElement(content.type, { active: false, payload: [], label: "03/12" })}
-        </div>
-      </div>
-    ),
-    Area: (props: any) => (
-      <div data-testid="area" data-key={props.dataKey} data-animation={props.animationDuration} />
-    ),
-  };
-});
+    </div>
+  ),
+  Area: (props: any) => (
+    <div data-testid="area" data-key={props.dataKey} data-animation={props.animationDuration} />
+  ),
+}));
 
 function makeHourlyRow(overrides: Partial<UsageHourlyRow> = {}): UsageHourlyRow {
   return {

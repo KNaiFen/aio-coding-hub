@@ -3174,7 +3174,7 @@ mod tests {
             "https://auth.openai.com/oauth/token",
             "test-client-id",
             None,
-            Some(crate::shared::time::now_unix_seconds() + 3_600),
+            Some(crate::shared::time::now_unix_seconds() + 7_200),
             Some("oauth@example.com"),
         )
         .expect("seed oauth token");

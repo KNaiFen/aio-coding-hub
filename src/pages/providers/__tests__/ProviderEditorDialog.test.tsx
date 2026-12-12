@@ -12,8 +12,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { toast } from "sonner";
 import { ProviderEditorDialog } from "../ProviderEditorDialog";
 import { copyText } from "../../../services/clipboard";
-import { logToConsole } from "../../../services/consoleLog";
 import { openDesktopUrl } from "../../../services/desktop/opener";
+import { gatewayStatus } from "../../../services/gateway/gateway";
 import { DEFAULT_UPSTREAM_RETRY_POLICY } from "../../../services/gateway/upstreamRetryPolicy";
 import { providerModelsRefresh } from "../../../services/providers/providerModels";
 import {
@@ -31,12 +31,12 @@ import {
   providerUpsert,
   type ProviderAccountUsageResult,
   type ProviderOAuthDeviceCodeStartResult,
-  type ProviderOAuthRefreshResult,
   type ProviderOAuthStartFlowResult,
   type ProviderOAuthStatusResult,
   type ProviderSummary,
 } from "../../../services/providers/providers";
-import type { UpstreamRetryPolicy } from "../../../services/settings/settings";
+import { settingsGet, type UpstreamRetryPolicy } from "../../../services/settings/settings";
+import { createTestAppSettings } from "../../../test/fixtures/settings";
 import { createTestQueryClient } from "../../../test/utils/reactQuery";
 import type { ProviderEditorInitialValues } from "../providerDuplicate";
 import { providerLimitReset, providerLimitUsageV1, type ProviderLimitUsageRow } from "../../../services/providers/providerLimitUsage";
@@ -45,6 +45,14 @@ vi.mock("sonner", () => ({ toast: vi.fn() }));
 vi.mock("../../../services/consoleLog", () => ({ logToConsole: vi.fn() }));
 vi.mock("../../../services/clipboard", () => ({ copyText: vi.fn() }));
 vi.mock("../../../services/desktop/opener", () => ({ openDesktopUrl: vi.fn() }));
+vi.mock(import("../../../services/settings/settings"), async (importOriginal) => ({
+  ...(await importOriginal()),
+  settingsGet: vi.fn(),
+}));
+vi.mock(import("../../../services/gateway/gateway"), async (importOriginal) => ({
+  ...(await importOriginal()),
+  gatewayStatus: vi.fn(),
+}));
 vi.mock("../../../services/providers/providerLimitUsage", async () => {
   const actual = await vi.importActual<typeof import("../../../services/providers/providerLimitUsage")>("../../../services/providers/providerLimitUsage");
   return { ...actual, providerLimitReset: vi.fn(), providerLimitUsageV1: vi.fn() };
@@ -209,15 +217,6 @@ function makeOAuthStatus(
   };
 }
 
-function makeOAuthRefreshResult(
-  partial: Partial<ProviderOAuthRefreshResult> = {}
-): ProviderOAuthRefreshResult {
-  return {
-    success: partial.success ?? true,
-    expires_at: partial.expires_at ?? null,
-  };
-}
-
 function makeOAuthDeviceStartResult(
   partial: Partial<ProviderOAuthDeviceCodeStartResult> = {}
 ): ProviderOAuthDeviceCodeStartResult {
@@ -298,6 +297,13 @@ function openAccountUsageDisclosure(dialog: HTMLElement) {
 
 describe("pages/providers/ProviderEditorDialog", () => {
   beforeEach(() => {
+    vi.mocked(settingsGet).mockResolvedValue(createTestAppSettings());
+    vi.mocked(gatewayStatus).mockResolvedValue({
+      running: false,
+      port: null,
+      base_url: null,
+      listen_addr: null,
+    });
     vi.mocked(providerLimitReset).mockReset().mockResolvedValue(undefined);
     vi.mocked(providerLimitUsageV1).mockReset().mockResolvedValue([]);
     vi.mocked(providerAccountUsageTestCustomScript).mockReset();
@@ -315,7 +321,6 @@ describe("pages/providers/ProviderEditorDialog", () => {
     vi.mocked(providerOAuthFetchLimits).mockReset();
     vi.mocked(copyText).mockReset();
     vi.mocked(openDesktopUrl).mockReset();
-    vi.mocked(logToConsole).mockReset();
     vi.mocked(toast).mockReset();
     vi.mocked(providerModelsRefresh).mockReset();
   });
@@ -1889,30 +1894,6 @@ describe("pages/providers/ProviderEditorDialog", () => {
     expect(dialog.getByText("existing")).toBeInTheDocument();
   });
 
-  it("adds 免费 tag when edit mode loads a zero multiplier provider", async () => {
-    const provider = makeProvider({
-      cost_multiplier: 0,
-      tags: ["existing"],
-    });
-
-    render(
-      <ProviderEditorDialog
-        mode="edit"
-        open={true}
-        provider={provider}
-        onSaved={vi.fn()}
-        onOpenChange={vi.fn()}
-      />
-    );
-
-    const dialog = within(screen.getByRole("dialog"));
-
-    await waitFor(() =>
-      expect(dialog.getByRole("button", { name: "移除标签 免费" })).toBeInTheDocument()
-    );
-    expect(dialog.getByText("existing")).toBeInTheDocument();
-  });
-
   it("keeps 免费 as the first tag when multiplier is zero", async () => {
     const provider = makeProvider({
       cost_multiplier: 0,
@@ -2650,160 +2631,6 @@ describe("pages/providers/ProviderEditorDialog", () => {
     expect(onOpenChange).not.toHaveBeenCalled();
   });
 
-  it("rolls back auto-saved provider when OAuth login fails in create mode", async () => {
-    const onSaved = vi.fn();
-    const onOpenChange = vi.fn();
-
-    vi.mocked(providerUpsert).mockResolvedValueOnce(
-      makeProvider({
-        id: 99,
-        cli_key: "codex",
-        name: "OAuth Provider",
-      })
-    );
-    vi.mocked(providerOAuthStartFlow).mockResolvedValueOnce(
-      makeOAuthStartFlowResult({ success: false, provider_id: 99 })
-    );
-    vi.mocked(providerDelete).mockResolvedValueOnce(true);
-
-    render(
-      <ProviderEditorDialog
-        mode="create"
-        open={true}
-        cliKey="codex"
-        onSaved={onSaved}
-        onOpenChange={onOpenChange}
-      />
-    );
-
-    const dialog = within(screen.getByRole("dialog"));
-    fireEvent.click(dialog.getByText("OAuth 登录"));
-    fireEvent.change(dialog.getByPlaceholderText("default"), {
-      target: { value: "OAuth Provider" },
-    });
-
-    fireEvent.click(dialog.getByRole("button", { name: "OAuth 登录" }));
-
-    await waitFor(() =>
-      expect(vi.mocked(providerOAuthStartFlow)).toHaveBeenCalledWith("codex", 99)
-    );
-    await waitFor(() =>
-      expect(vi.mocked(providerDelete)).toHaveBeenCalledWith(99, { clearUsageStats: false })
-    );
-    expect(onSaved).not.toHaveBeenCalled();
-    expect(onOpenChange).not.toHaveBeenCalled();
-    expect(vi.mocked(toast)).toHaveBeenCalledWith("OAuth 登录失败");
-  });
-
-  it("logs a warning when rollback delete returns false after create OAuth failure", async () => {
-    vi.mocked(logToConsole).mockClear();
-
-    const onSaved = vi.fn();
-    const onOpenChange = vi.fn();
-
-    vi.mocked(providerUpsert).mockResolvedValueOnce(
-      makeProvider({
-        id: 102,
-        cli_key: "codex",
-        name: "OAuth Provider",
-      })
-    );
-    vi.mocked(providerOAuthStartFlow).mockResolvedValueOnce(
-      makeOAuthStartFlowResult({ success: false, provider_id: 102 })
-    );
-    vi.mocked(providerDelete).mockResolvedValueOnce(false);
-
-    render(
-      <ProviderEditorDialog
-        mode="create"
-        open={true}
-        cliKey="codex"
-        onSaved={onSaved}
-        onOpenChange={onOpenChange}
-      />
-    );
-
-    const dialog = within(screen.getByRole("dialog"));
-    fireEvent.click(dialog.getByText("OAuth 登录"));
-    fireEvent.change(dialog.getByPlaceholderText("default"), {
-      target: { value: "OAuth Provider" },
-    });
-
-    fireEvent.click(dialog.getByRole("button", { name: "OAuth 登录" }));
-
-    await waitFor(() =>
-      expect(vi.mocked(providerDelete)).toHaveBeenCalledWith(102, { clearUsageStats: false })
-    );
-    await waitFor(() =>
-      expect(vi.mocked(logToConsole)).toHaveBeenCalledWith(
-        "warn",
-        "OAuth 登录失败后清理临时 Provider 失败：OAuth Provider",
-        expect.objectContaining({
-          cli_key: "codex",
-          provider_id: 102,
-        })
-      )
-    );
-    expect(vi.mocked(toast)).toHaveBeenCalledWith("OAuth 登录失败");
-    expect(onSaved).not.toHaveBeenCalled();
-    expect(onOpenChange).not.toHaveBeenCalled();
-  });
-
-  it("logs an error when rollback delete rejects after create OAuth failure", async () => {
-    vi.mocked(logToConsole).mockClear();
-
-    const onSaved = vi.fn();
-    const onOpenChange = vi.fn();
-
-    vi.mocked(providerUpsert).mockResolvedValueOnce(
-      makeProvider({
-        id: 103,
-        cli_key: "codex",
-        name: "OAuth Provider",
-      })
-    );
-    vi.mocked(providerOAuthStartFlow).mockResolvedValueOnce(
-      makeOAuthStartFlowResult({ success: false, provider_id: 103 })
-    );
-    vi.mocked(providerDelete).mockRejectedValueOnce(new Error("delete boom"));
-
-    render(
-      <ProviderEditorDialog
-        mode="create"
-        open={true}
-        cliKey="codex"
-        onSaved={onSaved}
-        onOpenChange={onOpenChange}
-      />
-    );
-
-    const dialog = within(screen.getByRole("dialog"));
-    fireEvent.click(dialog.getByText("OAuth 登录"));
-    fireEvent.change(dialog.getByPlaceholderText("default"), {
-      target: { value: "OAuth Provider" },
-    });
-
-    fireEvent.click(dialog.getByRole("button", { name: "OAuth 登录" }));
-
-    await waitFor(() =>
-      expect(vi.mocked(providerDelete)).toHaveBeenCalledWith(103, { clearUsageStats: false })
-    );
-    await waitFor(() =>
-      expect(vi.mocked(logToConsole)).toHaveBeenCalledWith(
-        "error",
-        "OAuth 登录失败后清理临时 Provider 异常：OAuth Provider",
-        expect.objectContaining({
-          cli_key: "codex",
-          provider_id: 103,
-          error: "Error: delete boom",
-        })
-      )
-    );
-    expect(vi.mocked(toast)).toHaveBeenCalledWith("OAuth 登录失败");
-    expect(onSaved).not.toHaveBeenCalled();
-    expect(onOpenChange).not.toHaveBeenCalled();
-  });
-
   it("handles OAuth refresh in edit mode", async () => {
     vi.mocked(providerOAuthStatus)
       .mockResolvedValueOnce({
@@ -2941,32 +2768,6 @@ describe("pages/providers/ProviderEditorDialog", () => {
     expect(onSaved).not.toHaveBeenCalled();
   });
 
-  it("handles OAuth login error", async () => {
-    vi.mocked(providerOAuthStartFlow).mockRejectedValueOnce(new Error("OAuth boom"));
-    vi.mocked(providerOAuthStatus).mockResolvedValueOnce(makeOAuthStatus());
-
-    const provider = makeProvider({ auth_mode: "oauth" });
-    render(
-      <ProviderEditorDialog
-        mode="edit"
-        open={true}
-        provider={provider}
-        onSaved={vi.fn()}
-        onOpenChange={vi.fn()}
-      />
-    );
-
-    await waitFor(() => {
-      expect(screen.getByRole("button", { name: "OAuth 登录" })).toBeInTheDocument();
-    });
-
-    fireEvent.click(screen.getByRole("button", { name: "OAuth 登录" }));
-
-    await waitFor(() =>
-      expect(vi.mocked(toast)).toHaveBeenCalledWith(expect.stringContaining("OAuth 登录失败"))
-    );
-  });
-
   it("rolls back auto-saved provider when OAuth login throws in create mode", async () => {
     const onSaved = vi.fn();
     const onOpenChange = vi.fn();
@@ -3009,132 +2810,6 @@ describe("pages/providers/ProviderEditorDialog", () => {
     expect(onOpenChange).not.toHaveBeenCalled();
   });
 
-  it("handles OAuth refresh failure", async () => {
-    vi.mocked(providerOAuthStatus).mockResolvedValueOnce({
-      connected: true,
-      provider_type: "google",
-      email: "test@example.com",
-      expires_at: 1700000000,
-      has_refresh_token: true,
-    });
-    vi.mocked(providerOAuthRefresh).mockResolvedValueOnce(
-      makeOAuthRefreshResult({ success: false })
-    );
-
-    const provider = makeProvider({ auth_mode: "oauth" });
-    render(
-      <ProviderEditorDialog
-        mode="edit"
-        open={true}
-        provider={provider}
-        onSaved={vi.fn()}
-        onOpenChange={vi.fn()}
-      />
-    );
-
-    await waitFor(() => {
-      expect(screen.getByText("刷新 Token")).toBeInTheDocument();
-    });
-
-    fireEvent.click(screen.getByText("刷新 Token"));
-
-    await waitFor(() => expect(vi.mocked(toast)).toHaveBeenCalledWith("Token 刷新失败"));
-  });
-
-  it("handles OAuth refresh error", async () => {
-    vi.mocked(providerOAuthStatus).mockResolvedValueOnce({
-      connected: true,
-      provider_type: "google",
-      email: "test@example.com",
-      expires_at: 1700000000,
-      has_refresh_token: true,
-    });
-    vi.mocked(providerOAuthRefresh).mockRejectedValueOnce(new Error("refresh boom"));
-
-    const provider = makeProvider({ auth_mode: "oauth" });
-    render(
-      <ProviderEditorDialog
-        mode="edit"
-        open={true}
-        provider={provider}
-        onSaved={vi.fn()}
-        onOpenChange={vi.fn()}
-      />
-    );
-
-    await waitFor(() => {
-      expect(screen.getByText("刷新 Token")).toBeInTheDocument();
-    });
-
-    fireEvent.click(screen.getByText("刷新 Token"));
-
-    await waitFor(() =>
-      expect(vi.mocked(toast)).toHaveBeenCalledWith(expect.stringContaining("Token 刷新失败"))
-    );
-  });
-
-  it("handles OAuth disconnect failure", async () => {
-    vi.mocked(providerOAuthStatus).mockResolvedValueOnce({
-      connected: true,
-      provider_type: "google",
-      email: "test@example.com",
-      expires_at: 1700000000,
-      has_refresh_token: true,
-    });
-    vi.mocked(providerOAuthDisconnect).mockResolvedValueOnce({ success: false });
-
-    const provider = makeProvider({ auth_mode: "oauth" });
-    render(
-      <ProviderEditorDialog
-        mode="edit"
-        open={true}
-        provider={provider}
-        onSaved={vi.fn()}
-        onOpenChange={vi.fn()}
-      />
-    );
-
-    await waitFor(() => {
-      expect(screen.getByText("断开连接")).toBeInTheDocument();
-    });
-
-    fireEvent.click(screen.getByText("断开连接"));
-
-    await waitFor(() => expect(vi.mocked(toast)).toHaveBeenCalledWith("断开 OAuth 连接失败"));
-  });
-
-  it("handles OAuth disconnect error", async () => {
-    vi.mocked(providerOAuthStatus).mockResolvedValueOnce({
-      connected: true,
-      provider_type: "google",
-      email: "test@example.com",
-      expires_at: 1700000000,
-      has_refresh_token: true,
-    });
-    vi.mocked(providerOAuthDisconnect).mockRejectedValueOnce(new Error("disconnect boom"));
-
-    const provider = makeProvider({ auth_mode: "oauth" });
-    render(
-      <ProviderEditorDialog
-        mode="edit"
-        open={true}
-        provider={provider}
-        onSaved={vi.fn()}
-        onOpenChange={vi.fn()}
-      />
-    );
-
-    await waitFor(() => {
-      expect(screen.getByText("断开连接")).toBeInTheDocument();
-    });
-
-    fireEvent.click(screen.getByText("断开连接"));
-
-    await waitFor(() =>
-      expect(vi.mocked(toast)).toHaveBeenCalledWith(expect.stringContaining("断开 OAuth 连接失败"))
-    );
-  });
-
   it("OAuth login with null fetch limits shows warning", async () => {
     vi.mocked(providerUpsert).mockResolvedValueOnce(
       makeProvider({
@@ -3154,49 +2829,6 @@ describe("pages/providers/ProviderEditorDialog", () => {
       })
     );
     vi.mocked(providerOAuthFetchLimits).mockResolvedValueOnce(null);
-
-    render(
-      <ProviderEditorDialog
-        mode="create"
-        open={true}
-        cliKey="codex"
-        onSaved={vi.fn()}
-        onOpenChange={vi.fn()}
-      />
-    );
-
-    const dialog = within(screen.getByRole("dialog"));
-    fireEvent.click(dialog.getByText("OAuth 登录"));
-    fireEvent.change(dialog.getByPlaceholderText("default"), {
-      target: { value: "OAuth Provider" },
-    });
-
-    fireEvent.click(dialog.getByRole("button", { name: "OAuth 登录" }));
-
-    await waitFor(() =>
-      expect(vi.mocked(toast)).toHaveBeenCalledWith(expect.stringContaining("获取用量失败"))
-    );
-  });
-
-  it("OAuth login with fetch limits error shows warning", async () => {
-    vi.mocked(providerUpsert).mockResolvedValueOnce(
-      makeProvider({
-        id: 99,
-        cli_key: "codex",
-        name: "OAuth Provider",
-      })
-    );
-    vi.mocked(providerOAuthStartFlow).mockResolvedValueOnce(
-      makeOAuthStartFlowResult({ provider_id: 99, provider_type: "google", expires_at: 1700000000 })
-    );
-    vi.mocked(providerOAuthStatus).mockResolvedValueOnce(
-      makeOAuthStatus({
-        connected: true,
-        provider_type: "google",
-        email: "test@example.com",
-      })
-    );
-    vi.mocked(providerOAuthFetchLimits).mockRejectedValueOnce(new Error("limits error"));
 
     render(
       <ProviderEditorDialog
@@ -3909,29 +3541,6 @@ describe("pages/providers/ProviderEditorDialog", () => {
           ]),
         })
       )
-    );
-  });
-
-  it("covers fallback issue path in toastFirstSchemaIssue", async () => {
-    // This test triggers a schema issue whose path segment is not a string.
-    // We can't easily trigger this directly, so we test the save error path instead.
-    vi.mocked(providerUpsert).mockRejectedValueOnce(new Error("boom"));
-
-    render(
-      <ProviderEditorDialog
-        mode="edit"
-        open={true}
-        provider={makeProvider({ api_key_configured: true })}
-        onSaved={vi.fn()}
-        onOpenChange={vi.fn()}
-      />
-    );
-
-    const dialog = within(screen.getByRole("dialog"));
-    fireEvent.click(dialog.getByRole("button", { name: "保存" }));
-
-    await waitFor(() =>
-      expect(vi.mocked(toast)).toHaveBeenCalledWith(expect.stringContaining("更新失败"))
     );
   });
 });

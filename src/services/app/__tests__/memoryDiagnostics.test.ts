@@ -44,12 +44,13 @@ describe("services/app/memoryDiagnostics", () => {
       data: backendSnapshot,
     });
     vi.mocked(logToConsole).mockClear();
-    window.history.replaceState(null, "", "/diagnostics?tab=memory");
+    vi.stubGlobal("window", { location: { href: "http://localhost/diagnostics?tab=memory" } });
   });
 
   afterEach(() => {
     queryClient.clear();
     delete (performance as Performance & { memory?: unknown }).memory;
+    vi.unstubAllGlobals();
   });
 
   it("collects backend snapshot plus sorted frontend query diagnostics", async () => {
