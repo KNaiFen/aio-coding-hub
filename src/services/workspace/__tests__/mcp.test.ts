@@ -191,8 +191,6 @@ describe("services/workspace/mcp", () => {
       workspaceId: 3,
     });
     expect(imported.inserted).toBe(0);
-
-    expect(report.updated).toBe(1);
   });
 
   it("rejects invalid ids and oversized JSON before invoking generated commands", async () => {

@@ -182,10 +182,10 @@ describe("generated/bindings.ts contract", () => {
   it("keeps Result commands wrapped in ok/error envelopes while raw commands stay raw", () => {
     const settingsGet = extractGeneratedCommand(bindingsSource, "settingsGet");
     const gatewayStart = extractGeneratedCommand(bindingsSource, "gatewayStart");
-    const requestLogsPage = extractGeneratedCommand(bindingsSource, "requestLogsPageAll");
+    const requestLogsListAll = extractGeneratedCommand(bindingsSource, "requestLogsListAll");
     const gatewayStatus = extractGeneratedCommand(bindingsSource, "gatewayStatus");
 
-    for (const body of [settingsGet, gatewayStart, requestLogsPage]) {
+    for (const body of [settingsGet, gatewayStart, requestLogsListAll]) {
       expect(body).toContain("Promise<Result<");
       expect(body).toContain('return { status: "ok", data: await TAURI_INVOKE(');
       expect(body).toContain('return { status: "error", error: e as any };');

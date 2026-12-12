@@ -158,13 +158,13 @@ fn persist_401_refresh(
         Ok(true) => {}
         Ok(false) => {
             tracing::info!(
-                provider_id = provider.id,
+                provider_id,
                 "oauth 401 refresh: CAS conflict, skipped stale token write"
             );
         }
         Err(err) => {
             tracing::warn!(
-                provider_id = provider.id,
+                provider_id,
                 "oauth 401 refresh: token persisted failed (will retry next request): {err}"
             );
         }

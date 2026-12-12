@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter } from "react-router-dom";
-import { NAV, NAV_SECTIONS, Sidebar } from "../Sidebar";
+import { NAV_SECTIONS, Sidebar } from "../Sidebar";
 
 const cliProxyMocks = vi.hoisted(() => {
   const requestCliProxyEnabledSwitch = vi.fn();
@@ -76,11 +76,9 @@ describe("ui/Sidebar", () => {
       ],
       ["SETTING", ["/console", "/settings"]],
     ]);
-    expect(NAV.map((item) => item.to)).toEqual(
-      NAV_SECTIONS.flatMap((section) => section.items.map((item) => item.to))
-    );
+    const navItems = NAV_SECTIONS.flatMap((section) => section.items);
 
-    for (const item of NAV) {
+    for (const item of navItems) {
       expect(screen.getByRole("link", { name: item.label })).toBeInTheDocument();
     }
   });
@@ -108,7 +106,7 @@ describe("ui/Sidebar", () => {
     expect(aside).toHaveAttribute("data-collapsed", "true");
     expect(screen.queryByText("CLI 代理")).not.toBeInTheDocument();
 
-    for (const item of NAV) {
+    for (const item of NAV_SECTIONS.flatMap((section) => section.items)) {
       const link = screen.getByRole("link", { name: item.label });
       expect(link).toBeInTheDocument();
       expect(link).toHaveAttribute("title", item.label);

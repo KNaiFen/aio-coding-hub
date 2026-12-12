@@ -548,12 +548,9 @@ export function useProviderEditorForm(props: ProviderEditorDialogProps) {
       ),
     [existingExtensionValues]
   );
-  const accountUsageResetKey = buildExtensionValuesResetKey({
-    open,
-    mode,
-    editingProviderId,
-    existingExtensionValuesResetKey,
-  });
+  const accountUsageResetKey = !open
+    ? "closed"
+    : [mode, editingProviderId ?? "new", existingExtensionValuesResetKey].join(":");
   const [accountUsageState, setAccountUsageState] = useState<AccountUsageState>(() =>
     buildAccountUsageState({
       resetKey: accountUsageResetKey,

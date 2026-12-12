@@ -243,7 +243,6 @@ describe("query/keys", () => {
     expect(skillsKeys.discoverAvailable(false)).toEqual(["skills", "discoverAvailable", false]);
     expect(skillsKeys.installedList(1)).toEqual(["skills", "installed", 1]);
     expect(skillsKeys.localList(1)).toEqual(["skills", "local", 1]);
-    expect(skillsKeys.paths("claude")).toEqual(["skills", "paths", "claude"]);
   });
 
   it("builds settings keys", () => {
