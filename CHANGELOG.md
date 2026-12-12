@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.60.66](https://github.com/KNaiFen/aio-coding-hub/releases/tag/aio-coding-hub-v0.60.66) (2026-12-12)
+
+### 性能优化
+
+* 优化 Rust 网关流式转发热路径，关闭调试日志时跳过逐块 SSE 解析与缓冲克隆，并将 OAuth 401 刷新、限额复核与启动未决日志核销移入阻塞线程池，补齐部分索引与周期限额索引查询。
+* 降低后台常驻开销：无探活供应商时退回低频等待并由变更通知唤醒，消除供应商扩展 N+1 查询，为 Windows WSL `ipconfig` 探测补充 5 秒超时与进程清理。
+* 优化桌面端首屏与内存占用：移除 `@mdxeditor/editor` 改用轻量只读更新说明组件，按窗口模式拆分主界面/托盘入口并按需加载图表与更新弹窗，优化日志刷新缓存复用、窗口隐藏态轮询收敛与生图图片内存回收。
+
+### 修复与架构清理
+
+* 移除未启用的自研插件元框架、`claude_model_validation`、冗余依赖与僵尸 IPC 命令，精简超过 7.4 万行代码。
+* 修复错误兜底与维护页缺失 Windows 无边框标题栏、`claude_settings`/`claude_hooks` 在损坏或非对象 JSON 下静默清零配置、WSL `config.toml` 恢复丢失注释以及 `codex_config` 备份回滚顺序等缺陷。
+* 统一 WSL 限流读取、跨平台安全文件系统句柄操作与 `toml_edit` 解析，下沉 OAuth 命令层业务逻辑并精简前端 CLI Manager 与首页/设置重复组件。
+
 ## [0.60.65](https://github.com/KNaiFen/aio-coding-hub/releases/tag/aio-coding-hub-v0.60.65) (2026-12-12)
 
 ### 界面重构
