@@ -35,7 +35,6 @@ export default defineConfig({
     },
   },
   test: {
-    pool: "threads",
     testTimeout: 15000,
     restoreMocks: true,
     projects: [
