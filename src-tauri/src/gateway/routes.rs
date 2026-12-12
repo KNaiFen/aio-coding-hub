@@ -3722,7 +3722,7 @@ INSERT INTO codex_managed_profiles(
 
         assert!(!captured.has_header_line("content-encoding:"));
         assert_eq!(captured.body, plain_body.as_bytes());
-        assert!(captured.text().contains("13344441520"));
+        assert!(captured.text().contains("测试压缩请求"));
 
         let request_log = recv_terminal_request_log(&mut log_rx).await;
         assert_eq!(request_log.status, Some(200));
