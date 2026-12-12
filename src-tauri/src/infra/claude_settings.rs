@@ -154,10 +154,12 @@ pub(super) fn read_optional_claude_settings_root_with_action(
         return Ok(None);
     };
     let display = path.display();
-    let root: serde_json::Value = serde_json::from_slice(&bytes)
-        .map_err(|e| format!("{display}: settings.json 解析失败，拒绝{action}以保护现有配置: {e}"))?;
+    let root: serde_json::Value = serde_json::from_slice(&bytes).map_err(|e| {
+        format!("{display}: settings.json 解析失败，拒绝{action}以保护现有配置: {e}")
+    })?;
     if !root.is_object() {
-        let msg = format!("{display}: settings.json 根节点不是 JSON 对象，拒绝{action}以保护现有配置");
+        let msg =
+            format!("{display}: settings.json 根节点不是 JSON 对象，拒绝{action}以保护现有配置");
         return Err(msg.into());
     }
     Ok(Some(root))
