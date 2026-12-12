@@ -1179,7 +1179,6 @@ fn provider_sync_backup_isolated_warning(
     )
 }
 
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct ProviderSyncFileFingerprint {
     identity: ProviderSyncFileIdentity,
@@ -2070,7 +2069,9 @@ fn windows_provider_sync_backup_entries(
         }
         Record(error) => match error {
             HeaderOverflow => "SEC_INVALID_INPUT: provider sync backup entry header overflow",
-            Alignment => "SEC_INVALID_INPUT: invalid provider sync backup directory entry alignment",
+            Alignment => {
+                "SEC_INVALID_INPUT: invalid provider sync backup directory entry alignment"
+            }
             NameLength => "SEC_INVALID_INPUT: invalid provider sync backup entry name length",
             LengthOverflow => "SEC_INVALID_INPUT: provider sync backup entry length overflow",
             BoundsOverflow => "SEC_INVALID_INPUT: provider sync backup entry bounds overflow",

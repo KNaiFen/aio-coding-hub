@@ -179,13 +179,17 @@ pub(crate) fn read_windows_directory_entries<E>(
             if !name_bytes.is_multiple_of(std::mem::size_of::<u16>()) {
                 return Err(Record(NameLength));
             }
-            let minimum_record = header.checked_add(name_bytes).ok_or(Record(LengthOverflow))?;
+            let minimum_record = header
+                .checked_add(name_bytes)
+                .ok_or(Record(LengthOverflow))?;
             let record_len = if info.NextEntryOffset == 0 {
                 minimum_record
             } else {
                 info.NextEntryOffset as usize
             };
-            let record_end = offset.checked_add(record_len).ok_or(Record(BoundsOverflow))?;
+            let record_end = offset
+                .checked_add(record_len)
+                .ok_or(Record(BoundsOverflow))?;
             if record_len < minimum_record
                 || info.NextEntryOffset != 0 && !record_len.is_multiple_of(alignment)
                 || record_end > buffer_bytes

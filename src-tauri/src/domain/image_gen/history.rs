@@ -644,7 +644,10 @@ fn rename_task_to_quarantine(
             .into());
     }
     let quarantine_path = validated.root.join(quarantine);
-    let name = quarantine_path.as_os_str().encode_wide().collect::<Vec<_>>();
+    let name = quarantine_path
+        .as_os_str()
+        .encode_wide()
+        .collect::<Vec<_>>();
     safe_fs::rename_windows_handle_no_replace(delete_handle, std::ptr::null_mut(), &name).map_err(
         |error| match error.raw_os_error() {
             Some(code) => {
@@ -731,10 +734,10 @@ fn windows_directory_entries(
     })
     .map_err(|err| match err {
         Callback(never) => match never {},
-        Os(error) => format!(
-            "SYSTEM_ERROR: failed to enumerate quarantined task handle: os error {error}"
-        )
-        .into(),
+        Os(error) => {
+            format!("SYSTEM_ERROR: failed to enumerate quarantined task handle: os error {error}")
+                .into()
+        }
         Record(BoundsOverflow) => {
             AppError::from("SYSTEM_ERROR: invalid quarantined task entry offset")
         }
