@@ -14,21 +14,12 @@ fn group(command: &str) -> ClaudeHookGroup {
 
 #[test]
 fn missing_settings_file_reads_as_empty_hooks() {
-    let root = json_root_from_bytes(None, "读取 Hooks 空配置").expect("parse missing");
+    let dir = tempfile::tempdir().expect("tempdir");
+    let root = read_optional_claude_settings_root(&dir.path().join("settings.json"))
+        .expect("read missing")
+        .unwrap_or_else(|| serde_json::json!({}));
 
     assert!(parse_hooks_from_root(&root).is_empty());
-}
-
-#[test]
-fn invalid_settings_json_fails_closed_instead_of_empty_hooks() {
-    let err =
-        json_root_from_bytes(Some(b"{invalid json".to_vec()), "读取 Hooks 空配置").unwrap_err();
-    let message = err.to_string();
-
-    assert!(
-        message.contains("settings.json 解析失败，拒绝读取 Hooks 空配置以保护现有配置"),
-        "unexpected error: {message}"
-    );
 }
 
 #[test]

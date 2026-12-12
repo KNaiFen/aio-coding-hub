@@ -1217,6 +1217,11 @@ impl SseUsageTracker {
             line.pop();
         }
         self.ingest_line(&line);
+        line.clear();
+        if line.capacity() > MAX_SSE_USAGE_TRACKER_PENDING_BYTES {
+            line.shrink_to(MAX_SSE_USAGE_TRACKER_PENDING_BYTES);
+        }
+        self.buffer = line;
     }
 
     fn ingest_line(&mut self, line: &[u8]) {
@@ -1276,12 +1281,6 @@ impl SseUsageTracker {
             return;
         }
 
-        let event_name = if self.current_event.is_empty() {
-            b"message".to_vec()
-        } else {
-            self.current_event.clone()
-        };
-
         #[cfg(test)]
         self.event_json_parse_attempts
             .set(self.event_json_parse_attempts.get().saturating_add(1));
@@ -1294,8 +1293,15 @@ impl SseUsageTracker {
             }
         };
 
-        self.ingest_event(&event_name, &data_json);
-        self.current_event.clear();
+        let mut event = std::mem::take(&mut self.current_event);
+        let event_name = if event.is_empty() {
+            b"message"
+        } else {
+            event.as_slice()
+        };
+        self.ingest_event(event_name, &data_json);
+        event.clear();
+        self.current_event = event;
         self.current_data.clear();
     }
 

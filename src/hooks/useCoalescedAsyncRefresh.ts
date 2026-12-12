@@ -164,10 +164,11 @@ export function useCoalescedAsyncRefresh<TSource, TResult = unknown>({
   );
 
   useEffect(() => {
+    runtime.active = runtime.previousEnabled;
     return () => {
       runtime.active = false;
-      runtime.inFlight = false;
-      clearQueuedForGeneration(-1);
+      runtime.enabledGeneration += 1;
+      clearQueuedForGeneration(runtime.enabledGeneration);
     };
   }, [clearQueuedForGeneration, runtime]);
 

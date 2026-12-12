@@ -5,15 +5,12 @@ import type {
   InstalledSkillSummary,
   LocalSkillSummary,
   SkillRepoSummary,
-  SkillsPaths,
 } from "../../services/workspace/skills";
 import {
   skillImportLocal,
   skillInstallToLocal,
   skillLocalDelete,
   skillReturnToLocal,
-  skillsImportLocalBatch,
-  skillInstall,
   skillRepoDelete,
   skillRepoDiscoverAvailable,
   skillRepoUpsert,
@@ -23,7 +20,6 @@ import {
   skillsDiscoverAvailable,
   skillsInstalledList,
   skillsLocalList,
-  skillsPathsGet,
 } from "../../services/workspace/skills";
 import { createQueryWrapper, createTestQueryClient } from "../../test/utils/reactQuery";
 import { setTauriRuntime } from "../../test/utils/tauriRuntime";
@@ -33,19 +29,15 @@ import {
   useSkillInstallToLocalMutation,
   useSkillLocalDeleteMutation,
   useSkillReturnToLocalMutation,
-  useSkillsImportLocalBatchMutation,
-  useSkillInstallMutation,
   useSkillRepoDeleteMutation,
   useSkillRepoDiscoverAvailableMutation,
   useSkillRepoUpsertMutation,
   useSkillReposListQuery,
   useSkillSetEnabledMutation,
   useSkillUninstallMutation,
-  useSkillsDiscoverAvailableMutation,
   useSkillsDiscoverAvailableQuery,
   useSkillsInstalledListQuery,
   useSkillsLocalListQuery,
-  useSkillsPathsQuery,
 } from "../skills";
 
 vi.mock("../../services/workspace/skills", async () => {
@@ -59,17 +51,14 @@ vi.mock("../../services/workspace/skills", async () => {
     skillsLocalList: vi.fn(),
     skillsDiscoverAvailable: vi.fn(),
     skillRepoDiscoverAvailable: vi.fn(),
-    skillsPathsGet: vi.fn(),
     skillRepoUpsert: vi.fn(),
     skillRepoDelete: vi.fn(),
-    skillInstall: vi.fn(),
     skillInstallToLocal: vi.fn(),
     skillSetEnabled: vi.fn(),
     skillUninstall: vi.fn(),
     skillReturnToLocal: vi.fn(),
     skillLocalDelete: vi.fn(),
     skillImportLocal: vi.fn(),
-    skillsImportLocalBatch: vi.fn(),
   };
 });
 
@@ -343,129 +332,6 @@ describe("query/skills", () => {
     expect(skillsDiscoverAvailable).not.toHaveBeenCalled();
   });
 
-  it("useSkillsPathsQuery refetch returns null when cliKey is null", async () => {
-    setTauriRuntime();
-
-    const client = createTestQueryClient();
-    const wrapper = createQueryWrapper(client);
-
-    const { result } = renderHook(() => useSkillsPathsQuery(null), { wrapper });
-    await act(async () => {
-      const res = await result.current.refetch();
-      expect(res.data).toBeNull();
-    });
-
-    expect(skillsPathsGet).not.toHaveBeenCalled();
-  });
-
-  it("useSkillsPathsQuery calls skillsPathsGet when cliKey is set", async () => {
-    setTauriRuntime();
-
-    const paths: SkillsPaths = {
-      ssot_dir: "/tmp/ssot",
-      repos_dir: "/tmp/repos",
-      cli_dir: "/tmp/cli",
-    };
-    vi.mocked(skillsPathsGet).mockResolvedValue(paths);
-
-    const client = createTestQueryClient();
-    const wrapper = createQueryWrapper(client);
-
-    renderHook(() => useSkillsPathsQuery("claude"), { wrapper });
-
-    await waitFor(() => {
-      expect(skillsPathsGet).toHaveBeenCalledWith("claude");
-    });
-  });
-
-  it("useSkillsPathsQuery normalizes cliKey before cache key and service call", async () => {
-    setTauriRuntime();
-
-    const paths: SkillsPaths = {
-      ssot_dir: "/tmp/ssot",
-      repos_dir: "/tmp/repos",
-      cli_dir: "/tmp/cli",
-    };
-    vi.mocked(skillsPathsGet).mockResolvedValue(paths);
-
-    const client = createTestQueryClient();
-    const wrapper = createQueryWrapper(client);
-
-    renderHook(() => useSkillsPathsQuery(" claude " as Parameters<typeof useSkillsPathsQuery>[0]), {
-      wrapper,
-    });
-
-    await waitFor(() => {
-      expect(skillsPathsGet).toHaveBeenCalledWith("claude");
-    });
-    expect(client.getQueryData(skillsKeys.paths("claude"))).toEqual(paths);
-    expect(
-      client.getQueryData(skillsKeys.paths(" claude " as Parameters<typeof useSkillsPathsQuery>[0]))
-    ).toBeUndefined();
-  });
-
-  it("rejects invalid skills path cliKey before creating query adapters", () => {
-    setTauriRuntime();
-
-    const client = createTestQueryClient();
-    const wrapper = createQueryWrapper(client);
-
-    expect(() =>
-      renderHook(
-        () => useSkillsPathsQuery("opencode" as Parameters<typeof useSkillsPathsQuery>[0]),
-        { wrapper }
-      )
-    ).toThrow("SEC_INVALID_INPUT");
-    expect(skillsPathsGet).not.toHaveBeenCalled();
-  });
-
-  it("useSkillsDiscoverAvailableMutation handles null rows", async () => {
-    setTauriRuntime();
-    vi.mocked(skillsDiscoverAvailable).mockResolvedValue(null as never);
-
-    const client = createTestQueryClient();
-    const wrapper = createQueryWrapper(client);
-    const setSpy = vi.spyOn(client, "setQueryData");
-    const invalidateSpy = vi.spyOn(client, "invalidateQueries");
-
-    const { result } = renderHook(() => useSkillsDiscoverAvailableMutation(), { wrapper });
-    await act(async () => {
-      await result.current.mutateAsync(true);
-    });
-
-    expect(setSpy).not.toHaveBeenCalled();
-    expect(invalidateSpy).not.toHaveBeenCalled();
-  });
-
-  it("useSkillsDiscoverAvailableMutation updates both refresh and cached query keys", async () => {
-    setTauriRuntime();
-
-    const rows: AvailableSkillSummary[] = [
-      {
-        name: "S1",
-        description: "d",
-        source_git_url: "https://example.com/repo.git",
-        source_branch: "main",
-        source_subdir: "skills/s1",
-        installed: false,
-      },
-    ];
-    vi.mocked(skillsDiscoverAvailable).mockResolvedValue(rows);
-
-    const client = createTestQueryClient();
-    const invalidateSpy = vi.spyOn(client, "invalidateQueries");
-    const wrapper = createQueryWrapper(client);
-
-    const { result } = renderHook(() => useSkillsDiscoverAvailableMutation(), { wrapper });
-    await act(async () => {
-      await result.current.mutateAsync(true);
-    });
-
-    expect(client.getQueryData(skillsKeys.discoverAvailable(true))).toEqual(rows);
-    expect(client.getQueryData(skillsKeys.discoverAvailable(false))).toEqual(rows);
-    expect(invalidateSpy).not.toHaveBeenCalled();
-  });
-
   it("useSkillRepoDiscoverAvailableMutation replaces only that repo cached rows", async () => {
     setTauriRuntime();
 
@@ -671,89 +537,6 @@ describe("query/skills", () => {
 
     expect(client.getQueryData(skillsKeys.reposList())).toEqual([repos[1]]);
     expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: skillsKeys.discoverAvailable(false) });
-  });
-
-  it("useSkillInstallMutation no-ops on null response", async () => {
-    setTauriRuntime();
-    vi.mocked(skillInstall).mockResolvedValue(null as never);
-
-    const client = createTestQueryClient();
-    client.setQueryData(skillsKeys.installedList(1), []);
-    const wrapper = createQueryWrapper(client);
-
-    const { result } = renderHook(() => useSkillInstallMutation(1), { wrapper });
-    await act(async () => {
-      await result.current.mutateAsync({
-        gitUrl: "https://x",
-        branch: "main",
-        sourceSubdir: "s",
-        enabled: true,
-      });
-    });
-
-    expect(client.getQueryData(skillsKeys.installedList(1))).toEqual([]);
-  });
-
-  it("useSkillInstallMutation inserts into installed list and invalidates discoverAvailable(false)", async () => {
-    setTauriRuntime();
-
-    const installed = createInstalledSkillSummary({
-      id: 10,
-      skill_key: "s1",
-      name: "S1",
-      description: "d",
-      source_subdir: "skills/s1",
-    });
-
-    vi.mocked(skillInstall).mockResolvedValue(installed);
-
-    const client = createTestQueryClient();
-    client.setQueryData(skillsKeys.installedList(1), []);
-    const invalidateSpy = vi.spyOn(client, "invalidateQueries");
-    const wrapper = createQueryWrapper(client);
-
-    const { result } = renderHook(() => useSkillInstallMutation(1), { wrapper });
-    await act(async () => {
-      await result.current.mutateAsync({
-        gitUrl: installed.source_git_url,
-        branch: installed.source_branch,
-        sourceSubdir: installed.source_subdir,
-        enabled: true,
-      });
-    });
-
-    expect(client.getQueryData(skillsKeys.installedList(1))).toEqual([installed]);
-    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: skillsKeys.discoverAvailable(false) });
-  });
-
-  it("useSkillInstallMutation updates an existing installed row", async () => {
-    setTauriRuntime();
-
-    const prev = createInstalledSkillSummary({
-      id: 10,
-      skill_key: "s1",
-      name: "S1",
-      description: "d",
-      source_subdir: "skills/s1",
-    });
-    const updated = { ...prev, enabled: false };
-    vi.mocked(skillInstall).mockResolvedValue(updated);
-
-    const client = createTestQueryClient();
-    client.setQueryData(skillsKeys.installedList(1), [prev]);
-    const wrapper = createQueryWrapper(client);
-
-    const { result } = renderHook(() => useSkillInstallMutation(1), { wrapper });
-    await act(async () => {
-      await result.current.mutateAsync({
-        gitUrl: updated.source_git_url,
-        branch: updated.source_branch,
-        sourceSubdir: updated.source_subdir,
-        enabled: updated.enabled,
-      });
-    });
-
-    expect(client.getQueryData(skillsKeys.installedList(1))).toEqual([updated]);
   });
 
   it("useSkillInstallToLocalMutation no-ops on null response", async () => {
@@ -1127,84 +910,5 @@ describe("query/skills", () => {
     });
 
     expect(client.getQueryData(skillsKeys.installedList(1))).toEqual([updated]);
-  });
-
-  it("useSkillsImportLocalBatchMutation no-ops on null response", async () => {
-    setTauriRuntime();
-    vi.mocked(skillsImportLocalBatch).mockResolvedValue(null as never);
-
-    const prev: InstalledSkillSummary[] = [
-      createInstalledSkillSummary({
-        id: 11,
-        skill_key: "s2",
-        name: "S2",
-        description: "d2",
-        source_git_url: "local",
-        source_branch: "local",
-        source_subdir: "skills/s2",
-      }),
-    ];
-
-    const client = createTestQueryClient();
-    client.setQueryData(skillsKeys.installedList(1), prev);
-    const invalidateSpy = vi.spyOn(client, "invalidateQueries");
-    const wrapper = createQueryWrapper(client);
-
-    const { result } = renderHook(() => useSkillsImportLocalBatchMutation(1), { wrapper });
-    await act(async () => {
-      await result.current.mutateAsync(["s2"]);
-    });
-
-    expect(client.getQueryData(skillsKeys.installedList(1))).toEqual(prev);
-    expect(invalidateSpy).not.toHaveBeenCalled();
-  });
-
-  it("useSkillsImportLocalBatchMutation merges imported rows and invalidates localList", async () => {
-    setTauriRuntime();
-
-    vi.mocked(skillsImportLocalBatch).mockResolvedValue({
-      imported: [
-        createInstalledSkillSummary({
-          id: 12,
-          skill_key: "s3",
-          name: "S3",
-          description: "d3",
-          source_git_url: "local",
-          source_branch: "local",
-          source_subdir: "skills/s3",
-        }),
-      ],
-      skipped: [],
-      failed: [],
-    });
-
-    const prev: InstalledSkillSummary[] = [
-      createInstalledSkillSummary({
-        id: 11,
-        skill_key: "s2",
-        name: "S2",
-        description: "d2",
-        source_git_url: "local",
-        source_branch: "local",
-        source_subdir: "skills/s2",
-      }),
-    ];
-
-    const client = createTestQueryClient();
-    client.setQueryData(skillsKeys.installedList(1), prev);
-    const invalidateSpy = vi.spyOn(client, "invalidateQueries");
-    const wrapper = createQueryWrapper(client);
-
-    const { result } = renderHook(() => useSkillsImportLocalBatchMutation(1), { wrapper });
-    await act(async () => {
-      await result.current.mutateAsync([" s3 ", "", "s3"]);
-    });
-
-    expect(skillsImportLocalBatch).toHaveBeenCalledWith({ workspaceId: 1, dirNames: ["s3"] });
-    expect(client.getQueryData(skillsKeys.installedList(1))).toEqual([
-      prev[0],
-      expect.objectContaining({ id: 12, skill_key: "s3" }),
-    ]);
-    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: skillsKeys.localList(1) });
   });
 });

@@ -306,6 +306,13 @@ where
     let enabled = settings::read(app)
         .map(|cfg| cfg.enable_debug_log)
         .unwrap_or(false);
+    emit_gateway_debug_log_if_enabled(enabled, build_message);
+}
+
+pub(crate) fn emit_gateway_debug_log_if_enabled(
+    enabled: bool,
+    build_message: impl FnOnce() -> String,
+) {
     if !enabled {
         return;
     }

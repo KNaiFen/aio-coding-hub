@@ -31,8 +31,9 @@ pub struct UsageSummary {
     pub cache_creation_1h_input_tokens: i64,
 }
 
-#[derive(Debug, Clone, Serialize, specta::Type)]
-pub struct UsageProviderRow {
+#[cfg(test)]
+#[derive(Debug, Clone, Serialize)]
+pub(super) struct UsageProviderRow {
     pub cli_key: String,
     pub provider_id: i64,
     pub provider_name: String,
@@ -51,8 +52,9 @@ pub struct UsageProviderRow {
     pub cache_creation_1h_input_tokens: i64,
 }
 
-#[derive(Debug, Clone, Serialize, specta::Type)]
-pub struct UsageDayRow {
+#[cfg(test)]
+#[derive(Debug, Clone, Serialize)]
+pub(super) struct UsageDayRow {
     pub day: String,
     pub requests_total: i64,
     pub input_tokens: i64,

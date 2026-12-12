@@ -30,8 +30,8 @@ mod semantics;
 mod queries;
 use queries::{final_provider_from_attempts, parse_attempts, validate_cli_key};
 pub use queries::{
-    get_by_id, get_by_trace_id, list_after_id, list_after_id_all, list_observer_recent_terminal,
-    list_observer_terminal_inferences, list_recent, list_recent_all, observer_persisted_trace_ids,
+    get_by_id, get_by_trace_id, list_after_id_all, list_observer_recent_terminal,
+    list_observer_terminal_inferences, list_recent_all, observer_persisted_trace_ids,
     page_all_excluding_traces, snapshot_membership_excluding_traces, summaries_by_ids,
     terminal_trace_ids,
 };
@@ -613,6 +613,16 @@ pub(crate) fn reconcile_unresolved_pending(
 ) -> AppResult<usize> {
     let now_ms = now_ms.max(0);
     let mut conn = db.open_connection()?;
+    let has_pending = conn
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM request_logs WHERE status IS NULL AND error_code IS NULL)",
+            [],
+            |row| row.get::<_, bool>(0),
+        )
+        .map_err(|e| db_err!("failed to inspect pending request logs: {e}"))?;
+    if !has_pending {
+        return Ok(0);
+    }
     let tx = conn
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(|e| db_err!("failed to start pending reconciliation transaction: {e}"))?;

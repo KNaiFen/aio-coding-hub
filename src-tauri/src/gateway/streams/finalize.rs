@@ -118,11 +118,10 @@ mod tests {
         let session = Arc::new(session_manager::SessionManager::new());
         let route_generation = session.capture_route_generation("codex");
         StreamFinalizeCtx {
+            enable_debug_log: false,
             app,
             db,
             log_tx,
-            plugin_pipeline: crate::gateway::plugins::pipeline::GatewayPluginPipeline::empty_shared(
-            ),
             circuit: Arc::new(CircuitBreaker::new(
                 CircuitBreakerConfig {
                     failure_threshold: 1,

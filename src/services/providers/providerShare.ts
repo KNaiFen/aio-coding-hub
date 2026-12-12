@@ -31,9 +31,7 @@ const CREDENTIAL_STATUSES = new Set<ProviderShareCredentialStatus>([
 ]);
 const EXTENSION_COMPATIBILITIES = new Set<ProviderShareExtensionCompatibility>([
   "compatible",
-  "missing_plugin",
-  "plugin_unavailable",
-  "version_mismatch",
+  "unsupported_extension",
   "namespace_mismatch",
 ]);
 const AUTH_MODES = new Set<ProviderAuthMode>(["api_key", "oauth"]);

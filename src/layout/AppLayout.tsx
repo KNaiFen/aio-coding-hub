@@ -1,11 +1,23 @@
-import { useCallback, useState } from "react";
+import { lazy, Suspense, useCallback, useState } from "react";
 import { Outlet } from "react-router-dom";
 import { AppStartupStatusBanner } from "../components/app/AppStartupStatusBanner";
-import { UpdateDialog } from "../components/UpdateDialog";
+import { useUpdateDialogOpen } from "../hooks/useUpdateMeta";
 import { Sidebar } from "../ui/Sidebar";
 import { TitleBar } from "../ui/TitleBar";
 
 const SIDEBAR_COLLAPSED_STORAGE_KEY = "aio-sidebar-collapsed";
+const UpdateDialog = lazy(() =>
+  import("../components/UpdateDialog").then(({ UpdateDialog }) => ({ default: UpdateDialog }))
+);
+
+function UpdateDialogSlot() {
+  const open = useUpdateDialogOpen();
+  return open ? (
+    <Suspense fallback={null}>
+      <UpdateDialog />
+    </Suspense>
+  ) : null;
+}
 
 function readSidebarCollapsed(): boolean {
   if (typeof window === "undefined") return false;
@@ -62,7 +74,7 @@ export function AppLayout() {
         </main>
       </div>
 
-      <UpdateDialog />
+      <UpdateDialogSlot />
     </div>
   );
 }

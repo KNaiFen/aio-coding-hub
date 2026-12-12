@@ -145,7 +145,8 @@ pub(super) fn apply_migrations(conn: &mut Connection) -> crate::shared::error::A
     Ok(())
 }
 
-pub(super) fn apply_runtime_ensure_patches(
+#[cfg(test)]
+fn apply_runtime_ensure_patches(
     conn: &mut Connection,
 ) -> crate::shared::error::AppResult<()> {
     ensure::apply_ensure_patches(conn)

@@ -115,42 +115,6 @@ pub(crate) async fn usage_availability_timeline_v1(
 
 #[tauri::command]
 #[specta::specta]
-pub(crate) async fn usage_leaderboard_provider(
-    app: tauri::AppHandle,
-    db_state: tauri::State<'_, DbInitState>,
-    range: String,
-    cli_key: Option<String>,
-    limit: Option<u32>,
-) -> Result<Vec<usage_stats::UsageProviderRow>, String> {
-    let db = ensure_db_ready(app, db_state.inner()).await?;
-    let limit = limit.unwrap_or(10).clamp(1, 50) as usize;
-    blocking::run("usage_leaderboard_provider", move || {
-        usage_stats::leaderboard_provider(&db, &range, cli_key.as_deref(), limit)
-    })
-    .await
-    .map_err(Into::into)
-}
-
-#[tauri::command]
-#[specta::specta]
-pub(crate) async fn usage_leaderboard_day(
-    app: tauri::AppHandle,
-    db_state: tauri::State<'_, DbInitState>,
-    range: String,
-    cli_key: Option<String>,
-    limit: Option<u32>,
-) -> Result<Vec<usage_stats::UsageDayRow>, String> {
-    let db = ensure_db_ready(app, db_state.inner()).await?;
-    let limit = limit.unwrap_or(10).clamp(1, 50) as usize;
-    blocking::run("usage_leaderboard_day", move || {
-        usage_stats::leaderboard_day(&db, &range, cli_key.as_deref(), limit)
-    })
-    .await
-    .map_err(Into::into)
-}
-
-#[tauri::command]
-#[specta::specta]
 pub(crate) async fn usage_leaderboard_v2(
     app: tauri::AppHandle,
     db_state: tauri::State<'_, DbInitState>,

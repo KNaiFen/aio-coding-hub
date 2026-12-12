@@ -32,8 +32,24 @@ pub(crate) fn app_start_gateway(
     db: db::Db,
     preferred_port: Option<u16>,
 ) -> AppResult<gateway::GatewayStatus> {
+    app_start_gateway_with_wsl_host(app, db, preferred_port, None)
+}
+
+pub(crate) fn app_start_gateway_with_wsl_host(
+    app: &tauri::AppHandle,
+    db: db::Db,
+    preferred_port: Option<u16>,
+    resolved_wsl_host: Option<String>,
+) -> AppResult<gateway::GatewayStatus> {
     super::gateway_state::with_app_running_gateway_slot_mut(app, |running| {
-        let cfg = settings::read(app)?;
+        let mut cfg = settings::read(app)?;
+        if let Some(host) = resolved_wsl_host.filter(|_| {
+            cfg.gateway_listen_mode == settings::GatewayListenMode::WslAuto
+                && cfg.wsl_host_address_mode == settings::WslHostAddressMode::Auto
+        }) {
+            cfg.wsl_host_address_mode = settings::WslHostAddressMode::Custom;
+            cfg.wsl_custom_host_address = host;
+        }
         let requested_port = preferred_port
             .filter(|port| *port > 0)
             .unwrap_or(cfg.preferred_port.max(settings::DEFAULT_GATEWAY_PORT));
@@ -133,24 +149,6 @@ pub(crate) fn app_gateway_clear_cli_session_bindings<R: tauri::Runtime>(
             .unwrap_or_default()
     })
     .unwrap_or_default()
-}
-
-pub(crate) fn app_refresh_gateway_plugins<R: tauri::Runtime>(
-    app: &tauri::AppHandle<R>,
-    db: &db::Db,
-) {
-    super::gateway_state::with_app_running_gateway(app, |running| {
-        gateway::control_service::GatewayControlService::refresh_plugins(running, db);
-    });
-}
-
-pub(crate) fn app_remove_gateway_plugin<R: tauri::Runtime>(
-    app: &tauri::AppHandle<R>,
-    plugin_id: &str,
-) {
-    super::gateway_state::with_app_running_gateway(app, |running| {
-        gateway::control_service::GatewayControlService::remove_plugin(running, plugin_id);
-    });
 }
 
 pub(crate) fn try_app_gateway_update_circuit_config<R: tauri::Runtime>(

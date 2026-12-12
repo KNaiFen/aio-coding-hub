@@ -1,7 +1,6 @@
 //! Usage: Async startup task pipeline extracted from bootstrap setup.
 
 use super::app_state::{ensure_db_ready, DbInitState};
-use super::plugins::extension_host_registry::ExtensionHostRuntimeState;
 use super::startup_state::{
     fail_startup_run, finish_startup_run, set_startup_stage, try_begin_startup_run, AppStartupStage,
 };
@@ -41,11 +40,16 @@ async fn run(app_handle: tauri::AppHandle) {
         return;
     }
 
-    match crate::request_logs::reconcile_unresolved_pending(
-        &db,
-        crate::request_logs::RequestLogReconcileReason::StartupRecovery,
-        crate::shared::time::now_unix_millis(),
-    ) {
+    let db_for_reconcile = db.clone();
+    match crate::blocking::run("request_log_startup_reconcile", move || {
+        crate::request_logs::reconcile_unresolved_pending(
+            &db_for_reconcile,
+            crate::request_logs::RequestLogReconcileReason::StartupRecovery,
+            crate::shared::time::now_unix_millis(),
+        )
+    })
+    .await
+    {
         Ok(count) => {
             if count > 0 {
                 tracing::info!(
@@ -65,44 +69,45 @@ async fn run(app_handle: tauri::AppHandle) {
         }
     }
 
-    let extension_host_state = app_handle.state::<ExtensionHostRuntimeState>();
-    match extension_host_state
-        .registry(app_handle.clone(), db_state.inner())
-        .await
-    {
-        Ok(registry) => match crate::app::plugin_service::activate_startup_plugins(&db, &registry)
-            .await
-        {
-            Ok(quarantined_plugin_ids) => {
-                for plugin_id in &quarantined_plugin_ids {
-                    crate::app::gateway_control::app_remove_gateway_plugin(&app_handle, plugin_id);
-                }
-                if !quarantined_plugin_ids.is_empty() {
-                    crate::app::gateway_control::app_refresh_gateway_plugins(&app_handle, &db);
-                }
-            }
-            Err(error) => tracing::warn!(
-                error = %error,
-                "failed to enumerate plugins for startup activation"
-            ),
-        },
-        Err(error) => tracing::warn!(
-            error = %error,
-            "extension host registry was unavailable for startup activation"
-        ),
-    }
-
     crate::request_logs::spawn_retention_task(app_handle.clone(), db.clone());
     crate::domain::provider_availability::spawn_retention_task(db.clone());
     tauri::async_runtime::spawn(crate::app::observer::start_best_effort(app_handle.clone()));
 
     set_startup_stage(&app_handle, AppStartupStage::ReadingSettings);
-    let settings = match crate::app::startup_settings::read(&app_handle).await {
+    let mut settings = match crate::app::startup_settings::read(&app_handle).await {
         Ok(settings) => settings,
         Err(err) => {
             fail_startup_run(&app_handle, AppStartupStage::ReadingSettings, err);
             return;
         }
+    };
+
+    let resolved_wsl_host = if settings.gateway_listen_mode
+        == crate::settings::GatewayListenMode::WslAuto
+        && settings.wsl_host_address_mode == crate::settings::WslHostAddressMode::Auto
+    {
+        let resolved = crate::blocking::run("startup_wsl_resolve_host", {
+            let settings = settings.clone();
+            move || {
+                Ok::<_, crate::shared::error::AppError>(crate::infra::wsl::resolve_wsl_host(&settings))
+            }
+        })
+        .await;
+        match resolved {
+            Ok(host) => {
+                // Pin the host in the startup snapshot only. Settings on disk
+                // continue to use automatic address discovery.
+                settings.wsl_host_address_mode = crate::settings::WslHostAddressMode::Custom;
+                settings.wsl_custom_host_address.clone_from(&host);
+                Some(host)
+            }
+            Err(err) => {
+                fail_startup_run(&app_handle, AppStartupStage::ReadingSettings, err.to_string());
+                return;
+            }
+        }
+    } else {
+        None
     };
 
     if let Err(err) = crate::gateway::http_client::sync_from_settings(&settings) {
@@ -118,7 +123,13 @@ async fn run(app_handle: tauri::AppHandle) {
     crate::app::startup_settings::apply_window_state(&app_handle, &settings);
 
     set_startup_stage(&app_handle, AppStartupStage::StartingGateway);
-    let status = match crate::app::startup_gateway::start(&app_handle, db.clone(), &settings).await
+    let status = match crate::app::startup_gateway::start(
+        &app_handle,
+        db.clone(),
+        &settings,
+        resolved_wsl_host.clone(),
+    )
+    .await
     {
         Ok(status) => status,
         Err(err) => {
@@ -133,7 +144,8 @@ async fn run(app_handle: tauri::AppHandle) {
     crate::app::startup_gateway::sync_cli_proxy_after_autostart(&app_handle, &status).await;
 
     set_startup_stage(&app_handle, AppStartupStage::FinalizingWsl);
-    crate::app::startup_wsl::finalize(&app_handle, db, status.port, settings).await;
+    crate::app::startup_wsl::finalize(&app_handle, db, status.port, settings, resolved_wsl_host)
+        .await;
     finish_startup_run(&app_handle);
 }
 

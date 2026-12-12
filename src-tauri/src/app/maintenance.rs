@@ -596,7 +596,7 @@ mod tests {
         assert!(state.allows_invoke("app_startup_status_get"));
         assert!(state.allows_invoke("app_startup_retry"));
         assert!(state.allows_invoke("app_exit"));
-        assert!(!state.allows_invoke("cli_proxy_sync_enabled"));
+        assert!(!state.allows_invoke("cli_proxy_set_enabled"));
         assert!(!state.allows_invoke("provider_upsert"));
 
         state.request_reset_exit();

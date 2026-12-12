@@ -117,7 +117,7 @@ fn claude_config_dir<R: tauri::Runtime>(
     Ok(home_dir(app)?.join(".claude"))
 }
 
-fn claude_settings_path<R: tauri::Runtime>(
+pub(super) fn claude_settings_path<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
 ) -> crate::shared::error::AppResult<PathBuf> {
     Ok(claude_config_dir(app)?.join("settings.json"))
@@ -125,41 +125,7 @@ fn claude_settings_path<R: tauri::Runtime>(
 
 use crate::shared::fs::is_symlink;
 
-fn sync_claude_cli_proxy_backup_if_enabled<R: tauri::Runtime>(
-    app: &tauri::AppHandle<R>,
-    patch: &ClaudeSettingsPatch,
-) -> crate::shared::error::AppResult<()> {
-    if !patch_has_updates(patch) {
-        return Ok(());
-    }
-
-    let Some(backup_path) = super::cli_proxy::backup_file_path_for_enabled_manifest(
-        app,
-        "claude",
-        "claude_settings_json",
-        "settings.json",
-    )?
-    else {
-        return Ok(());
-    };
-
-    let current = read_optional_claude_settings_file(&backup_path)?;
-    let root = json_root_from_bytes(current);
-    let patched = patch_claude_settings(root, patch.clone())?;
-    let bytes = json_to_bytes(&patched, "claude/settings.json backup")?;
-    let _ = write_file_atomic_if_changed(&backup_path, &bytes)?;
-    Ok(())
-}
-
-fn json_root_from_bytes(bytes: Option<Vec<u8>>) -> serde_json::Value {
-    match bytes {
-        Some(b) => serde_json::from_slice::<serde_json::Value>(&b)
-            .unwrap_or_else(|_| serde_json::json!({})),
-        None => serde_json::json!({}),
-    }
-}
-
-fn json_to_bytes(
+pub(super) fn json_to_bytes(
     value: &serde_json::Value,
     hint: &str,
 ) -> crate::shared::error::AppResult<Vec<u8>> {
@@ -180,18 +146,18 @@ fn ensure_claude_settings_len(bytes: &[u8], label: &str) -> crate::shared::error
     Ok(())
 }
 
-fn read_optional_claude_settings_file(
+pub(super) fn read_optional_claude_settings_root(
     path: &Path,
-) -> crate::shared::error::AppResult<Option<Vec<u8>>> {
-    read_optional_file_with_max_len(path, CLAUDE_SETTINGS_MAX_BYTES)
-}
-
-fn ensure_json_object_root(mut root: serde_json::Value) -> serde_json::Value {
-    if root.is_object() {
-        return root;
+) -> crate::shared::error::AppResult<Option<serde_json::Value>> {
+    let Some(bytes) = read_optional_file_with_max_len(path, CLAUDE_SETTINGS_MAX_BYTES)? else {
+        return Ok(None);
+    };
+    let root: serde_json::Value = serde_json::from_slice(&bytes)
+        .map_err(|e| format!("{}: settings.json 解析失败: {e}", path.display()))?;
+    if !root.is_object() {
+        return Err(format!("{}: settings.json 根节点不是 JSON 对象", path.display()).into());
     }
-    root = serde_json::json!({});
-    root
+    Ok(Some(root))
 }
 
 fn trimmed_string(value: &serde_json::Value) -> Option<String> {
@@ -278,8 +244,8 @@ pub fn claude_settings_get<R: tauri::Runtime>(
     let settings_path = claude_settings_path(app)?;
     let exists = settings_path.exists();
 
-    let root = json_root_from_bytes(read_optional_claude_settings_file(&settings_path)?);
-    let root = ensure_json_object_root(root);
+    let root = read_optional_claude_settings_root(&settings_path)?
+        .unwrap_or_else(|| serde_json::json!({}));
     let obj = root.as_object().expect("root must be object");
 
     let permissions = obj.get("permissions").and_then(|v| v.as_object());
@@ -486,7 +452,6 @@ fn patch_claude_settings(
     mut root: serde_json::Value,
     patch: ClaudeSettingsPatch,
 ) -> crate::shared::error::AppResult<serde_json::Value> {
-    root = ensure_json_object_root(root);
     let obj = root
         .as_object_mut()
         .ok_or_else(|| "settings.json root must be a JSON object".to_string())?;
@@ -736,13 +701,32 @@ pub fn claude_settings_set<R: tauri::Runtime>(
         .into());
     }
 
-    let current = read_optional_claude_settings_file(&path)?;
-    let root = json_root_from_bytes(current);
-    let backup_patch = patch.clone();
-    let patched = patch_claude_settings(root, patch)?;
+    let root = read_optional_claude_settings_root(&path)?.unwrap_or_else(|| serde_json::json!({}));
+    let patched = patch_claude_settings(root, patch.clone())?;
     let bytes = json_to_bytes(&patched, "claude/settings.json")?;
+    let backup = if patch_has_updates(&patch) {
+        super::cli_proxy::backup_file_path_for_enabled_manifest(
+            app,
+            "claude",
+            "claude_settings_json",
+            "settings.json",
+        )?
+    } else {
+        None
+    };
+    let backup = backup
+        .map(|path| {
+            let root =
+                read_optional_claude_settings_root(&path)?.unwrap_or_else(|| serde_json::json!({}));
+            let patched = patch_claude_settings(root, patch)?;
+            json_to_bytes(&patched, "claude/settings.json backup").map(|bytes| (path, bytes))
+        })
+        .transpose()?;
+
     let _ = write_file_atomic_if_changed(&path, &bytes)?;
-    sync_claude_cli_proxy_backup_if_enabled(app, &backup_patch)?;
+    if let Some((backup_path, backup_bytes)) = backup {
+        let _ = write_file_atomic_if_changed(&backup_path, &backup_bytes)?;
+    }
     claude_settings_get(app)
 }
 

@@ -1,11 +1,10 @@
 //! Usage: Shared helpers to emit request-end events and enqueue request logs consistently.
 
-use super::logging::enqueue_request_log_with_backpressure_and_plugins;
+use super::logging::enqueue_request_log_with_backpressure;
 use super::status_override;
 use super::{spawn_enqueue_request_log_with_backpressure, RequestLogEnqueueArgs};
 use crate::gateway::active_requests::{ActiveRequestFinishReason, ActiveRequestRegistry};
 use crate::gateway::events::{emit_request_event, ClaudeModelMapping, FailoverAttempt};
-use crate::gateway::plugins::pipeline::GatewayPluginPipeline;
 use crate::{db, request_logs};
 use serde_json::Value;
 use std::sync::Arc;
@@ -19,7 +18,6 @@ pub(super) struct RequestEndDeps<'a, R: tauri::Runtime = tauri::Wry> {
     pub(super) app: &'a tauri::AppHandle<R>,
     pub(super) db: &'a db::Db,
     pub(super) log_tx: &'a tokio::sync::mpsc::Sender<request_logs::RequestLogInsert>,
-    pub(super) plugin_pipeline: &'a Arc<GatewayPluginPipeline>,
     pub(super) active_requests: &'a Arc<ActiveRequestRegistry>,
 }
 
@@ -28,14 +26,12 @@ impl<'a, R: tauri::Runtime> RequestEndDeps<'a, R> {
         app: &'a tauri::AppHandle<R>,
         db: &'a db::Db,
         log_tx: &'a tokio::sync::mpsc::Sender<request_logs::RequestLogInsert>,
-        plugin_pipeline: &'a Arc<GatewayPluginPipeline>,
         active_requests: &'a Arc<ActiveRequestRegistry>,
     ) -> Self {
         Self {
             app,
             db,
             log_tx,
-            plugin_pipeline,
             active_requests,
         }
     }
@@ -1094,14 +1090,7 @@ pub(super) async fn emit_request_event_and_enqueue_request_log<R: tauri::Runtime
         usage_metrics,
     );
 
-    enqueue_request_log_with_backpressure_and_plugins(
-        deps.app,
-        deps.db,
-        deps.log_tx,
-        Some(deps.plugin_pipeline.clone()),
-        log_args,
-    )
-    .await;
+    enqueue_request_log_with_backpressure(deps.app, deps.db, deps.log_tx, log_args).await;
 }
 
 pub(super) fn emit_request_event_and_spawn_request_log<R: tauri::Runtime>(
@@ -1152,7 +1141,6 @@ pub(super) fn emit_request_event_and_spawn_request_log<R: tauri::Runtime>(
         deps.db.clone(),
         deps.log_tx.clone(),
         log_args,
-        Some(deps.plugin_pipeline.clone()),
     );
 }
 
@@ -1292,13 +1280,7 @@ mod tests {
 
         emit_request_event_and_spawn_request_log(
             RequestEndArgs::from_context(RequestEndContextArgs {
-                deps: RequestEndDeps::new(
-                    &app_handle,
-                    &db,
-                    &log_tx,
-                    &GatewayPluginPipeline::empty_shared(),
-                    &active_requests,
-                ),
+                deps: RequestEndDeps::new(&app_handle, &db, &log_tx, &active_requests),
                 trace_id: "trace-active-end",
                 cli_key: "claude",
                 method: "POST",

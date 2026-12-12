@@ -8,12 +8,10 @@ import {
   type UsageDayFolderRow,
   type UsageDayHourRow,
   type UsageFolderOptionV1,
-  type UsageDayRow,
   type UsageHourlyRow,
   type UsageLeaderboardRow,
   type UsageProviderCacheRateTrendRowV1,
   type UsageProviderMetricTrendRowV1 as GeneratedUsageProviderMetricTrendRowV1,
-  type UsageProviderRow as GeneratedUsageProviderRow,
   type UsageQueryParams as GeneratedUsageQueryParams,
   type UsageSummary,
 } from "../../generated/bindings";
@@ -68,13 +66,6 @@ export type NormalizedUsageAvailabilityInput = {
   cliKey: CliKey | null;
   providerId: number | null;
 };
-
-export type UsageProviderRow = Override<
-  GeneratedUsageProviderRow,
-  {
-    cli_key: CliKey;
-  }
->;
 
 export type UsageProviderMetricTrendRowV1 = GeneratedUsageProviderMetricTrendRowV1;
 
@@ -379,17 +370,6 @@ function buildUsageDayDetailParams(input: UsageDayDetailInput): GeneratedUsageDa
   };
 }
 
-function toUsageProviderRow(value: GeneratedUsageProviderRow): UsageProviderRow {
-  return {
-    ...value,
-    cli_key: narrowGeneratedStringUnion(
-      value.cli_key,
-      CLI_KEY_VALUES,
-      "usage_provider_row.cli_key"
-    ),
-  };
-}
-
 function toUsageAvailabilityTimeline(
   value: GeneratedUsageAvailabilityTimelineV1
 ): UsageAvailabilityTimelineV1 {
@@ -416,48 +396,6 @@ export async function usageSummary(range: UsageRange, input?: { cliKey?: CliKey 
       cliKey: normalizedInput.cliKey,
     },
     invoke: () => commands.usageSummary(range, normalizedInput.cliKey),
-  });
-}
-
-export async function usageLeaderboardProvider(
-  range: UsageRange,
-  input?: { cliKey?: CliKey | null; limit?: number | null }
-) {
-  const normalizedInput = normalizeUsageSummaryInput(input);
-  const limit = normalizeUsageLeaderboardLimit(input?.limit);
-
-  return invokeGeneratedIpc<UsageProviderRow[]>({
-    title: "读取按供应商用量排行失败",
-    cmd: "usage_leaderboard_provider",
-    args: {
-      range,
-      cliKey: normalizedInput.cliKey,
-      limit,
-    },
-    invoke: async () =>
-      mapGeneratedCommandResponse(
-        await commands.usageLeaderboardProvider(range, normalizedInput.cliKey, limit),
-        (rows) => rows.map(toUsageProviderRow)
-      ),
-  });
-}
-
-export async function usageLeaderboardDay(
-  range: UsageRange,
-  input?: { cliKey?: CliKey | null; limit?: number | null }
-) {
-  const normalizedInput = normalizeUsageSummaryInput(input);
-  const limit = normalizeUsageLeaderboardLimit(input?.limit);
-
-  return invokeGeneratedIpc<UsageDayRow[]>({
-    title: "读取按日期用量排行失败",
-    cmd: "usage_leaderboard_day",
-    args: {
-      range,
-      cliKey: normalizedInput.cliKey,
-      limit,
-    },
-    invoke: () => commands.usageLeaderboardDay(range, normalizedInput.cliKey, limit),
   });
 }
 
@@ -601,7 +539,6 @@ export type {
   UsageDayFolderRow,
   UsageDayHourRow,
   UsageFolderOptionV1,
-  UsageDayRow,
   UsageHourlyRow,
   UsageLeaderboardRow,
   UsageProviderCacheRateTrendRowV1,

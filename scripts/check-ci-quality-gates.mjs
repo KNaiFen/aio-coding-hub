@@ -8,8 +8,6 @@ const ROOT_TEST_INCLUDE = 'include: ["src/**/*.{test,spec}.{ts,tsx}"],';
 const SOURCE_CONTRACT_STEP_IF =
   "needs.change-scope.outputs.frontend_ci == 'true' || needs.change-scope.outputs.rust_ci == 'true'";
 const ALL_SOURCE_CONTRACT_STEP_IF = `${SOURCE_CONTRACT_STEP_IF} || needs.change-scope.outputs.float_ci == 'true'`;
-const PLUGIN_CONTRACT_STEP_IF =
-  "needs.change-scope.outputs.docs_checks == 'true' || needs.change-scope.outputs.frontend_ci == 'true'";
 const DOCS_CONTRACT_STEP_IF = "needs.change-scope.outputs.docs_checks == 'true'";
 const RUST_CANONICALIZE_RUN = `set -euo pipefail
 cargo fmt --manifest-path src-tauri/Cargo.toml --all
@@ -714,12 +712,6 @@ export function assertCiQualityGates({
     failures.push("check:no-instant-now-sub must be Actions-only and run its self-test first");
   }
   if (
-    scripts["create-aio-plugin:typecheck"] !==
-    `${ACTIONS_GUARD}node scripts/check-create-aio-plugin-typecheck.selftest.mjs && pnpm --filter create-aio-plugin typecheck`
-  ) {
-    failures.push("create-aio-plugin:typecheck must be Actions-only and run its negative fixture first");
-  }
-  if (
     scripts["check:ci-quality-gates"] !==
     `${ACTIONS_GUARD}node scripts/check-ci-quality-gates.selftest.mjs && node scripts/check-ci-quality-gates.mjs`
   ) {
@@ -785,14 +777,6 @@ export function assertCiQualityGates({
     ciWorkflow,
     "ci.yml",
     "contracts",
-    ["node scripts/check-plugin-system-docs.mjs", "node scripts/check-plugin-api-contract.mjs"],
-    failures,
-    PLUGIN_CONTRACT_STEP_IF
-  );
-  requireWorkflowCommands(
-    ciWorkflow,
-    "ci.yml",
-    "contracts",
     ["node scripts/check-spec-links.mjs"],
     failures,
     DOCS_CONTRACT_STEP_IF
@@ -810,10 +794,6 @@ export function assertCiQualityGates({
       "pnpm install --frozen-lockfile",
       "pnpm audit:deps",
       "pnpm lint",
-      "pnpm plugin-sdk:typecheck",
-      "pnpm create-aio-plugin:typecheck",
-      "pnpm plugin-sdk:test",
-      "pnpm create-aio-plugin:test",
       "pnpm test:unit:coverage",
       "pnpm build",
     ],

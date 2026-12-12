@@ -242,9 +242,9 @@ codexManagedProfilesKeys.list()
   candidate, session reuse is disabled, forced-provider conflicts fail closed,
   and cross-provider failover is forbidden. Common circuit/cooldown/limit/auth
   gates and same-provider retries remain active.
-- Request plugins run before send, but a managed route must still have the same
-  provider and exact `remote_model_id` immediately before network I/O.
-  Mutation fails with `GW_MANAGED_MODEL_INVALID` and sends zero upstream calls.
+- A managed route must still have the same provider and exact
+  `remote_model_id` immediately before network I/O. A mismatch fails with
+  `GW_MANAGED_MODEL_INVALID` and sends zero upstream calls.
 
 #### Canonical, wire, and observed models
 
@@ -253,9 +253,8 @@ codexManagedProfilesKeys.list()
 - Each attempt records `requested_upstream_model`, the final model actually
   selected for upstream transmission. Final wire-model synchronization is
   Codex/managed-route scoped and must not alter ordinary Claude/Grok logging.
-- Route detection reads the raw upstream response before bridge, response
-  fixer, or response plugin changes. It compares final wire model with observed
-  model, never canonical alias with remote model.
+- Route detection reads the raw upstream response before protocol conversion
+  or response fixes. It compares the final wire model with the observed model.
 - A matching expected response produces no `model_route_mapping`. A different
   model or conflicting models produce the severe mapping. Missing, truncated,
   or unparsable evidence is `unobserved`: no alert and no verified-match claim.
@@ -307,7 +306,7 @@ codexManagedProfilesKeys.list()
 | Generated catalog owner/hash or root-config snapshot changed externally | Fail closed; preserve external bytes and roll back this lifecycle action |
 | Bound provider disabled, replaced, bridged, or UUID-mismatched | Fail closed; zero calls to another provider |
 | Forced provider differs from binding | `GW_MANAGED_MODEL_INVALID` |
-| Request plugin changes bound model/provider | `GW_MANAGED_MODEL_INVALID`; zero upstream calls |
+| Final request model or provider differs from binding | `GW_MANAGED_MODEL_INVALID`; zero upstream calls |
 | Wire equals observed model | No severe mapping; observation `matched` |
 | Wire differs from observed model | Persist provider-scoped `model_route_mapping` |
 | No reliable observed model | Observation `unobserved`; clear stale terminal mismatch |
@@ -335,7 +334,7 @@ codexManagedProfilesKeys.list()
   matched or unobserved; the terminal log contains no stale severe warning.
 - Base: a normal non-`aio/` Codex request keeps existing sorting, session
   binding, retry, and cross-provider failover behavior.
-- Base: ordinary Claude/Grok plugin mutation does not opt into Codex final-wire
+- Base: ordinary Claude/Grok requests do not opt into Codex final-wire
   audit synchronization.
 - Base: an old `aio/<model_uuid>` profile continues resolving to the same
   provider-scoped model after readable picker aliases are introduced.
@@ -377,7 +376,7 @@ codexManagedProfilesKeys.list()
   catalog/config/DB restoration after a forced commit failure.
 - Gateway route tests: exact alias validation, disabled/replaced provider,
   forced-provider conflict, one-candidate routing, no cross-provider failover,
-  same-provider retry, plugin mutation fail-closed, and ordinary-route
+  same-provider retry and ordinary-route
   regression coverage.
 - Route-evidence tests across complete JSON, body-buffer JSON, complete SSE,
   and early/incomplete SSE: matched, mismatch, unobserved, conflict, and

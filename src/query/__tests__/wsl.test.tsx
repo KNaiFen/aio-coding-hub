@@ -10,7 +10,6 @@ import { createQueryWrapper, createTestQueryClient } from "../../test/utils/reac
 import { setTauriRuntime } from "../../test/utils/tauriRuntime";
 import { wslKeys } from "../keys";
 import {
-  useWslConfigStatusQuery,
   useWslConfigureClientsMutation,
   useWslDetectionQuery,
   useWslHostAddressQuery,
@@ -79,64 +78,6 @@ describe("query/wsl", () => {
 
     expect(wslDetect).not.toHaveBeenCalled();
     expect(wslHostAddressGet).not.toHaveBeenCalled();
-  });
-
-  it("useWslConfigStatusQuery does not call API when distros normalize to empty", async () => {
-    setTauriRuntime();
-
-    const client = createTestQueryClient();
-    const wrapper = createQueryWrapper(client);
-
-    renderHook(() => useWslConfigStatusQuery([]), { wrapper });
-    renderHook(() => useWslConfigStatusQuery([" ", "\t"]), { wrapper });
-    await Promise.resolve();
-
-    expect(wslConfigStatusGet).not.toHaveBeenCalled();
-  });
-
-  it("useWslConfigStatusQuery fetches status rows for non-empty distros", async () => {
-    setTauriRuntime();
-
-    vi.mocked(wslConfigStatusGet).mockResolvedValue([
-      {
-        distro: "Ubuntu",
-        claude: true,
-        codex: false,
-        gemini: true,
-        claude_mcp: true,
-        codex_mcp: false,
-        gemini_mcp: true,
-        claude_prompt: true,
-        codex_prompt: false,
-        gemini_prompt: true,
-      },
-    ]);
-
-    const client = createTestQueryClient();
-    const wrapper = createQueryWrapper(client);
-
-    const { result } = renderHook(() => useWslConfigStatusQuery([" Ubuntu ", "Ubuntu", ""]), {
-      wrapper,
-    });
-
-    await waitFor(() => {
-      expect(result.current.isSuccess).toBe(true);
-    });
-
-    expect(wslConfigStatusGet).toHaveBeenCalledWith(["Ubuntu"]);
-    expect(result.current.data?.[0]?.distro).toBe("Ubuntu");
-  });
-
-  it("useWslConfigStatusQuery respects options.enabled=false", async () => {
-    setTauriRuntime();
-
-    const client = createTestQueryClient();
-    const wrapper = createQueryWrapper(client);
-
-    renderHook(() => useWslConfigStatusQuery(["Ubuntu"], { enabled: false }), { wrapper });
-    await Promise.resolve();
-
-    expect(wslConfigStatusGet).not.toHaveBeenCalled();
   });
 
   it("overview returns null payload when wslDetect returns null", async () => {

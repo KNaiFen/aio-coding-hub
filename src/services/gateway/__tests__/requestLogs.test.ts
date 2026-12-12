@@ -20,8 +20,6 @@ import {
   requestAttemptLogsByTraceId,
   requestLogGet,
   requestLogGetByTraceId,
-  requestLogsList,
-  requestLogsListAfterId,
   requestLogsListAfterIdAll,
   requestLogsListAll,
   requestLogsPageAll,
@@ -36,11 +34,9 @@ vi.mock("../../../generated/bindings", async () => {
     ...actual,
     commands: {
       ...actual.commands,
-      requestLogsList: vi.fn(),
       requestLogsListAll: vi.fn(),
       requestLogsPageAll: vi.fn(),
       requestLogsSnapshotPageAll: vi.fn(),
-      requestLogsListAfterId: vi.fn(),
       requestLogsListAfterIdAll: vi.fn(),
       requestLogGet: vi.fn(),
       requestLogGetByTraceId: vi.fn(),
@@ -77,55 +73,50 @@ vi.mock("../../consoleLog", async () => {
 
 describe("services/gateway/requestLogs", () => {
   it("rethrows invoke errors and logs", async () => {
-    vi.mocked(commands.requestLogsList).mockRejectedValueOnce(new Error("request logs boom"));
+    vi.mocked(commands.requestLogsListAll).mockRejectedValueOnce(new Error("request logs boom"));
 
-    await expect(requestLogsList("claude", 10)).rejects.toThrow("request logs boom");
+    await expect(requestLogsListAll(10)).rejects.toThrow("request logs boom");
     expect(logToConsole).toHaveBeenCalledWith(
       "error",
-      "读取请求日志失败",
+      "读取全局请求日志失败",
       expect.objectContaining({
-        cmd: "request_logs_list",
+        cmd: "request_logs_list_all",
         error: expect.stringContaining("request logs boom"),
       })
     );
   });
 
   it("maps generated DB error envelopes at request-log service boundaries", async () => {
-    vi.mocked(commands.requestLogsList).mockResolvedValueOnce({
+    vi.mocked(commands.requestLogsListAll).mockResolvedValueOnce({
       status: "error",
       error: "DB_ERROR: database is locked",
     });
 
-    await expect(requestLogsList("claude", 10)).rejects.toThrow("DB_ERROR");
+    await expect(requestLogsListAll(10)).rejects.toThrow("DB_ERROR");
     expect(logToConsole).toHaveBeenCalledWith(
       "error",
-      "读取请求日志失败",
+      "读取全局请求日志失败",
       expect.objectContaining({
-        cmd: "request_logs_list",
-        args: { cliKey: "claude", limit: 10 },
+        cmd: "request_logs_list_all",
+        args: { limit: 10 },
         error: expect.stringContaining("DB_ERROR"),
       })
     );
   });
 
   it("treats null invoke result as error with runtime", async () => {
-    vi.mocked(commands.requestLogsList).mockResolvedValueOnce({
+    vi.mocked(commands.requestLogsListAll).mockResolvedValueOnce({
       status: "ok",
       data: null as never,
     });
 
-    await expect(requestLogsList("claude", 10)).rejects.toThrow(
-      "IPC_NULL_RESULT: request_logs_list"
+    await expect(requestLogsListAll(10)).rejects.toThrow(
+      "IPC_NULL_RESULT: request_logs_list_all"
     );
   });
 
   it("passes request logs command args with stable contract fields", async () => {
-    vi.mocked(commands.requestLogsList).mockResolvedValueOnce({ status: "ok", data: [] });
     vi.mocked(commands.requestLogsListAll).mockResolvedValueOnce({ status: "ok", data: [] });
-    vi.mocked(commands.requestLogsListAfterId).mockResolvedValueOnce({
-      status: "ok",
-      data: [],
-    });
     vi.mocked(commands.requestLogsListAfterIdAll).mockResolvedValueOnce({
       status: "ok",
       data: [],
@@ -142,16 +133,12 @@ describe("services/gateway/requestLogs", () => {
       status: "ok",
       data: [makeRequestAttemptLog()],
     });
-    await requestLogsList("claude", 10);
     await requestLogsListAll(20);
-    await requestLogsListAfterId("codex", 5, 30);
     await requestLogsListAfterIdAll(6, 40);
     await requestLogGet(1);
     await requestLogGetByTraceId("t1");
     await requestAttemptLogsByTraceId("t1", 99);
-    expect(commands.requestLogsList).toHaveBeenCalledWith("claude", 10);
     expect(commands.requestLogsListAll).toHaveBeenCalledWith(20);
-    expect(commands.requestLogsListAfterId).toHaveBeenCalledWith("codex", 5, 30);
     expect(commands.requestLogsListAfterIdAll).toHaveBeenCalledWith(6, 40);
     expect(commands.requestLogGet).toHaveBeenCalledWith(1);
     expect(commands.requestLogGetByTraceId).toHaveBeenCalledWith("t1");
@@ -263,18 +250,11 @@ describe("services/gateway/requestLogs", () => {
   });
 
   it("normalizes request log list limits before ipc", async () => {
-    vi.mocked(commands.requestLogsList).mockClear();
     vi.mocked(commands.requestLogsListAll).mockClear();
-    vi.mocked(commands.requestLogsListAfterId).mockClear();
     vi.mocked(commands.requestLogsListAfterIdAll).mockClear();
     vi.mocked(commands.requestAttemptLogsByTraceId).mockClear();
 
-    vi.mocked(commands.requestLogsList).mockResolvedValueOnce({ status: "ok", data: [] });
     vi.mocked(commands.requestLogsListAll).mockResolvedValueOnce({ status: "ok", data: [] });
-    vi.mocked(commands.requestLogsListAfterId).mockResolvedValueOnce({
-      status: "ok",
-      data: [],
-    });
     vi.mocked(commands.requestLogsListAfterIdAll).mockResolvedValueOnce({
       status: "ok",
       data: [],
@@ -290,19 +270,11 @@ describe("services/gateway/requestLogs", () => {
     expect(normalizeRequestLogsLimit(999)).toBe(REQUEST_LOGS_MAX_LIMIT);
     expect(normalizeRequestAttemptLogsLimit(999)).toBe(REQUEST_ATTEMPT_LOGS_MAX_LIMIT);
 
-    await requestLogsList("claude", 0);
     await requestLogsListAll(999);
-    await requestLogsListAfterId("codex", 5, 999);
     await requestLogsListAfterIdAll(6, 0);
     await requestAttemptLogsByTraceId("t1", 999);
 
-    expect(commands.requestLogsList).toHaveBeenCalledWith("claude", REQUEST_LOGS_MIN_LIMIT);
     expect(commands.requestLogsListAll).toHaveBeenCalledWith(REQUEST_LOGS_MAX_LIMIT);
-    expect(commands.requestLogsListAfterId).toHaveBeenCalledWith(
-      "codex",
-      5,
-      REQUEST_LOGS_MAX_LIMIT
-    );
     expect(commands.requestLogsListAfterIdAll).toHaveBeenCalledWith(6, REQUEST_LOGS_MIN_LIMIT);
     expect(commands.requestAttemptLogsByTraceId).toHaveBeenCalledWith(
       "t1",
@@ -311,23 +283,19 @@ describe("services/gateway/requestLogs", () => {
   });
 
   it("rejects invalid request log limits before ipc", async () => {
-    vi.mocked(commands.requestLogsList).mockClear();
     vi.mocked(commands.requestLogsListAfterIdAll).mockClear();
     vi.mocked(commands.requestAttemptLogsByTraceId).mockClear();
 
-    await expect(requestLogsList("claude", Number.NaN)).rejects.toThrow("SEC_INVALID_INPUT");
     await expect(requestLogsListAfterIdAll(1, 1.5)).rejects.toThrow("SEC_INVALID_INPUT");
     await expect(requestAttemptLogsByTraceId("t1", Number.POSITIVE_INFINITY)).rejects.toThrow(
       "SEC_INVALID_INPUT"
     );
 
-    expect(commands.requestLogsList).not.toHaveBeenCalled();
     expect(commands.requestLogsListAfterIdAll).not.toHaveBeenCalled();
     expect(commands.requestAttemptLogsByTraceId).not.toHaveBeenCalled();
   });
 
   it("rejects invalid request log ids before ipc", async () => {
-    vi.mocked(commands.requestLogsListAfterId).mockClear();
     vi.mocked(commands.requestLogsListAfterIdAll).mockClear();
     vi.mocked(commands.requestLogGet).mockClear();
 
@@ -335,12 +303,10 @@ describe("services/gateway/requestLogs", () => {
     expect(normalizeRequestLogCursorId(0)).toBe(0);
     expect(normalizeRequestLogCursorId(9)).toBe(9);
 
-    await expect(requestLogsListAfterId("claude", -1, 10)).rejects.toThrow("SEC_INVALID_INPUT");
     await expect(requestLogsListAfterIdAll(1.5, 10)).rejects.toThrow("SEC_INVALID_INPUT");
     await expect(requestLogGet(0)).rejects.toThrow("SEC_INVALID_INPUT");
     await expect(requestLogGet(Number.NaN)).rejects.toThrow("SEC_INVALID_INPUT");
 
-    expect(commands.requestLogsListAfterId).not.toHaveBeenCalled();
     expect(commands.requestLogsListAfterIdAll).not.toHaveBeenCalled();
     expect(commands.requestLogGet).not.toHaveBeenCalled();
   });
@@ -382,17 +348,9 @@ describe("services/gateway/requestLogs", () => {
   });
 
   it("maps non-empty command responses and default limit fallbacks", async () => {
-    vi.mocked(commands.requestLogsList).mockResolvedValueOnce({
-      status: "ok",
-      data: [createRequestLogSummary({ cli_key: "codex" }) as any],
-    });
     vi.mocked(commands.requestLogsListAll).mockResolvedValueOnce({
       status: "ok",
       data: [createRequestLogSummary({ cli_key: "gemini" }) as any],
-    });
-    vi.mocked(commands.requestLogsListAfterId).mockResolvedValueOnce({
-      status: "ok",
-      data: [createRequestLogSummary({ cli_key: "claude" }) as any],
     });
     vi.mocked(commands.requestLogsListAfterIdAll).mockResolvedValueOnce({
       status: "ok",
@@ -410,14 +368,8 @@ describe("services/gateway/requestLogs", () => {
       status: "ok",
       data: [makeRequestAttemptLog({ cli_key: "gemini" }) as any],
     });
-    await expect(requestLogsList("codex")).resolves.toEqual([
-      expect.objectContaining({ cli_key: "codex" }),
-    ]);
     await expect(requestLogsListAll()).resolves.toEqual([
       expect.objectContaining({ cli_key: "gemini" }),
-    ]);
-    await expect(requestLogsListAfterId("claude", 10)).resolves.toEqual([
-      expect.objectContaining({ cli_key: "claude" }),
     ]);
     await expect(requestLogsListAfterIdAll(10)).resolves.toEqual([
       expect.objectContaining({ cli_key: "codex" }),
@@ -429,9 +381,7 @@ describe("services/gateway/requestLogs", () => {
     await expect(requestAttemptLogsByTraceId("trace-2")).resolves.toEqual([
       expect.objectContaining({ cli_key: "gemini" }),
     ]);
-    expect(commands.requestLogsList).toHaveBeenCalledWith("codex", null);
     expect(commands.requestLogsListAll).toHaveBeenCalledWith(null);
-    expect(commands.requestLogsListAfterId).toHaveBeenCalledWith("claude", 10, null);
     expect(commands.requestLogsListAfterIdAll).toHaveBeenCalledWith(10, null);
     expect(commands.requestAttemptLogsByTraceId).toHaveBeenCalledWith("trace-2", null);
   });

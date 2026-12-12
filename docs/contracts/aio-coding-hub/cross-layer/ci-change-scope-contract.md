@@ -33,9 +33,8 @@ waiting for a check that never reports.
 - `.github/**` and the classifier/self-test scripts are immutable control-plane
   exceptions: code hard-codes them to complete CI, so the policy cannot grant
   itself or its interpreter a cheaper route.
-- `.github/**`, root dependency files, CI/tooling scripts, generated frontend bindings, and
-  `docs/plugins/plugin-api-v1-contract.json` require complete CI. Unknown paths
-  also require complete CI.
+- `.github/**`, root dependency files, CI/tooling scripts, and generated frontend
+  bindings require complete CI. Unknown paths also require complete CI.
 - A path matching conflicting documentation or source tiers requires complete
   CI; policy ambiguity must never reduce validation. An explicit shared rule
   takes precedence over a broader frontend prefix.
@@ -60,8 +59,7 @@ waiting for a check that never reports.
   selectable suites.
 - `contracts` is the only dependency-free static contract job. It runs when
   checked documentation or either source domain is selected. Step conditions
-  keep docs-only checks on `docs_checks`, source self-tests on frontend/Rust
-  selection, and plugin docs/API checks on checked docs or frontend selection.
+  keep docs-only checks on `docs_checks`, source self-tests on the source domains they cover.
   Frontend, Rust, and contracts run in parallel after successful classification;
   `ci-gate` requires all selected jobs to succeed. Candidate planning requires
   `full_ci=true` and retains the main/version-change and signed-build requirements.

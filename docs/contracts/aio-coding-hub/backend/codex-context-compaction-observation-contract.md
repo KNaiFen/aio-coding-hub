@@ -12,10 +12,8 @@ context-compaction operation.
 
 ## Original Request Boundary
 
-Classification runs after the existing bounded Codex request decoder and
-before `RequestAfterBodyRead`. It observes the original decoded JSON and the
-original semantic headers. Plugin mutations cannot create, remove, or replace
-the observation.
+Classification uses the original JSON and headers immediately after bounded
+Codex request decoding, before model inference and provider selection.
 
 Evidence priority is:
 
@@ -63,5 +61,5 @@ badge without throwing or preventing list rendering.
 
 Cover canonical and compatibility metadata, local/remote implementations,
 protocol fallbacks, body/header conflicts, malformed and oversized inputs,
-unknown future values, plugin mutation, compressed request normalization, live
+unknown future values, compressed request normalization, live
 snapshot propagation, and byte-identical upstream forwarding.

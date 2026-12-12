@@ -2,9 +2,7 @@
 // - Query adapters for `src/services/skills.ts`, used by skills pages/views.
 
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { CliKey } from "../services/providers/providers";
 import {
-  skillInstall,
   skillRepoDelete,
   skillRepoDiscoverAvailable,
   skillRepoUpsert,
@@ -16,23 +14,16 @@ import {
   skillsInstalledList,
   skillLocalDelete,
   skillsLocalList,
-  skillsPathsGet,
   skillImportLocal,
-  skillsImportLocalBatch,
   skillReturnToLocal,
   skillCheckUpdates,
   skillUpdate,
   normalizeSkillLocalDirName,
-  normalizeSkillsLocalDirNames,
   type AvailableSkillSummary,
   type InstalledSkillSummary,
   type LocalSkillSummary,
-  type SkillImportIssue,
-  type SkillImportLocalBatchReport,
   type SkillRepoSummary,
-  type SkillsPaths,
   type SkillUpdateInfo,
-  validateSkillsCliKey,
   validateSkillsWorkspaceId,
 } from "../services/workspace/skills";
 import { skillsKeys } from "./keys";
@@ -100,22 +91,6 @@ export function useSkillsDiscoverAvailableQuery(refresh: boolean, options?: { en
   });
 }
 
-export function useSkillsDiscoverAvailableMutation() {
-  const queryClient = useQueryClient();
-
-  return useMutation({
-    mutationFn: async (refresh: boolean) => skillsDiscoverAvailable(refresh),
-    onSuccess: (rows, refresh) => {
-      if (!rows) return;
-      queryClient.setQueryData<AvailableSkillSummary[]>(
-        skillsKeys.discoverAvailable(refresh),
-        rows
-      );
-      queryClient.setQueryData<AvailableSkillSummary[]>(skillsKeys.discoverAvailable(false), rows);
-    },
-  });
-}
-
 export function useSkillRepoDiscoverAvailableMutation() {
   const queryClient = useQueryClient();
 
@@ -133,20 +108,6 @@ export function useSkillRepoDiscoverAvailableMutation() {
         (current) => mergeDiscoveredRepoRows(current, input.repo, rows)
       );
     },
-  });
-}
-
-export function useSkillsPathsQuery(cliKey: CliKey | null, options?: { enabled?: boolean }) {
-  const normalizedCliKey = cliKey == null ? null : validateSkillsCliKey(cliKey);
-
-  return useQuery({
-    queryKey: skillsKeys.paths(normalizedCliKey),
-    queryFn: () => {
-      if (!normalizedCliKey) return null;
-      return skillsPathsGet(normalizedCliKey);
-    },
-    enabled: Boolean(normalizedCliKey) && (options?.enabled ?? true),
-    placeholderData: keepPreviousData,
   });
 }
 
@@ -188,40 +149,6 @@ export function useSkillRepoDeleteMutation() {
       if (!ok) return;
       queryClient.setQueryData<SkillRepoSummary[]>(skillsKeys.reposList(), (cur) =>
         (cur ?? []).filter((r) => r.id !== repoId)
-      );
-      queryClient.invalidateQueries({ queryKey: skillsKeys.discoverAvailable(false) });
-    },
-  });
-}
-
-export function useSkillInstallMutation(workspaceId: number) {
-  const normalizedWorkspaceId = validateSkillsWorkspaceId(workspaceId);
-  const queryClient = useQueryClient();
-
-  return useMutation({
-    mutationFn: async (input: {
-      gitUrl: string;
-      branch: string;
-      sourceSubdir: string;
-      enabled: boolean;
-    }) =>
-      skillInstall({
-        workspaceId: normalizedWorkspaceId,
-        gitUrl: input.gitUrl,
-        branch: input.branch,
-        sourceSubdir: input.sourceSubdir,
-        enabled: input.enabled,
-      }),
-    onSuccess: (next) => {
-      if (!next) return;
-      queryClient.setQueryData<InstalledSkillSummary[]>(
-        skillsKeys.installedList(normalizedWorkspaceId),
-        (cur) => {
-          const prev = cur ?? [];
-          const exists = prev.some((s) => s.id === next.id);
-          if (exists) return prev.map((s) => (s.id === next.id ? next : s));
-          return [next, ...prev];
-        }
       );
       queryClient.invalidateQueries({ queryKey: skillsKeys.discoverAvailable(false) });
     },
@@ -366,36 +293,6 @@ export function useSkillLocalDeleteMutation(workspaceId: number) {
   });
 }
 
-export function useSkillsImportLocalBatchMutation(workspaceId: number) {
-  const normalizedWorkspaceId = validateSkillsWorkspaceId(workspaceId);
-  const queryClient = useQueryClient();
-
-  return useMutation({
-    mutationFn: async (dirNames: string[]) =>
-      skillsImportLocalBatch({
-        workspaceId: normalizedWorkspaceId,
-        dirNames: normalizeSkillsLocalDirNames(dirNames),
-      }),
-    onSuccess: (report) => {
-      if (!report) return;
-      const imported = report.imported ?? [];
-      queryClient.setQueryData<InstalledSkillSummary[]>(
-        skillsKeys.installedList(normalizedWorkspaceId),
-        (cur) => {
-          const prev = cur ?? [];
-          if (imported.length === 0) return prev;
-          const byId = new Map(prev.map((item) => [item.id, item]));
-          for (const row of imported) {
-            byId.set(row.id, row);
-          }
-          return Array.from(byId.values());
-        }
-      );
-      queryClient.invalidateQueries({ queryKey: skillsKeys.localList(normalizedWorkspaceId) });
-    },
-  });
-}
-
 export function useSkillCheckUpdatesMutation(workspaceId: number) {
   const normalizedWorkspaceId = validateSkillsWorkspaceId(workspaceId);
   const queryClient = useQueryClient();
@@ -436,9 +333,6 @@ export type {
   AvailableSkillSummary,
   InstalledSkillSummary,
   LocalSkillSummary,
-  SkillImportIssue,
-  SkillImportLocalBatchReport,
   SkillRepoSummary,
-  SkillsPaths,
   SkillUpdateInfo,
 };

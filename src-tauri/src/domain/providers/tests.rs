@@ -1104,7 +1104,7 @@ WHERE id = 1
 }
 
 #[test]
-fn upsert_seeds_provider_account_usage_extension_owner_without_visible_plugin() {
+fn upsert_repairs_account_usage_owner_and_preserves_legacy_extensions() {
     let dir = tempfile::tempdir().expect("tempdir");
     let db_path = dir.path().join("providers_account_usage_extension.db");
     let db = crate::db::init_for_tests(&db_path).expect("init db");
@@ -1116,7 +1116,7 @@ fn upsert_seeds_provider_account_usage_extension_owner_without_visible_plugin() 
         values: serde_json::json!({ "adapterKind": "sub2api" }),
     }]);
 
-    let saved = upsert(&db, params).expect("save provider with account usage config");
+    let saved = upsert(&db, params.clone()).expect("save provider with account usage config");
 
     assert_eq!(saved.extension_values.len(), 1);
     assert_eq!(
@@ -1129,12 +1129,57 @@ fn upsert_seeds_provider_account_usage_extension_owner_without_visible_plugin() 
     );
     assert_eq!(saved.extension_values[0].values["adapterKind"], "sub2api");
 
-    let plugins = crate::infra::plugins::repository::list_plugins(&db).expect("list plugins");
-    assert!(
-        plugins.iter().all(|plugin| plugin.plugin_id
-            != crate::domain::provider_account_usage::ACCOUNT_USAGE_PLUGIN_ID),
-        "internal owner must remain hidden from the visible plugin list"
-    );
+    let conn = db.open_connection().expect("open db");
+    conn.execute(
+        "UPDATE plugins SET current_version = ' ' WHERE plugin_id = 'core.provider-account-usage'",
+        [],
+    )
+    .expect("seed an old owner with a blank version");
+    conn.execute_batch(
+        "INSERT INTO plugins (plugin_id, name, current_version, install_source, status,
+                              manifest_json, created_at, updated_at)
+         VALUES ('legacy.extension', 'Legacy', '1.0.0', 'local', 'disabled', '{}', 1, 1);",
+    )
+    .expect("seed legacy owner");
+    conn.execute(
+        "INSERT INTO provider_extension_values
+            (provider_id, plugin_id, namespace, values_json, updated_at)
+         VALUES (?1, 'legacy.extension', 'settings', '{}', 5)",
+        params![saved.id],
+    )
+    .expect("seed legacy values");
+
+    drop(conn);
+
+    params.provider_id = Some(saved.id);
+    let updated = upsert(&db, params).expect("update account usage");
+    assert_eq!(updated.extension_values.len(), 2);
+    let legacy = updated
+        .extension_values
+        .iter()
+        .find(|row| row.plugin_id == "legacy.extension");
+    assert_eq!(legacy.expect("legacy row survives unchanged").updated_at, 5);
+    let conn = db.open_connection().expect("open db");
+    let owner: (String, String) = conn
+        .query_row(
+            "SELECT current_version, status FROM plugins
+             WHERE plugin_id = 'core.provider-account-usage'",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .expect("query account usage owner");
+    assert_eq!(owner, ("1.0.0".to_string(), "uninstalled".to_string()));
+    drop(conn);
+
+    let share = super::share::export_provider_share_v2(&db, saved.id).expect("export share");
+    let bytes = super::share::serialize_provider_share_v2(&share).expect("serialize share");
+    let share_json: serde_json::Value = serde_json::from_slice(&bytes).expect("read share");
+    let extensions = share_json["provider"]["extensions"]
+        .as_array()
+        .expect("extensions");
+    assert_eq!(extensions.len(), 1);
+    assert_eq!(extensions[0]["plugin_id"], "core.provider-account-usage");
+    assert_eq!(extensions[0]["plugin_version"], "1.0.0");
 }
 
 #[test]

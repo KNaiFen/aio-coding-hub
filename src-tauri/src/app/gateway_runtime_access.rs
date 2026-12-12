@@ -31,6 +31,7 @@ pub(crate) fn app_gateway_active_sessions<R: tauri::Runtime>(
     })
 }
 
+#[cfg(test)]
 pub(crate) fn app_gateway_active_session_count<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     now_unix: i64,

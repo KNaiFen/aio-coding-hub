@@ -9,10 +9,7 @@ import { HomeRequestLogsPanel } from "../components/home/HomeRequestLogsPanel";
 import { RequestLogDetailDialog } from "../components/home/RequestLogDetailDialog";
 import { cliFilterItemsWith, type CliFilterKey } from "../constants/clis";
 import { GatewayErrorCodes } from "../constants/gatewayErrorCodes";
-import {
-  useRequestLogsPageFeed,
-  type RequestLogsPageAutomaticRefreshReason,
-} from "../hooks/useRequestLogsPageFeed";
+import { useRequestLogsPageFeed } from "../hooks/useRequestLogsPageFeed";
 import type { ActiveRequestSnapshotItem } from "../services/gateway/requestActivityProjection";
 import { useTraceStore, type TraceSession } from "../services/gateway/traceStore";
 import type {
@@ -487,16 +484,25 @@ export function LogsPage() {
       errorScope,
     ]
   );
-  const refreshSnapshotAutomatically = useCallback(
-    (_reason: RequestLogsPageAutomaticRefreshReason) => {
-      dispatch({
-        type: "refreshSnapshot",
-        preservePlaceholderPageData: true,
-        resetPresentation: false,
-      });
-    },
-    []
-  );
+  const pendingRefresh = useRef<{
+    fromRevision: number;
+    promise: Promise<void>;
+    resolve: () => void;
+  } | null>(null);
+  const refreshSnapshotAutomatically = useCallback(() => {
+    if (pendingRefresh.current) return pendingRefresh.current.promise;
+    let resolve!: () => void;
+    const promise = new Promise<void>((finish) => {
+      resolve = finish;
+    });
+    pendingRefresh.current = { fromRevision: snapshotRevision, promise, resolve };
+    dispatch({
+      type: "refreshSnapshot",
+      preservePlaceholderPageData: true,
+      resetPresentation: false,
+    });
+    return promise;
+  }, [snapshotRevision]);
   const refreshSnapshotManually = useCallback(() => {
     dispatch({
       type: "refreshSnapshot",
@@ -568,6 +574,29 @@ export function LogsPage() {
       dispatch({ type: "captureSnapshot", snapshotId: loadedSnapshotId });
     }
   }, [loadedSnapshotId, snapshotId]);
+
+  useEffect(() => {
+    const pending = pendingRefresh.current;
+    // Keep the refresh slot until the replacement query has settled and its seeded key is mounted.
+    if (
+      !pending ||
+      pending.fromRevision === snapshotRevision ||
+      requestLogsPageFetching ||
+      requestLogsAvailable === null ||
+      (loadedSnapshotId != null && snapshotId == null)
+    ) {
+      return;
+    }
+    pendingRefresh.current = null;
+    pending.resolve();
+  }, [loadedSnapshotId, requestLogsAvailable, requestLogsPageFetching, snapshotId, snapshotRevision]);
+
+  useEffect(() => {
+    return () => {
+      pendingRefresh.current?.resolve();
+      pendingRefresh.current = null;
+    };
+  }, []);
 
   useEffect(() => {
     if (snapshotId != null && requestLogsSnapshotExpired) {

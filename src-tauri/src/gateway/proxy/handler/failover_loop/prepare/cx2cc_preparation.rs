@@ -32,8 +32,6 @@ pub(super) struct Cx2ccPreparationInput<'a, R: tauri::Runtime = tauri::Wry> {
     pub(super) source_id: Option<i64>,
     pub(super) anthropic_stream_requested: bool,
     pub(super) upstream_body_bytes: Bytes,
-    pub(super) use_codex_chatgpt_backend: bool,
-    pub(super) codex_chatgpt_account_id: Option<String>,
 }
 
 pub(super) enum Cx2ccOutcome {
@@ -49,8 +47,8 @@ pub(super) async fn prepare<R: tauri::Runtime>(args: Cx2ccPreparationInput<'_, R
         source_provider_name,
         source_cred,
         source_provider_base_url,
-        mut use_codex_chatgpt_backend,
-        mut codex_chatgpt_account_id,
+        use_codex_chatgpt_backend,
+        codex_chatgpt_account_id,
     ) = if let Some(source_id) = args.source_id {
         let source_result = crate::providers::get_source_provider_for_gateway(
             &args.input.state.db,
@@ -148,14 +146,20 @@ pub(super) async fn prepare<R: tauri::Runtime>(args: Cx2ccPreparationInput<'_, R
             source.name.clone()
         };
 
+        let is_chatgpt =
+            is_codex_chatgpt_backend(&source_cli_key, &source, &provider_base_url_base);
         (
             Some(source),
             source_cli_key,
             source_provider_name,
-            source_cred,
+            source_cred.access_token,
             provider_base_url_base,
-            args.use_codex_chatgpt_backend,
-            args.codex_chatgpt_account_id.clone(),
+            is_chatgpt,
+            if is_chatgpt {
+                source_cred.account_id
+            } else {
+                None
+            },
         )
     } else {
         let gateway_base_url = app_gateway_status(&args.input.state.app).base_url;
@@ -255,20 +259,6 @@ pub(super) async fn prepare<R: tauri::Runtime>(args: Cx2ccPreparationInput<'_, R
             strip_request_content_encoding: &mut strip_request_content_encoding,
         },
     );
-
-    // Re-detect Codex ChatGPT backend using source provider.
-    if let Some(source) = source.as_ref() {
-        let cx2cc_is_chatgpt =
-            is_codex_chatgpt_backend(&source_cli_key, source, &provider_base_url_base);
-        if cx2cc_is_chatgpt {
-            let details = crate::providers::get_oauth_details(&args.input.state.db, source.id).ok();
-            codex_chatgpt_account_id = details.and_then(|d| {
-                parse_codex_chatgpt_account_id(d.oauth_id_token.as_deref())
-                    .or_else(|| parse_codex_chatgpt_account_id(Some(&d.oauth_access_token)))
-            });
-            use_codex_chatgpt_backend = true;
-        }
-    }
 
     tracing::info!(
         trace_id = %args.input.trace_id,

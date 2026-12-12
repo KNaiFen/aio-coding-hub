@@ -10,7 +10,6 @@ export default defineConfig({
   resolve: {
     alias: {
       "@": path.join(ROOT_DIR, "src"),
-      "@aio-coding-hub/plugin-sdk": path.join(ROOT_DIR, "packages/plugin-sdk/src/index.ts"),
     },
   },
   test: {
@@ -19,7 +18,7 @@ export default defineConfig({
     setupFiles: ["src/test/setup.ts"],
     restoreMocks: true,
     include: ["src/**/*.{test,spec}.{ts,tsx}"],
-    exclude: ["**/node_modules/**", ".codex-temp/**", "packages/**"],
+    exclude: ["**/node_modules/**", ".codex-temp/**"],
     coverage: {
       provider: "v8",
       reporter: ["text", "lcov"],
@@ -37,9 +36,6 @@ export default defineConfig({
         "**/node_modules/**",
         "**/__tests__/**",
         "**/*.{test,spec}.{ts,tsx}",
-        "src/components/ClaudeModelValidation*.tsx",
-        "src/components/claude-model-validation/**",
-        "src/services/claude/claudeModelValidation*.ts",
         "src/test/**",
         "src/generated/**",
         "src/pages/providers/types.ts",

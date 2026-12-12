@@ -17,8 +17,7 @@ export type CliCapability =
   | "prompts"
   | "workspaces"
   | "wsl"
-  | "managedUpdate"
-  | "providerPluginTarget";
+  | "managedUpdate";
 
 export type CliCapabilities = Record<CliCapability, boolean>;
 
@@ -43,7 +42,6 @@ const NO_CAPABILITIES: CliCapabilities = {
   workspaces: false,
   wsl: false,
   managedUpdate: false,
-  providerPluginTarget: false,
 };
 
 function capabilities(...enabled: CliCapability[]): CliCapabilities {
@@ -65,8 +63,7 @@ const LEGACY_CLI_CAPABILITIES = capabilities(
   "prompts",
   "workspaces",
   "wsl",
-  "managedUpdate",
-  "providerPluginTarget"
+  "managedUpdate"
 );
 
 const GROK_CAPABILITIES = capabilities(

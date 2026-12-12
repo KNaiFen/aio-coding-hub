@@ -191,20 +191,6 @@ pub(crate) async fn cli_manager_grok_config_set(
 
 #[tauri::command]
 #[specta::specta]
-pub(crate) async fn cli_manager_claude_env_set(
-    app: tauri::AppHandle,
-    mcp_timeout_ms: Option<u64>,
-    disable_error_reporting: bool,
-) -> Result<cli_manager::ClaudeEnvState, String> {
-    blocking::run("cli_manager_claude_env_set", move || {
-        cli_manager::claude_env_set(&app, mcp_timeout_ms, disable_error_reporting)
-    })
-    .await
-    .map_err(Into::into)
-}
-
-#[tauri::command]
-#[specta::specta]
 pub(crate) async fn cli_manager_claude_settings_get(
     app: tauri::AppHandle,
 ) -> Result<claude_settings::ClaudeSettingsState, String> {

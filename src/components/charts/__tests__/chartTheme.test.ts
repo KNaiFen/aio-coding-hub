@@ -39,16 +39,16 @@ describe("components/charts/chartTheme", () => {
 
     expect(lightTooltip).toEqual(
       expect.objectContaining({
-        backgroundColor: "rgba(255, 255, 255, 0.98)",
+        backgroundColor: "hsl(var(--surface-panel))",
         border: "1px solid rgba(15, 23, 42, 0.08)",
-        color: undefined,
+        color: "hsl(var(--foreground))",
       })
     );
     expect(darkTooltip).toEqual(
       expect.objectContaining({
-        backgroundColor: "rgba(24, 26, 30, 0.96)",
+        backgroundColor: "hsl(var(--surface-panel))",
         border: "1px solid rgba(255, 255, 255, 0.08)",
-        color: "#ECEEF2",
+        color: "hsl(var(--foreground))",
       })
     );
 
@@ -60,8 +60,8 @@ describe("components/charts/chartTheme", () => {
     expect(getAxisLineStroke(false)).toBe("rgba(15, 23, 42, 0.12)");
     expect(getAxisLineStroke(true)).toBe("rgba(255, 255, 255, 0.12)");
 
-    expect(getCursorStroke(false)).toBe("rgba(38, 92, 224, 0.15)");
-    expect(getCursorStroke(true)).toBe("rgba(76, 130, 247, 0.25)");
+    expect(getCursorStroke(false)).toBe("hsl(var(--primary) / 0.15)");
+    expect(getCursorStroke(true)).toBe("hsl(var(--primary) / 0.25)");
   });
 
   it("creates area gradients with expected shape", () => {

@@ -308,16 +308,6 @@ export function normalizeGatewayRequestStartEvent(
   };
 }
 
-export function isGatewayRequestStartEvent(payload: unknown): payload is GatewayRequestStartEvent {
-  return normalizeGatewayRequestStartEvent(payload) != null;
-}
-
-export function isGatewayRequestSignalEvent(
-  payload: unknown
-): payload is GatewayRequestSignalEvent {
-  return normalizeGatewayRequestSignalEvent(payload) != null;
-}
-
 export function normalizeGatewayRequestSignalEvent(
   payload: unknown
 ): GatewayRequestSignalEvent | null {

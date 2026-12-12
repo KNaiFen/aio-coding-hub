@@ -422,6 +422,32 @@ mod tests {
     }
 
     #[test]
+    fn legacy_extension_is_reported_in_preview_and_blocks_confirm() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let db = crate::db::init_for_tests(&dir.path().join("legacy-share.db")).expect("init db");
+        let service = ProviderShareService::default();
+        let mut content = serde_json::to_value(envelope()).expect("serialize test share");
+        content["provider"]["extensions"] = serde_json::json!([{
+            "plugin_id": "legacy.extension",
+            "plugin_version": "1.0.0",
+            "namespace": "settings",
+            "values": {}
+        }]);
+        let preview = service
+            .preview_content(&db, content.to_string().as_bytes())
+            .expect("preview legacy share");
+        assert!(!preview.can_import);
+        let extension = serde_json::to_value(&preview.extensions[0]).expect("serialize preview");
+        assert_eq!(extension["compatibility"], "unsupported_extension");
+        let error = service
+            .take_preview(&preview.preview_token)
+            .expect("take preview")
+            .verify_and_import(&db)
+            .expect_err("confirm must reject legacy extensions");
+        assert_eq!(error.code(), "PROVIDER_SHARE_EXTENSION_INCOMPATIBLE");
+    }
+
+    #[test]
     fn preview_tokens_are_single_use_and_expire() {
         let service = ProviderShareService::with_limits(Duration::from_secs(2), 8, 1024);
         let now = Instant::now();

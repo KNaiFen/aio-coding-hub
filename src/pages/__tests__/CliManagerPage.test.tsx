@@ -822,10 +822,6 @@ describe("pages/CliManagerPage", () => {
         trigger: "manual",
         backup_dir: null,
         changed_session_files: [],
-        sqlite_provider_rows_updated: 1,
-        sqlite_user_event_rows_updated: 0,
-        sqlite_cwd_rows_updated: 0,
-        updated_workspace_roots: [],
         warning: null,
       })
       .mockRejectedValueOnce(new Error("CODEX_PROVIDER_SYNC_PROCESS_RUNNING: running"))

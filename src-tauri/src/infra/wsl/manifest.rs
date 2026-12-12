@@ -1,10 +1,9 @@
 //! WSL manifest (config lifecycle): backup, restore, and startup repair.
 
 use crate::shared::error::AppResult;
-use crate::shared::fs::{read_file_with_max_len, read_optional_file_with_max_len};
+use crate::shared::fs::{read_file_with_max_len, read_optional_file_with_max_len, write_file_atomic};
 
 use super::detection::{resolve_wsl_codex_home_host_path, resolve_wsl_home_unc};
-use super::shell::write_file_synced;
 use super::types::{WslCliBackup, WslDistroManifest};
 
 pub(super) const WSL_MANIFEST_MAX_BYTES: usize = 256 * 1024;
@@ -47,7 +46,7 @@ pub(super) fn write_wsl_manifest<R: tauri::Runtime>(
     let path = wsl_manifest_path(app, distro)?;
     let json = serde_json::to_string_pretty(manifest)
         .map_err(|e| format!("failed to serialize WSL manifest: {e}"))?;
-    crate::shared::fs::write_file_atomic(&path, json.as_bytes())
+    write_file_atomic(&path, json.as_bytes())
 }
 
 pub(super) fn delete_wsl_manifest<R: tauri::Runtime>(
@@ -418,7 +417,7 @@ pub(super) fn restore_wsl_cli_backup(
 
             let out = serde_json::to_string_pretty(&data)
                 .map_err(|e| format!("failed to serialize: {e}"))?;
-            write_file_synced(&path, format!("{out}\n").as_bytes())?;
+            write_file_atomic(&path, format!("{out}\n").as_bytes())?;
         }
         "codex" => {
             let codex_home =
@@ -429,7 +428,7 @@ pub(super) fn restore_wsl_cli_backup(
             if toml_path.exists() {
                 let content = read_existing_utf8_file(&toml_path)?;
                 let restored = restore_codex_config_toml(&content, backup)?;
-                write_file_synced(&toml_path, restored.as_bytes())?;
+                write_file_atomic(&toml_path, restored.as_bytes())?;
             }
 
             // auth.json
@@ -455,7 +454,7 @@ pub(super) fn restore_wsl_cli_backup(
 
                 let out = serde_json::to_string_pretty(&data)
                     .map_err(|e| format!("failed to serialize: {e}"))?;
-                write_file_synced(&auth_path, format!("{out}\n").as_bytes())?;
+                write_file_atomic(&auth_path, format!("{out}\n").as_bytes())?;
             }
         }
         "gemini" => {
@@ -485,7 +484,7 @@ pub(super) fn restore_wsl_cli_backup(
 
             let out = lines.join("\n");
             let env_out = if out.ends_with('\n') { out } else { out + "\n" };
-            write_file_synced(&env_path, env_out.as_bytes())?;
+            write_file_atomic(&env_path, env_out.as_bytes())?;
         }
         _ => {}
     }

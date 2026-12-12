@@ -20,6 +20,7 @@ import {
 } from "../../../services/image-gen/service";
 import { openDesktopSinglePath } from "../../../services/desktop/dialog";
 import type { ImageGenResult } from "../../../services/image-gen/types";
+import { createDeferred } from "../../../test/utils/deferred";
 import { getImageGenSession, resetImageGenSessionForTests } from "../imageGenSessionStore";
 import {
   base64ToBlob,
@@ -653,6 +654,42 @@ describe("pages/image-gen/useImageGenController", () => {
     expect(request.referenceImages[0].mime).toBe("image/png");
     // 提交后参考图清空。
     expect(result.current.referenceImages).toHaveLength(0);
+  });
+
+  it("creates no object URLs if reading the second reference file fails", async () => {
+    const { result } = await renderController();
+    const badFile = makePngFile("unreadable.png");
+    const readAsDataURL = FileReader.prototype.readAsDataURL;
+    const spy = vi.spyOn(FileReader.prototype, "readAsDataURL").mockImplementation(
+      function (this: FileReader, blob) {
+        if (blob === badFile) throw new Error("读取图片文件失败");
+        readAsDataURL.call(this, blob);
+      }
+    );
+    try {
+      await act(async () => {
+        await result.current.addReferenceFiles([makePngFile(), badFile]);
+      });
+      expect(toast.error).toHaveBeenCalledWith("读取图片文件失败");
+      expect(getImageGenSession().referenceImages).toEqual([]);
+      expect(URL.createObjectURL).not.toHaveBeenCalled();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("checks the latest byte budget before creating URLs for concurrent reference batches", async () => {
+    const { result } = await renderController();
+    await act(async () => {
+      await Promise.all(
+        ["a.png", "b.png"].map((name) =>
+          result.current.addReferenceFiles([makePngFile(name, 20 * 1024 * 1024)])
+        )
+      );
+    });
+    expect(getImageGenSession().referenceImages).toHaveLength(1);
+    expect(URL.createObjectURL).toHaveBeenCalledTimes(1);
+    expect(toast.error).toHaveBeenCalledWith("参考图合计不能超过 30MB");
   });
 
   it("removes a reference image and revokes its object url", async () => {
@@ -1505,11 +1542,59 @@ describe("pages/image-gen/useImageGenController", () => {
       result.current.openDetail("row-1");
     });
     await waitFor(() => {
-      expect(diskImage(result.current.tasks[0].images[0]).src).toContain(btoa("row-1/image-1.png"));
-      expect(result.current.tasks[0].refThumbs[0]).toContain(btoa("row-1/ref-1.png"));
+      const task = result.current.detailTask;
+      expect(task).not.toBeNull();
+      expect(diskImage(task!.images[0]).src).toContain(btoa("row-1/image-1.png"));
+      expect(task!.refThumbs[0]).toContain(btoa("row-1/ref-1.png"));
     });
+    const [cached] = getImageGenSession().tasks;
+    expect(diskImage(cached.images[0])).toMatchObject({ src: null, thumbSrc: expect.any(String) });
+    expect(cached.refThumbs).toEqual([]);
     expect(imageGenReadImage).toHaveBeenCalledWith("row-1/image-1.png");
     expect(imageGenReadImage).toHaveBeenCalledWith("row-1/ref-1.png");
+    act(() => {
+      result.current.openPreview([diskImage(result.current.detailTask!.images[0]).src!], 0);
+    });
+    expect(result.current.preview).not.toBeNull();
+    act(() => {
+      result.current.closeDetail();
+    });
+    expect(result.current.detailTask).toBeNull();
+    expect(result.current.preview).toBeNull();
+  });
+
+  it.each(["close", "switch"] as const)("ignores a detail read after %s", async (action) => {
+    const original = createDeferred<Awaited<ReturnType<typeof imageGenReadImage>>>();
+    vi.mocked(imageGenTasksList).mockResolvedValue(makePage([
+      makeRowWithRef(),
+      makeRow({
+        id: "row-2",
+        images: [{ path: "row-2/image.png", thumbPath: null, mime: "image/png" }],
+      }),
+    ]));
+    vi.mocked(imageGenReadImage).mockImplementation((path) =>
+      path === "row-1/image-1.png"
+        ? original.promise
+        : Promise.resolve({ mime: "image/png", dataB64: btoa("second") })
+    );
+    const { result } = await renderController();
+
+    act(() => result.current.openDetail("row-1"));
+    expect(imageGenReadImage).toHaveBeenCalledWith("row-1/image-1.png");
+    act(() => {
+      if (action === "close") result.current.closeDetail();
+      else result.current.openDetail("row-2");
+    });
+    await act(async () => {
+      if (action === "close") original.resolve({ mime: "image/png", dataB64: btoa("old") });
+      else original.reject(new Error("stale read"));
+    });
+
+    expect(result.current.detailTask?.id ?? null).toBe(action === "switch" ? "row-2" : null);
+    expect(result.current.preview).toBeNull();
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(diskImage(getImageGenSession().tasks[0].images[0]).src).toBeNull();
+    expect(imageGenReadImage).not.toHaveBeenCalledWith("row-1/ref-1.png");
   });
 
   it("does not re-hydrate on remount once the store is hydrated", async () => {

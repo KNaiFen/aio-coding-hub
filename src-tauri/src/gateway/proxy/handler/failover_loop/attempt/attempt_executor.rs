@@ -5,7 +5,6 @@
 
 use super::provider_iterator::PreparedProvider;
 use super::*;
-use crate::gateway::plugins::context::{GatewayPluginHookName, GatewayRequestHookInput};
 use crate::gateway::proxy::abort_guard::RequestAbortGuard;
 use crate::gateway::proxy::request_context::RequestContext;
 use std::sync::{Arc, Mutex};
@@ -65,9 +64,7 @@ pub(super) enum AttemptSendOutcome {
     UrlBuildFailed(LoopControl),
     /// OAuth adapter injection failed; break out of retry loop for this provider.
     OAuthInjectFailed,
-    /// Plugin blocked the request before the upstream send.
-    PluginBlocked(String),
-    /// A request plugin changed a server-managed model binding before send.
+    /// The final model does not match its server-managed binding.
     ManagedModelInvalid(String),
     /// The provider was disabled after route selection but before this send.
     ProviderDisabled(i64),
@@ -88,7 +85,6 @@ pub(super) enum PreparedSendOutcome {
     ReqwestError(reqwest::Error, AttemptTiming),
     UrlBuildFailed(PreparedUrlBuildFailure),
     OAuthInjectFailed(Box<FailoverAttempt>),
-    PluginBlocked(String),
     ManagedModelInvalid(String),
     ProviderDisabled(i64),
 }
@@ -154,7 +150,6 @@ where
             loop_state.attempts.push(*failed_attempt);
             AttemptSendOutcome::OAuthInjectFailed
         }
-        PreparedSendOutcome::PluginBlocked(reason) => AttemptSendOutcome::PluginBlocked(reason),
         PreparedSendOutcome::ManagedModelInvalid(reason) => {
             AttemptSendOutcome::ManagedModelInvalid(reason)
         }
@@ -164,7 +159,7 @@ where
     }
 }
 
-/// Build request headers, inject auth, clean body, run before-send plugins, and
+/// Build request headers, inject auth, clean the body, and
 /// send one prepared upstream request. When supplied, `abort_guard` tracks the
 /// active request for cancellation.
 #[allow(clippy::too_many_arguments)]
@@ -236,68 +231,13 @@ where
     );
 
     let mut body_state_for_attempt = input.request_body_state.clone();
-    let body_changed_before_hook = prepared.request_body_mutated_before_attempt
+    let body_changed = prepared.request_body_mutated_before_attempt
         || clean_outcome.changed()
         || clean_outcome.body != body_state_for_attempt.decoded_clone();
-    if body_changed_before_hook {
-        body_state_for_attempt.replace_decoded(clean_outcome.body.clone());
+    if body_changed {
+        body_state_for_attempt.replace_decoded(clean_outcome.body);
     }
 
-    let mut semantic_headers = body_state_for_attempt.semantic_headers(&headers);
-    let hook_input = GatewayRequestHookInput {
-        hook_name: GatewayPluginHookName::RequestBeforeSend,
-        trace_id: input.trace_id.clone(),
-        cli_key: input.cli_key.clone(),
-        method: input.req_method.clone(),
-        path: input.forwarded_path.clone(),
-        query: input.query.clone(),
-        headers: semantic_headers.clone(),
-        body: body_state_for_attempt.decoded_clone(),
-        requested_model: prepared
-            .active_requested_model
-            .clone()
-            .or_else(|| input.requested_model.clone()),
-    };
-    match ctx.state.plugin_pipeline.run_request_hook(hook_input).await {
-        Ok(output) => {
-            crate::gateway::plugins::audit::persist_gateway_plugin_diagnostics(
-                &ctx.state.db,
-                &input.trace_id,
-                output.audit_events.clone(),
-                output.execution_reports.clone(),
-            );
-            if let Some(blocked) = output.blocked {
-                tracing::warn!(
-                    trace_id = %input.trace_id,
-                    provider_id = prepared.provider_id,
-                    status = blocked.status,
-                    reason = %blocked.reason,
-                    "plugin blocked gateway request before upstream send"
-                );
-                return PreparedSendOutcome::PluginBlocked(blocked.reason);
-            }
-            semantic_headers = output.headers;
-            sync_before_send_body_output(prepared, &mut body_state_for_attempt, output.body);
-        }
-        Err(mut err) => {
-            crate::gateway::plugins::audit::persist_gateway_plugin_error_audit_events(
-                &ctx.state.db,
-                &input.trace_id,
-                &mut err,
-            );
-            tracing::warn!(
-                trace_id = %input.trace_id,
-                provider_id = prepared.provider_id,
-                "plugin beforeSend hook failed: {}",
-                err
-            );
-            return PreparedSendOutcome::PluginBlocked(format!(
-                "gateway plugin request hook failed: {err}"
-            ));
-        }
-    }
-
-    headers = semantic_headers;
     if let Some(route) = prepared.configured_model_route.clone() {
         let priced_cli_key = prepared
             .bridge_source
@@ -415,22 +355,6 @@ where
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
-
-fn sync_before_send_body_output(
-    prepared: &mut PreparedProvider,
-    body_state_for_attempt: &mut crate::gateway::proxy::request_body::GatewayRequestBody,
-    output_body: Bytes,
-) {
-    let previous_body = body_state_for_attempt.decoded_clone();
-    body_state_for_attempt.replace_decoded(output_body.clone());
-    if output_body == previous_body {
-        return;
-    }
-
-    prepared.upstream_body_bytes = output_body;
-    prepared.strip_request_content_encoding = true;
-    prepared.request_body_mutated_before_attempt = true;
-}
 
 fn sync_final_wire_model<R: tauri::Runtime>(
     input: &RequestContext<R>,
@@ -610,7 +534,6 @@ fn build_attempt_ctx<'a>(
     AttemptCtx {
         attempt_index,
         retry_index,
-        provider_max_attempts: prepared.provider_max_attempts,
         attempt_started_ms,
         attempt_started: Instant::now(),
         circuit_before,

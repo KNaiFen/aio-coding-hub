@@ -6,7 +6,6 @@ import {
   type AppSettingsPatch,
   type AppSettings,
   type SettingsMutationResult,
-  type SettingsSetInput,
 } from "../services/settings/settings";
 import { settingsCircuitBreakerNoticeSet } from "../services/settings/settingsCircuitBreakerNotice";
 import { settingsCodexSessionIdCompletionSet } from "../services/settings/settingsCodexSessionIdCompletion";
@@ -62,19 +61,6 @@ export function useSettingsQuery(options?: { enabled?: boolean }) {
 
 export { type SettingsSetInput } from "../services/settings/settings";
 export { type SettingsMutationResult } from "../services/settings/settings";
-
-export function useSettingsSetMutation() {
-  const queryClient = useQueryClient();
-
-  return useMutation({
-    scope: ORDINARY_SETTINGS_MUTATION_SCOPE,
-    mutationFn: (input: SettingsSetInput) => settingsSet(input),
-    onSuccess: (result) => syncSettingsMutationCaches(queryClient, result),
-    onSettled: () => {
-      queryClient.invalidateQueries({ queryKey: settingsKeys.get() });
-    },
-  });
-}
 
 function syncSettingsMutationCaches(
   queryClient: ReturnType<typeof useQueryClient>,

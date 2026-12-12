@@ -63,10 +63,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-function rowKey(pluginId: string, namespace: string) {
-  return `${pluginId}\u0000${namespace}`;
-}
-
 function defaultProviderAccountUsageConfig(): ProviderAccountUsageConfig {
   return { ...DEFAULT_CONFIG, customAllowedOrigins: [] };
 }
@@ -511,40 +507,24 @@ export function isProviderAccountUsageConfigured(
   );
 }
 
-export function mergeProviderAccountUsageExtensionValues({
-  rows,
+export function buildProviderAccountUsageExtensionValues({
   existingRows,
   config,
 }: {
-  rows: ProviderExtensionValuesInput[] | null;
   existingRows: Pick<ProviderSummary, "extension_values">["extension_values"];
   config: ProviderAccountUsageConfig;
 }): ProviderExtensionValuesInput[] | null {
-  const sourceRows =
-    rows ??
-    existingRows.map((value) => ({
-      pluginId: value.pluginId,
-      namespace: value.namespace,
-      values: value.values,
-    }));
-  const accountUsageKey = rowKey(
-    PROVIDER_ACCOUNT_USAGE_PLUGIN_ID,
-    PROVIDER_ACCOUNT_USAGE_NAMESPACE
-  );
-  const withoutAccountUsage = sourceRows.filter(
-    (row) => rowKey(row.pluginId, row.namespace) !== accountUsageKey
-  );
-
-  const existingAccountUsage = sourceRows.some(
-    (row) => rowKey(row.pluginId, row.namespace) === accountUsageKey
+  const existingAccountUsage = existingRows.some(
+    (row) =>
+      row.pluginId === PROVIDER_ACCOUNT_USAGE_PLUGIN_ID &&
+      row.namespace === PROVIDER_ACCOUNT_USAGE_NAMESPACE
   );
   if (
     config.adapterKind === "disabled" &&
     config.newApiQueryMode === "billing" &&
     !existingAccountUsage
   ) {
-    if (rows == null && withoutAccountUsage.length === existingRows.length) return null;
-    return withoutAccountUsage.length > 0 ? withoutAccountUsage : [];
+    return null;
   }
 
   const values: Record<string, JsonValue> = {
@@ -574,7 +554,6 @@ export function mergeProviderAccountUsageExtensionValues({
       Boolean(customScript.trim());
   }
   return [
-    ...withoutAccountUsage,
     {
       pluginId: PROVIDER_ACCOUNT_USAGE_PLUGIN_ID,
       namespace: PROVIDER_ACCOUNT_USAGE_NAMESPACE,

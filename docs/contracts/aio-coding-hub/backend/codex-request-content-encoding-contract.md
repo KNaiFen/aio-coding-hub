@@ -22,7 +22,7 @@ or diagnosing one must not be treated as configuration for the other.
 ## Decode Boundary
 
 Target requests are decoded after the raw body has been read within the gateway
-request limit and before plugins, model inference, Session completion, request
+request limit and before model inference, Session completion, request
 logging, provider selection, or retry preparation.
 
 All `Content-Encoding` field values are combined in wire order. Comma-separated
@@ -53,7 +53,7 @@ state and these headers are removed:
 - `Content-Length`
 - `Transfer-Encoding`
 
-Every plugin mutation, provider attempt, internal retry, and failover continues
+Every provider attempt, internal retry, and failover continues
 from this identity state. Target Codex requests must never restore the original
 compressed bytes or be recompressed before upstream delivery.
 

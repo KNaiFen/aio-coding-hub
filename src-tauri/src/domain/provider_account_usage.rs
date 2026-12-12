@@ -1,9 +1,8 @@
 //! Display-only remote account usage for API-key providers.
 
-use crate::domain::plugins::{
-    PluginHostCompatibility, PluginInstallSource, PluginManifest, PluginRuntime, PluginStatus,
-};
 use crate::providers::{ProviderExtensionValues, ProviderExtensionValuesInput};
+use crate::shared::error::db_err;
+use crate::shared::time::now_unix_seconds;
 use chrono::{Datelike, Duration, TimeZone, Utc};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
@@ -13,6 +12,7 @@ use std::collections::BTreeSet;
 
 pub(crate) const ACCOUNT_USAGE_PLUGIN_ID: &str = "core.provider-account-usage";
 pub(crate) const ACCOUNT_USAGE_NAMESPACE: &str = "accountUsage";
+pub(crate) const ACCOUNT_USAGE_EXTENSION_VERSION: &str = "1.0.0";
 const TEXT_MAX_CHARS: usize = 96;
 pub(crate) const SUB2API_RESPONSE_BODY_LIMIT: usize = 32 * 1024;
 const NEWAPI_STATUS_BODY_LIMIT: usize = 16 * 1024;
@@ -701,16 +701,19 @@ WHERE provider_id = ?1
             crate::shared::error::db_err!("failed to query provider account credentials: {error}")
         })?;
 
-    let Some((new_api_user_id, new_api_access_token)) = row else {
-        return Ok(ProviderAccountUsageCredentials::default());
-    };
+    let (new_api_user_id, new_api_access_token) = row.unwrap_or_default();
+    parse_account_usage_credentials(new_api_user_id.as_deref(), new_api_access_token.as_deref())
+}
+
+pub(crate) fn parse_account_usage_credentials(
+    new_api_user_id: Option<&str>,
+    new_api_access_token: Option<&str>,
+) -> crate::shared::error::AppResult<ProviderAccountUsageCredentials> {
     let new_api_user_id = new_api_user_id
-        .as_deref()
         .map(normalize_newapi_user_id)
         .transpose()
         .map_err(|_| "DB_INVALID_DATA: NewAPI account User ID is invalid".to_string())?;
     let new_api_access_token = new_api_access_token
-        .as_deref()
         .map(normalize_newapi_access_token)
         .transpose()
         .map_err(|_| "DB_INVALID_DATA: NewAPI account access token is invalid".to_string())?
@@ -949,7 +952,7 @@ pub(crate) fn config_from_value(values: &Value) -> ProviderAccountUsageConfigSta
     }
 }
 
-pub(crate) fn extension_values_need_account_usage_owner(
+fn extension_values_need_account_usage_owner(
     values: Option<&[ProviderExtensionValuesInput]>,
 ) -> bool {
     values.is_some_and(|values| {
@@ -968,52 +971,32 @@ pub(crate) fn ensure_account_usage_extension_owner_with_tx(
         return Ok(());
     }
 
-    crate::infra::plugins::repository::insert_plugin_with_conn(
-        tx,
-        crate::infra::plugins::repository::InsertPluginInput {
-            manifest: account_usage_owner_manifest(),
-            install_source: PluginInstallSource::Official,
-            status: PluginStatus::Uninstalled,
-            installed_dir: None,
-        },
-    )?;
+    // The historical extension table still requires an owner row.
+    let name = "Core Provider Account Usage";
+    let manifest_json = serde_json::json!({
+        "id": ACCOUNT_USAGE_PLUGIN_ID,
+        "name": name,
+        "version": ACCOUNT_USAGE_EXTENSION_VERSION,
+    });
+    tx.execute(
+        r#"
+INSERT INTO plugins (plugin_id, name, current_version, install_source, status, manifest_json,
+                     created_at, updated_at)
+VALUES (?1, ?2, ?3, 'official', 'uninstalled', ?4, ?5, ?5)
+ON CONFLICT(plugin_id) DO UPDATE SET
+  current_version = COALESCE(NULLIF(TRIM(current_version), ''), '1.0.0'),
+  updated_at = excluded.updated_at
+"#,
+        params![
+            ACCOUNT_USAGE_PLUGIN_ID,
+            name,
+            ACCOUNT_USAGE_EXTENSION_VERSION,
+            manifest_json.to_string(),
+            now_unix_seconds(),
+        ],
+    )
+    .map_err(|error| db_err!("failed to ensure provider account usage owner: {error}"))?;
     Ok(())
-}
-
-fn account_usage_owner_manifest() -> PluginManifest {
-    PluginManifest {
-        id: ACCOUNT_USAGE_PLUGIN_ID.to_string(),
-        name: "Core Provider Account Usage".to_string(),
-        version: "1.0.0".to_string(),
-        api_version: "1.0.0".to_string(),
-        runtime: PluginRuntime::ExtensionHost {
-            language: "typescript".to_string(),
-        },
-        hooks: Vec::new(),
-        permissions: Vec::new(),
-        main: Some("core/provider-account-usage.js".to_string()),
-        activation_events: Vec::new(),
-        contributes: None,
-        capabilities: Vec::new(),
-        host_compatibility: PluginHostCompatibility {
-            app: ">=0.60.0 <1.0.0".to_string(),
-            plugin_api: "^1.0.0".to_string(),
-            platforms: Vec::new(),
-        },
-        entry: None,
-        config_schema: None,
-        config_version: None,
-        description: Some(
-            "Internal owner for provider account usage extension values.".to_string(),
-        ),
-        author: None,
-        homepage: None,
-        repository: None,
-        license: None,
-        checksum: None,
-        signature: None,
-        category: None,
-    }
 }
 
 pub(crate) fn build_account_usage_url(

@@ -1,7 +1,17 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { AppErrorBoundary } from "../AppErrorBoundary";
 import { reportRenderError } from "../../services/frontendErrorReporter";
+import { closeDesktopWindow } from "../../services/desktop/windowControls";
+import { isWindowsRuntime } from "../../utils/platform";
+
+vi.mock("../../services/desktop/windowControls", () => ({
+  closeDesktopWindow: vi.fn(),
+}));
+
+vi.mock("../../utils/platform", () => ({
+  isWindowsRuntime: vi.fn(() => false),
+}));
 
 vi.mock("../../services/frontendErrorReporter", () => ({
   reportRenderError: vi.fn(),
@@ -42,8 +52,31 @@ describe("components/AppErrorBoundary", () => {
     expect(screen.getByText("页面渲染异常")).toBeInTheDocument();
     // Fallback description
     expect(screen.getByText(/已记录错误日志/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "关闭窗口" })).not.toBeInTheDocument();
 
     spy.mockRestore();
+  });
+
+  it("keeps the Windows drag region and close button available after a render error", () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.mocked(isWindowsRuntime).mockReturnValue(true);
+
+    try {
+      render(
+        <AppErrorBoundary>
+          <ThrowingChild message="Windows fallback" />
+        </AppErrorBoundary>
+      );
+
+      expect(screen.getByText("AIO Coding Hub").parentElement).toHaveAttribute(
+        "data-tauri-drag-region"
+      );
+      fireEvent.click(screen.getByRole("button", { name: "关闭窗口" }));
+      expect(closeDesktopWindow).toHaveBeenCalledOnce();
+    } finally {
+      vi.mocked(isWindowsRuntime).mockReturnValue(false);
+      spy.mockRestore();
+    }
   });
 
   it("calls reportRenderError with the caught error and componentStack", () => {

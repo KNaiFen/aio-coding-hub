@@ -77,12 +77,7 @@ CREATE TABLE IF NOT EXISTS usage_ledger_backfill_state (
     .map_err(|error| format!("failed to create usage ledger schema: {error}"))
 }
 
-pub(super) fn recreate_usage_events_view(conn: &Connection) -> Result<(), String> {
-    super::v48_to_v49::ensure_request_log_final_attempt_timing_columns(conn)?;
-    super::v48_to_v49::ensure_usage_ledger_final_attempt_timing_columns(conn)?;
-    conn.execute_batch(
-        r#"
-DROP VIEW IF EXISTS usage_events;
+pub(super) const USAGE_EVENTS_VIEW_SQL: &str = r#"
 CREATE VIEW usage_events AS
 WITH
 backfill_mode AS (
@@ -502,9 +497,14 @@ SELECT
     ELSE request.derived_priority_applied
   END AS priority_service_tier_applied
 FROM request_normalized request;
-"#,
-    )
-    .map_err(|error| format!("failed to create usage_events view: {error}"))
+"#;
+
+pub(super) fn recreate_usage_events_view(conn: &Connection) -> Result<(), String> {
+    super::v48_to_v49::ensure_request_log_final_attempt_timing_columns(conn)?;
+    super::v48_to_v49::ensure_usage_ledger_final_attempt_timing_columns(conn)?;
+    conn.execute_batch("DROP VIEW IF EXISTS usage_events;")
+        .and_then(|()| conn.execute_batch(USAGE_EVENTS_VIEW_SQL))
+        .map_err(|error| format!("failed to create usage_events view: {error}"))
 }
 
 fn table_exists(conn: &Connection, table: &str) -> Result<bool, String> {

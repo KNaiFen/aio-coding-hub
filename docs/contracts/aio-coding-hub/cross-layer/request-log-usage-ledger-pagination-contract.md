@@ -95,20 +95,24 @@ editor's independent confirmation waits for mounted limit queries to refresh,
 preserves unsaved form values, and distinguishes write failure from a committed
 reset whose read refresh failed.
 
-## Cursor Pagination
+## Snapshot Pagination
 
-The Logs page uses a versioned opaque Base64URL cursor over
-`(created_at_ms, id)`, ordered descending. Server-side filters are applied
-before the seek predicate, and `limit + 1` determines whether another page
-exists. No total count is required.
+The Logs page opens a filtered snapshot through `request_logs_snapshot_page_all`.
+The backend returns the snapshot ID, exact matching row count and total pages,
+with rows ordered by descending `(created_at_ms, id)`. Sizes are 50, 100 and
+200. Previous, next and direct page jumps use the same snapshot ID, so newer
+requests do not shift the rows while the user reads history.
 
-Page size is 50, 100, or 200. The frontend keeps a cursor stack for previous
-and next navigation, pauses persisted-history refresh while reading older
-pages, and continues updating active requests. The Home page keeps its existing
-bounded list/after-id realtime feed.
+Filter and page-size changes, manual refresh, and snapshot expiration rebuild
+from page 1. Automatic refresh rebuilds only page 1 and waits for each
+replacement to finish; the previous page remains visible while it loads.
+Active requests continue to update independently on history pages. The initial
+response seeds the cache under its returned snapshot ID before the frontend
+switches keys. Once the replacement is mounted, the frontend removes inactive
+pages belonging to the replaced snapshot and revision.
 
-Array realtime-feed caches and page-object caches have distinct query-key
-branches and reset shapes.
+The Home page keeps its bounded list/after-id feed. Its arrays and the Logs
+page's snapshot page objects have separate query-key branches.
 
 ## Bounded Provider Trends
 
@@ -216,5 +220,5 @@ deletion, cost correction, aggregate equality before/after cutover, bounded
 provider trend formulas/ranking/buckets/rows and detail-retention invariance,
 per-request output-rate arithmetic averaging versus token/duration weighting,
 raw/rollup/hybrid equality after projection rebuild,
-cursor validation, equal-timestamp page boundaries, filter semantics, live
+snapshot validation, equal-timestamp page boundaries, filter semantics, live
 overlays, and generated binding compatibility.

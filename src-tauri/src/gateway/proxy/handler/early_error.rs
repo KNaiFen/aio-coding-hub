@@ -4,7 +4,6 @@
 //! the request reaches the failover/forwarder stage.
 
 use super::SpecialSettings;
-use crate::gateway::proxy::errors;
 use crate::gateway::proxy::errors::error_response;
 use crate::gateway::proxy::request_end::{
     emit_request_event_and_enqueue_request_log, emit_request_event_and_spawn_request_log,
@@ -202,21 +201,6 @@ fn build_early_error_response(
     )
 }
 
-async fn build_early_error_response_with_plugins<R: tauri::Runtime>(
-    ctx: &EarlyErrorLogCtx<'_, R>,
-    contract: EarlyErrorContract,
-    message: String,
-) -> Response {
-    let resp = build_early_error_response(ctx.trace_id, contract, message);
-    errors::apply_gateway_error_hook(
-        &ctx.state.db,
-        ctx.state.plugin_pipeline.clone(),
-        ctx.trace_id.to_string(),
-        resp,
-    )
-    .await
-}
-
 fn early_error_request_end_args<'a, R: tauri::Runtime>(
     ctx: &'a EarlyErrorLogCtx<'a, R>,
     contract: EarlyErrorContract,
@@ -229,7 +213,6 @@ fn early_error_request_end_args<'a, R: tauri::Runtime>(
             &ctx.state.app,
             &ctx.state.db,
             &ctx.state.log_tx,
-            &ctx.state.plugin_pipeline,
             &ctx.state.active_requests,
         ),
         trace_id: ctx.trace_id,
@@ -262,7 +245,7 @@ pub(super) async fn respond_early_error_with_enqueue<R: tauri::Runtime>(
     session_id: Option<String>,
     requested_model: Option<String>,
 ) -> Response {
-    let resp = build_early_error_response_with_plugins(ctx, contract, message).await;
+    let resp = build_early_error_response(ctx.trace_id, contract, message);
     emit_request_event_and_enqueue_request_log(early_error_request_end_args(
         ctx,
         contract,

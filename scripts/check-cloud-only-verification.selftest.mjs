@@ -89,18 +89,11 @@ for (const [name, mutate, expected] of [
     "explicit E2E exclusion",
     (fixture) => {
       fixture.vitestConfig = fixture.vitestConfig.replace(
-        '    exclude: ["**/node_modules/**", ".codex-temp/**", "packages/**"],',
-        '    exclude: ["**/node_modules/**", ".codex-temp/**", "packages/**", "src/e2e/**"],'
+        '    exclude: ["**/node_modules/**", ".codex-temp/**"],',
+        '    exclude: ["**/node_modules/**", ".codex-temp/**", "src/e2e/**"],'
       );
     },
     /vitest\.config\.ts must discover src\/e2e/,
-  ],
-  [
-    "workspace guard",
-    (fixture) => {
-      fixture.pluginSdkPackage.scripts.test = "vitest run";
-    },
-    /plugin SDK package\.json script test must start/,
   ],
   [
     "README local install",

@@ -499,6 +499,7 @@ pub(crate) async fn wsl_auto_configure_on_startup(
     db: db::Db,
     listen_mode: settings::GatewayListenMode,
     gateway_port: Option<u16>,
+    resolved_wsl_host: Option<String>,
 ) -> Result<(), String> {
     // 1. Detect WSL
     let detection = detect_wsl_blocking("wsl_startup_detect").await?;
@@ -524,7 +525,8 @@ pub(crate) async fn wsl_auto_configure_on_startup(
     }
 
     // 3. Execute configuration with existing settings
-    do_wsl_auto_configure(app, db, &detection.distros, listen_mode, gateway_port).await
+    do_wsl_auto_configure(app, db, &detection.distros, listen_mode, gateway_port, resolved_wsl_host)
+        .await
 }
 
 #[cfg(windows)]
@@ -534,6 +536,7 @@ async fn do_wsl_auto_configure(
     distros: &[String],
     listen_mode: settings::GatewayListenMode,
     gateway_port: Option<u16>,
+    resolved_wsl_host: Option<String>,
 ) -> Result<(), String> {
     let port = match gateway_port {
         Some(p) => p,
@@ -556,9 +559,15 @@ async fn do_wsl_auto_configure(
     .await
     .map_err(|e| e.to_string())?;
 
-    let mut host_cfg = cfg.clone();
-    host_cfg.gateway_listen_mode = listen_mode;
-    let host = resolve_wsl_host_blocking(host_cfg, "wsl_startup_resolve_host").await?;
+    let host = if let Some(host) =
+        resolved_wsl_host.filter(|_| cfg.wsl_host_address_mode == settings::WslHostAddressMode::Auto)
+    {
+        host
+    } else {
+        let mut host_cfg = cfg.clone();
+        host_cfg.gateway_listen_mode = listen_mode;
+        resolve_wsl_host_blocking(host_cfg, "wsl_startup_resolve_host").await?
+    };
 
     let proxy_origin = format!("http://{}", gateway::listen::format_host_port(&host, port));
 

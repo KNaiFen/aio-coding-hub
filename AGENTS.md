@@ -6,7 +6,7 @@
 
 - AIO Coding Hub 是 Tauri 桌面应用与本地 AI 编码网关，前端使用 React/TypeScript，后端使用 Rust。
 - 默认远端为 `origin`，GitHub 仓库为 `KNaiFen/aio-coding-hub`，`gh` 命令使用 `-R KNaiFen/aio-coding-hub`。
-- [项目知识库](docs/README.md) 提供产品、架构、插件与运维资料；[模块合同](docs/contracts/aio-coding-hub/) 记录项目行为和不变量。
+- [项目知识库](docs/README.md) 提供产品、架构与运维资料；[模块合同](docs/contracts/aio-coding-hub/) 记录项目行为和不变量。
 
 ## 工具与资源约束
 

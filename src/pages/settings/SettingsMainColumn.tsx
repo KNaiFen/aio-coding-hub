@@ -21,7 +21,6 @@ import { HomeOverviewTabOrderEditor } from "./HomeOverviewTabOrderEditor";
 import { HomeOverviewVisibilityEditor } from "./HomeOverviewVisibilityEditor";
 import type { NoticePermissionStatus } from "./useSystemNotification";
 import type { CliKey } from "../../services/providers/providers";
-import { ContributionSlot } from "../../plugins/contributions/ContributionSlot";
 import { ObserverLanSettings } from "./ObserverLanSettings";
 
 type PersistKey = "preferred_port" | "log_retention_days" | "request_log_retention_days";
@@ -775,7 +774,6 @@ export function SettingsMainColumn({
         gatewayStopMutation={gatewayStopMutation}
       />
 
-      <ContributionSlot slotId="settings.sections" />
       <ObserverLanSettings />
 
       <SettingsConfigCard

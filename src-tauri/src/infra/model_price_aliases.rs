@@ -6,7 +6,7 @@
 use crate::app_paths;
 use crate::shared::fs::read_file_with_max_len;
 use serde::{Deserialize, Serialize};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 const MODEL_PRICE_DIR_NAME: &str = "model-prices";
 const ALIASES_FILE_NAME: &str = "price-aliases.json";
@@ -170,41 +170,6 @@ fn validate_aliases(
     Ok(aliases)
 }
 
-fn write_json_atomically(path: &Path, json_bytes: Vec<u8>) -> crate::shared::error::AppResult<()> {
-    if json_bytes.len() > ALIASES_FILE_MAX_BYTES {
-        return Err(format!(
-            "SEC_INVALID_INPUT: price aliases file too large (max {ALIASES_FILE_MAX_BYTES} bytes)"
-        )
-        .into());
-    }
-
-    let tmp_path = path.with_extension("json.tmp");
-    let backup_path = path.with_extension("json.bak");
-
-    std::fs::write(&tmp_path, json_bytes)
-        .map_err(|e| format!("failed to write temp aliases file: {e}"))?;
-
-    if backup_path.exists() {
-        let _ = std::fs::remove_file(&backup_path);
-    }
-
-    if path.exists() {
-        std::fs::rename(path, &backup_path)
-            .map_err(|e| format!("failed to create aliases backup: {e}"))?;
-    }
-
-    if let Err(e) = std::fs::rename(&tmp_path, path) {
-        let _ = std::fs::rename(&backup_path, path);
-        return Err(format!("failed to finalize aliases file: {e}").into());
-    }
-
-    if backup_path.exists() {
-        let _ = std::fs::remove_file(&backup_path);
-    }
-
-    Ok(())
-}
-
 pub fn read_fail_open<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> ModelPriceAliasesV1 {
     match read(app) {
         Ok(v) => v,
@@ -240,7 +205,13 @@ pub fn write<R: tauri::Runtime>(
     let path = aliases_path(app)?;
     let bytes = serde_json::to_vec_pretty(&aliases)
         .map_err(|e| format!("failed to serialize aliases: {e}"))?;
-    write_json_atomically(&path, bytes)?;
+    if bytes.len() > ALIASES_FILE_MAX_BYTES {
+        return Err(format!(
+            "SEC_INVALID_INPUT: price aliases file too large (max {ALIASES_FILE_MAX_BYTES} bytes)"
+        )
+        .into());
+    }
+    crate::shared::fs::write_file_atomic(&path, &bytes)?;
     Ok(aliases)
 }
 

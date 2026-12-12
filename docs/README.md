@@ -4,7 +4,7 @@
 
 ## 实现事实
 
-核对实现事实时，优先查看当前代码、类型、机器可读合同和自动化校验，再按需阅读本页列出的现行产品、架构、插件与运维文档。文档与代码不一致时记录差异，不能把当前实现自动视为获准行为。
+核对实现事实时，优先查看当前代码、类型、机器可读合同和自动化校验，再按需阅读本页列出的现行产品、架构与运维文档。文档与代码不一致时记录差异，不能把当前实现自动视为获准行为。
 
 项目工作流与资源约束见 [AGENTS.md](../AGENTS.md)，提交和发布规则见 [GitHub Actions 治理](operations/github-actions-governance.md)，模块行为合同见 [项目规范目录](contracts/aio-coding-hub/)。
 
@@ -17,16 +17,6 @@
 - [产品定位与设计原则](./product/overview.md)
 - [AIO Float 悬浮窗与局域网连接](./product/aio-float.md)
 - [发布记录](../CHANGELOG.md)
-
-## 架构与插件
-
-- [插件系统 RFC](./plugin-system-rfc.md)
-- [Plugin Manifest v1 规范](./plugin-manifest-v1.md)
-- [插件开发手册](./plugins/README.md)
-- [插件架构说明](./plugins/architecture/README.md)
-- [插件 API 参考](./plugins/reference/README.md)
-- [插件运行时说明](./plugins/runtime/README.md)
-- [机器可读 Plugin API v1 合同](./plugins/plugin-api-v1-contract.json)
 
 ## 运维与贡献
 

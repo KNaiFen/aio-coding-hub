@@ -1,17 +1,17 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
 import type { Root } from "react-dom/client";
-import { QueryClientProvider } from "@tanstack/react-query";
-import App from "./App";
 import { AppErrorBoundary } from "./components/AppErrorBoundary";
-import "@mdxeditor/editor/style.css";
 import "./styles/globals.css";
-import { queryClient } from "./query/queryClient";
 import { installGlobalErrorReporting } from "./services/frontendErrorReporter";
-import { TrayProviderMiniApp } from "./tray/TrayProviderMiniApp";
 import { isTrayProviderMiniWindow } from "./tray/windowMode";
 
-export function renderApp(rootElement: HTMLElement): Root {
+export async function renderApp(rootElement: HTMLElement): Promise<Root> {
+  const [{ default: App }, { QueryClientProvider }, { queryClient }] = await Promise.all([
+    import("./App"),
+    import("@tanstack/react-query"),
+    import("./query/queryClient"),
+  ]);
   const root = ReactDOM.createRoot(rootElement);
   root.render(
     <React.StrictMode>
@@ -25,7 +25,8 @@ export function renderApp(rootElement: HTMLElement): Root {
   return root;
 }
 
-export function renderTrayProviderMini(rootElement: HTMLElement): Root {
+export async function renderTrayProviderMini(rootElement: HTMLElement): Promise<Root> {
+  const { TrayProviderMiniApp } = await import("./tray/TrayProviderMiniApp");
   const root = ReactDOM.createRoot(rootElement);
   root.render(
     <React.StrictMode>

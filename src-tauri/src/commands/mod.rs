@@ -4,7 +4,6 @@
 //! Command names / args / return JSON shapes are considered a frozen contract.
 
 pub(crate) mod app;
-pub(crate) mod claude_model_validation;
 pub(crate) mod cli_manager;
 pub(crate) mod cli_proxy;
 pub(crate) mod cli_sessions;
@@ -21,7 +20,6 @@ pub(crate) mod mcp;
 pub(crate) mod model_prices;
 pub(crate) mod notice;
 pub(crate) mod observer;
-pub(crate) mod plugins;
 pub(crate) mod prompts;
 pub(crate) mod provider_availability;
 pub(crate) mod provider_limit_usage;
@@ -37,7 +35,6 @@ pub(crate) mod workspaces;
 pub(crate) mod wsl;
 
 pub(crate) use app::*;
-pub(crate) use claude_model_validation::*;
 pub(crate) use cli_manager::*;
 pub(crate) use cli_proxy::*;
 pub(crate) use cli_sessions::*;
@@ -53,7 +50,6 @@ pub(crate) use mcp::*;
 pub(crate) use model_prices::*;
 pub(crate) use notice::*;
 pub(crate) use observer::*;
-pub(crate) use plugins::*;
 pub(crate) use prompts::*;
 pub(crate) use provider_availability::*;
 pub(crate) use provider_limit_usage::*;

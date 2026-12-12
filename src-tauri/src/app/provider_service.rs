@@ -276,6 +276,7 @@ pub(crate) async fn provider_upsert(
     let name_for_log = name.clone();
     let cli_key_for_log = cli_key.clone();
     let submitted_api_key = api_key.clone();
+    let probe_runtime = ProviderAvailabilityProbeRuntimeState::from_app(&app);
     let result = blocking::run("provider_upsert", move || {
         let _probe_mutation_guard = probe_mutation_guard;
         let previous = match provider_id {
@@ -344,6 +345,9 @@ pub(crate) async fn provider_upsert(
             },
         )?;
 
+        if let Some(runtime) = probe_runtime {
+            runtime.notify_schedule_changed();
+        }
         let decision = provider_runtime_reset_decision(
             previous.as_ref(),
             previous_api_key.as_deref(),
@@ -400,8 +404,13 @@ pub(crate) async fn provider_duplicate(
     provider_id: i64,
 ) -> Result<providers::ProviderSummary, String> {
     let db = ensure_db_ready(app.clone(), db_state.inner()).await?;
+    let probe_runtime = ProviderAvailabilityProbeRuntimeState::from_app(&app);
     let result = blocking::run("provider_duplicate", move || {
-        duplicate_provider_in_db(&db, provider_id)
+        let provider = duplicate_provider_in_db(&db, provider_id)?;
+        if let Some(runtime) = probe_runtime {
+            runtime.notify_schedule_changed();
+        }
+        Ok::<_, crate::shared::error::AppError>(provider)
     })
     .await
     .map_err(Into::into);
@@ -508,9 +517,14 @@ pub(crate) async fn provider_set_enabled(
 ) -> Result<providers::ProviderSummary, String> {
     let db = ensure_db_ready(app.clone(), db_state.inner()).await?;
     let probe_mutation_guard = begin_provider_availability_probe_mutation(&app, provider_id).await;
+    let probe_runtime = ProviderAvailabilityProbeRuntimeState::from_app(&app);
     let result = blocking::run("provider_set_enabled", move || {
         let _probe_mutation_guard = probe_mutation_guard;
-        providers::set_enabled(&db, provider_id, enabled)
+        let provider = providers::set_enabled(&db, provider_id, enabled)?;
+        if let Some(runtime) = probe_runtime {
+            runtime.notify_schedule_changed();
+        }
+        Ok::<_, crate::shared::error::AppError>(provider)
     })
     .await
     .map_err(Into::into);
@@ -538,6 +552,7 @@ pub(crate) async fn provider_delete(
 ) -> Result<bool, String> {
     let db = ensure_db_ready(app.clone(), db_state.inner()).await?;
     let probe_mutation_guard = begin_provider_availability_probe_mutation(&app, provider_id).await;
+    let probe_runtime = ProviderAvailabilityProbeRuntimeState::from_app(&app);
     let result = blocking::run(
         "provider_delete",
         move || -> crate::shared::error::AppResult<(bool, String)> {
@@ -546,6 +561,9 @@ pub(crate) async fn provider_delete(
                 crate::shared::error::AppError::from("DB_NOT_FOUND: provider not found")
             })?;
             providers::delete(&db, provider_id, clear_usage_stats)?;
+            if let Some(runtime) = probe_runtime {
+                runtime.notify_schedule_changed();
+            }
             Ok((true, cli_key))
         },
     )

@@ -28,7 +28,7 @@ import type { ProviderLimitUsageRow } from "../../services/providers/providerLim
 import type { RequestLogSummary } from "../../services/gateway/requestLogs";
 import type { ActiveRequestSnapshotItem } from "../../services/gateway/requestActivityProjection";
 import type { SortModeSummary } from "../../services/providers/sortModes";
-import type { TraceSession } from "../../services/gateway/traceStore";
+import { useTraceStore, type TraceSession } from "../../services/gateway/traceStore";
 import type { UsageHourlyRow } from "../../services/usage/usage";
 import { Button } from "../../ui/Button";
 import { Card } from "../../ui/Card";
@@ -39,7 +39,7 @@ import { formatCountdownSeconds } from "../../utils/formatters";
 import { CliBrandIcon } from "./CliBrandIcon";
 import { HomeCliRouteStrategyControl } from "./HomeCliRouteStrategyControl";
 import type { HomeOAuthQuotaRow } from "./homeOAuthQuotaTypes";
-import { HomeRequestLogsPanel } from "./HomeRequestLogsPanel";
+import { HomeRequestLogsPanel, type HomeRequestLogsPanelProps } from "./HomeRequestLogsPanel";
 import { HomeUsageSection } from "./HomeUsageSection";
 import type { HomeCliWorkspaceConfig, HomeWorkspaceConfigItem } from "./homeWorkspaceConfigTypes";
 
@@ -61,6 +61,11 @@ const LazyHomeWorkspaceConfigPanel = lazy(() =>
 
 const DEFAULT_VISIBLE_HOME_OVERVIEW_TAB_KEYS = HOME_OVERVIEW_TABS.map((item) => item.key);
 const DEFAULT_VISIBLE_HOME_OVERVIEW_CLI_KEYS = [...CLI_KEYS];
+
+function LiveOverviewRequestLogs(props: Omit<HomeRequestLogsPanelProps, "traces">) {
+  const { traces } = useTraceStore();
+  return <HomeRequestLogsPanel {...props} traces={traces} />;
+}
 
 const PREVIEW_CIRCUITS: OpenCircuitRow[] = [
   {
@@ -794,7 +799,7 @@ export type HomeOverviewPanelProps = {
   onResetCircuitProvider: (providerId: number) => void;
   resettingCircuitProviderIds: Set<number>;
 
-  traces: TraceSession[];
+  traces?: TraceSession[];
 
   requestLogs: RequestLogSummary[];
   activeRequests?: ActiveRequestSnapshotItem[];
@@ -1055,29 +1060,29 @@ export function HomeOverviewPanel({
   });
   const circuitNowUnix = useNowUnix(sessionsTab === "circuit" && displayedCircuits.length > 0);
 
-  const requestLogsPanel = (
-    <HomeRequestLogsPanel
-      displayOptions={{
-        customTooltip: showCustomTooltip,
-        summaryText: false,
-        openLogsPageButton: false,
-        refreshButton: true,
-        compactModeToggle: true,
-      }}
-      devPreviewEnabled={devPreviewEnabled}
-      traces={traces}
-      requestLogs={requestLogs}
-      activeRequests={activeRequests}
-      activeRequestsAvailable={activeRequestsAvailable}
-      showCurrentConcurrency
-      requestLogsLoading={requestLogsLoading}
-      requestLogsRefreshing={requestLogsRefreshing}
-      requestLogsAvailable={requestLogsAvailable}
-      onRefreshRequestLogs={onRefreshRequestLogs}
-      selectedLogId={selectedLogId}
-      onSelectLogId={onSelectLogId}
-    />
-  );
+  const requestLogsProps: Omit<HomeRequestLogsPanelProps, "traces"> = {
+    displayOptions: {
+      customTooltip: showCustomTooltip,
+      summaryText: false,
+      openLogsPageButton: false,
+      refreshButton: true,
+      compactModeToggle: true,
+    },
+    devPreviewEnabled,
+    requestLogs,
+    activeRequests,
+    activeRequestsAvailable,
+    showCurrentConcurrency: true,
+    requestLogsLoading,
+    requestLogsRefreshing,
+    requestLogsAvailable,
+    onRefreshRequestLogs,
+    selectedLogId,
+    onSelectLogId,
+  };
+  const requestLogsPanel = traces
+    ? <HomeRequestLogsPanel {...requestLogsProps} traces={traces} />
+    : <LiveOverviewRequestLogs {...requestLogsProps} />;
 
   const oauthQuotaPanelContent = (
     <Suspense fallback={<OverviewPanelFallback />}>

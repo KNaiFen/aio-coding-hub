@@ -220,6 +220,15 @@ pub(crate) fn cache_completed_response(
     let Some(output) = response.get("output").and_then(Value::as_array) else {
         return;
     };
+    cache_completed_response_items(namespace, expanded_input, response_id, output);
+}
+
+pub(super) fn cache_completed_response_items(
+    namespace: &str,
+    expanded_input: &[Value],
+    response_id: &str,
+    output: &[Value],
+) {
     if !output.iter().any(is_tool_call_context_item) {
         return;
     }

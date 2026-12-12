@@ -294,25 +294,30 @@ export async function tasksFromRows(rows: ImageGenTaskRow[]): Promise<ImageGenTa
   return tasks.filter((task): task is ImageGenTask => task !== null);
 }
 
-export async function loadTaskAssets(task: ImageGenTask): Promise<ImageGenTask> {
+export async function loadTaskAssets(task: ImageGenTask, signal?: AbortSignal): Promise<ImageGenTask> {
   const budget: ReadBudget = {
     used: 0,
     max: HISTORY_ON_DEMAND_MAX_BYTES,
     perImageMax: HISTORY_ON_DEMAND_MAX_BYTES,
+  };
+  const read = async (path: string) => {
+    signal?.throwIfAborted();
+    const image = await readImageWithBudget(path, budget);
+    signal?.throwIfAborted();
+    return fetchedImageDataUrl(image);
   };
   const images = await mapWithConcurrency(
     task.images,
     HISTORY_ON_DEMAND_CONCURRENCY,
     async (image) => {
       if (image.kind === "memory" || image.src) return image;
-      const fetched = await readImageWithBudget(image.path, budget);
-      return { ...image, src: fetchedImageDataUrl(fetched) };
+      return { ...image, src: await read(image.path) };
     }
   );
   const refThumbs = await mapWithConcurrency(
     task.refPaths,
     HISTORY_ON_DEMAND_CONCURRENCY,
-    async (ref) => fetchedImageDataUrl(await readImageWithBudget(ref.path, budget))
+    (ref) => read(ref.path)
   );
   return { ...task, images, refThumbs };
 }

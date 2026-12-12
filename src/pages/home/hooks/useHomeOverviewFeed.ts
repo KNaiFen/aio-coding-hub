@@ -62,7 +62,7 @@ export function useHomeOverviewFeed({
   }, [overviewForegroundActive, providerLimitEnabled, providerLimitQuery]);
 
   const refetchRequestLogsSilently = useCallback(async () => {
-    return requestLogsFeed.refreshRequestLogs();
+    return requestLogsFeed.refreshPersistedRequestLogs();
   }, [requestLogsFeed]);
   const refetchActiveRequestsSilently = useCallback(async () => {
     return requestLogsFeed.refreshActiveRequests();

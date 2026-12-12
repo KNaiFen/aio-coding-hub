@@ -11,12 +11,10 @@ import {
   USAGE_PROVIDER_TREND_MAX_LIMIT,
   type UsageDayDetailV1,
   type UsageFolderOptionV1,
-  type UsageDayRow,
   type UsageHourlyRow,
   type UsageLeaderboardRow,
   type UsageProviderCacheRateTrendRowV1,
   type UsageProviderMetricTrendRowV1,
-  type UsageProviderRow,
   type UsageSummary,
   normalizeUsageDay,
   normalizeUsageDayDetailInput,
@@ -33,9 +31,7 @@ import {
   usageDayDetailV1,
   usageFolderOptionsV1,
   usageHourlySeries,
-  usageLeaderboardDay,
   usageLeaderboardCsvExport,
-  usageLeaderboardProvider,
   usageLeaderboardV2,
   usageProviderCacheRateTrendV1,
   usageProviderMetricTrendV1,
@@ -52,8 +48,6 @@ vi.mock("../../../generated/bindings", async () => {
     commands: {
       ...actual.commands,
       usageSummary: vi.fn(),
-      usageLeaderboardProvider: vi.fn(),
-      usageLeaderboardDay: vi.fn(),
       usageHourlySeries: vi.fn(),
       usageDayDetailV1: vi.fn(),
       usageFolderOptionsV1: vi.fn(),
@@ -88,43 +82,6 @@ function makeUsageSummary(overrides: Partial<UsageSummary> = {}): UsageSummary {
     input_tokens: 100,
     output_tokens: 200,
     io_total_tokens: 300,
-    total_tokens: 300,
-    cache_read_input_tokens: 0,
-    cache_creation_input_tokens: 0,
-    cache_creation_5m_input_tokens: 0,
-    cache_creation_1h_input_tokens: 0,
-    ...overrides,
-  };
-}
-
-function makeUsageProviderRow(overrides: Partial<UsageProviderRow> = {}): UsageProviderRow {
-  return {
-    cli_key: "claude",
-    provider_id: 1,
-    provider_name: "P1",
-    requests_total: 1,
-    requests_success: 1,
-    requests_failed: 0,
-    avg_duration_ms: 120,
-    avg_ttfb_ms: 30,
-    avg_output_tokens_per_second: 10,
-    input_tokens: 100,
-    output_tokens: 200,
-    total_tokens: 300,
-    cache_read_input_tokens: 0,
-    cache_creation_input_tokens: 0,
-    cache_creation_5m_input_tokens: 0,
-    cache_creation_1h_input_tokens: 0,
-    ...overrides,
-  };
-}
-
-function makeUsageDayRow(overrides: Partial<UsageDayRow> = {}): UsageDayRow {
-  return {
-    day: "2026-04-22",
-    requests_total: 1,
-    input_tokens: 100,
-    output_tokens: 200,
     total_tokens: 300,
     cache_read_input_tokens: 0,
     cache_creation_input_tokens: 0,
@@ -280,14 +237,6 @@ describe("services/usage/usage", () => {
 
   it("passes normalized args and maps generated payloads", async () => {
     vi.mocked(commands.usageSummary).mockResolvedValue({ status: "ok", data: makeUsageSummary() });
-    vi.mocked(commands.usageLeaderboardProvider).mockResolvedValue({
-      status: "ok",
-      data: [makeUsageProviderRow()],
-    });
-    vi.mocked(commands.usageLeaderboardDay).mockResolvedValue({
-      status: "ok",
-      data: [makeUsageDayRow()],
-    });
     vi.mocked(commands.usageHourlySeries).mockResolvedValue({
       status: "ok",
       data: [makeUsageHourlyRow()],
@@ -319,12 +268,6 @@ describe("services/usage/usage", () => {
 
     const todaySummary = await usageSummary("today");
     const cliSummary = await usageSummary("last7", { cliKey: "claude" });
-
-    const providerRows = await usageLeaderboardProvider("today");
-    await usageLeaderboardProvider("today", { cliKey: "codex", limit: 10 });
-
-    const dayRows = await usageLeaderboardDay("today");
-    await usageLeaderboardDay("today", { cliKey: "gemini", limit: 20 });
 
     const hourlyRows = await usageHourlySeries(15);
     const dayDetail = await usageDayDetailV1({
@@ -384,8 +327,6 @@ describe("services/usage/usage", () => {
 
     expect(todaySummary.requests_total).toBe(1);
     expect(cliSummary.requests_success).toBe(1);
-    expect(providerRows[0]?.cli_key).toBe("claude");
-    expect(dayRows[0]?.day).toBe("2026-04-22");
     expect(hourlyRows[0]?.hour).toBe(13);
     expect(dayDetail.folders[0]?.name).toBe("project");
     expect(summaryV2.requests_total).toBe(2);
@@ -396,10 +337,6 @@ describe("services/usage/usage", () => {
 
     expect(commands.usageSummary).toHaveBeenNthCalledWith(1, "today", null);
     expect(commands.usageSummary).toHaveBeenNthCalledWith(2, "last7", "claude");
-    expect(commands.usageLeaderboardProvider).toHaveBeenNthCalledWith(1, "today", null, null);
-    expect(commands.usageLeaderboardProvider).toHaveBeenNthCalledWith(2, "today", "codex", 10);
-    expect(commands.usageLeaderboardDay).toHaveBeenNthCalledWith(1, "today", null, null);
-    expect(commands.usageLeaderboardDay).toHaveBeenNthCalledWith(2, "today", "gemini", 20);
     expect(commands.usageHourlySeries).toHaveBeenCalledWith(15);
     expect(commands.usageDayDetailV1).toHaveBeenCalledWith({
       day: "2026-04-22",
@@ -630,22 +567,12 @@ describe("services/usage/usage", () => {
   });
 
   it("normalizes bounded usage limits before ipc", async () => {
-    vi.mocked(commands.usageLeaderboardProvider).mockClear();
-    vi.mocked(commands.usageLeaderboardDay).mockClear();
     vi.mocked(commands.usageHourlySeries).mockClear();
     vi.mocked(commands.usageLeaderboardV2).mockClear();
     vi.mocked(commands.usageDayDetailV1).mockClear();
     vi.mocked(commands.usageProviderCacheRateTrendV1).mockClear();
     vi.mocked(commands.usageProviderMetricTrendV1).mockClear();
 
-    vi.mocked(commands.usageLeaderboardProvider).mockResolvedValue({
-      status: "ok",
-      data: [makeUsageProviderRow()],
-    });
-    vi.mocked(commands.usageLeaderboardDay).mockResolvedValue({
-      status: "ok",
-      data: [makeUsageDayRow()],
-    });
     vi.mocked(commands.usageHourlySeries).mockResolvedValue({
       status: "ok",
       data: [makeUsageHourlyRow()],
@@ -680,8 +607,6 @@ describe("services/usage/usage", () => {
     expect(normalizeUsageProviderTrendLimit(null)).toBeNull();
     expect(normalizeUsageProviderTrendLimit(999)).toBe(USAGE_PROVIDER_TREND_MAX_LIMIT);
 
-    await usageLeaderboardProvider("today", { limit: 0 });
-    await usageLeaderboardDay("today", { limit: 999 });
     await usageHourlySeries(999);
     await usageLeaderboardV2("provider", "custom", { limit: 999 });
     await usageDayDetailV1({
@@ -698,12 +623,6 @@ describe("services/usage/usage", () => {
       excludeCx2CcGatewayBridge: true,
     });
 
-    expect(commands.usageLeaderboardProvider).toHaveBeenCalledWith("today", null, USAGE_LIMIT_MIN);
-    expect(commands.usageLeaderboardDay).toHaveBeenCalledWith(
-      "today",
-      null,
-      USAGE_LEADERBOARD_MAX_LIMIT
-    );
     expect(commands.usageHourlySeries).toHaveBeenCalledWith(USAGE_HOURLY_SERIES_MAX_DAYS);
     expect(commands.usageLeaderboardV2).toHaveBeenCalledWith(
       "provider",
@@ -733,14 +652,10 @@ describe("services/usage/usage", () => {
   });
 
   it("rejects invalid usage limits before ipc", async () => {
-    vi.mocked(commands.usageLeaderboardProvider).mockClear();
     vi.mocked(commands.usageHourlySeries).mockClear();
     vi.mocked(commands.usageProviderCacheRateTrendV1).mockClear();
     vi.mocked(commands.usageProviderMetricTrendV1).mockClear();
 
-    await expect(usageLeaderboardProvider("today", { limit: 1.5 })).rejects.toThrow(
-      "SEC_INVALID_INPUT"
-    );
     await expect(usageHourlySeries(Number.NaN)).rejects.toThrow("SEC_INVALID_INPUT");
     await expect(
       usageProviderCacheRateTrendV1("daily", { limit: Number.POSITIVE_INFINITY })
@@ -749,7 +664,6 @@ describe("services/usage/usage", () => {
       usageProviderMetricTrendV1("daily", { limit: Number.POSITIVE_INFINITY })
     ).rejects.toThrow("SEC_INVALID_INPUT");
 
-    expect(commands.usageLeaderboardProvider).not.toHaveBeenCalled();
     expect(commands.usageHourlySeries).not.toHaveBeenCalled();
     expect(commands.usageProviderCacheRateTrendV1).not.toHaveBeenCalled();
     expect(commands.usageProviderMetricTrendV1).not.toHaveBeenCalled();

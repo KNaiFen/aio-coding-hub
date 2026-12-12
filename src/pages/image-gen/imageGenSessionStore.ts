@@ -5,7 +5,7 @@ import { emitListenerSnapshot } from "../../utils/listeners";
 import type { ImageGenReferenceImage, ImageGenTask } from "./useImageGenController";
 
 export type ImageGenSessionState = {
-  /** 追加序（创建时间序）；展示层经 filterTasks 反转为"新的在前"。 */
+  /** 按创建时间追加；已落盘任务只缓存元数据和缩略图，原图由详情持有。 */
   tasks: ImageGenTask[];
   referenceImages: ImageGenReferenceImage[];
   prompt: string;

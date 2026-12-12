@@ -71,7 +71,6 @@ macro_rules! generated_command_registry {
             cli_manager_grok_info_get => crate::commands::cli_manager::cli_manager_grok_info_get,
             cli_manager_grok_config_get => crate::commands::cli_manager::cli_manager_grok_config_get,
             cli_manager_grok_config_set => crate::commands::cli_manager::cli_manager_grok_config_set,
-            cli_manager_claude_env_set => crate::commands::cli_manager::cli_manager_claude_env_set,
             cli_manager_claude_settings_get => crate::commands::cli_manager::cli_manager_claude_settings_get,
             cli_manager_claude_settings_set => crate::commands::cli_manager::cli_manager_claude_settings_set,
             cli_manager_claude_hooks_get => crate::commands::cli_manager::cli_manager_claude_hooks_get,
@@ -87,11 +86,9 @@ macro_rules! generated_command_registry {
             gateway_bearer_token_acknowledge => crate::commands::gateway::gateway_bearer_token_acknowledge,
             gateway_check_port_available => crate::commands::gateway::gateway_check_port_available,
             gateway_sessions_list => crate::commands::gateway::gateway_sessions_list,
-            gateway_active_session_count => crate::commands::gateway::gateway_active_session_count,
             gateway_circuit_status => crate::commands::gateway::gateway_circuit_status,
             gateway_circuit_reset_provider => crate::commands::gateway::gateway_circuit_reset_provider,
             gateway_circuit_reset_cli => crate::commands::gateway::gateway_circuit_reset_cli,
-            gateway_upstream_proxy_validate => crate::commands::gateway::gateway_upstream_proxy_validate,
             gateway_upstream_proxy_test => crate::commands::gateway::gateway_upstream_proxy_test,
             gateway_upstream_proxy_detect_ip => crate::commands::gateway::gateway_upstream_proxy_detect_ip,
             // ── wsl ──
@@ -143,10 +140,6 @@ macro_rules! generated_command_registry {
             provider_share_import_preview_from_content => crate::commands::providers::provider_share_import_preview_from_content,
             provider_share_import_confirm => crate::commands::providers::provider_share_import_confirm,
             provider_share_import_preview_discard => crate::commands::providers::provider_share_import_preview_discard,
-            // ── claude_model_validation ──
-            claude_provider_validate_model => crate::commands::claude_model_validation::claude_provider_validate_model,
-            claude_validation_history_list => crate::commands::claude_model_validation::claude_validation_history_list,
-            claude_validation_history_clear_provider => crate::commands::claude_model_validation::claude_validation_history_clear_provider,
             // ── sort_modes ──
             sort_modes_list => crate::commands::sort_modes::sort_modes_list,
             sort_mode_create => crate::commands::sort_modes::sort_mode_create,
@@ -163,7 +156,6 @@ macro_rules! generated_command_registry {
             routing_provider_candidates_list => crate::commands::sort_modes::routing_provider_candidates_list,
             // ── model_prices ──
             model_prices_list => crate::commands::model_prices::model_prices_list,
-            model_price_upsert => crate::commands::model_prices::model_price_upsert,
             model_prices_sync_basellm => crate::commands::model_prices::model_prices_sync_basellm,
             model_price_aliases_get => crate::commands::model_prices::model_price_aliases_get,
             model_price_aliases_set => crate::commands::model_prices::model_price_aliases_set,
@@ -183,7 +175,6 @@ macro_rules! generated_command_registry {
             mcp_server_set_enabled => crate::commands::mcp::mcp_server_set_enabled,
             mcp_server_delete => crate::commands::mcp::mcp_server_delete,
             mcp_parse_json => crate::commands::mcp::mcp_parse_json,
-            mcp_import_servers => crate::commands::mcp::mcp_import_servers,
             mcp_import_from_workspace_cli => crate::commands::mcp::mcp_import_from_workspace_cli,
             // ── skills ──
             skill_repos_list => crate::commands::skills::skill_repos_list,
@@ -192,7 +183,6 @@ macro_rules! generated_command_registry {
             skills_installed_list => crate::commands::skills::skills_installed_list,
             skills_discover_available => crate::commands::skills::skills_discover_available,
             skill_repo_discover_available => crate::commands::skills::skill_repo_discover_available,
-            skill_install => crate::commands::skills::skill_install,
             skill_install_to_local => crate::commands::skills::skill_install_to_local,
             skill_set_enabled => crate::commands::skills::skill_set_enabled,
             skill_uninstall => crate::commands::skills::skill_uninstall,
@@ -200,43 +190,12 @@ macro_rules! generated_command_registry {
             skills_local_list => crate::commands::skills::skills_local_list,
             skill_local_delete => crate::commands::skills::skill_local_delete,
             skill_import_local => crate::commands::skills::skill_import_local,
-            skills_import_local_batch => crate::commands::skills::skills_import_local_batch,
-            skills_paths_get => crate::commands::skills::skills_paths_get,
             skill_check_updates => crate::commands::skills::skill_check_updates,
             skill_update => crate::commands::skills::skill_update,
-            // ── plugins ──
-            plugin_list => crate::commands::plugins::plugin_list,
-            plugin_get => crate::commands::plugins::plugin_get,
-            plugin_active_contributions => crate::commands::plugins::plugin_active_contributions,
-            plugin_execute_command => crate::commands::plugins::plugin_execute_command,
-            plugin_preview_from_file => crate::commands::plugins::plugin_preview_from_file,
-            plugin_preview_update_from_file => crate::commands::plugins::plugin_preview_update_from_file,
-            plugin_preview_remote_update => crate::commands::plugins::plugin_preview_remote_update,
-            plugin_install_from_file => crate::commands::plugins::plugin_install_from_file,
-            plugin_update_from_file => crate::commands::plugins::plugin_update_from_file,
-            plugin_rollback => crate::commands::plugins::plugin_rollback,
-            plugin_parse_market_index => crate::commands::plugins::plugin_parse_market_index,
-            plugin_install_remote => crate::commands::plugins::plugin_install_remote,
-            plugin_update_remote => crate::commands::plugins::plugin_update_remote,
-            plugin_install_official => crate::commands::plugins::plugin_install_official,
-            plugin_quarantine_revoked => crate::commands::plugins::plugin_quarantine_revoked,
-            plugin_revalidate => crate::commands::plugins::plugin_revalidate,
-            plugin_enable => crate::commands::plugins::plugin_enable,
-            plugin_disable => crate::commands::plugins::plugin_disable,
-            plugin_uninstall => crate::commands::plugins::plugin_uninstall,
-            plugin_save_config => crate::commands::plugins::plugin_save_config,
-            plugin_grant_permissions => crate::commands::plugins::plugin_grant_permissions,
-            plugin_revoke_permission => crate::commands::plugins::plugin_revoke_permission,
-            plugin_list_audit_logs => crate::commands::plugins::plugin_list_audit_logs,
-            plugin_list_runtime_reports => crate::commands::plugins::plugin_list_runtime_reports,
-            plugin_list_extension_runtime_reports => crate::commands::plugins::plugin_list_extension_runtime_reports,
-            plugin_export_replay_fixture => crate::commands::plugins::plugin_export_replay_fixture,
             // ── request_logs ──
-            request_logs_list => crate::commands::request_logs::request_logs_list,
             request_logs_list_all => crate::commands::request_logs::request_logs_list_all,
             request_logs_page_all => crate::commands::request_logs::request_logs_page_all,
             request_logs_snapshot_page_all => crate::commands::request_logs::request_logs_snapshot_page_all,
-            request_logs_list_after_id => crate::commands::request_logs::request_logs_list_after_id,
             request_logs_list_after_id_all => crate::commands::request_logs::request_logs_list_after_id_all,
             request_log_get => crate::commands::request_logs::request_log_get,
             request_log_get_by_trace_id => crate::commands::request_logs::request_log_get_by_trace_id,
@@ -252,8 +211,6 @@ macro_rules! generated_command_registry {
             usage_summary => crate::commands::usage::usage_summary,
             usage_summary_v2 => crate::commands::usage::usage_summary_v2,
             usage_availability_timeline_v1 => crate::commands::usage::usage_availability_timeline_v1,
-            usage_leaderboard_provider => crate::commands::usage::usage_leaderboard_provider,
-            usage_leaderboard_day => crate::commands::usage::usage_leaderboard_day,
             usage_leaderboard_v2 => crate::commands::usage::usage_leaderboard_v2,
             usage_leaderboard_csv_export => crate::commands::usage::usage_leaderboard_csv_export,
             usage_hourly_series => crate::commands::usage::usage_hourly_series,
@@ -282,8 +239,6 @@ macro_rules! generated_command_registry {
             // ── cli_proxy ──
             cli_proxy_status_all => crate::commands::cli_proxy::cli_proxy_status_all,
             cli_proxy_set_enabled => crate::commands::cli_proxy::cli_proxy_set_enabled,
-            cli_proxy_sync_enabled => crate::commands::cli_proxy::cli_proxy_sync_enabled,
-            cli_proxy_rebind_codex_home => crate::commands::cli_proxy::cli_proxy_rebind_codex_home,
             // ── provider_limit_usage ──
             provider_limit_usage_v1 => crate::commands::provider_limit_usage::provider_limit_usage_v1,
             provider_limit_reset => crate::commands::provider_limit_usage::provider_limit_reset,
@@ -355,7 +310,7 @@ pub(crate) fn export_typescript_bindings(output_path: &str) -> Result<(), String
         .export(
             specta_typescript::Typescript::default()
                 .header(
-                    "/* eslint-disable */\n// @ts-nocheck\n// NOTE: Generated IPC contract for settings, config migration, desktop, app management, gateway, request-log, CLI update, CLI proxy, provider, WSL, sort-mode, provider-limit, usage, model-price, prompt, workspace, skills, MCP, CLI manager, CLI sessions, Claude validation, notice, and env-conflict command families.",
+                    "/* eslint-disable */\n// @ts-nocheck\n// NOTE: Generated IPC contract for settings, config migration, desktop, app management, gateway, request-log, CLI update, CLI proxy, provider, WSL, sort-mode, provider-limit, usage, model-price, prompt, workspace, skills, MCP, CLI manager, CLI sessions, notice, and env-conflict command families.",
                 )
                 .bigint(specta_typescript::BigIntExportBehavior::Number),
             output_path,
@@ -408,14 +363,6 @@ mod tests {
     }
 
     #[test]
-    fn includes_model_price_upsert_in_generated_command_registry() {
-        assert!(
-            generated_command_names().contains(&"model_price_upsert"),
-            "model_price_upsert should stay in the shared generated command registry"
-        );
-    }
-
-    #[test]
     fn includes_request_logs_page_all_in_generated_command_registry() {
         assert!(
             generated_command_names().contains(&"request_logs_page_all"),
@@ -448,39 +395,6 @@ mod tests {
             assert!(
                 generated_command_names().contains(&command),
                 "{command} should stay in the generated command registry"
-            );
-        }
-    }
-
-    #[test]
-    fn includes_plugin_commands_in_generated_command_registry() {
-        for command in [
-            "plugin_list",
-            "plugin_get",
-            "plugin_active_contributions",
-            "plugin_preview_from_file",
-            "plugin_preview_update_from_file",
-            "plugin_preview_remote_update",
-            "plugin_install_from_file",
-            "plugin_update_from_file",
-            "plugin_rollback",
-            "plugin_parse_market_index",
-            "plugin_install_remote",
-            "plugin_update_remote",
-            "plugin_install_official",
-            "plugin_quarantine_revoked",
-            "plugin_revalidate",
-            "plugin_enable",
-            "plugin_disable",
-            "plugin_uninstall",
-            "plugin_save_config",
-            "plugin_grant_permissions",
-            "plugin_revoke_permission",
-            "plugin_list_audit_logs",
-        ] {
-            assert!(
-                generated_command_names().contains(&command),
-                "{command} should be exported through the shared generated command registry"
             );
         }
     }

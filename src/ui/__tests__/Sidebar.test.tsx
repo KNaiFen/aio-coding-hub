@@ -69,7 +69,6 @@ describe("ui/Sidebar", () => {
           "/prompts",
           "/mcp",
           "/skills",
-          "/plugins",
           "/usage",
           "/logs",
           "/cli-manager",

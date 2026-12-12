@@ -6,7 +6,6 @@ const modulePath = fileURLToPath(import.meta.url);
 const repoRoot = resolve(dirname(modulePath), "..");
 
 const ROOT_GUARD = "node scripts/require-github-actions.mjs";
-const WORKSPACE_GUARD = "node ../../scripts/require-github-actions.mjs";
 const ROOT_TEST_INCLUDE = 'include: ["src/**/*.{test,spec}.{ts,tsx}"],';
 const LOCAL_COMMAND_LINE =
   /^\s*(?:(?:pnpm|npm|yarn)\s+|cargo\s+(?:audit|build|check|clippy|fmt|run|test)\b|(?:rustfmt|clippy)\s+(?:--|\w)|tauri\s+(?:build|dev|icon|info|signer)\b)/i;
@@ -48,8 +47,6 @@ function readMarkdownTree(root, relativeDir) {
 export function loadCloudOnlyVerificationFixture(root = repoRoot) {
   return {
     rootPackage: readJson(root, "package.json"),
-    pluginSdkPackage: readJson(root, "packages/plugin-sdk/package.json"),
-    scaffolderPackage: readJson(root, "packages/create-aio-plugin/package.json"),
     vitestConfig: readText(root, "vitest.config.ts"),
     tauriConfig: readJson(root, "src-tauri/tauri.conf.json"),
     readme: readText(root, "README.md"),
@@ -460,8 +457,6 @@ export function assertCloudOnlyVerificationContract(fixture) {
   const failures = [];
   const {
     rootPackage,
-    pluginSdkPackage,
-    scaffolderPackage,
     vitestConfig,
     tauriConfig,
     readme,
@@ -472,8 +467,6 @@ export function assertCloudOnlyVerificationContract(fixture) {
   } = fixture;
 
   assertActionsOnlyScripts(rootPackage, "root package.json", ROOT_GUARD, failures);
-  assertActionsOnlyScripts(pluginSdkPackage, "plugin SDK package.json", WORKSPACE_GUARD, failures);
-  assertActionsOnlyScripts(scaffolderPackage, "plugin scaffolder package.json", WORKSPACE_GUARD, failures);
 
   for (const name of ["dev", "preview", "check:precommit", "check:precommit:full", "check:prepush"]) {
     if (rootPackage?.scripts?.[name] !== undefined) {

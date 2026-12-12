@@ -1,7 +1,6 @@
 import {
   commands,
   type ClaudeCliInfo as GeneratedClaudeCliInfo,
-  type ClaudeEnvState as GeneratedClaudeEnvState,
   type ClaudeHookGroup as GeneratedClaudeHookGroup,
   type ClaudeHooksSetInput as GeneratedClaudeHooksSetInput,
   type ClaudeHooksState as GeneratedClaudeHooksState,
@@ -27,7 +26,6 @@ import { invokeGeneratedIpc, type GeneratedCommandResult } from "../generatedIpc
 
 export type ClaudeCliInfo = GeneratedClaudeCliInfo;
 export type SimpleCliInfo = GeneratedSimpleCliInfo;
-export type ClaudeEnvState = GeneratedClaudeEnvState;
 export type ClaudeSettingsState = GeneratedClaudeSettingsState;
 export type ClaudeSettingsPatch = Partial<GeneratedClaudeSettingsPatch>;
 export type ClaudeHooksState = GeneratedClaudeHooksState;
@@ -46,10 +44,6 @@ export type GeminiConfigPatch = Partial<GeneratedGeminiConfigPatch>;
 export type GrokApiBackend = GeneratedGrokApiBackend;
 export type GrokConfigState = GeneratedGrokConfigState;
 export type GrokProxyPreferences = GeneratedGrokProxyPreferences;
-export type ClaudeEnvSetInput = {
-  mcpTimeoutMs: number | null;
-  disableErrorReporting: boolean;
-};
 export type CodexProviderSyncResult = GeneratedCodexProviderSyncResult;
 
 const DEFAULT_CODEX_CONFIG_PATCH = {
@@ -307,21 +301,6 @@ export async function cliManagerGrokConfigSet(preferences: GrokProxyPreferences)
     invoke: () =>
       commands.cliManagerGrokConfigSet(preferences) as Promise<
         GeneratedCommandResult<GrokConfigState>
-      >,
-  });
-}
-
-export async function cliManagerClaudeEnvSet(input: ClaudeEnvSetInput) {
-  return invokeGeneratedIpc<ClaudeEnvState>({
-    title: "保存 Claude 环境变量失败",
-    cmd: "cli_manager_claude_env_set",
-    args: {
-      mcpTimeoutMs: input.mcpTimeoutMs,
-      disableErrorReporting: input.disableErrorReporting,
-    },
-    invoke: () =>
-      commands.cliManagerClaudeEnvSet(input.mcpTimeoutMs, input.disableErrorReporting) as Promise<
-        GeneratedCommandResult<ClaudeEnvState>
       >,
   });
 }

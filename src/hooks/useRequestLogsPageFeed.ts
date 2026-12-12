@@ -28,7 +28,7 @@ type UseRequestLogsPageFeedOptions = {
   refreshOnForeground?: boolean;
   foregroundThrottleMs?: number;
   preservePlaceholderPageData?: boolean;
-  onRefreshSnapshot: (reason: RequestLogsPageAutomaticRefreshReason) => void;
+  onRefreshSnapshot: (reason: RequestLogsPageAutomaticRefreshReason) => Promise<void>;
 };
 
 export type RequestLogsPageAutomaticRefreshReason = "live" | "foreground";
@@ -85,6 +85,7 @@ export function useRequestLogsPageFeed({
     enabled: liveRefreshEnabled,
     delayMs: ACTIVE_REQUEST_SIGNAL_REFRESH_WINDOW_MS,
     task: async () => {
+      if (document.visibilityState === "hidden") return;
       await refreshActiveRequests();
     },
     onError: (error) => {
@@ -96,7 +97,8 @@ export function useRequestLogsPageFeed({
     enabled: pageLiveRefreshEnabled,
     delayMs: refreshWindowMs,
     task: async () => {
-      onRefreshSnapshot("live");
+      if (document.visibilityState === "hidden") return;
+      await onRefreshSnapshot("live");
     },
     onError: (error) => {
       logToConsole("warn", "刷新请求日志当前页失败", { error: String(error) });
@@ -105,9 +107,9 @@ export function useRequestLogsPageFeed({
   });
 
   const refreshForForeground = useCallback(() => {
-    if (!enabled) return;
+    if (!enabled || document.visibilityState === "hidden") return;
     if (latestPage) {
-      onRefreshSnapshot("foreground");
+      void onRefreshSnapshot("foreground");
     }
     void refreshActiveRequests();
   }, [enabled, latestPage, onRefreshSnapshot, refreshActiveRequests]);

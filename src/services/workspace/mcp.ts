@@ -16,7 +16,6 @@ import {
 
 const MCP_TRANSPORT_VALUES = ["stdio", "http", "sse"] as const;
 
-export const MCP_IMPORT_MAX_SERVERS = 512;
 export const MCP_PARSE_JSON_MAX_CHARS = 1024 * 1024;
 
 export type McpTransport = (typeof MCP_TRANSPORT_VALUES)[number];
@@ -201,52 +200,6 @@ function toMcpParseResult(value: GeneratedMcpParseResult): McpParseResult {
   };
 }
 
-function normalizeMcpImportServer(server: McpImportServer, index: number): McpImportServer {
-  const label = `servers[${index}]`;
-  const transport = toMcpTransport(server.transport, `${label}.transport`);
-  const isStdio = transport === "stdio";
-  const command = normalizeOptionalText(server.command);
-  const url = normalizeOptionalText(server.url);
-
-  if (isStdio && !command) {
-    throw new Error(`SEC_INVALID_INPUT: ${label}.command is required`);
-  }
-  if (!isStdio && !url) {
-    throw new Error(`SEC_INVALID_INPUT: ${label}.url is required`);
-  }
-  if (typeof server.enabled !== "boolean") {
-    throw new Error(`SEC_INVALID_INPUT: ${label}.enabled must be a boolean`);
-  }
-
-  return {
-    server_key: normalizeOptionalText(server.server_key) ?? "",
-    name: normalizeRequiredText(server.name, `${label}.name`),
-    transport,
-    command: isStdio ? command : null,
-    args: isStdio ? normalizeStringArray(server.args, `${label}.args`) : [],
-    env: isStdio ? normalizeStringRecord(server.env, `${label}.env`) : {},
-    cwd: isStdio ? normalizeOptionalText(server.cwd) : null,
-    url: isStdio ? null : url,
-    headers: isStdio ? {} : normalizeStringRecord(server.headers, `${label}.headers`),
-    enabled: server.enabled,
-  };
-}
-
-export function normalizeMcpImportServers(servers: readonly McpImportServer[]): McpImportServer[] {
-  if (!Array.isArray(servers)) {
-    throw new Error("SEC_INVALID_INPUT: servers must be an array");
-  }
-  if (servers.length === 0) {
-    throw new Error("SEC_INVALID_INPUT: servers is required");
-  }
-  if (servers.length > MCP_IMPORT_MAX_SERVERS) {
-    throw new Error(
-      `SEC_INVALID_INPUT: servers must contain at most ${MCP_IMPORT_MAX_SERVERS} entries`
-    );
-  }
-  return servers.map(normalizeMcpImportServer);
-}
-
 export async function mcpServersList(workspaceId: number) {
   const normalizedWorkspaceId = validateMcpWorkspaceId(workspaceId);
 
@@ -354,20 +307,6 @@ export async function mcpParseJson(jsonText: string) {
         await commands.mcpParseJson({ jsonText: normalizedJsonText }),
         toMcpParseResult
       ),
-  });
-}
-
-export async function mcpImportServers(input: { workspaceId: number; servers: McpImportServer[] }) {
-  const payload = {
-    workspaceId: validateMcpWorkspaceId(input.workspaceId),
-    servers: normalizeMcpImportServers(input.servers),
-  };
-
-  return invokeGeneratedIpc<McpImportReport>({
-    title: "导入 MCP 服务失败",
-    cmd: "mcp_import_servers",
-    args: { input: payload },
-    invoke: () => commands.mcpImportServers(payload),
   });
 }
 

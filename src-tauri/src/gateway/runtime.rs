@@ -11,7 +11,6 @@ use super::active_requests::{ActiveRequestFinishReason, ActiveRequestRegistry};
 use super::background_tasks::GatewayBackgroundTasks;
 use super::codex_session_id::CodexSessionIdCache;
 use super::events::emit_circuit_transition;
-use super::plugins::pipeline::GatewayPluginPipeline;
 use super::proxy::{ProviderBaseUrlPingCache, RecentErrorCache};
 use super::{GatewayProviderCircuitStatus, GatewayStatus};
 
@@ -24,7 +23,6 @@ pub(in crate::gateway) struct GatewayAppState<R: tauri::Runtime = tauri::Wry> {
     pub(super) codex_session_cache: Arc<Mutex<CodexSessionIdCache>>,
     pub(super) recent_errors: Arc<Mutex<RecentErrorCache>>,
     pub(super) latency_cache: Arc<Mutex<ProviderBaseUrlPingCache>>,
-    pub(super) plugin_pipeline: Arc<GatewayPluginPipeline>,
     pub(super) provider_enable_gate: Arc<ProviderEnableGate>,
     #[cfg(test)]
     pub(super) http_client_override: Option<reqwest::Client>,
@@ -43,7 +41,6 @@ impl<R: tauri::Runtime> Clone for GatewayAppState<R> {
             codex_session_cache: self.codex_session_cache.clone(),
             recent_errors: self.recent_errors.clone(),
             latency_cache: self.latency_cache.clone(),
-            plugin_pipeline: self.plugin_pipeline.clone(),
             provider_enable_gate: self.provider_enable_gate.clone(),
             #[cfg(test)]
             http_client_override: self.http_client_override.clone(),
@@ -308,7 +305,6 @@ pub(super) struct GatewayRuntimeInit {
     pub(super) circuit: Arc<circuit_breaker::CircuitBreaker>,
     pub(super) session: Arc<session_manager::SessionManager>,
     pub(super) recent_errors: Arc<Mutex<RecentErrorCache>>,
-    pub(super) plugin_pipeline: Arc<GatewayPluginPipeline>,
     pub(super) provider_enable_gate: Arc<ProviderEnableGate>,
     pub(super) active_requests: Arc<ActiveRequestRegistry>,
     pub(super) shutdown: oneshot::Sender<()>,
@@ -323,7 +319,6 @@ pub(crate) struct GatewayRuntime {
     circuit: Arc<circuit_breaker::CircuitBreaker>,
     session: Arc<session_manager::SessionManager>,
     recent_errors: Arc<Mutex<RecentErrorCache>>,
-    plugin_pipeline: Arc<GatewayPluginPipeline>,
     provider_enable_gate: Arc<ProviderEnableGate>,
     active_requests: Arc<ActiveRequestRegistry>,
     shutdown: oneshot::Sender<()>,
@@ -340,7 +335,6 @@ impl GatewayRuntime {
             circuit: init.circuit,
             session: init.session,
             recent_errors: init.recent_errors,
-            plugin_pipeline: init.plugin_pipeline,
             provider_enable_gate: init.provider_enable_gate,
             active_requests: init.active_requests,
             shutdown: init.shutdown,
@@ -366,6 +360,7 @@ impl GatewayRuntime {
         self.session.list_active(now_unix, limit)
     }
 
+    #[cfg(test)]
     pub(crate) fn active_session_count(&self, now_unix: i64) -> usize {
         self.session.active_count(now_unix)
     }
@@ -539,20 +534,6 @@ impl GatewayRuntime {
             });
     }
 
-    pub(crate) fn refresh_plugin_pipeline<F>(
-        &self,
-        load_plugins: F,
-    ) -> crate::shared::error::AppResult<usize>
-    where
-        F: FnOnce() -> crate::shared::error::AppResult<Vec<crate::plugins::PluginDetail>>,
-    {
-        self.plugin_pipeline.refresh_plugins_with(load_plugins)
-    }
-
-    pub(crate) fn remove_plugin_from_pipeline(&self, plugin_id: &str) {
-        self.plugin_pipeline.remove_plugin_runtime(plugin_id);
-    }
-
     pub(super) fn into_handles(self) -> GatewayRuntimeHandles {
         self.active_requests
             .finish_all(ActiveRequestFinishReason::GatewayStopped);
@@ -597,7 +578,6 @@ impl GatewayRuntime {
             circuit,
             session,
             recent_errors,
-            plugin_pipeline: GatewayPluginPipeline::empty_shared(),
             provider_enable_gate: Arc::new(ProviderEnableGate::default()),
             active_requests: Arc::new(ActiveRequestRegistry::default()),
             shutdown,

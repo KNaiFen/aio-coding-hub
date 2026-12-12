@@ -341,7 +341,6 @@ pub(super) fn emit_request_event_and_spawn_request_log<R: tauri::Runtime>(
         ctx.db.clone(),
         ctx.log_tx.clone(),
         log_args,
-        Some(ctx.plugin_pipeline.clone()),
     );
 }
 
@@ -382,11 +381,10 @@ mod tests {
         let session = Arc::new(session_manager::SessionManager::new());
         let route_generation = session.capture_route_generation("codex");
         StreamFinalizeCtx {
+            enable_debug_log: false,
             app,
             db,
             log_tx,
-            plugin_pipeline: crate::gateway::plugins::pipeline::GatewayPluginPipeline::empty_shared(
-            ),
             circuit: Arc::new(circuit_breaker::CircuitBreaker::new(
                 circuit_breaker::CircuitBreakerConfig::default(),
                 HashMap::new(),

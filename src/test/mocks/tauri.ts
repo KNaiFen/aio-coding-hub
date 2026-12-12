@@ -116,11 +116,6 @@ export const tauriInvoke = vi.fn(async (command: string, payload?: Record<string
   return parseTauriInvokeResponse(response);
 });
 
-// convertFileSrc：jsdom 无 Tauri asset 协议，返回可断言的确定性 URL。
-export const tauriConvertFileSrc = vi.fn(
-  (filePath: string, protocol = "asset") => `${protocol}://localhost/${filePath}`
-);
-
 export const tauriUnlisten = vi.fn();
 
 export const tauriListen = vi.fn(async (event: string, handler: TauriEventHandler<any>) => {
@@ -145,12 +140,7 @@ export const tauriOpenPath = vi.fn();
 export const tauriRevealItemInDir = vi.fn();
 export const tauriDialogOpen = vi.fn();
 export const tauriDialogSave = vi.fn();
-export const tauriReadTextFile = vi.fn();
-export const tauriWriteTextFile = vi.fn();
 
-export const tauriIsPermissionGranted = vi.fn().mockResolvedValue(false);
-export const tauriRequestPermission = vi.fn().mockResolvedValue("denied");
-export const tauriSendNotification = vi.fn();
 
 export class MockChannel<T> {
   private handler: (message: T) => void;
@@ -165,7 +155,6 @@ export class MockChannel<T> {
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: tauriInvoke,
   Channel: MockChannel,
-  convertFileSrc: tauriConvertFileSrc,
 }));
 
 vi.mock("@tauri-apps/api/event", () => ({
@@ -173,24 +162,7 @@ vi.mock("@tauri-apps/api/event", () => ({
   listen: tauriListen,
 }));
 
-vi.mock("@tauri-apps/plugin-opener", () => ({
-  openUrl: tauriOpenUrl,
-  openPath: tauriOpenPath,
-  revealItemInDir: tauriRevealItemInDir,
-}));
-
 vi.mock("@tauri-apps/plugin-dialog", () => ({
   open: tauriDialogOpen,
   save: tauriDialogSave,
-}));
-
-vi.mock("@tauri-apps/plugin-fs", () => ({
-  readTextFile: tauriReadTextFile,
-  writeTextFile: tauriWriteTextFile,
-}));
-
-vi.mock("@tauri-apps/plugin-notification", () => ({
-  isPermissionGranted: tauriIsPermissionGranted,
-  requestPermission: tauriRequestPermission,
-  sendNotification: tauriSendNotification,
 }));

@@ -38,7 +38,7 @@ pub(super) struct ProviderIdentity<'a> {
     pub(super) provider_base_url_display: &'a String,
 }
 
-pub(super) fn run_gates<R: tauri::Runtime>(
+pub(super) async fn run_gates<R: tauri::Runtime>(
     ctx: CommonCtx<'_, R>,
     input: &RequestContext<R>,
     provider: &crate::providers::ProviderForGateway,
@@ -108,7 +108,9 @@ pub(super) fn run_gates<R: tauri::Runtime>(
         provider,
         earliest_available_unix: &mut counters.earliest_available_unix,
         limit_exclusions: &mut counters.limit_exclusions,
-    }) {
+    })
+    .await
+    {
         return None;
     }
 
@@ -169,25 +171,6 @@ pub(super) async fn resolve_base_url<R: tauri::Runtime>(
         }
     }
 }
-
-pub(super) fn extract_codex_chatgpt_account_id(
-    db: &crate::db::Db,
-    provider_id: i64,
-) -> Option<String> {
-    let details = crate::providers::get_oauth_details(db, provider_id).ok();
-    details.and_then(|d| {
-        let result = parse_codex_chatgpt_account_id(d.oauth_id_token.as_deref())
-            .or_else(|| parse_codex_chatgpt_account_id(Some(&d.oauth_access_token)));
-        tracing::debug!(
-            provider_id = provider_id,
-            has_oauth_id_token = d.oauth_id_token.is_some(),
-            parsed_account_id = ?result,
-            "codex chatgpt account_id extraction"
-        );
-        result
-    })
-}
-
 pub(super) fn resolve_oauth<R: tauri::Runtime>(
     input: &RequestContext<R>,
     provider: &crate::providers::ProviderForGateway,

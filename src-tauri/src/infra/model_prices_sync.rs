@@ -10,7 +10,7 @@ use rusqlite::params;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::Duration;
 
 const BASELLM_ALL_JSON_URL: &str = "https://basellm.github.io/llm-metadata/api/all.json";
@@ -69,41 +69,6 @@ fn read_basellm_cache(app: &tauri::AppHandle) -> BasellmCacheMeta {
     serde_json::from_str::<BasellmCacheMeta>(&content).unwrap_or_default()
 }
 
-fn write_json_atomically(path: &Path, json_bytes: Vec<u8>) -> crate::shared::error::AppResult<()> {
-    if json_bytes.len() > BASELLM_CACHE_MAX_BYTES {
-        return Err(format!(
-            "SEC_INVALID_INPUT: basellm cache file too large (max {BASELLM_CACHE_MAX_BYTES} bytes)"
-        )
-        .into());
-    }
-
-    let tmp_path = path.with_extension("json.tmp");
-    let backup_path = path.with_extension("json.bak");
-
-    std::fs::write(&tmp_path, json_bytes)
-        .map_err(|e| format!("failed to write temp cache file: {e}"))?;
-
-    if backup_path.exists() {
-        let _ = std::fs::remove_file(&backup_path);
-    }
-
-    if path.exists() {
-        std::fs::rename(path, &backup_path)
-            .map_err(|e| format!("failed to create cache backup: {e}"))?;
-    }
-
-    if let Err(e) = std::fs::rename(&tmp_path, path) {
-        let _ = std::fs::rename(&backup_path, path);
-        return Err(format!("failed to finalize cache file: {e}").into());
-    }
-
-    if backup_path.exists() {
-        let _ = std::fs::remove_file(&backup_path);
-    }
-
-    Ok(())
-}
-
 fn write_basellm_cache(
     app: &tauri::AppHandle,
     cache: &BasellmCacheMeta,
@@ -111,7 +76,13 @@ fn write_basellm_cache(
     let path = basellm_cache_path(app)?;
     let content = serde_json::to_vec_pretty(cache)
         .map_err(|e| format!("failed to serialize basellm cache: {e}"))?;
-    write_json_atomically(&path, content)
+    if content.len() > BASELLM_CACHE_MAX_BYTES {
+        return Err(format!(
+            "SEC_INVALID_INPUT: basellm cache file too large (max {BASELLM_CACHE_MAX_BYTES} bytes)"
+        )
+        .into());
+    }
+    crate::shared::fs::write_file_atomic(&path, &content)
 }
 
 fn cli_key_from_basellm_provider(provider: &str) -> Option<&'static str> {

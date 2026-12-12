@@ -1,6 +1,11 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Copy, Eye, EyeOff, RefreshCw } from "lucide-react";
-import { observerLanConfigure, observerLanStatus, observerLanToken, type ObserverLanStatus } from "../../services/observer";
+import {
+  observerLanConfigure,
+  observerLanStatus,
+  observerLanToken,
+  type ObserverLanStatus,
+} from "../../services/observer";
 import { writeDesktopClipboardText } from "../../services/desktop/clipboard";
 import { Button } from "../../ui/Button";
 import { Card } from "../../ui/Card";
@@ -16,18 +21,66 @@ export function ObserverLanSettings() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [token, setToken] = useState<string | null>(null);
+  const configuration = useRef({ generation: 0, saving: false, portInitialized: false });
+  const statusRead = useRef<ReturnType<typeof observerLanStatus> | null>(null);
+
   useEffect(() => {
     let active = true;
-    let initialized = false;
-    const refresh = () => observerLanStatus().then((next) => {
-      if (active && next) {
-        setStatus(next);
-        if (!initialized) { setPort(String(next.port)); initialized = true; }
+    let refreshing = false;
+    let resumePending = false;
+    let timer: number | undefined;
+    const config = configuration.current;
+    const visible = () => document.visibilityState === "visible";
+
+    async function refresh() {
+      if (!active || !visible()) return;
+      if (refreshing) {
+        resumePending = true;
+        return;
       }
-    }).catch((err) => { if (active) setError(formatUnknownError(err)); });
+      refreshing = true;
+      const generation = config.generation;
+      const isCurrent = () => active && visible() && generation === config.generation;
+      if (!config.saving) {
+        const read = statusRead.current ?? observerLanStatus();
+        statusRead.current = read;
+        try {
+          const next = await read;
+          if (isCurrent() && next) {
+            setStatus(next);
+            if (!config.portInitialized) {
+              setPort(String(next.port));
+              config.portInitialized = true;
+            }
+          }
+        } catch (err) {
+          if (isCurrent()) setError(formatUnknownError(err));
+        } finally {
+          if (statusRead.current === read) statusRead.current = null;
+        }
+      }
+      refreshing = false;
+      if (!active || !visible()) return;
+      if (resumePending) {
+        resumePending = false;
+        void refresh();
+      } else {
+        timer = window.setTimeout(refresh, 3000);
+      }
+    }
+
+    const onVisibilityChange = () => {
+      window.clearTimeout(timer);
+      if (visible()) void refresh();
+      else resumePending = false;
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
     void refresh();
-    const timer = window.setInterval(() => { void refresh(); }, 3000);
-    return () => { active = false; window.clearInterval(timer); };
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+    };
   }, []);
   async function action(run: () => Promise<void>) {
     setBusy(true); setError(null);
@@ -36,8 +89,19 @@ export function ObserverLanSettings() {
   async function save(enabled: boolean) {
     const value = Number(port);
     if (!Number.isInteger(value) || value < 1024 || value > 65535) throw new Error("端口号必须为 1024-65535");
-    const next = await observerLanConfigure(enabled, value);
-    if (next) { setStatus(next); setPort(String(next.port)); }
+    const config = configuration.current;
+    config.generation += 1;
+    config.saving = true;
+    try {
+      const next = await observerLanConfigure(enabled, value);
+      if (next) {
+        setStatus(next);
+        setPort(String(next.port));
+        config.portInitialized = true;
+      }
+    } finally {
+      config.saving = false;
+    }
   }
   return (
     <Card>

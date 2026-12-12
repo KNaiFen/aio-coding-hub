@@ -324,15 +324,6 @@ fn codex_provider_sync_updates_only_active_sessions_and_writes_v2_backup() {
     assert_eq!(support::json_str(&result, "status"), "synced");
     assert_eq!(support::json_str(&result, "target_provider"), "OpenAI");
     assert_eq!(support::json_str(&result, "trigger"), "config_save");
-    assert_eq!(
-        support::json_u64(&result, "sqlite_provider_rows_updated"),
-        0
-    );
-    assert_eq!(
-        support::json_u64(&result, "sqlite_user_event_rows_updated"),
-        0
-    );
-    assert_eq!(support::json_u64(&result, "sqlite_cwd_rows_updated"), 0);
 
     let changed_session_files = result
         .get("changed_session_files")
@@ -345,16 +336,6 @@ fn codex_provider_sync_updates_only_active_sessions_and_writes_v2_backup() {
             .as_str()
             .is_some_and(|value| value.ends_with("rollout-provider-sync.jsonl")),
         "{changed_session_files:?}"
-    );
-
-    let updated_workspace_roots = result
-        .get("updated_workspace_roots")
-        .and_then(Value::as_array)
-        .cloned()
-        .unwrap_or_default();
-    assert!(
-        updated_workspace_roots.is_empty(),
-        "{updated_workspace_roots:?}"
     );
 
     let config_text = read_codex_config(&handle);
@@ -456,14 +437,6 @@ fn codex_provider_sync_current_ignores_archived_sqlite_and_global_state() {
     assert!(
         result.get("backup_dir").is_some_and(Value::is_null),
         "{result}"
-    );
-    assert_eq!(
-        support::json_u64(&result, "sqlite_provider_rows_updated"),
-        0
-    );
-    assert_eq!(
-        support::json_u64(&result, "sqlite_user_event_rows_updated"),
-        0
     );
     assert_eq!(
         result

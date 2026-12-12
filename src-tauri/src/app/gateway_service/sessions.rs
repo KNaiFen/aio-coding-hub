@@ -1,8 +1,6 @@
 //! Usage: Gateway active-session aggregation for IPC and diagnostics.
 
-use crate::gateway_runtime_access::{
-    app_gateway_active_session_count, app_gateway_active_sessions,
-};
+use crate::gateway_runtime_access::app_gateway_active_sessions;
 use crate::shared::error::AppResult;
 use crate::{blocking, db, providers, request_logs};
 
@@ -36,10 +34,6 @@ fn now_unix() -> i64 {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|duration| duration.as_secs() as i64)
         .unwrap_or(0)
-}
-
-pub(crate) fn active_session_count<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> usize {
-    app_gateway_active_session_count(&app, now_unix())
 }
 
 pub(crate) async fn list_active_sessions<R: tauri::Runtime>(

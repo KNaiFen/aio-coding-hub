@@ -24,6 +24,11 @@ fn add_ledger_column_if_missing(
 }
 
 pub(super) fn create_provider_daily_rollup_schema(conn: &Connection) -> Result<(), String> {
+    create_provider_daily_rollup_tables(conn)?;
+    recreate_provider_daily_rollup_triggers(conn)
+}
+
+pub(super) fn create_provider_daily_rollup_tables(conn: &Connection) -> Result<(), String> {
     super::v48_to_v49::ensure_usage_ledger_final_attempt_timing_columns(conn)?;
     conn.execute_batch(
         r#"
@@ -86,14 +91,32 @@ INSERT OR IGNORE INTO usage_provider_daily_rollup_backfill_state(
   CAST(strftime('%s', 'now') AS INTEGER)
 );
 
--- Recreate the triggers from the canonical definition on every ensure pass.
--- The date guards make projection maintenance fail-open for malformed legacy
--- timestamps: those rows remain available through the raw query path without
--- blocking the primary usage-ledger write.
-DROP TRIGGER IF EXISTS trg_usage_ledger_daily_rollup_insert;
-DROP TRIGGER IF EXISTS trg_usage_ledger_daily_rollup_update;
-DROP TRIGGER IF EXISTS trg_usage_ledger_daily_rollup_delete;
+"#,
+    )
+    .map_err(|error| format!("failed to create Provider daily rollup tables: {error}"))
+}
 
+pub(super) const PROVIDER_DAILY_ROLLUP_TRIGGERS: [(&str, &str); 3] = [
+    ("trg_usage_ledger_daily_rollup_insert", DAILY_ROLLUP_INSERT_SQL),
+    ("trg_usage_ledger_daily_rollup_update", DAILY_ROLLUP_UPDATE_SQL),
+    ("trg_usage_ledger_daily_rollup_delete", DAILY_ROLLUP_DELETE_SQL),
+];
+
+pub(super) fn recreate_provider_daily_rollup_triggers(conn: &Connection) -> Result<(), String> {
+    for (name, _) in PROVIDER_DAILY_ROLLUP_TRIGGERS {
+        conn.execute_batch(&format!("DROP TRIGGER IF EXISTS {name};"))
+            .map_err(|error| format!("failed to drop Provider daily rollup trigger {name}: {error}"))?;
+    }
+    for (name, sql) in PROVIDER_DAILY_ROLLUP_TRIGGERS {
+        conn.execute_batch(sql)
+            .map_err(|error| format!("failed to create Provider daily rollup trigger {name}: {error}"))?;
+    }
+    Ok(())
+}
+
+// The date guards leave malformed legacy timestamps to the raw query path
+// without blocking the primary usage-ledger write.
+const DAILY_ROLLUP_INSERT_SQL: &str = r#"
 CREATE TRIGGER trg_usage_ledger_daily_rollup_insert
 AFTER INSERT ON usage_ledger
 WHEN NEW.created_at > 0
@@ -148,7 +171,9 @@ BEGIN
      OR usage_provider_daily_rollup_days.day_start_ts != excluded.day_start_ts
      OR usage_provider_daily_rollup_days.day_end_ts != excluded.day_end_ts;
 END;
+"#;
 
+const DAILY_ROLLUP_UPDATE_SQL: &str = r#"
 CREATE TRIGGER trg_usage_ledger_daily_rollup_update
 AFTER UPDATE OF
   created_at,
@@ -293,7 +318,9 @@ BEGIN
      OR usage_provider_daily_rollup_days.day_start_ts != excluded.day_start_ts
      OR usage_provider_daily_rollup_days.day_end_ts != excluded.day_end_ts;
 END;
+"#;
 
+const DAILY_ROLLUP_DELETE_SQL: &str = r#"
 CREATE TRIGGER trg_usage_ledger_daily_rollup_delete
 AFTER DELETE ON usage_ledger
 WHEN OLD.created_at > 0
@@ -348,10 +375,7 @@ BEGIN
      OR usage_provider_daily_rollup_days.day_start_ts != excluded.day_start_ts
      OR usage_provider_daily_rollup_days.day_end_ts != excluded.day_end_ts;
 END;
-"#,
-    )
-    .map_err(|error| format!("failed to create Provider daily rollup schema: {error}"))
-}
+"#;
 
 pub(super) fn migrate_v46_to_v47(conn: &mut Connection) -> crate::shared::error::AppResult<()> {
     let tx = conn

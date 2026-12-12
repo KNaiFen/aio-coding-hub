@@ -12,6 +12,14 @@ import {
 import { tauriOpenUrl } from "../../test/mocks/tauri";
 import { UpdateDialog } from "../UpdateDialog";
 
+const ABOUT = {
+  os: "windows",
+  arch: "x86_64",
+  profile: "release",
+  app_version: "0.0.0",
+  bundle_type: null,
+};
+
 vi.mock("sonner", () => ({
   toast: Object.assign(vi.fn(), { loading: vi.fn().mockReturnValue("toast-id") }),
 }));
@@ -45,7 +53,7 @@ describe("components/UpdateDialog", () => {
       installError: null,
       installTotalBytes: null,
       installDownloadedBytes: 0,
-    } as any);
+    });
 
     render(<UpdateDialog />);
 
@@ -54,15 +62,15 @@ describe("components/UpdateDialog", () => {
     expect(screen.getByRole("button", { name: "下载并安装" })).toBeDisabled();
   });
 
-  it("renders changelog body with markdown links via MDXEditor", () => {
+  it("renders changelog body with markdown links", () => {
     vi.mocked(useUpdateMeta).mockReturnValue({
-      about: { run_mode: "desktop", app_version: "0.0.0" },
+      about: { ...ABOUT, run_mode: "desktop" },
       updateCandidate: {
         rid: 1,
         version: "1.2.0",
         currentVersion: "1.1.0",
         date: "2026-04-12T11:00:00Z",
-        body: "## [1.2.0](https://example.com) (2026-04-12)\n\n### Features:\n* [新增功能](https://example.com/commit/abc)",
+        body: "## [1.2.0](https://example.com) (2026-04-12)\n\n### Features:\n* [新增功能](https://example.com/commit/abc)\n* [无效链接](file:///release-notes)",
       },
       checkingUpdate: false,
       dialogOpen: true,
@@ -70,17 +78,20 @@ describe("components/UpdateDialog", () => {
       installError: null,
       installTotalBytes: null,
       installDownloadedBytes: 0,
-    } as any);
+    });
 
     render(<UpdateDialog />);
 
     expect(screen.getByText("更新日志")).toBeInTheDocument();
     expect(screen.getByText("新增功能")).toBeInTheDocument();
+    fireEvent.click(screen.getByText("无效链接"));
+    expect(screen.queryByRole("link", { name: "无效链接" })).not.toBeInTheDocument();
+    expect(tauriOpenUrl).not.toHaveBeenCalled();
   });
 
   it("opens changelog markdown links in the system browser", async () => {
     vi.mocked(useUpdateMeta).mockReturnValue({
-      about: { run_mode: "desktop", app_version: "0.0.0" },
+      about: { ...ABOUT, run_mode: "desktop" },
       updateCandidate: {
         rid: 1,
         version: "1.2.0",
@@ -94,7 +105,7 @@ describe("components/UpdateDialog", () => {
       installError: null,
       installTotalBytes: null,
       installDownloadedBytes: 0,
-    } as any);
+    });
 
     vi.mocked(tauriOpenUrl).mockResolvedValue(undefined as never);
     const windowOpen = vi.spyOn(window, "open").mockImplementation(() => null);
@@ -111,12 +122,12 @@ describe("components/UpdateDialog", () => {
 
   it("renders publish date, installing progress, and install error state", () => {
     vi.mocked(useUpdateMeta).mockReturnValue({
-      about: { run_mode: "desktop", app_version: "0.0.0" },
+      about: { ...ABOUT, run_mode: "desktop" },
       updateCandidate: {
         version: "1.2.0",
         currentVersion: "1.1.0",
-        date: Date.UTC(2026, 2, 24, 8, 0, 0),
-        rid: "rid",
+        date: "2026-03-24T08:00:00Z",
+        rid: 1,
       },
       checkingUpdate: false,
       dialogOpen: true,
@@ -124,7 +135,7 @@ describe("components/UpdateDialog", () => {
       installError: "磁盘空间不足",
       installTotalBytes: 2048,
       installDownloadedBytes: 1024,
-    } as any);
+    });
 
     render(<UpdateDialog />);
 
@@ -138,15 +149,15 @@ describe("components/UpdateDialog", () => {
 
   it("toasts when download/install is unavailable in non-portable mode", async () => {
     vi.mocked(useUpdateMeta).mockReturnValue({
-      about: { run_mode: "desktop", app_version: "0.0.0" },
-      updateCandidate: { version: "1.0.0", currentVersion: "0.0.0", date: null, rid: "rid" },
+      about: { ...ABOUT, run_mode: "desktop" },
+      updateCandidate: { version: "1.0.0", currentVersion: "0.0.0", rid: 1 },
       checkingUpdate: false,
       dialogOpen: true,
       installingUpdate: false,
       installError: null,
       installTotalBytes: null,
       installDownloadedBytes: 0,
-    } as any);
+    });
 
     vi.mocked(updateDownloadAndInstall).mockResolvedValue(null);
 
@@ -162,15 +173,15 @@ describe("components/UpdateDialog", () => {
 
   it("does not close the dialog when installer explicitly returns false", async () => {
     vi.mocked(useUpdateMeta).mockReturnValue({
-      about: { run_mode: "desktop", app_version: "0.0.0" },
-      updateCandidate: { version: "1.0.0", currentVersion: "0.0.0", date: null, rid: "rid" },
+      about: { ...ABOUT, run_mode: "desktop" },
+      updateCandidate: { version: "1.0.0", currentVersion: "0.0.0", rid: 1 },
       checkingUpdate: false,
       dialogOpen: true,
       installingUpdate: false,
       installError: null,
       installTotalBytes: null,
       installDownloadedBytes: 0,
-    } as any);
+    });
 
     vi.mocked(updateDownloadAndInstall).mockResolvedValue(false);
 
@@ -188,12 +199,12 @@ describe("components/UpdateDialog", () => {
     vi.useFakeTimers();
     try {
       vi.mocked(useUpdateMeta).mockReturnValue({
-        about: { run_mode: "desktop", app_version: "0.0.0" },
+        about: { ...ABOUT, run_mode: "desktop" },
         updateCandidate: {
           version: "1.0.0",
           currentVersion: "0.0.0",
-          date: Date.UTC(2026, 2, 24, 8, 0, 0),
-          rid: "rid",
+          date: "2026-03-24T08:00:00Z",
+          rid: 1,
         },
         checkingUpdate: false,
         dialogOpen: true,
@@ -201,7 +212,7 @@ describe("components/UpdateDialog", () => {
         installError: null,
         installTotalBytes: null,
         installDownloadedBytes: 0,
-      } as any);
+      });
 
       vi.mocked(updateDownloadAndInstall).mockResolvedValue(true);
       vi.mocked(appRestart).mockRejectedValue(new Error("restart boom"));
@@ -231,15 +242,15 @@ describe("components/UpdateDialog", () => {
     vi.useFakeTimers();
     try {
       vi.mocked(useUpdateMeta).mockReturnValue({
-        about: { run_mode: "desktop", app_version: "0.0.0" },
-        updateCandidate: { version: "1.0.0", currentVersion: "0.0.0", date: 0, rid: "rid" },
+        about: { ...ABOUT, run_mode: "desktop" },
+        updateCandidate: { version: "1.0.0", currentVersion: "0.0.0", rid: 1 },
         checkingUpdate: false,
         dialogOpen: true,
         installingUpdate: false,
         installError: null,
         installTotalBytes: null,
         installDownloadedBytes: 0,
-      } as any);
+      });
 
       vi.mocked(updateDownloadAndInstall).mockResolvedValue(true);
       vi.mocked(appRestart).mockResolvedValue(false);
@@ -252,7 +263,7 @@ describe("components/UpdateDialog", () => {
       await Promise.resolve();
 
       expect(updateDialogSetOpen).toHaveBeenCalledWith(false);
-      expect((toast as any).loading).toHaveBeenCalledWith("准备重启（3s）");
+      expect(toast.loading).toHaveBeenCalledWith("准备重启（3s）");
 
       await vi.advanceTimersByTimeAsync(3000);
       await Promise.resolve();
@@ -266,15 +277,15 @@ describe("components/UpdateDialog", () => {
 
   it("opens releases successfully in portable mode", async () => {
     vi.mocked(useUpdateMeta).mockReturnValue({
-      about: { run_mode: "portable", app_version: "0.0.0" },
-      updateCandidate: { version: "1.0.0", currentVersion: "0.0.0", date: null, rid: "rid" },
+      about: { ...ABOUT, run_mode: "portable" },
+      updateCandidate: { version: "1.0.0", currentVersion: "0.0.0", rid: 1 },
       checkingUpdate: false,
       dialogOpen: true,
       installingUpdate: false,
       installError: null,
       installTotalBytes: null,
       installDownloadedBytes: 0,
-    } as any);
+    });
 
     vi.mocked(tauriOpenUrl).mockResolvedValue(undefined as never);
 
@@ -290,15 +301,15 @@ describe("components/UpdateDialog", () => {
 
   it("opens releases (portable mode) and reports openUrl errors", async () => {
     vi.mocked(useUpdateMeta).mockReturnValue({
-      about: { run_mode: "portable", app_version: "0.0.0" },
-      updateCandidate: { version: "1.0.0", currentVersion: "0.0.0", date: null, rid: "rid" },
+      about: { ...ABOUT, run_mode: "portable" },
+      updateCandidate: { version: "1.0.0", currentVersion: "0.0.0", rid: 1 },
       checkingUpdate: false,
       dialogOpen: true,
       installingUpdate: false,
       installError: null,
       installTotalBytes: null,
       installDownloadedBytes: 0,
-    } as any);
+    });
 
     vi.mocked(tauriOpenUrl).mockRejectedValue(new Error("blocked"));
     vi.spyOn(window, "open").mockImplementation(() => null);

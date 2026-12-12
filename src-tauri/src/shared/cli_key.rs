@@ -19,7 +19,6 @@ pub(crate) enum CliCapability {
     Workspaces = 1 << 10,
     Wsl = 1 << 11,
     ManagedUpdate = 1 << 12,
-    ProviderPluginTarget = 1 << 13,
 }
 
 const GROK_CAPABILITIES: u32 = CliCapability::Gateway as u32
@@ -35,8 +34,7 @@ const GROK_CAPABILITIES: u32 = CliCapability::Gateway as u32
     | CliCapability::Workspaces as u32;
 const LEGACY_CLI_CAPABILITIES: u32 = GROK_CAPABILITIES
     | CliCapability::Wsl as u32
-    | CliCapability::ManagedUpdate as u32
-    | CliCapability::ProviderPluginTarget as u32;
+    | CliCapability::ManagedUpdate as u32;
 
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct CliSpec {
@@ -192,7 +190,7 @@ impl PartialEq<CliKey> for &str {
 mod tests {
     use super::*;
 
-    const EVERY_CAPABILITY: [CliCapability; 14] = [
+    const EVERY_CAPABILITY: [CliCapability; 13] = [
         CliCapability::Gateway,
         CliCapability::Provider,
         CliCapability::Logs,
@@ -206,7 +204,6 @@ mod tests {
         CliCapability::Workspaces,
         CliCapability::Wsl,
         CliCapability::ManagedUpdate,
-        CliCapability::ProviderPluginTarget,
     ];
 
     // ---- existing tests (string-based helpers) ----
@@ -272,10 +269,6 @@ mod tests {
         );
         assert_eq!(
             cli_keys_with(CliCapability::ManagedUpdate).collect::<Vec<_>>(),
-            vec!["claude", "codex", "gemini"]
-        );
-        assert_eq!(
-            cli_keys_with(CliCapability::ProviderPluginTarget).collect::<Vec<_>>(),
             vec!["claude", "codex", "gemini"]
         );
     }

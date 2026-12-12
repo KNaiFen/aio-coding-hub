@@ -55,6 +55,9 @@ fn ensure_recovery_journal(conn: &mut Connection) -> crate::shared::error::AppRe
 fn drop_legacy_request_attempt_logs_table(
     conn: &mut Connection,
 ) -> crate::shared::error::AppResult<()> {
+    if !table_exists(conn, "request_attempt_logs")? {
+        return Ok(());
+    }
     conn.execute_batch("DROP TABLE IF EXISTS request_attempt_logs;")
         .map_err(|e| format!("failed to drop legacy request_attempt_logs table: {e}"))?;
     Ok(())
@@ -1142,6 +1145,11 @@ fn ensure_request_logs_extended_columns(conn: &mut Connection) -> Result<(), Str
 
     super::v47_to_v48::ensure_request_log_stream_timing_columns(conn)?;
     super::v48_to_v49::ensure_request_log_final_attempt_timing_columns(conn)?;
+    conn.execute_batch(
+        "CREATE INDEX IF NOT EXISTS idx_request_logs_unresolved_pending
+         ON request_logs(trace_id) WHERE status IS NULL AND error_code IS NULL;",
+    )
+    .map_err(|error| format!("failed to ensure unresolved request log index: {error}"))?;
 
     Ok(())
 }
@@ -1209,17 +1217,43 @@ ON CONFLICT(id) DO UPDATE SET
         .map_err(|error| format!("failed to repair usage ledger backfill state: {error}"))?;
     }
 
-    super::v42_to_v43::refresh_usage_events_view(&tx)?;
+    if !schema_sql_matches(
+        &tx,
+        "view",
+        "usage_events",
+        super::v42_to_v43::USAGE_EVENTS_VIEW_SQL,
+    )? {
+        super::v42_to_v43::refresh_usage_events_view(&tx)?;
+    }
     tx.commit()
         .map_err(|error| format!("failed to commit usage ledger ensure transaction: {error}"))?;
     Ok(())
+}
+
+fn schema_sql_matches(
+    conn: &Connection,
+    kind: &str,
+    name: &str,
+    expected: &str,
+) -> Result<bool, String> {
+    let actual: Option<String> = conn
+        .query_row(
+            "SELECT sql FROM sqlite_master WHERE type = ?1 AND name = ?2",
+            params![kind, name],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(|error| format!("failed to inspect {kind} {name}: {error}"))?;
+    Ok(actual.is_some_and(|sql| {
+        sql.trim().trim_end_matches(';') == expected.trim().trim_end_matches(';')
+    }))
 }
 
 fn ensure_usage_provider_daily_rollups(conn: &mut Connection) -> Result<(), String> {
     let tx = conn
         .transaction()
         .map_err(|error| format!("failed to start Provider daily rollup ensure: {error}"))?;
-    let projection_schema_incomplete = tx
+    let mut projection_schema_incomplete = tx
         .query_row(
             r#"
 SELECT
@@ -1231,21 +1265,18 @@ SELECT
        'usage_provider_daily_rollups',
        'usage_provider_daily_rollup_backfill_state'
      )) != 3
-  OR
-  (SELECT COUNT(*)
-   FROM sqlite_master
-   WHERE type = 'trigger'
-     AND name IN (
-       'trg_usage_ledger_daily_rollup_insert',
-       'trg_usage_ledger_daily_rollup_update',
-       'trg_usage_ledger_daily_rollup_delete'
-     )) != 3
 "#,
             [],
             |row| row.get::<_, bool>(0),
         )
         .map_err(|error| format!("failed to inspect Provider daily rollup schema: {error}"))?;
-    super::v46_to_v47::create_provider_daily_rollup_schema(&tx)?;
+    for (name, sql) in super::v46_to_v47::PROVIDER_DAILY_ROLLUP_TRIGGERS {
+        projection_schema_incomplete |= !schema_sql_matches(&tx, "trigger", name, sql)?;
+    }
+    super::v46_to_v47::create_provider_daily_rollup_tables(&tx)?;
+    if projection_schema_incomplete {
+        super::v46_to_v47::recreate_provider_daily_rollup_triggers(&tx)?;
+    }
     let tps_sum_column_added =
         super::v51_to_v52::ensure_usage_provider_daily_rollup_tps_sum_column(&tx)?;
     if projection_schema_incomplete || tps_sum_column_added {

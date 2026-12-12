@@ -7,7 +7,7 @@ import {
   hasProviderAccountUsageCustomPermissionChange,
   isProviderAccountUsageAccountCredentialsRequired,
   isProviderAccountUsageConfigured,
-  mergeProviderAccountUsageExtensionValues,
+  buildProviderAccountUsageExtensionValues,
   normalizeProviderAccountUsageCustomAllowedOrigins,
   normalizeProviderAccountUsageCustomTimeoutSeconds,
   normalizeProviderAccountUsageRefreshIntervalSeconds,
@@ -104,15 +104,8 @@ describe("providerAccountUsageConfig", () => {
     expect(normalizeProviderAccountUsageRefreshIntervalSeconds("bad")).toBe(300);
   });
 
-  it("merges exact core payload while preserving unrelated extension rows", () => {
-    const merged = mergeProviderAccountUsageExtensionValues({
-      rows: [
-        {
-          pluginId: "community.other",
-          namespace: "settings",
-          values: { mode: "keep" },
-        },
-      ],
+  it("builds the exact account usage payload", () => {
+    const merged = buildProviderAccountUsageExtensionValues({
       existingRows: [],
       config: {
         adapterKind: "newapi",
@@ -124,11 +117,6 @@ describe("providerAccountUsageConfig", () => {
     });
 
     expect(merged).toEqual([
-      {
-        pluginId: "community.other",
-        namespace: "settings",
-        values: { mode: "keep" },
-      },
       {
         pluginId: "core.provider-account-usage",
         namespace: "accountUsage",
@@ -142,9 +130,8 @@ describe("providerAccountUsageConfig", () => {
     ]);
   });
 
-  it("retains the explicit query mode when disabled without dropping unrelated rows", () => {
-    const merged = mergeProviderAccountUsageExtensionValues({
-      rows: null,
+  it("retains the explicit query mode when disabled and omits legacy rows", () => {
+    const merged = buildProviderAccountUsageExtensionValues({
       existingRows: [
         {
           pluginId: "core.provider-account-usage",
@@ -169,11 +156,6 @@ describe("providerAccountUsageConfig", () => {
     });
 
     expect(merged).toEqual([
-      {
-        pluginId: "community.other",
-        namespace: "settings",
-        values: { mode: "keep" },
-      },
       {
         pluginId: "core.provider-account-usage",
         namespace: "accountUsage",
@@ -244,8 +226,7 @@ describe("providerAccountUsageConfig", () => {
     });
 
     expect(
-      mergeProviderAccountUsageExtensionValues({
-        rows: null,
+      buildProviderAccountUsageExtensionValues({
         existingRows: extensionValues,
         config: readProviderAccountUsageConfig(configSource(extensionValues)),
       })
@@ -405,8 +386,7 @@ describe("providerAccountUsageConfig", () => {
     );
     expect(config.customEnabled).toBe(false);
     expect(
-      mergeProviderAccountUsageExtensionValues({
-        rows: null,
+      buildProviderAccountUsageExtensionValues({
         existingRows: [],
         config: { ...config, customScript: oversizedScript, customEnabled: true },
       })?.[0]?.values

@@ -29,20 +29,6 @@ export function useWslHostAddressQuery(options?: { enabled?: boolean }) {
   });
 }
 
-export function useWslConfigStatusQuery(distros: string[], options?: { enabled?: boolean }) {
-  const normalizedDistros = normalizeWslDistros(distros) ?? [];
-
-  return useQuery({
-    queryKey: wslKeys.configStatus(normalizedDistros),
-    queryFn: () => {
-      if (normalizedDistros.length === 0) return null;
-      return wslConfigStatusGet(normalizedDistros);
-    },
-    enabled: normalizedDistros.length > 0 && (options?.enabled ?? true),
-    placeholderData: keepPreviousData,
-  });
-}
-
 export type WslOverview = {
   detection: WslDetection | null;
   hostIp: string | null;

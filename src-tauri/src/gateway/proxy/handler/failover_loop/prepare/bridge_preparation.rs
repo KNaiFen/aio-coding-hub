@@ -67,7 +67,7 @@ pub(super) async fn prepare<R: tauri::Runtime>(
 
     let effective_credential =
         match resolve_effective_credential(&args.input.state, &source_cli_key, &source).await {
-            Ok(credential) => credential,
+            Ok(credential) => credential.access_token,
             Err(err) => {
                 return BridgePreparationOutcome::Terminal(SkipReason {
                     error_category: "auth",

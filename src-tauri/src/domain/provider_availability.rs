@@ -24,6 +24,8 @@ const PROBE_RESPONSE_PREVIEW_LIMIT: usize = 500;
 const AVAILABILITY_RETENTION_MS: i64 = 24 * 60 * 60 * 1_000;
 const AVAILABILITY_RETENTION_BATCH_SIZE: usize = 1_000;
 const AVAILABILITY_RETENTION_INTERVAL: Duration = Duration::from_secs(60 * 60);
+static AVAILABILITY_RETENTION_STARTED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
 pub const TUI_PROVIDER_AVAILABILITY_BUCKETS: u16 = 12;
 pub const TRAY_PROVIDER_AVAILABILITY_BUCKETS: u16 = 18;
 pub const DESKTOP_PROVIDER_AVAILABILITY_BUCKETS: u16 = 36;
@@ -1509,6 +1511,16 @@ pub fn purge_expired_observations(db: &db::Db, now_ms: i64) -> AppResult<u64> {
     let mut deleted = 0_u64;
     loop {
         let mut conn = db.open_connection()?;
+        let has_expired = conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM provider_availability_observations WHERE observed_at_ms < ?1)",
+                [cutoff],
+                |row| row.get::<_, bool>(0),
+            )
+            .map_err(|error| db_err!("failed to inspect expired availability facts: {error}"))?;
+        if !has_expired {
+            break;
+        }
         let tx = conn
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(|error| db_err!("failed to begin availability retention: {error}"))?;
@@ -1539,11 +1551,13 @@ WHERE rowid IN (
 }
 
 pub(crate) fn spawn_retention_task(db: db::Db) {
+    if AVAILABILITY_RETENTION_STARTED.swap(true, std::sync::atomic::Ordering::AcqRel) {
+        return;
+    }
     tauri::async_runtime::spawn(async move {
-        run_retention_once(db.clone()).await;
-        let mut interval = tokio::time::interval(AVAILABILITY_RETENTION_INTERVAL);
+        let first_run = tokio::time::Instant::now() + Duration::from_secs(30);
+        let mut interval = tokio::time::interval_at(first_run, AVAILABILITY_RETENTION_INTERVAL);
         interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-        interval.tick().await;
         loop {
             interval.tick().await;
             run_retention_once(db.clone()).await;

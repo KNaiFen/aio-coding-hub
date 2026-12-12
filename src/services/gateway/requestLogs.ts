@@ -168,7 +168,7 @@ function toRequestLogSummary(value: GeneratedRequestLogSummary): RequestLogSumma
   const timing = value as GeneratedRequestLogSummary & Partial<FinalUpstreamAttemptTiming>;
   return {
     ...value,
-    cli_key: toCliKey(value.cli_key, "request_logs_list.cli_key"),
+    cli_key: toCliKey(value.cli_key, "request_log.cli_key"),
     final_upstream_attempt_duration_ms: timing.final_upstream_attempt_duration_ms ?? null,
     final_upstream_attempt_timing_version:
       timing.final_upstream_attempt_timing_version === 1 ? 1 : 0,
@@ -223,20 +223,6 @@ function toRequestLogSnapshotPage(value: GeneratedRequestLogSnapshotPage): Reque
     ...value,
     items: value.items.map(toRequestLogSummary),
   };
-}
-
-export async function requestLogsList(cliKey: CliKey, limit?: number | null) {
-  const normalizedLimit = normalizeRequestLogsLimit(limit);
-
-  return invokeGeneratedIpc<RequestLogSummary[]>({
-    title: "读取请求日志失败",
-    cmd: "request_logs_list",
-    args: { cliKey, limit: normalizedLimit },
-    invoke: async () =>
-      mapGeneratedCommandResponse(await commands.requestLogsList(cliKey, normalizedLimit), (rows) =>
-        rows.map(toRequestLogSummary)
-      ),
-  });
 }
 
 export async function requestLogsListAll(limit?: number | null) {
@@ -301,26 +287,6 @@ export async function requestLogsSnapshotPageAll(
           normalizedLimit
         ),
         toRequestLogSnapshotPage
-      ),
-  });
-}
-
-export async function requestLogsListAfterId(
-  cliKey: CliKey,
-  afterId: number,
-  limit?: number | null
-) {
-  const normalizedLimit = normalizeRequestLogsLimit(limit);
-  const normalizedAfterId = normalizeRequestLogCursorId(afterId);
-
-  return invokeGeneratedIpc<RequestLogSummary[]>({
-    title: "读取增量请求日志失败",
-    cmd: "request_logs_list_after_id",
-    args: { cliKey, afterId: normalizedAfterId, limit: normalizedLimit },
-    invoke: async () =>
-      mapGeneratedCommandResponse(
-        await commands.requestLogsListAfterId(cliKey, normalizedAfterId, normalizedLimit),
-        (rows) => rows.map(toRequestLogSummary)
       ),
   });
 }

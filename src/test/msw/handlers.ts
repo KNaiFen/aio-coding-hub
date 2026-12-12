@@ -16,8 +16,6 @@ import {
   getDbDiskUsageState,
   getEnvConflictsState,
   getGatewayStatusState,
-  getPluginDetailState,
-  getPluginSummariesState,
   getProvidersState,
   getSettingsState,
   setProvidersState,
@@ -25,7 +23,6 @@ import {
   getSortModesState,
   getUsageSummaryState,
   getWorkspacesState,
-  installOfficialPluginState,
   mergeSettingsState,
 } from "./state";
 
@@ -38,14 +35,6 @@ const withJson = async <T>(request: Request): Promise<T> => {
     return {} as T;
   }
 };
-
-type PluginCommandPayload = {
-  pluginId?: string;
-  input?: { pluginId?: string } | null;
-};
-
-const pluginIdFromPayload = (payload: PluginCommandPayload): string =>
-  payload.input?.pluginId ?? payload.pluginId ?? "";
 
 export const handlers = [
   // ---- CLI Proxy ----
@@ -154,49 +143,11 @@ export const handlers = [
 
   http.post(`${TAURI_ENDPOINT}/gateway_sessions_list`, () => HttpResponse.json([])),
 
-  http.post(`${TAURI_ENDPOINT}/gateway_active_session_count`, () => HttpResponse.json(0)),
-
   http.post(`${TAURI_ENDPOINT}/gateway_circuit_status`, () => HttpResponse.json([])),
 
   http.post(`${TAURI_ENDPOINT}/gateway_circuit_reset_provider`, () => HttpResponse.json(true)),
 
   http.post(`${TAURI_ENDPOINT}/gateway_circuit_reset_cli`, () => HttpResponse.json(0)),
-
-  // ---- Plugins ----
-  http.post(`${TAURI_ENDPOINT}/plugin_list`, () => HttpResponse.json(getPluginSummariesState())),
-
-  http.post(`${TAURI_ENDPOINT}/plugin_get`, async ({ request }) => {
-    const payload = await withJson<PluginCommandPayload>(request);
-    const detail = getPluginDetailState(pluginIdFromPayload(payload));
-    if (!detail) {
-      return HttpResponse.json({ error: "plugin not found" }, { status: 404 });
-    }
-    return HttpResponse.json(detail);
-  }),
-
-  http.post(`${TAURI_ENDPOINT}/plugin_install_official`, async ({ request }) => {
-    const payload = await withJson<PluginCommandPayload>(request);
-    try {
-      return HttpResponse.json(installOfficialPluginState(pluginIdFromPayload(payload)));
-    } catch (error) {
-      return HttpResponse.json(
-        { error: error instanceof Error ? error.message : "unknown official plugin" },
-        { status: 404 }
-      );
-    }
-  }),
-
-  http.post(`${TAURI_ENDPOINT}/plugin_enable`, async ({ request }) => {
-    const payload = await withJson<PluginCommandPayload>(request);
-    const detail = getPluginDetailState(pluginIdFromPayload(payload));
-    if (!detail) {
-      return HttpResponse.json({ error: "plugin not found" }, { status: 404 });
-    }
-    return HttpResponse.json({
-      ...detail,
-      summary: { ...detail.summary, status: "enabled", updated_at: Date.now() },
-    });
-  }),
 
   // ---- Providers ----
   http.post(`${TAURI_ENDPOINT}/providers_list`, async ({ request }) => {
@@ -426,10 +377,6 @@ export const handlers = [
 
   http.post(`${TAURI_ENDPOINT}/usage_summary_v2`, () => HttpResponse.json(getUsageSummaryState())),
 
-  http.post(`${TAURI_ENDPOINT}/usage_leaderboard_provider`, () => HttpResponse.json([])),
-
-  http.post(`${TAURI_ENDPOINT}/usage_leaderboard_day`, () => HttpResponse.json([])),
-
   http.post(`${TAURI_ENDPOINT}/usage_hourly_series`, () => HttpResponse.json([])),
 
   http.post(`${TAURI_ENDPOINT}/usage_leaderboard_v2`, () => HttpResponse.json([])),
@@ -440,9 +387,7 @@ export const handlers = [
   http.post(`${TAURI_ENDPOINT}/provider_limit_usage_v1`, () => HttpResponse.json([])),
 
   // ---- Request Logs ----
-  http.post(`${TAURI_ENDPOINT}/request_logs_list`, () => HttpResponse.json([])),
   http.post(`${TAURI_ENDPOINT}/request_logs_list_all`, () => HttpResponse.json([])),
-  http.post(`${TAURI_ENDPOINT}/request_logs_list_after_id`, () => HttpResponse.json([])),
   http.post(`${TAURI_ENDPOINT}/request_logs_list_after_id_all`, () => HttpResponse.json([])),
   http.post(`${TAURI_ENDPOINT}/request_log_get`, () => HttpResponse.json(null)),
   http.post(`${TAURI_ENDPOINT}/request_log_get_by_trace_id`, () => HttpResponse.json(null)),
@@ -487,9 +432,6 @@ export const handlers = [
   http.post(`${TAURI_ENDPOINT}/mcp_server_set_enabled`, () => HttpResponse.json(null)),
   http.post(`${TAURI_ENDPOINT}/mcp_server_delete`, () => HttpResponse.json(true)),
   http.post(`${TAURI_ENDPOINT}/mcp_parse_json`, () => HttpResponse.json({ servers: [] })),
-  http.post(`${TAURI_ENDPOINT}/mcp_import_servers`, () =>
-    HttpResponse.json({ inserted: 0, updated: 0 })
-  ),
   http.post(`${TAURI_ENDPOINT}/mcp_import_from_workspace_cli`, () =>
     HttpResponse.json({ inserted: 0, updated: 0 })
   ),
@@ -500,7 +442,6 @@ export const handlers = [
   http.post(`${TAURI_ENDPOINT}/skill_repo_delete`, () => HttpResponse.json(true)),
   http.post(`${TAURI_ENDPOINT}/skills_installed_list`, () => HttpResponse.json([])),
   http.post(`${TAURI_ENDPOINT}/skills_discover_available`, () => HttpResponse.json([])),
-  http.post(`${TAURI_ENDPOINT}/skill_install`, () => HttpResponse.json(null)),
   http.post(`${TAURI_ENDPOINT}/skill_install_to_local`, () => HttpResponse.json(null)),
   http.post(`${TAURI_ENDPOINT}/skill_set_enabled`, () => HttpResponse.json(null)),
   http.post(`${TAURI_ENDPOINT}/skill_uninstall`, () => HttpResponse.json(true)),
@@ -508,10 +449,6 @@ export const handlers = [
   http.post(`${TAURI_ENDPOINT}/skills_local_list`, () => HttpResponse.json([])),
   http.post(`${TAURI_ENDPOINT}/skill_local_delete`, () => HttpResponse.json(true)),
   http.post(`${TAURI_ENDPOINT}/skill_import_local`, () => HttpResponse.json(null)),
-  http.post(`${TAURI_ENDPOINT}/skills_import_local_batch`, () =>
-    HttpResponse.json({ imported: [], skipped: [], failed: [] })
-  ),
-  http.post(`${TAURI_ENDPOINT}/skills_paths_get`, () => HttpResponse.json(null)),
 
   // ---- App Startup ----
   http.post(`${TAURI_ENDPOINT}/app_startup_status_get`, () =>
@@ -602,7 +539,6 @@ export const handlers = [
   ),
   http.post(`${TAURI_ENDPOINT}/cli_manager_codex_config_toml_set`, () => HttpResponse.json(null)),
   http.post(`${TAURI_ENDPOINT}/cli_manager_gemini_info_get`, () => HttpResponse.json(null)),
-  http.post(`${TAURI_ENDPOINT}/cli_manager_claude_env_set`, () => HttpResponse.json(null)),
   http.post(`${TAURI_ENDPOINT}/cli_manager_claude_settings_get`, () => HttpResponse.json(null)),
   http.post(`${TAURI_ENDPOINT}/cli_manager_claude_settings_set`, () => HttpResponse.json(null)),
   http.post(`${TAURI_ENDPOINT}/cli_manager_claude_hooks_get`, () =>
@@ -610,13 +546,6 @@ export const handlers = [
   ),
   http.post(`${TAURI_ENDPOINT}/cli_manager_claude_hooks_set`, () =>
     HttpResponse.json({ settings_path: "", groups: [] })
-  ),
-
-  // ---- Claude Model Validation ----
-  http.post(`${TAURI_ENDPOINT}/claude_provider_validate_model`, () => HttpResponse.json(null)),
-  http.post(`${TAURI_ENDPOINT}/claude_validation_history_list`, () => HttpResponse.json([])),
-  http.post(`${TAURI_ENDPOINT}/claude_validation_history_clear_provider`, () =>
-    HttpResponse.json(true)
   ),
 
   // ---- WSL ----
@@ -630,9 +559,6 @@ export const handlers = [
 
   // ---- Notice ----
   http.post(`${TAURI_ENDPOINT}/notice_send`, () => HttpResponse.json(true)),
-
-  // ---- CLI Proxy Sync ----
-  http.post(`${TAURI_ENDPOINT}/cli_proxy_sync_enabled`, () => HttpResponse.json([])),
 
   // Catch-all: return `null` for any unimplemented command to keep tests stable by default.
   http.post(`${TAURI_ENDPOINT}/:command`, () => HttpResponse.json(null)),

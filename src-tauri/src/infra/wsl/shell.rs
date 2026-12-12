@@ -472,32 +472,6 @@ fi
     Ok(run_wsl_bash_script_capture(distro, &script)?.trim() == "1")
 }
 
-/// Write file atomically and force sync to disk (critical for UNC/9P paths during exit).
-///
-/// Writes to a `.aio-tmp` sibling first, syncs, then renames over the target.
-/// This prevents config corruption if the process is killed mid-write.
-pub(super) fn write_file_synced(path: &std::path::Path, data: &[u8]) -> AppResult<()> {
-    use std::io::Write;
-    let file_name = path.file_name().and_then(|v| v.to_str()).unwrap_or("file");
-    let tmp_path = path.with_file_name(format!("{file_name}.aio-tmp"));
-
-    let mut file = std::fs::File::create(&tmp_path)
-        .map_err(|e| format!("failed to create {}: {e}", tmp_path.display()))?;
-    file.write_all(data)
-        .map_err(|e| format!("failed to write {}: {e}", tmp_path.display()))?;
-    file.sync_all()
-        .map_err(|e| format!("failed to sync {}: {e}", tmp_path.display()))?;
-    drop(file);
-
-    // Windows rename requires target not to exist.
-    if path.exists() {
-        let _ = std::fs::remove_file(path);
-    }
-    std::fs::rename(&tmp_path, path)
-        .map_err(|e| format!("failed to finalize {}: {e}", path.display()))?;
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

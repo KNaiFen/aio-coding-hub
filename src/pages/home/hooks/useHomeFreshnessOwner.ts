@@ -1,4 +1,4 @@
-import { useCallback, useEffect } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { gatewayEventNames } from "../../../constants/gatewayEvents";
 import { useCoalescedAsyncRefresh } from "../../../hooks/useCoalescedAsyncRefresh";
 import { useWindowForeground } from "../../../hooks/useWindowForeground";
@@ -13,7 +13,7 @@ type RefreshSource =
   | "manual"
   | "request_activity.watchdog";
 
-type ActiveRequestRefreshSource = "request_signal.start" | "request_signal.complete";
+type ActiveRequestRefreshSource = "request_signal.start" | RefreshSource;
 
 const ACTIVE_REQUEST_REFRESH_WINDOW_MS = 200;
 
@@ -49,21 +49,24 @@ export function useHomeFreshnessOwner({
   onRefreshActiveRequests,
   onRefreshRequestLogs,
 }: UseHomeFreshnessOwnerOptions) {
-  // 事件驱动刷新（complete 信号 / 前台补拉 / 手动）只要求页面处于活跃路由：
-  // 窗口在后台时信号照常触发拉取（低频、无轮询），回前台即是新数据。
-  // watchdog 轮询仍仅在前台运行（active），避免后台周期性空转。
   const active = overviewActive && foregroundActive;
+  const dirty = useRef({ activeRequests: false, logs: false });
   const refreshWindowMs = resolveRequestLogsRefreshWindowMs(requestLogsRefreshWindowMs);
   const watchdogIntervalMs = resolveRequestActivityWatchdogIntervalMs(
     requestActivityWatchdogIntervalMs
   );
-  const { schedule: scheduleActiveRequestsRefresh } = useCoalescedAsyncRefresh<
-    ActiveRequestRefreshSource,
-    unknown
-  >({
+  const {
+    clearQueued: clearActiveRefresh,
+    flush: flushActiveRequests,
+    schedule: scheduleActive,
+  } = useCoalescedAsyncRefresh<ActiveRequestRefreshSource, unknown>({
     enabled: overviewActive,
     delayMs: ACTIVE_REQUEST_REFRESH_WINDOW_MS,
-    task: () => onRefreshActiveRequests(),
+    task: async (source) => {
+      if (source !== "manual" && document.visibilityState === "hidden") return null;
+      dirty.current.activeRequests = false;
+      return onRefreshActiveRequests();
+    },
     onError: (error, source) => {
       logToConsole("warn", "首页进行中请求快照刷新失败", {
         source,
@@ -72,11 +75,15 @@ export function useHomeFreshnessOwner({
       return { error };
     },
   });
-  const { flush: flushRequestLogs, schedule: scheduleRequestLogsRefresh } =
+  const { clearQueued: clearLogsRefresh, flush: flushRequestLogs, schedule: scheduleLogs } =
     useCoalescedAsyncRefresh<RefreshSource, unknown>({
       enabled: overviewActive,
       delayMs: refreshWindowMs,
-      task: () => onRefreshRequestLogs(),
+      task: async (source) => {
+        if (source !== "manual" && document.visibilityState === "hidden") return null;
+        dirty.current.logs = false;
+        return onRefreshRequestLogs();
+      },
       onError: (error, source) => {
         logToConsole("warn", "首页请求记录刷新失败", {
           source,
@@ -86,14 +93,43 @@ export function useHomeFreshnessOwner({
       },
     });
 
-  const refreshRequestLogsNow = useCallback(() => {
-    return flushRequestLogs("manual") ?? Promise.resolve(null);
-  }, [flushRequestLogs]);
+  const scheduleActiveRequestsRefresh = useCallback(
+    (source: ActiveRequestRefreshSource) => {
+      dirty.current.activeRequests = true;
+      if (foregroundActive && document.visibilityState !== "hidden") scheduleActive(source);
+    },
+    [foregroundActive, scheduleActive]
+  );
+  const scheduleRequestLogsRefresh = useCallback(
+    (source: RefreshSource) => {
+      dirty.current.logs = true;
+      if (foregroundActive && document.visibilityState !== "hidden") scheduleLogs(source);
+    },
+    [foregroundActive, scheduleLogs]
+  );
+
+  const refreshRequestLogsNow = useCallback(async () => {
+    const [result] = await Promise.all([flushRequestLogs("manual"), flushActiveRequests("manual")]);
+    return result;
+  }, [flushActiveRequests, flushRequestLogs]);
+
+  useEffect(() => {
+    if (!active) {
+      clearActiveRefresh();
+      clearLogsRefresh();
+      if (!overviewActive) dirty.current = { activeRequests: false, logs: false };
+      return;
+    }
+    if (dirty.current.activeRequests) scheduleActive("foreground");
+    if (dirty.current.logs) scheduleLogs("foreground");
+  }, [active, clearActiveRefresh, clearLogsRefresh, overviewActive, scheduleActive, scheduleLogs]);
 
   useWindowForeground({
     enabled: overviewActive,
     throttleMs: foregroundThrottleMs,
     onForeground: () => {
+      if (document.visibilityState === "hidden") return;
+      scheduleActiveRequestsRefresh("foreground");
       scheduleRequestLogsRefresh("foreground");
     },
   });
@@ -104,13 +140,20 @@ export function useHomeFreshnessOwner({
     }
 
     const intervalId = window.setInterval(() => {
+      scheduleActiveRequestsRefresh("request_activity.watchdog");
       scheduleRequestLogsRefresh("request_activity.watchdog");
     }, watchdogIntervalMs);
 
     return () => {
       window.clearInterval(intervalId);
     };
-  }, [active, requestActivityPending, scheduleRequestLogsRefresh, watchdogIntervalMs]);
+  }, [
+    active,
+    requestActivityPending,
+    scheduleActiveRequestsRefresh,
+    scheduleRequestLogsRefresh,
+    watchdogIntervalMs,
+  ]);
 
   useEffect(() => {
     if (!overviewActive) {

@@ -58,10 +58,6 @@ pub struct CodexProviderSyncResult {
     pub trigger: String,
     pub backup_dir: Option<String>,
     pub changed_session_files: Vec<String>,
-    pub sqlite_provider_rows_updated: usize,
-    pub sqlite_user_event_rows_updated: usize,
-    pub sqlite_cwd_rows_updated: usize,
-    pub updated_workspace_roots: Vec<String>,
     pub warning: Option<String>,
 }
 
@@ -148,10 +144,6 @@ pub fn codex_provider_sync<R: tauri::Runtime>(
             trigger: context.trigger,
             backup_dir: None,
             changed_session_files: Vec::new(),
-            sqlite_provider_rows_updated: 0,
-            sqlite_user_event_rows_updated: 0,
-            sqlite_cwd_rows_updated: 0,
-            updated_workspace_roots: Vec::new(),
             warning: None,
         });
     }
@@ -173,10 +165,6 @@ pub fn codex_provider_sync<R: tauri::Runtime>(
             .iter()
             .map(|change| change.path.to_string_lossy().to_string())
             .collect(),
-        sqlite_provider_rows_updated: 0,
-        sqlite_user_event_rows_updated: 0,
-        sqlite_cwd_rows_updated: 0,
-        updated_workspace_roots: Vec::new(),
         warning,
     })
 }
@@ -773,7 +761,7 @@ fn restore_snapshots(snapshots: &mut [FileSnapshot]) -> AppResult<()> {
     for snapshot in snapshots.iter().rev() {
         if snapshot.existed {
             if let Some(bytes) = snapshot.bytes.as_ref() {
-                fs::write(&snapshot.path, bytes)
+                crate::shared::fs::write_file_atomic(&snapshot.path, bytes)
                     .map_err(|e| format!("failed to restore {}: {e}", snapshot.path.display()))?;
             }
         } else if snapshot.path.exists() {

@@ -16,8 +16,9 @@ use super::validation::{
     validate_limit_usd, validate_max_chars,
 };
 use crate::db;
-use crate::domain::plugin_contributions::TargetCliKey;
-use crate::domain::plugins::{PluginManifest, PluginStatus};
+use crate::domain::provider_account_usage::{
+    ACCOUNT_USAGE_EXTENSION_VERSION, ACCOUNT_USAGE_NAMESPACE, ACCOUNT_USAGE_PLUGIN_ID,
+};
 use crate::shared::error::{db_err, AppError, AppResult};
 use crate::shared::time::now_unix_seconds;
 use rusqlite::{named_params, params, Connection, OptionalExtension};
@@ -361,9 +362,7 @@ pub(crate) enum ProviderShareCredentialStatus {
 #[serde(rename_all = "snake_case")]
 pub(crate) enum ProviderShareExtensionCompatibility {
     Compatible,
-    MissingPlugin,
-    PluginUnavailable,
-    VersionMismatch,
+    UnsupportedExtension,
     NamespaceMismatch,
 }
 
@@ -785,8 +784,8 @@ fn normalize_provider_share_v2(
                 "provider share contains duplicate extension values",
             ));
         }
-        if extension.plugin_id == crate::domain::provider_account_usage::ACCOUNT_USAGE_PLUGIN_ID
-            && extension.namespace == crate::domain::provider_account_usage::ACCOUNT_USAGE_NAMESPACE
+        if extension.plugin_id == ACCOUNT_USAGE_PLUGIN_ID
+            && extension.namespace == ACCOUNT_USAGE_NAMESPACE
         {
             extension.values = crate::domain::provider_account_usage::
                 sanitize_account_usage_extension_value_for_portable(&extension.values);
@@ -1016,62 +1015,27 @@ fn query_provider_share_extensions(
     conn: &Connection,
     provider_id: i64,
 ) -> AppResult<Vec<ProviderShareExtensionV1>> {
-    let mut statement = conn
-        .prepare_cached(
-            r#"
-SELECT
-  extension_values.plugin_id,
-  plugins.current_version,
-  extension_values.namespace,
-  extension_values.values_json
-FROM provider_extension_values extension_values
-LEFT JOIN plugins ON plugins.plugin_id = extension_values.plugin_id
-WHERE extension_values.provider_id = ?1
-ORDER BY extension_values.plugin_id ASC, extension_values.namespace ASC
-"#,
+    let values_json: Option<String> = conn
+        .query_row(
+            "SELECT values_json FROM provider_extension_values
+             WHERE provider_id = ?1 AND plugin_id = ?2 AND namespace = ?3",
+            params![provider_id, ACCOUNT_USAGE_PLUGIN_ID, ACCOUNT_USAGE_NAMESPACE],
+            |row| row.get(0),
         )
-        .map_err(|error| db_err!("failed to prepare provider share extensions: {error}"))?;
-    let rows = statement
-        .query_map(params![provider_id], |row| {
-            Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, Option<String>>(1)?,
-                row.get::<_, String>(2)?,
-                row.get::<_, String>(3)?,
-            ))
-        })
-        .map_err(|error| db_err!("failed to query provider share extensions: {error}"))?;
-
-    let mut extensions = Vec::new();
-    for row in rows {
-        let (plugin_id, plugin_version, namespace, values_json) =
-            row.map_err(|error| db_err!("failed to read provider share extension: {error}"))?;
-        let mut values = serde_json::from_str(&values_json).map_err(|_| {
-            AppError::new(
-                "DB_INVALID_DATA",
-                format!("provider extension values are invalid for plugin {plugin_id}"),
-            )
-        })?;
-        if plugin_id == crate::domain::provider_account_usage::ACCOUNT_USAGE_PLUGIN_ID
-            && namespace == crate::domain::provider_account_usage::ACCOUNT_USAGE_NAMESPACE
-        {
-            values = crate::domain::provider_account_usage::
-                sanitize_account_usage_extension_value_for_portable(&values);
-        }
-        let plugin_version = plugin_version.ok_or_else(|| {
-            AppError::new(
-                "PROVIDER_SHARE_EXTENSION_UNAVAILABLE",
-                format!("extension owner plugin {plugin_id} has no installed version"),
-            )
-        })?;
-        extensions.push(ProviderShareExtensionV1 {
-            plugin_id,
-            plugin_version,
-            namespace,
-            values,
-        });
-    }
-    Ok(extensions)
+        .optional()
+        .map_err(|error| db_err!("failed to query provider share account usage: {error}"))?;
+    let Some(values_json) = values_json else {
+        return Ok(Vec::new());
+    };
+    let values = serde_json::from_str(&values_json).map_err(|_| {
+        AppError::new("DB_INVALID_DATA", "provider account usage values are invalid")
+    })?;
+    Ok(vec![ProviderShareExtensionV1 {
+        plugin_id: ACCOUNT_USAGE_PLUGIN_ID.to_string(),
+        plugin_version: ACCOUNT_USAGE_EXTENSION_VERSION.to_string(),
+        namespace: ACCOUNT_USAGE_NAMESPACE.to_string(),
+        values,
+    }])
 }
 
 pub(crate) fn export_provider_share_v2(
@@ -1223,138 +1187,22 @@ fn available_provider_name(
     ))
 }
 
-fn target_cli_matches(target: &TargetCliKey, cli_key: &str) -> bool {
-    matches!(
-        (target, cli_key),
-        (TargetCliKey::Claude, "claude")
-            | (TargetCliKey::Codex, "codex")
-            | (TargetCliKey::Gemini, "gemini")
-    )
-}
-
-fn manifest_owns_extension_namespace(
-    manifest: &PluginManifest,
-    plugin_id: &str,
-    plugin_version: &str,
-    cli_key: &str,
-    namespace: &str,
-) -> bool {
-    if manifest.id != plugin_id || manifest.version != plugin_version {
-        return false;
-    }
-    if !manifest
-        .capabilities
-        .iter()
-        .any(|capability| capability == "provider.extensionValues")
-    {
-        return false;
-    }
-    let Some(contributes) = manifest.contributes.as_ref() else {
-        return false;
-    };
-    if contributes.providers.is_empty() {
-        return false;
-    }
-    contributes.providers.iter().any(|provider| {
-        provider.extension_namespace == namespace
-            && provider
-                .target_cli_keys
-                .iter()
-                .any(|target| target_cli_matches(target, cli_key))
-    })
-}
-
-fn extension_preview(
-    conn: &Connection,
-    cli_key: &str,
-    extension: &ProviderShareExtensionV1,
-) -> AppResult<ProviderShareExtensionPreview> {
-    if extension.plugin_id == crate::domain::provider_account_usage::ACCOUNT_USAGE_PLUGIN_ID {
-        let compatibility = if extension.namespace
-            == crate::domain::provider_account_usage::ACCOUNT_USAGE_NAMESPACE
-        {
-            ProviderShareExtensionCompatibility::Compatible
-        } else {
-            ProviderShareExtensionCompatibility::NamespaceMismatch
-        };
-        return Ok(ProviderShareExtensionPreview {
-            plugin_id: extension.plugin_id.clone(),
-            namespace: extension.namespace.clone(),
-            required_version: extension.plugin_version.clone(),
-            installed_version: Some(extension.plugin_version.clone()),
-            compatibility,
-        });
-    }
-
-    let plugin = conn
-        .query_row(
-            "SELECT current_version, status, manifest_json FROM plugins WHERE plugin_id = ?1",
-            params![extension.plugin_id],
-            |row| {
-                Ok((
-                    row.get::<_, Option<String>>(0)?,
-                    row.get::<_, String>(1)?,
-                    row.get::<_, String>(2)?,
-                ))
-            },
-        )
-        .optional()
-        .map_err(|error| db_err!("failed to query extension owner plugin: {error}"))?;
-
-    let Some((installed_version, status_raw, manifest_json)) = plugin else {
-        return Ok(ProviderShareExtensionPreview {
-            plugin_id: extension.plugin_id.clone(),
-            namespace: extension.namespace.clone(),
-            required_version: extension.plugin_version.clone(),
-            installed_version: None,
-            compatibility: ProviderShareExtensionCompatibility::MissingPlugin,
-        });
-    };
-
-    let status = PluginStatus::parse(&status_raw);
-    let available = matches!(
-        status,
-        Some(
-            PluginStatus::Installed
-                | PluginStatus::Enabled
-                | PluginStatus::Disabled
-                | PluginStatus::UpdateAvailable
-        )
-    );
-    let compatibility = if !available {
-        ProviderShareExtensionCompatibility::PluginUnavailable
-    } else if installed_version.as_deref() != Some(extension.plugin_version.as_str()) {
-        ProviderShareExtensionCompatibility::VersionMismatch
+fn extension_preview(extension: &ProviderShareExtensionV1) -> ProviderShareExtensionPreview {
+    let compatibility = if extension.plugin_id != ACCOUNT_USAGE_PLUGIN_ID {
+        ProviderShareExtensionCompatibility::UnsupportedExtension
+    } else if extension.namespace != ACCOUNT_USAGE_NAMESPACE {
+        ProviderShareExtensionCompatibility::NamespaceMismatch
     } else {
-        match serde_json::from_str::<PluginManifest>(&manifest_json) {
-            Ok(manifest) if manifest.id != extension.plugin_id => {
-                ProviderShareExtensionCompatibility::NamespaceMismatch
-            }
-            Ok(manifest) if manifest.version != extension.plugin_version => {
-                ProviderShareExtensionCompatibility::VersionMismatch
-            }
-            Ok(manifest)
-                if manifest_owns_extension_namespace(
-                    &manifest,
-                    &extension.plugin_id,
-                    &extension.plugin_version,
-                    cli_key,
-                    &extension.namespace,
-                ) =>
-            {
-                ProviderShareExtensionCompatibility::Compatible
-            }
-            _ => ProviderShareExtensionCompatibility::NamespaceMismatch,
-        }
+        ProviderShareExtensionCompatibility::Compatible
     };
-
-    Ok(ProviderShareExtensionPreview {
+    ProviderShareExtensionPreview {
         plugin_id: extension.plugin_id.clone(),
         namespace: extension.namespace.clone(),
         required_version: extension.plugin_version.clone(),
-        installed_version,
+        installed_version: (extension.plugin_id == ACCOUNT_USAGE_PLUGIN_ID)
+            .then(|| ACCOUNT_USAGE_EXTENSION_VERSION.to_string()),
         compatibility,
-    })
+    }
 }
 
 fn credential_status(provider: &ProviderShareProviderV2) -> ProviderShareCredentialStatus {
@@ -1412,14 +1260,12 @@ pub(crate) fn preview_provider_share(
         .map_err(|error| db_err!("failed to start provider share preview: {error}"))?;
     let final_name =
         available_provider_name(&tx, &envelope.provider.cli_key, &envelope.provider.name)?;
-    let mut extensions = Vec::with_capacity(envelope.provider.extensions.len());
-    for extension in &envelope.provider.extensions {
-        extensions.push(extension_preview(
-            &tx,
-            &envelope.provider.cli_key,
-            extension,
-        )?);
-    }
+    let extensions: Vec<_> = envelope
+        .provider
+        .extensions
+        .iter()
+        .map(extension_preview)
+        .collect();
     tx.commit()
         .map_err(|error| db_err!("failed to finish provider share preview: {error}"))?;
     let can_import = extensions.iter().all(|extension| {
@@ -1523,10 +1369,7 @@ pub(crate) fn import_provider_share(
             "provider names changed after preview; preview the share again",
         ));
     }
-    let mut current_extensions = Vec::with_capacity(provider.extensions.len());
-    for extension in &provider.extensions {
-        current_extensions.push(extension_preview(&tx, &provider.cli_key, extension)?);
-    }
+    let current_extensions: Vec<_> = provider.extensions.iter().map(extension_preview).collect();
     if current_extensions != expected_extensions {
         return Err(AppError::new(
             "PROVIDER_SHARE_PREVIEW_STALE",
@@ -1539,8 +1382,8 @@ pub(crate) fn import_provider_share(
         return Err(AppError::new(
             "PROVIDER_SHARE_EXTENSION_INCOMPATIBLE",
             format!(
-                "provider extension is not compatible for plugin {}",
-                extension.plugin_id
+                "provider share contains an unsupported extension: {} ({})",
+                extension.plugin_id, extension.namespace
             ),
         ));
     }
@@ -1877,41 +1720,6 @@ mod tests {
         }
     }
 
-    fn provider_extension_manifest(plugin_id: &str, version: &str) -> PluginManifest {
-        serde_json::from_value(serde_json::json!({
-            "id": plugin_id,
-            "name": "Provider Share Test Plugin",
-            "version": version,
-            "apiVersion": "1.0.0",
-            "runtime": {"kind": "extensionHost", "language": "typescript"},
-            "main": "dist/index.js",
-            "capabilities": ["provider.extensionValues"],
-            "contributes": {
-                "providers": [{
-                    "providerType": "example.provider-share.synthetic",
-                    "displayName": "Synthetic Provider",
-                    "targetCliKeys": ["claude"],
-                    "extensionNamespace": "providerConfig"
-                }]
-            },
-            "hostCompatibility": {"app": ">=0.60.0 <1.0.0", "pluginApi": "^1.0.0"}
-        }))
-        .expect("plugin manifest")
-    }
-
-    fn insert_provider_extension_plugin(db: &db::Db, plugin_id: &str, version: &str) {
-        crate::infra::plugins::repository::insert_plugin(
-            db,
-            crate::infra::plugins::repository::InsertPluginInput {
-                manifest: provider_extension_manifest(plugin_id, version),
-                install_source: crate::domain::plugins::PluginInstallSource::Local,
-                status: PluginStatus::Disabled,
-                installed_dir: None,
-            },
-        )
-        .expect("insert plugin");
-    }
-
     fn share_with_extension(
         name: &str,
         plugin_id: &str,
@@ -1992,9 +1800,9 @@ mod tests {
     fn provider_share_import_disables_custom_account_usage_configuration() {
         let mut share = minimal_share();
         share.provider.extensions.push(ProviderShareExtensionV1 {
-            plugin_id: crate::domain::provider_account_usage::ACCOUNT_USAGE_PLUGIN_ID.to_string(),
+            plugin_id: ACCOUNT_USAGE_PLUGIN_ID.to_string(),
             plugin_version: "1.0.0".to_string(),
-            namespace: crate::domain::provider_account_usage::ACCOUNT_USAGE_NAMESPACE.to_string(),
+            namespace: ACCOUNT_USAGE_NAMESPACE.to_string(),
             values: confirmed_custom_account_usage_values(),
         });
 
@@ -2256,7 +2064,7 @@ mod tests {
             .expect("init db");
         let mut share = minimal_share();
         share.provider.extensions.push(ProviderShareExtensionV1 {
-            plugin_id: crate::domain::provider_account_usage::ACCOUNT_USAGE_PLUGIN_ID.to_string(),
+            plugin_id: ACCOUNT_USAGE_PLUGIN_ID.to_string(),
             plugin_version: "1.0.0".to_string(),
             namespace: "forgedNamespace".to_string(),
             values: serde_json::json!({"enabled": true}),
@@ -2268,48 +2076,6 @@ mod tests {
             preview.extensions[0].compatibility,
             ProviderShareExtensionCompatibility::NamespaceMismatch
         );
-    }
-
-    #[test]
-    fn extension_capability_without_provider_namespace_does_not_grant_compatibility() {
-        let manifest_without_contribution: PluginManifest =
-            serde_json::from_value(serde_json::json!({
-                "id": "example.plugin",
-                "name": "Example",
-                "version": "1.0.0",
-                "apiVersion": "1.0.0",
-                "runtime": {"kind": "extensionHost", "language": "javascript"},
-                "capabilities": ["provider.extensionValues"],
-                "hostCompatibility": {"app": "*", "pluginApi": "^1.0.0"}
-            }))
-            .expect("manifest");
-        assert!(!manifest_owns_extension_namespace(
-            &manifest_without_contribution,
-            "example.plugin",
-            "1.0.0",
-            "claude",
-            "providerConfig"
-        ));
-
-        let manifest_with_empty_providers: PluginManifest =
-            serde_json::from_value(serde_json::json!({
-                "id": "example.plugin",
-                "name": "Example",
-                "version": "1.0.0",
-                "apiVersion": "1.0.0",
-                "runtime": {"kind": "extensionHost", "language": "javascript"},
-                "capabilities": ["provider.extensionValues"],
-                "contributes": {"providers": []},
-                "hostCompatibility": {"app": "*", "pluginApi": "^1.0.0"}
-            }))
-            .expect("manifest");
-        assert!(!manifest_owns_extension_namespace(
-            &manifest_with_empty_providers,
-            "example.plugin",
-            "1.0.0",
-            "claude",
-            "providerConfig"
-        ));
     }
 
     #[test]
@@ -2531,134 +2297,21 @@ mod tests {
     }
 
     #[test]
-    fn plugin_manifest_identity_and_version_must_match_the_database_owner() {
+    fn legacy_third_party_extension_blocks_import_atomically() {
         let dir = tempfile::tempdir().expect("tempdir");
-        let db = crate::db::init_for_tests(&dir.path().join("provider-share-plugin-identity.db"))
+        let db = crate::db::init_for_tests(&dir.path().join("provider-share-legacy-extension.db"))
             .expect("init db");
-        let plugin_id = "example.provider-share.identity";
-        insert_provider_extension_plugin(&db, plugin_id, "1.0.0");
-        let share = share_with_extension("Plugin Identity", plugin_id, "1.0.0");
-
-        let conn = db.open_connection().expect("open db");
-        let wrong_id = serde_json::to_string(&provider_extension_manifest(
-            "example.provider-share.other",
-            "1.0.0",
-        ))
-        .expect("serialize wrong-id manifest");
-        conn.execute(
-            "UPDATE plugins SET manifest_json = ?1 WHERE plugin_id = ?2",
-            params![wrong_id, plugin_id],
-        )
-        .expect("tamper manifest id");
-        drop(conn);
-        let wrong_id_preview = preview_provider_share(&db, &share).expect("preview wrong id");
-        assert_eq!(
-            wrong_id_preview.extensions[0].compatibility,
-            ProviderShareExtensionCompatibility::NamespaceMismatch
-        );
-
-        let conn = db.open_connection().expect("open db");
-        let wrong_version = serde_json::to_string(&provider_extension_manifest(plugin_id, "2.0.0"))
-            .expect("serialize wrong-version manifest");
-        conn.execute(
-            "UPDATE plugins SET manifest_json = ?1 WHERE plugin_id = ?2",
-            params![wrong_version, plugin_id],
-        )
-        .expect("tamper manifest version");
-        drop(conn);
-        let wrong_version_preview =
-            preview_provider_share(&db, &share).expect("preview wrong version");
-        assert_eq!(
-            wrong_version_preview.extensions[0].compatibility,
-            ProviderShareExtensionCompatibility::VersionMismatch
-        );
-
-        let conn = db.open_connection().expect("open db");
-        let matching = serde_json::to_string(&provider_extension_manifest(plugin_id, "1.0.0"))
-            .expect("serialize matching manifest");
-        conn.execute(
-            "UPDATE plugins SET manifest_json = ?1 WHERE plugin_id = ?2",
-            params![matching, plugin_id],
-        )
-        .expect("restore matching manifest");
-        drop(conn);
-        let matching_preview = preview_provider_share(&db, &share).expect("preview matching");
-        assert!(matching_preview.can_import);
-    }
-
-    #[test]
-    fn extension_compatibility_changes_require_a_fresh_preview() {
-        let dir = tempfile::tempdir().expect("tempdir");
-        let db = crate::db::init_for_tests(&dir.path().join("provider-share-plugin-snapshot.db"))
-            .expect("init db");
-
-        let missing_plugin_id = "example.provider-share.missing-snapshot";
-        let missing_share = share_with_extension("Missing Snapshot", missing_plugin_id, "1.0.0");
-        let missing_preview =
-            preview_provider_share(&db, &missing_share).expect("preview missing plugin");
-        assert_eq!(
-            missing_preview.extensions[0].compatibility,
-            ProviderShareExtensionCompatibility::MissingPlugin
-        );
-        insert_provider_extension_plugin(&db, missing_plugin_id, "1.0.0");
-        let missing_error = import_provider_share(
-            &db,
-            &missing_share,
-            &missing_preview.final_name,
-            &missing_preview.extensions,
-        )
-        .expect_err("missing-to-compatible change must invalidate preview");
-        assert_eq!(missing_error.code(), "PROVIDER_SHARE_PREVIEW_STALE");
-
-        let version_plugin_id = "example.provider-share.version-snapshot";
-        insert_provider_extension_plugin(&db, version_plugin_id, "2.0.0");
-        let version_share = share_with_extension("Version Snapshot", version_plugin_id, "1.0.0");
-        let version_preview =
-            preview_provider_share(&db, &version_share).expect("preview version mismatch");
-        assert_eq!(
-            version_preview.extensions[0].compatibility,
-            ProviderShareExtensionCompatibility::VersionMismatch
-        );
-        let conn = db.open_connection().expect("open db");
-        let matching =
-            serde_json::to_string(&provider_extension_manifest(version_plugin_id, "1.0.0"))
-                .expect("serialize matching manifest");
-        conn.execute(
-            "UPDATE plugins SET current_version = ?1, manifest_json = ?2 WHERE plugin_id = ?3",
-            params!["1.0.0", matching, version_plugin_id],
-        )
-        .expect("make plugin compatible");
-        drop(conn);
-        let version_error = import_provider_share(
-            &db,
-            &version_share,
-            &version_preview.final_name,
-            &version_preview.extensions,
-        )
-        .expect_err("version-to-compatible change must invalidate preview");
-        assert_eq!(version_error.code(), "PROVIDER_SHARE_PREVIEW_STALE");
-        assert!(super::super::queries::list_by_cli(&db, "claude")
-            .expect("list providers")
-            .is_empty());
-    }
-
-    #[test]
-    fn third_party_plugin_version_mismatch_blocks_import_atomically() {
-        let dir = tempfile::tempdir().expect("tempdir");
-        let db = crate::db::init_for_tests(&dir.path().join("provider-share-plugin-version.db"))
-            .expect("init db");
-        insert_provider_extension_plugin(&db, "example.provider-share", "2.0.0");
         let share =
-            share_with_extension("Plugin Version Mismatch", "example.provider-share", "1.0.0");
-        let preview = preview_provider_share(&db, &share).expect("preview mismatch");
+            share_with_extension("Legacy Third Party Extension", "example.provider-share", "1.0.0");
+        let preview = preview_provider_share(&db, &share).expect("preview legacy extension");
         assert!(!preview.can_import);
         assert_eq!(preview.extensions.len(), 1);
         assert_eq!(
             preview.extensions[0].compatibility,
-            ProviderShareExtensionCompatibility::VersionMismatch
+            ProviderShareExtensionCompatibility::UnsupportedExtension
         );
         let error = import_provider_share(&db, &share, &preview.final_name, &preview.extensions)
-            .expect_err("mismatched plugin import must fail");
+            .expect_err("unsupported extension import must fail");
         assert_eq!(error.code(), "PROVIDER_SHARE_EXTENSION_INCOMPATIBLE");
         assert!(super::super::queries::list_by_cli(&db, "claude")
             .expect("list providers")
@@ -2695,8 +2348,8 @@ mod tests {
         input.note = Some("SYNTHETIC_NOTE".to_string());
         input.stream_idle_timeout_seconds = Some(75);
         input.extension_values = Some(vec![ProviderExtensionValuesInput {
-            plugin_id: crate::domain::provider_account_usage::ACCOUNT_USAGE_PLUGIN_ID.to_string(),
-            namespace: crate::domain::provider_account_usage::ACCOUNT_USAGE_NAMESPACE.to_string(),
+            plugin_id: ACCOUNT_USAGE_PLUGIN_ID.to_string(),
+            namespace: ACCOUNT_USAGE_NAMESPACE.to_string(),
             values: serde_json::json!({
                 "adapterKind": "newapi",
                 "newApiQueryMode": "account",
@@ -2837,7 +2490,7 @@ mod tests {
         assert_eq!(imported.extension_values.len(), 1);
         assert_eq!(
             imported.extension_values[0].plugin_id,
-            crate::domain::provider_account_usage::ACCOUNT_USAGE_PLUGIN_ID
+            ACCOUNT_USAGE_PLUGIN_ID
         );
         assert_eq!(imported.extension_values[0].values["adapterKind"], "newapi");
         assert_eq!(
@@ -2863,8 +2516,8 @@ WHERE provider_id = ?2 AND plugin_id = ?3 AND namespace = ?4
             params![
                 custom_config.to_string(),
                 source.id,
-                crate::domain::provider_account_usage::ACCOUNT_USAGE_PLUGIN_ID,
-                crate::domain::provider_account_usage::ACCOUNT_USAGE_NAMESPACE,
+                ACCOUNT_USAGE_PLUGIN_ID,
+                ACCOUNT_USAGE_NAMESPACE,
             ],
         )
         .expect("replace source account usage config");

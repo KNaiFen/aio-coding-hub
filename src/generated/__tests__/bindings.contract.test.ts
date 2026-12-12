@@ -36,7 +36,7 @@ function extractGeneratedCommand(source: string, commandName: string) {
 describe("generated/bindings.ts contract", () => {
   it("documents the generated IPC ownership surface", () => {
     expect(bindingsSource).toContain(
-      "NOTE: Generated IPC contract for settings, config migration, desktop, app management, gateway, request-log, CLI update, CLI proxy, provider, WSL, sort-mode, provider-limit, usage, model-price, prompt, workspace, skills, MCP, CLI manager, CLI sessions, Claude validation, notice, and env-conflict command families."
+      "NOTE: Generated IPC contract for settings, config migration, desktop, app management, gateway, request-log, CLI update, CLI proxy, provider, WSL, sort-mode, provider-limit, usage, model-price, prompt, workspace, skills, MCP, CLI manager, CLI sessions, notice, and env-conflict command families."
     );
     expect(bindingsSource).toContain("settings_get");
     expect(bindingsSource).toContain("settings_gateway_rectifier_set");
@@ -63,8 +63,6 @@ describe("generated/bindings.ts contract", () => {
     expect(bindingsSource).toContain("gateway_bearer_token_rotate");
     expect(bindingsSource).toContain("gateway_bearer_token_acknowledge");
     expect(bindingsSource).toContain("gateway_sessions_list");
-    expect(bindingsSource).toContain("gateway_active_session_count");
-    expect(bindingsSource).toContain("gateway_upstream_proxy_validate");
     expect(bindingsSource).toContain("request_logs_list_all");
     expect(bindingsSource).toContain("request_attempt_logs_by_trace_id");
     expect(bindingsSource).toContain("cli_proxy_status_all");
@@ -89,14 +87,12 @@ describe("generated/bindings.ts contract", () => {
       expect(bindingsSource).not.toContain(removedCostCommand);
     }
     expect(bindingsSource).toContain("model_prices_list");
-    expect(bindingsSource).toContain("model_price_upsert");
     expect(bindingsSource).toContain("prompts_list");
     expect(bindingsSource).toContain("workspaces_list");
     expect(bindingsSource).toContain("skills_installed_list");
     expect(bindingsSource).toContain("mcp_servers_list");
     expect(bindingsSource).toContain("cli_manager_codex_config_get");
     expect(bindingsSource).toContain("cli_sessions_projects_list");
-    expect(bindingsSource).toContain("claude_provider_validate_model");
     expect(bindingsSource).toContain("notice_send");
     expect(bindingsSource).toContain("env_conflicts_check");
     expect(bindingsSource).toContain("config_export");
@@ -186,10 +182,10 @@ describe("generated/bindings.ts contract", () => {
   it("keeps Result commands wrapped in ok/error envelopes while raw commands stay raw", () => {
     const settingsGet = extractGeneratedCommand(bindingsSource, "settingsGet");
     const gatewayStart = extractGeneratedCommand(bindingsSource, "gatewayStart");
-    const requestLogsList = extractGeneratedCommand(bindingsSource, "requestLogsList");
+    const requestLogsPage = extractGeneratedCommand(bindingsSource, "requestLogsPageAll");
     const gatewayStatus = extractGeneratedCommand(bindingsSource, "gatewayStatus");
 
-    for (const body of [settingsGet, gatewayStart, requestLogsList]) {
+    for (const body of [settingsGet, gatewayStart, requestLogsPage]) {
       expect(body).toContain("Promise<Result<");
       expect(body).toContain('return { status: "ok", data: await TAURI_INVOKE(');
       expect(body).toContain('return { status: "error", error: e as any };');

@@ -555,6 +555,28 @@ fn restore_from_manifest<R: tauri::Runtime>(
 
 // -- Shared backup / snapshot helpers ---------------------------------------
 
+pub(super) fn enabled_claude_settings_backup_path<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+) -> crate::shared::error::AppResult<Option<PathBuf>> {
+    let Some(manifest) = read_manifest(app, "claude")? else {
+        return Ok(None);
+    };
+    if !manifest.enabled {
+        return Ok(None);
+    }
+    let Some(rel) = manifest
+        .files
+        .iter()
+        .find(|entry| entry.kind == "claude_settings_json" && entry.existed)
+        .and_then(|entry| entry.backup_rel.as_deref())
+    else {
+        return Ok(None);
+    };
+
+    let root = cli_proxy_root_dir(app, "claude")?;
+    safe_backup_path(&cli_proxy_files_dir(&root), rel).map(Some)
+}
+
 pub fn backup_file_path_for_enabled_manifest<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     cli_key: &str,
@@ -1535,7 +1557,8 @@ pub fn sync_enabled<R: tauri::Runtime>(
     Ok(out)
 }
 
-pub fn rebind_codex_home_after_change<R: tauri::Runtime>(
+#[cfg(test)]
+fn rebind_codex_home_after_change<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     base_origin: &str,
     apply_live: bool,

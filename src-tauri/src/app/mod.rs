@@ -20,8 +20,6 @@ pub(crate) mod notice;
 pub(crate) mod notification_sound;
 pub(crate) mod observer;
 pub(crate) mod plugin_registry;
-pub(crate) mod plugin_service;
-pub(crate) mod plugins;
 pub(crate) mod provider_account_usage_confirmation;
 pub(crate) mod provider_account_usage_runtime;
 pub(crate) mod provider_availability_probe_runtime;

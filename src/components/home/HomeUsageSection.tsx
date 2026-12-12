@@ -1,12 +1,14 @@
 // Usage:
 // - Render in `HomeOverviewPanel` as the compact usage chart above the information panel.
 
-import { useMemo } from "react";
+import { lazy, Suspense, useMemo } from "react";
 import type { UsageHourlyRow } from "../../services/usage/usage";
 import { Card } from "../../ui/Card";
 import { formatTokensMillions } from "../../utils/chartHelpers";
 import { buildRecentDayKeys, dayKeyFromLocalDate } from "../../utils/dateKeys";
-import { UsageTokensChart } from "../UsageTokensChart";
+const UsageTokensChart = lazy(() =>
+  import("../UsageTokensChart").then(({ UsageTokensChart }) => ({ default: UsageTokensChart }))
+);
 
 export type HomeUsageSectionProps = {
   devPreviewEnabled?: boolean;
@@ -104,11 +106,13 @@ export function HomeUsageSection({
         <div className="flex flex-1 items-center text-sm text-muted-foreground">加载中…</div>
       ) : (
         <div className="min-h-0 flex-1">
-          <UsageTokensChart
-            rows={displayedUsageHeatmapRows}
-            days={usageWindowDays}
-            className="h-full"
-          />
+          <Suspense fallback={<div className="h-full animate-pulse rounded bg-muted" />}>
+            <UsageTokensChart
+              rows={displayedUsageHeatmapRows}
+              days={usageWindowDays}
+              className="h-full"
+            />
+          </Suspense>
         </div>
       )}
     </Card>

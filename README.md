@@ -87,15 +87,6 @@
 - 仓库管理、过滤、排序
 - 关联工作区批量管理
 
-### 插件系统
-
-- 官方内置插件：Privacy Filter
-- Extension Host 插件：命令、Provider 扩展值、网关 hook、协议桥骨架、宿主渲染 UI
-- 插件权限、配置 schema、审计日志、启用 / 禁用 / 卸载
-- SDK 与脚手架：`@aio-coding-hub/plugin-sdk`、`create-aio-plugin`
-
-插件作者应从 [插件开发手册](docs/plugins/README.md) 开始。社区插件统一使用 Extension Host；旧的预发布规则 / WASM / 进程运行时只作为不支持的迁移历史处理。
-
 ### CLI 管理
 
 - Claude Code 设置直接编辑
@@ -226,22 +217,11 @@ curl http://127.0.0.1:37123/health
 # {"status":"ok"}
 ```
 
-### 插件开发文档
-
-插件系统面向社区扩展，社区插件统一使用 Extension Host。开发入口：
-
-- [插件开发总览](docs/plugins/README.md)
-- [插件开发总指南](docs/plugins/developer-guide.md)
-- [Plugin SDK](docs/plugins/reference/sdk.md)
-- [官方示例插件](docs/plugins/examples/privacy-filter.md)
-- [插件 API 参考](docs/plugins/reference/README.md)
-- [Manifest v1 规范](docs/plugin-manifest-v1.md)
-
 ---
 
 ## 项目文档与维护
 
-- [项目知识库入口](docs/README.md)：产品、架构、插件、运维、任务和历史资料的权威导航。
+- [项目知识库入口](docs/README.md)：产品、架构、运维、任务和历史资料的权威导航。
 - [待处理事项](PENDING.md)：延后工作；已完成任务的归档仅保存在本地 `dev` 分支。
 
 现行实现优先于历史审计、旧计划和会话日志；完整文档维护规则见 [知识库维护规则](docs/README.md#维护规则)。
@@ -261,7 +241,7 @@ curl http://127.0.0.1:37123/health
 
 ## 质量保证
 
-GitHub Actions 按改动分类运行相应质量门：前端包括依赖审计、Lint、TypeScript、插件 SDK/脚手架测试、E2E、覆盖率和 Vite build；Rust 包括格式、`Cargo.lock`、生成绑定、Clippy、测试与 audit。`ci-gate` 要求所选 job 成功、未选 job 为 `skipped`；跨平台桌面打包仍是 main 候选或按需 `dev-build`，不是每个 PR 的必需任务。
+GitHub Actions 按改动分类运行相应质量门：前端包括依赖审计、Lint、测试覆盖率、TypeScript 检查和 Vite 构建；Rust 包括格式、`Cargo.lock`、生成绑定、Clippy、测试与 audit。`ci-gate` 要求所选 job 成功、未选 job 为 `skipped`；跨平台桌面打包仍是 main 候选或按需 `dev-build`，不是每个 PR 的必需任务。
 
 CI 检测到格式、锁文件或生成绑定漂移时，下载并审查它提供的有界补丁，不要在本地重新生成。
 

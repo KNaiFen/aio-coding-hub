@@ -53,7 +53,7 @@ pub(crate) struct CodexLaunchSpec {
     pub(crate) version: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, specta::Type)]
+#[derive(Debug, Clone, Serialize)]
 pub struct ClaudeEnvState {
     pub config_dir: String,
     pub settings_path: String,

@@ -2,15 +2,12 @@ import { describe, expect, it, vi } from "vitest";
 import { commands } from "../../../generated/bindings";
 import { logToConsole } from "../../consoleLog";
 import {
-  SKILLS_IMPORT_LOCAL_MAX_DIR_NAMES,
   type InstalledSkillSummary,
   type LocalSkillSummary,
-  type SkillImportLocalBatchReport,
   type SkillRepoSummary,
   skillImportLocal,
   skillLocalDelete,
   skillReturnToLocal,
-  skillInstall,
   skillInstallToLocal,
   skillRepoDelete,
   skillRepoDiscoverAvailable,
@@ -19,14 +16,10 @@ import {
   skillSetEnabled,
   skillUninstall,
   skillsDiscoverAvailable,
-  skillsImportLocalBatch,
   skillsLocalList,
-  skillsPathsGet,
   normalizeSkillLocalDirName,
-  normalizeSkillsLocalDirNames,
   validateSkillId,
   validateSkillRepoId,
-  validateSkillsCliKey,
   validateSkillsWorkspaceId,
 } from "../skills";
 
@@ -43,7 +36,6 @@ vi.mock("../../../generated/bindings", async () => {
       skillRepoDelete: vi.fn(),
       skillRepoDiscoverAvailable: vi.fn(),
       skillsDiscoverAvailable: vi.fn(),
-      skillInstall: vi.fn(),
       skillSetEnabled: vi.fn(),
       skillInstallToLocal: vi.fn(),
       skillUninstall: vi.fn(),
@@ -51,8 +43,6 @@ vi.mock("../../../generated/bindings", async () => {
       skillsLocalList: vi.fn(),
       skillLocalDelete: vi.fn(),
       skillImportLocal: vi.fn(),
-      skillsImportLocalBatch: vi.fn(),
-      skillsPathsGet: vi.fn(),
     },
   };
 });
@@ -110,17 +100,6 @@ describe("services/workspace/skills", () => {
     };
   }
 
-  function createSkillImportLocalBatchReport(
-    overrides: Partial<SkillImportLocalBatchReport> = {}
-  ): SkillImportLocalBatchReport {
-    return {
-      imported: [],
-      skipped: [],
-      failed: [],
-      ...overrides,
-    };
-  }
-
   it("rethrows invoke errors and logs", async () => {
     vi.mocked(commands.skillReposList).mockRejectedValueOnce(new Error("skills boom"));
 
@@ -155,10 +134,6 @@ describe("services/workspace/skills", () => {
       status: "ok",
       data: [],
     });
-    vi.mocked(commands.skillInstall).mockResolvedValue({
-      status: "ok",
-      data: createInstalledSkillSummary(),
-    });
     vi.mocked(commands.skillSetEnabled).mockResolvedValue({
       status: "ok",
       data: createInstalledSkillSummary({ enabled: false }),
@@ -174,14 +149,6 @@ describe("services/workspace/skills", () => {
     vi.mocked(commands.skillImportLocal).mockResolvedValue({
       status: "ok",
       data: createInstalledSkillSummary(),
-    });
-    vi.mocked(commands.skillsImportLocalBatch).mockResolvedValue({
-      status: "ok",
-      data: createSkillImportLocalBatchReport(),
-    });
-    vi.mocked(commands.skillsPathsGet).mockResolvedValue({
-      status: "ok",
-      data: { ssot_dir: "", repos_dir: "", cli_dir: "" },
     });
 
     await skillRepoUpsert({
@@ -205,21 +172,6 @@ describe("services/workspace/skills", () => {
 
     await skillsDiscoverAvailable(true);
     expect(commands.skillsDiscoverAvailable).toHaveBeenCalledWith(true);
-
-    await skillInstall({
-      workspaceId: 1,
-      gitUrl: " https://example.com/repo.git ",
-      branch: " main ",
-      sourceSubdir: " skills/a ",
-      enabled: true,
-    });
-    expect(commands.skillInstall).toHaveBeenCalledWith(
-      1,
-      "https://example.com/repo.git",
-      "main",
-      "skills/a",
-      true
-    );
 
     await skillSetEnabled({ workspaceId: 1, skillId: 2, enabled: false });
     expect(commands.skillSetEnabled).toHaveBeenCalledWith(1, 2, false);
@@ -261,35 +213,15 @@ describe("services/workspace/skills", () => {
 
     await skillImportLocal({ workspaceId: 1, dirName: " my-skill " });
     expect(commands.skillImportLocal).toHaveBeenCalledWith(1, "my-skill");
-
-    await skillsImportLocalBatch({ workspaceId: 1, dirNames: [" a ", "", "b", "a"] });
-    expect(commands.skillsImportLocalBatch).toHaveBeenCalledWith(1, ["a", "b"]);
-
-    await skillsPathsGet(" claude " as Parameters<typeof skillsPathsGet>[0]);
-    expect(commands.skillsPathsGet).toHaveBeenCalledWith("claude");
   });
 
-  it("normalizes skills path CLI keys before generated commands", async () => {
-    vi.mocked(commands.skillsPathsGet).mockResolvedValue({
-      status: "ok",
-      data: { ssot_dir: "", repos_dir: "", cli_dir: "" },
-    });
-
-    expect(validateSkillsCliKey(" claude ")).toBe("claude");
-    expect(validateSkillsCliKey(" grok ")).toBe("grok");
-    await skillsPathsGet(" codex " as Parameters<typeof skillsPathsGet>[0]);
-    expect(commands.skillsPathsGet).toHaveBeenCalledWith("codex");
-  });
-
-  it("normalizes skills local directory batches", () => {
+  it("normalizes single skill directory names", () => {
     expect(normalizeSkillLocalDirName(" my-skill ")).toBe("my-skill");
-    expect(normalizeSkillsLocalDirNames([" a ", "", "b", "a"])).toEqual(["a", "b"]);
     expect(() => normalizeSkillLocalDirName("../x")).toThrow("SEC_INVALID_INPUT");
     expect(() => normalizeSkillLocalDirName("a/b")).toThrow("SEC_INVALID_INPUT");
-    expect(() => normalizeSkillsLocalDirNames(["", "   "])).toThrow("SEC_INVALID_INPUT");
   });
 
-  it("rejects invalid ids, source paths, and oversized batches before generated commands", async () => {
+  it("rejects invalid ids and source paths before generated commands", async () => {
     expect(validateSkillsWorkspaceId(1)).toBe(1);
     expect(validateSkillId(2)).toBe(2);
     expect(validateSkillRepoId(3)).toBe(3);
@@ -313,15 +245,6 @@ describe("services/workspace/skills", () => {
       "SEC_INVALID_INPUT"
     );
     await expect(
-      skillInstall({
-        workspaceId: 1,
-        gitUrl: "https://example.com/repo.git",
-        branch: "main",
-        sourceSubdir: "../skills/a",
-        enabled: true,
-      })
-    ).rejects.toThrow("SEC_INVALID_INPUT");
-    await expect(
       skillInstallToLocal({
         workspaceId: 1,
         gitUrl: "https://example.com/repo.git",
@@ -330,23 +253,10 @@ describe("services/workspace/skills", () => {
       })
     ).rejects.toThrow("SEC_INVALID_INPUT");
 
-    const tooManyDirNames = Array.from(
-      { length: SKILLS_IMPORT_LOCAL_MAX_DIR_NAMES + 1 },
-      (_, index) => `skill-${index}`
-    );
-    await expect(
-      skillsImportLocalBatch({ workspaceId: 1, dirNames: tooManyDirNames })
-    ).rejects.toThrow("SEC_INVALID_INPUT");
-    await expect(
-      skillsPathsGet("opencode" as Parameters<typeof skillsPathsGet>[0])
-    ).rejects.toThrow("SEC_INVALID_INPUT");
-
     expect(commands.skillsLocalList).not.toHaveBeenCalledWith(0);
     expect(commands.skillRepoDelete).not.toHaveBeenCalledWith(0);
     expect(commands.skillUninstall).not.toHaveBeenCalledWith(Number.NaN);
     expect(commands.skillImportLocal).not.toHaveBeenCalledWith(1, "../bad");
     expect(commands.skillLocalDelete).not.toHaveBeenCalledWith(1, "bad/path", expect.anything());
-    expect(commands.skillsImportLocalBatch).not.toHaveBeenCalledWith(1, tooManyDirNames);
-    expect(commands.skillsPathsGet).not.toHaveBeenCalledWith("opencode");
   });
 });

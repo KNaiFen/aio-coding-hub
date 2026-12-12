@@ -36,9 +36,7 @@ const COMPATIBILITY_LABELS: Record<
   string
 > = {
   compatible: "兼容",
-  missing_plugin: "缺少插件",
-  plugin_unavailable: "插件不可用",
-  version_mismatch: "版本不匹配",
+  unsupported_extension: "不再支持此第三方扩展",
   namespace_mismatch: "扩展声明不匹配",
 };
 
@@ -327,7 +325,7 @@ function ProviderImportPreviewDetails({ preview }: { preview: ProviderShareImpor
         <PreviewRow label="来源状态" value={preview.sourceEnabled ? "已启用" : "已禁用"} />
         <PreviewRow label="导入状态" value="禁用" />
         <PreviewRow label="凭据状态" value={CREDENTIAL_LABELS[preview.credentialStatus]} />
-        <PreviewRow label="插件扩展" value={`${preview.extensionCount} 项`} />
+        <PreviewRow label="扩展配置" value={`${preview.extensionCount} 项`} />
       </div>
 
       {preview.extensions.length > 0 ? (
@@ -360,7 +358,7 @@ function ProviderImportPreviewDetails({ preview }: { preview: ProviderShareImpor
 
       {!preview.canImport ? (
         <div className="rounded-md border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
-          插件扩展与当前环境不兼容，解决上方问题后重新预览。
+          分享文件包含不支持的扩展配置，无法导入。
         </div>
       ) : null}
     </section>

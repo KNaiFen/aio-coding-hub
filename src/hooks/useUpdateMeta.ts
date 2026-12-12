@@ -16,6 +16,7 @@ import {
 import type { AppAboutInfo } from "../services/app/appAbout";
 
 const STORAGE_KEY_LAST_CHECKED_AT_MS = "updater.lastCheckedAtMs";
+export const UPDATE_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
 const DEV_PREVIEW_UPDATE_RID = 9_999_001;
 
 export type UpdateMeta = {
@@ -54,6 +55,7 @@ const listeners = new Set<Listener>();
 let started = false;
 let checkingPromise: Promise<UpdaterCheckUpdate | null> | null = null;
 let installingPromise: Promise<boolean | null> | null = null;
+let lastCheckedAtMs = 0;
 
 function buildDevPreviewUpdateCandidate(currentVersion?: string): UpdaterCheckUpdate {
   return {
@@ -89,9 +91,24 @@ function setUiSnapshot(patch: Partial<UpdateUiState>) {
 }
 
 function writeLastCheckedAtMs(ms: number) {
+  lastCheckedAtMs = ms;
   try {
     localStorage.setItem(STORAGE_KEY_LAST_CHECKED_AT_MS, String(ms));
-  } catch {}
+  } catch (error) {
+    logToConsole("warn", "保存更新检查时间失败", { error: String(error) });
+  }
+}
+
+function hasRecentSuccessfulCheck() {
+  let checkedAt = lastCheckedAtMs;
+  try {
+    const storedAt = Number(localStorage.getItem(STORAGE_KEY_LAST_CHECKED_AT_MS));
+    if (Number.isFinite(storedAt)) checkedAt = Math.max(checkedAt, storedAt);
+  } catch (error) {
+    logToConsole("warn", "读取更新检查时间失败", { error: String(error) });
+  }
+  const elapsed = Date.now() - checkedAt;
+  return checkedAt > 0 && elapsed >= 0 && elapsed < UPDATE_CHECK_INTERVAL_MS;
 }
 
 function ensureStarted() {
@@ -102,26 +119,27 @@ function ensureStarted() {
 export async function updateCheckNow(options: {
   silent: boolean;
   openDialogIfUpdate: boolean;
+  automatic?: boolean;
 }): Promise<UpdaterCheckUpdate | null> {
   if (checkingPromise) return checkingPromise;
   ensureStarted();
-  if (checkingPromise) return checkingPromise;
+  if (options.automatic && hasRecentSuccessfulCheck()) return null;
 
   checkingPromise = (async () => {
     try {
-      const update = getDevPreviewEnabled()
+      const update = await (getDevPreviewEnabled()
         ? buildDevPreviewUpdateCandidate()
-        : await queryClient.fetchQuery({
+        : queryClient.fetchQuery({
             queryKey: updaterKeys.check(),
             queryFn: () => updaterCheck(),
             staleTime: 0,
-          });
+          }));
 
       if (isDevPreviewUpdateCandidate(update)) {
         queryClient.setQueryData(updaterKeys.check(), update);
+      } else {
+        writeLastCheckedAtMs(Date.now());
       }
-
-      writeLastCheckedAtMs(Date.now());
 
       if (update && options.openDialogIfUpdate) {
         setUiSnapshot({
@@ -141,7 +159,6 @@ export async function updateCheckNow(options: {
     } catch (err) {
       const message = String(err);
       logToConsole("error", "检查更新失败", { error: message });
-      writeLastCheckedAtMs(Date.now());
       if (!options.silent) toast(`检查更新失败：${message}`);
       return null;
     } finally {
@@ -226,6 +243,12 @@ export function subscribeUpdateMeta(listener: Listener) {
   listeners.add(listener);
   void ensureStarted();
   return () => listeners.delete(listener);
+}
+
+const readDialogOpen = () => uiSnapshot.dialogOpen;
+
+export function useUpdateDialogOpen() {
+  return useSyncExternalStore(subscribeUpdateMeta, readDialogOpen, readDialogOpen);
 }
 
 export function useUpdateMeta(): UpdateMeta {

@@ -161,7 +161,7 @@ function mergeTraceWithActiveRequestProgress(
   };
 }
 
-function buildRequestActivitySourceIndex(input: {
+export function buildRequestActivitySourceIndex(input: {
   requestLogs: RequestLogSummary[];
   activeRequests: ActiveRequestSnapshotItem[];
   traces: TraceSession[];
@@ -313,6 +313,23 @@ export function buildRequestActivityProjection({
     traces,
     requestLogOrder,
   });
+  return projectIndexedRequestActivity(index, nowMs, realtimeCardLimit);
+}
+
+export function nextRealtimeCardExpiry(index: RequestActivitySourceIndex, nowMs: number) {
+  let next = Infinity;
+  for (const trace of index.mergedTraceMap.values()) {
+    const expiresAt = trace.last_seen_ms + REALTIME_TRACE_EXIT_TOTAL_MS;
+    if (trace.summary && expiresAt > nowMs && expiresAt < next) next = expiresAt;
+  }
+  return next;
+}
+
+export function projectIndexedRequestActivity(
+  index: RequestActivitySourceIndex,
+  nowMs: number,
+  realtimeCardLimit: number
+): RequestActivityProjection {
   const realtimeCards = selectRealtimeCards(index, nowMs, realtimeCardLimit);
   const visibleRealtimeTraceIds = new Set(
     realtimeCards
