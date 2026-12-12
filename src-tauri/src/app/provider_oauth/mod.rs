@@ -1,6 +1,9 @@
-//! Shared identity and refresh helpers for provider OAuth.
+//! Provider OAuth flows, credentials, limits, and shared identity helpers.
 
+pub(crate) mod credentials;
+pub(crate) mod device_code;
 pub(crate) mod limits;
+pub(crate) mod login;
 pub(crate) mod reset;
 
 use crate::blocking;
@@ -64,6 +67,14 @@ fn decode_jwt_email_claim(id_token: &str) -> Option<String> {
         .email
         .map(|email| email.trim().to_string())
         .filter(|email| !email.is_empty())
+}
+
+fn ensure_current_oauth_flow(flow_id: &str) -> Result<(), String> {
+    if crate::gateway::oauth::is_current_flow(flow_id) {
+        Ok(())
+    } else {
+        Err("OAuth flow cancelled: login attempt is no longer current".to_string())
+    }
 }
 
 /// Best-effort identity extraction across OAuth adapters.

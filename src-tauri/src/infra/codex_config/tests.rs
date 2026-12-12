@@ -608,6 +608,16 @@ fn validate_raw_rejects_invalid_toml_with_location_when_available() {
 }
 
 #[test]
+fn validate_raw_reports_unicode_column_after_crlf() {
+    let out = validate_codex_config_toml_raw("model = \"codex\"\r\n\"备注\" = = 1\r\n");
+
+    assert!(!out.ok, "{out:?}");
+    let err = out.error.expect("error");
+    assert!(!err.message.trim().is_empty(), "{err:?}");
+    assert_eq!((err.line, err.column), (Some(2), Some(8)));
+}
+
+#[test]
 fn validate_raw_rejects_invalid_enum_values() {
     let out = validate_codex_config_toml_raw("approval_policy = \"nope\"");
     assert!(!out.ok, "{out:?}");
