@@ -9,8 +9,10 @@ export function RequestLogDetailRawTab({ selectedLog }: RequestLogDetailRawTabPr
   const errorDetailsJson = tryPrettyPrint(selectedLog.error_details_json);
   const attemptsJson = tryPrettyPrint(selectedLog.attempts_json);
   const usageJson = tryPrettyPrint(selectedLog.usage_json);
+  const telemetryJson = tryPrettyPrint(selectedLog.request_telemetry_json);
 
-  const hasAny = errorDetailsJson != null || attemptsJson != null || usageJson != null;
+  const hasAny =
+    errorDetailsJson != null || attemptsJson != null || usageJson != null || telemetryJson != null;
 
   if (!hasAny) {
     return <div className="text-sm text-muted-foreground">无原始数据。</div>;
@@ -38,6 +40,13 @@ export function RequestLogDetailRawTab({ selectedLog }: RequestLogDetailRawTabPr
         <DisclosureSection label="usage_json">
           <pre className="max-h-80 overflow-auto whitespace-pre-wrap break-all rounded-md border border-line-subtle bg-surface-inset p-2.5 font-mono text-xs text-foreground/90">
             {usageJson}
+          </pre>
+        </DisclosureSection>
+      ) : null}
+      {telemetryJson != null ? (
+        <DisclosureSection label="request_telemetry_json">
+          <pre className="max-h-80 overflow-auto whitespace-pre-wrap break-all rounded-md border border-line-subtle bg-surface-inset p-2.5 font-mono text-xs text-foreground/90">
+            {telemetryJson}
           </pre>
         </DisclosureSection>
       ) : null}

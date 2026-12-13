@@ -15,6 +15,7 @@ use crate::gateway::proxy::handler::early_error::{
 use crate::gateway::proxy::request_body::{
     normalize_codex_request_body, CodexRequestNormalizationError, GatewayRequestBody,
 };
+use crate::gateway::proxy::telemetry::RequestPayloadProfile;
 use crate::gateway::util::max_request_body_bytes;
 use axum::body::to_bytes;
 
@@ -98,6 +99,16 @@ impl BodyReaderMiddleware {
         ctx.body_bytes = request_body_state.decoded_clone();
         ctx.introspection_json =
             serde_json::from_slice::<serde_json::Value>(request_body_state.decoded().as_ref()).ok();
+        let decoded_len = request_body_state.decoded_len();
+        let decoded_json = ctx
+            .introspection_json
+            .as_ref()
+            .filter(|_| decoded_len.is_some());
+        ctx.telemetry.set_profile(RequestPayloadProfile::inspect(
+            decoded_json,
+            decoded_len,
+            &ctx.forwarded_path,
+        ));
 
         if let Some(marker) = classify_codex_context_compaction(
             &ctx.cli_key,

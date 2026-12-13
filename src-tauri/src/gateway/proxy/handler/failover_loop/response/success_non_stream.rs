@@ -10,9 +10,13 @@ use crate::domain::provider_oauth_limits;
 use crate::domain::providers::CODEX_TO_OPENAI_RESPONSES_BRIDGE_TYPE;
 use crate::gateway::proxy::{
     gemini_oauth, is_fake_200_non_stream_body, protocol_bridge, provider_router,
+    telemetry::{meter_response, FirstChunkPhaseHook, RequestTelemetryState, ResponseBytes},
     upstream_client_error_rules, GatewayErrorCode,
 };
 use crate::session_manager::{SessionManager, SessionRouteGeneration};
+use futures_core::Stream;
+use std::pin::Pin;
+use std::sync::Arc;
 
 fn bind_non_stream_session_success(
     session: &SessionManager,
@@ -320,11 +324,13 @@ impl NonStreamBodyReadError {
 }
 
 async fn read_non_stream_body_with_limit(
-    mut resp: reqwest::Response,
+    resp: reqwest::Response,
     started: Instant,
     attempt_started: Instant,
     timeout: Option<std::time::Duration>,
     limit_bytes: usize,
+    counter: Option<Arc<ResponseBytes>>,
+    first_chunk_phase: Option<FirstChunkPhaseHook>,
 ) -> Result<(Bytes, Option<u128>, Option<u128>), NonStreamBodyReadError> {
     if resp
         .content_length()
@@ -340,18 +346,21 @@ async fn read_non_stream_body_with_limit(
         .min(limit_bytes);
     let mut out = Vec::with_capacity(capacity);
     let mut first_byte_ms = None;
+    let mut upstream = meter_response(resp, counter, false, first_chunk_phase);
 
     loop {
+        let next_chunk = std::future::poll_fn(|cx| Pin::new(&mut upstream).poll_next(cx));
         let chunk_result = match timeout.and_then(|total| total.checked_sub(started.elapsed())) {
             Some(remaining) if remaining.is_zero() => Err(NonStreamBodyReadError::Timeout),
-            Some(remaining) => match tokio::time::timeout(remaining, resp.chunk()).await {
-                Ok(Ok(chunk)) => Ok(chunk),
-                Ok(Err(_)) => Err(NonStreamBodyReadError::ReadError),
+            Some(remaining) => match tokio::time::timeout(remaining, next_chunk).await {
+                Ok(chunk) => chunk
+                    .transpose()
+                    .map_err(|_| NonStreamBodyReadError::ReadError),
                 Err(_) => Err(NonStreamBodyReadError::Timeout),
             },
-            None => resp
-                .chunk()
+            None => next_chunk
                 .await
+                .transpose()
                 .map_err(|_| NonStreamBodyReadError::ReadError),
         }?;
 
@@ -380,6 +389,7 @@ fn translate_bridge_non_stream_body(
     cx2cc_settings: &crate::gateway::proxy::cx2cc::settings::Cx2ccSettings,
     response_headers: &mut HeaderMap,
     body_bytes: Bytes,
+    telemetry: &RequestTelemetryState,
 ) -> Result<Bytes, String> {
     let Some(bridge_type) = active_bridge_type else {
         return Ok(body_bytes);
@@ -390,6 +400,10 @@ fn translate_bridge_non_stream_body(
 
     let bridge = protocol_bridge::get_bridge(bridge_type)
         .ok_or_else(|| format!("bridge not registered: {bridge_type}"))?;
+    telemetry.set_response_semantics(&usage::ResponseSemantics::from_json(
+        bridge.outbound.protocol(),
+        &upstream_body,
+    ));
     let bridge_ctx = protocol_bridge::BridgeContext {
         claude_models: crate::domain::providers::ClaudeModels::default(),
         model_mapping: Default::default(),
@@ -457,6 +471,7 @@ pub(super) async fn handle_success_non_stream<R>(
     resp: reqwest::Response,
     status: StatusCode,
     mut response_headers: HeaderMap,
+    first_chunk_phase: Option<FirstChunkPhaseHook>,
 ) -> LoopControl
 where
     R: tauri::Runtime,
@@ -543,6 +558,13 @@ where
                     selection_method,
                     reason_code: Some(reason_code),
                     attempt_started_ms: Some(attempt_started_ms),
+                    connect_wait_ms: attempt_ctx.send_timing.connect_wait_ms.map(u128::from),
+                    upload_ms: attempt_ctx.send_timing.upload_ms.map(u128::from),
+                    response_headers_ms: attempt_ctx
+                        .send_timing
+                        .response_headers_ms
+                        .map(u128::from),
+                    upstream_request_id: attempt_ctx.upstream_request_id.map(str::to_owned),
                     attempt_duration_ms: Some(attempt_started.elapsed().as_millis()),
                     circuit_state_before: Some(circuit_before.state.as_str()),
                     circuit_state_after: None,
@@ -588,7 +610,12 @@ where
 
                 if should_gunzip {
                     let upstream = spawn_upstream_body_timing_stream(
-                        resp.bytes_stream(),
+                        meter_response(
+                            resp,
+                            common.telemetry.response_counter(),
+                            false,
+                            first_chunk_phase,
+                        ),
                         ctx.upstream_output_timing.clone(),
                         attempt_started,
                     );
@@ -609,7 +636,12 @@ where
                 }
 
                 let upstream = spawn_upstream_body_timing_stream(
-                    resp.bytes_stream(),
+                    meter_response(
+                        resp,
+                        common.telemetry.response_counter(),
+                        false,
+                        first_chunk_phase,
+                    ),
                     ctx.upstream_output_timing.clone(),
                     attempt_started,
                 );
@@ -645,6 +677,13 @@ where
                     selection_method,
                     reason_code: Some(reason_code),
                     attempt_started_ms: Some(attempt_started_ms),
+                    connect_wait_ms: attempt_ctx.send_timing.connect_wait_ms.map(u128::from),
+                    upload_ms: attempt_ctx.send_timing.upload_ms.map(u128::from),
+                    response_headers_ms: attempt_ctx
+                        .send_timing
+                        .response_headers_ms
+                        .map(u128::from),
+                    upstream_request_id: attempt_ctx.upstream_request_id.map(str::to_owned),
                     attempt_duration_ms: Some(attempt_started.elapsed().as_millis()),
                     circuit_state_before: Some(circuit_before.state.as_str()),
                     circuit_state_after: None,
@@ -690,7 +729,12 @@ where
 
                 let body = if should_gunzip {
                     let upstream = spawn_upstream_body_timing_stream(
-                        resp.bytes_stream(),
+                        meter_response(
+                            resp,
+                            common.telemetry.response_counter(),
+                            false,
+                            first_chunk_phase,
+                        ),
                         ctx.upstream_output_timing.clone(),
                         attempt_started,
                     );
@@ -704,7 +748,12 @@ where
                     Body::from_stream(stream)
                 } else {
                     let upstream = spawn_upstream_body_timing_stream(
-                        resp.bytes_stream(),
+                        meter_response(
+                            resp,
+                            common.telemetry.response_counter(),
+                            false,
+                            first_chunk_phase,
+                        ),
                         ctx.upstream_output_timing.clone(),
                         attempt_started,
                     );
@@ -751,6 +800,8 @@ where
         attempt_started,
         upstream_request_timeout_non_streaming,
         MAX_NON_SSE_BODY_BYTES,
+        common.telemetry.response_counter(),
+        first_chunk_phase,
     )
     .await;
 
@@ -1000,6 +1051,10 @@ where
             selection_method,
             reason_code: Some(ErrorCategory::ProviderError.reason_code()),
             attempt_started_ms: Some(attempt_started_ms),
+            connect_wait_ms: attempt_ctx.send_timing.connect_wait_ms.map(u128::from),
+            upload_ms: attempt_ctx.send_timing.upload_ms.map(u128::from),
+            response_headers_ms: attempt_ctx.send_timing.response_headers_ms.map(u128::from),
+            upstream_request_id: attempt_ctx.upstream_request_id.map(str::to_owned),
             attempt_duration_ms: Some(duration_ms),
             circuit_state_before: Some(circuit_before.state.as_str()),
             circuit_state_after: None,
@@ -1083,6 +1138,7 @@ where
             );
         emit_request_event_and_enqueue_request_log(
             RequestEndArgs::from_context(RequestEndContextArgs {
+                request_telemetry_json: abort_guard.telemetry_json(),
                 deps: RequestEndDeps::new(
                     &state.app,
                     &state.db,
@@ -1152,6 +1208,7 @@ where
         &common.cx2cc_settings,
         &mut response_headers,
         body_bytes,
+        &common.telemetry,
     ) {
         Ok(translated_body) => {
             cache_bridge_non_stream_response(
@@ -1218,6 +1275,10 @@ where
                 selection_method,
                 reason_code: Some(ErrorCategory::NonRetryableClientError.reason_code()),
                 attempt_started_ms: Some(attempt_started_ms),
+                connect_wait_ms: attempt_ctx.send_timing.connect_wait_ms.map(u128::from),
+                upload_ms: attempt_ctx.send_timing.upload_ms.map(u128::from),
+                response_headers_ms: attempt_ctx.send_timing.response_headers_ms.map(u128::from),
+                upstream_request_id: attempt_ctx.upstream_request_id.map(str::to_owned),
                 attempt_duration_ms: Some(attempt_started.elapsed().as_millis()),
                 circuit_state_before: Some(circuit_before.state.as_str()),
                 circuit_state_after: None,
@@ -1295,6 +1356,10 @@ where
         selection_method,
         reason_code: Some(reason_code),
         attempt_started_ms: Some(attempt_started_ms),
+        connect_wait_ms: attempt_ctx.send_timing.connect_wait_ms.map(u128::from),
+        upload_ms: attempt_ctx.send_timing.upload_ms.map(u128::from),
+        response_headers_ms: attempt_ctx.send_timing.response_headers_ms.map(u128::from),
+        upstream_request_id: attempt_ctx.upstream_request_id.map(str::to_owned),
         attempt_duration_ms: Some(attempt_started.elapsed().as_millis()),
         circuit_state_before: Some(circuit_before.state.as_str()),
         circuit_state_after: None,
@@ -1323,7 +1388,18 @@ where
         &common.special_settings,
     );
 
-    let usage = usage::parse_usage_from_json_or_sse_bytes(common.cli_key.as_str(), &body_bytes);
+    let usage = if active_bridge_type.is_some() {
+        usage::parse_usage_from_json_or_sse_bytes(common.cli_key.as_str(), &body_bytes)
+    } else {
+        let cli_key = common.cli_key.as_str();
+        match usage::parse_usage_and_semantics_from_json_bytes(cli_key, &body_bytes) {
+            Ok((usage, semantics)) => {
+                common.telemetry.set_response_semantics(&semantics);
+                usage
+            }
+            Err(_) => usage::parse_usage_from_sse_bytes(cli_key, &body_bytes),
+        }
+    };
     let usage_metrics = usage.as_ref().map(|u| u.metrics.clone());
     let requested_model_for_log = if common.managed_model_route.is_some() {
         crate::gateway::managed_model_route::ManagedModelRoute::audit_requested_model(
@@ -1406,6 +1482,7 @@ where
     let duration_ms = started.elapsed().as_millis();
     emit_request_event_and_enqueue_request_log(
         RequestEndArgs::from_context(RequestEndContextArgs {
+            request_telemetry_json: abort_guard.telemetry_json(),
             deps: RequestEndDeps::new(&state.app, &state.db, &state.log_tx, &state.active_requests),
             trace_id: common.trace_id.as_str(),
             cli_key: common.cli_key.as_str(),
@@ -1453,6 +1530,8 @@ mod tests {
         Cx2ccSuccessPayloadKind, NonStreamBodyReadError,
     };
     use crate::domain::usage;
+    use crate::gateway::http_client::ProxyPolicySnapshot;
+    use crate::gateway::proxy::telemetry::RequestTelemetryState;
     use crate::session_manager::SessionManager;
     use axum::body::Bytes;
     use axum::http::{header, HeaderMap, HeaderValue};
@@ -1582,6 +1661,8 @@ mod tests {
             Instant::now(),
             Some(Duration::from_secs(2)),
             limit,
+            None,
+            None,
         )
         .await
         .expect_err("known oversized body should be rejected");
@@ -1602,6 +1683,8 @@ mod tests {
             Instant::now(),
             Some(Duration::from_secs(2)),
             limit,
+            None,
+            None,
         )
         .await
         .expect_err("unknown oversized body should be rejected");
@@ -1624,6 +1707,8 @@ mod tests {
             attempt_started,
             Some(Duration::from_secs(2)),
             64,
+            None,
+            None,
         )
         .await
         .expect("read complete upstream body");
@@ -1869,6 +1954,7 @@ mod tests {
             &crate::gateway::proxy::cx2cc::settings::Cx2ccSettings::default(),
             &mut headers,
             Bytes::from(serde_json::to_vec(&openai_body).unwrap()),
+            &RequestTelemetryState::default(),
         )
         .unwrap();
         let text = String::from_utf8(body.to_vec()).unwrap();
@@ -1921,6 +2007,7 @@ mod tests {
             &crate::gateway::proxy::cx2cc::settings::Cx2ccSettings::default(),
             &mut headers,
             Bytes::from(serde_json::to_vec(&openai_body).unwrap()),
+            &RequestTelemetryState::default(),
         )
         .unwrap();
         let text = String::from_utf8(body.to_vec()).unwrap();
@@ -1950,7 +2037,8 @@ mod tests {
             ],
             "usage": {
                 "input_tokens": 11,
-                "output_tokens": 7
+                "output_tokens": 7,
+                "output_tokens_details": {"reasoning_tokens": 3}
             }
         });
         let mut headers = HeaderMap::new();
@@ -1959,6 +2047,15 @@ mod tests {
             HeaderValue::from_static("application/json"),
         );
 
+        let telemetry = RequestTelemetryState::default();
+        let _ = telemetry.begin_send(
+            0,
+            &headers,
+            0,
+            ProxyPolicySnapshot::DIRECT,
+            "api_key",
+            Some("cx2cc"),
+        );
         let body = translate_bridge_non_stream_body(
             Some("cx2cc"),
             true,
@@ -1966,6 +2063,7 @@ mod tests {
             &crate::gateway::proxy::cx2cc::settings::Cx2ccSettings::default(),
             &mut headers,
             Bytes::from(serde_json::to_vec(&openai_body).unwrap()),
+            &telemetry,
         )
         .unwrap();
 
@@ -1973,6 +2071,10 @@ mod tests {
             .expect("translated SSE should retain usage for request logging");
         let model = usage::parse_model_from_json_or_sse_bytes("claude", body.as_ref())
             .expect("translated SSE should retain model for request logging");
+        let report: serde_json::Value =
+            serde_json::from_str(&telemetry.json(None).unwrap()).unwrap();
+        assert_eq!(report["response"]["reasoning_tokens"], 3);
+        assert_eq!(report["response"]["stop_reason"], "completed");
 
         assert_eq!(usage.metrics.input_tokens, Some(11));
         assert_eq!(usage.metrics.output_tokens, Some(7));

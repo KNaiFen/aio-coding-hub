@@ -15,6 +15,7 @@
   "visible_ttfb_ms": 420,
   "upstream_stream_duration_ms": 1500,
   "upstream_stream_timing_version": 1,
+  "request_telemetry_json": null,
   "final_upstream_attempt_duration_ms": 1920,
   "final_upstream_attempt_timing_version": 1,
   "attempts": [
@@ -36,6 +37,10 @@
       "reason_code": "request_success",
       "attempt_started_ms": 1750000000123,
       "attempt_duration_ms": 458,
+      "connect_wait_ms": null,
+      "upload_ms": null,
+      "response_headers_ms": null,
+      "upstream_request_id": null,
       "circuit_state_before": "CLOSED",
       "circuit_state_after": "CLOSED",
       "circuit_failure_count": 0,

@@ -18,6 +18,7 @@ export type RequestLogTraceMergeSource = Pick<
   | "visible_ttfb_ms"
   | "upstream_stream_duration_ms"
   | "upstream_stream_timing_version"
+  | "request_telemetry_json"
   | "final_upstream_attempt_duration_ms"
   | "final_upstream_attempt_timing_version"
   | "input_tokens"
@@ -113,6 +114,10 @@ export function mergeTraceWithRequestLog(
     query: trace.query,
     requested_model: mergedRequestedModel,
     special_settings_json: mergedSpecialSettingsJson,
+    request_telemetry_json:
+      (requestLogInProgress ? null : requestLog.request_telemetry_json) ??
+      summary?.request_telemetry_json ??
+      null,
     status: requestLog.status ?? summary?.status ?? null,
     error_category: summary?.error_category ?? null,
     error_code: requestLog.error_code ?? summary?.error_code ?? null,

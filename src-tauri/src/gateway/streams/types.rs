@@ -76,6 +76,11 @@ pub(in crate::gateway) struct UpstreamOutputTiming {
 }
 
 impl UpstreamOutputTiming {
+    pub(in crate::gateway) fn first_output_ms(&self) -> Option<u128> {
+        let state = self.state.lock().ok()?;
+        state.first_output_ms.filter(|_| !state.output_contaminated)
+    }
+
     pub(in crate::gateway) fn observe_first_byte_at(&self, elapsed_ms: u128) {
         let mut state = self
             .state
@@ -205,6 +210,7 @@ impl UpstreamOutputTiming {
 }
 
 pub(in crate::gateway) struct StreamFinalizeCtx<R: tauri::Runtime = tauri::Wry> {
+    pub(in crate::gateway) telemetry: crate::gateway::proxy::telemetry::RequestTelemetryState,
     pub(in crate::gateway) app: tauri::AppHandle<R>,
     pub(in crate::gateway) enable_debug_log: bool,
     pub(in crate::gateway) db: db::Db,

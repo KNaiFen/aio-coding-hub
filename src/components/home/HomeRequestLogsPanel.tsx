@@ -3,7 +3,8 @@
 // - Selection state is controlled by parent; the detail dialog is rendered outside the grid layout.
 
 import {
-  memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState,
+  cloneElement, memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState,
+  type ReactElement,
 } from "react";
 import { useNavigate } from "react-router-dom";
 import { useVirtualizer } from "@tanstack/react-virtual";
@@ -38,14 +39,24 @@ import { cn } from "../../utils/cn";
 import {
   computeEstimatedOutputTokensPerSecond,
   computeOutputTokensPerSecond,
+  formatBytes,
   formatDurationMs,
+  formatDurationMsShort,
   formatInteger,
+  formatPercent,
   formatRelativeTimeFromUnixSeconds,
   formatTokensPerSecond,
   formatTokensPerSecondShort,
   formatUsd,
   sanitizeTtfbMs,
 } from "../../utils/formatters";
+import {
+  buildRequestTelemetryPresentation,
+  formatHttpVersionLabel,
+  formatProxySummary,
+  isTruncatedStopReason,
+  STREAM_PAUSE_THRESHOLD_MS,
+} from "./requestTelemetryPresentation";
 import {
   buildRequestLogAuditMeta,
   buildRequestRouteMeta,
@@ -102,6 +113,7 @@ function sessionFolderLookupKey(cliKey: string, sessionId: string | null | undef
 
 type RequestLogCardProps = {
   compactMode: boolean;
+  richMetricsRow: boolean;
   log: RequestLogSummary;
   activityState: PersistedRequestLogActivityState;
   isSelected: boolean;
@@ -113,6 +125,7 @@ type RequestLogCardProps = {
 
 const RequestLogCard = memo(function RequestLogCard({
   compactMode,
+  richMetricsRow,
   log,
   activityState,
   isSelected,
@@ -195,6 +208,66 @@ const RequestLogCard = memo(function RequestLogCard({
           log.estimated_final_upstream_attempt_duration_ms
         )
       : null;
+
+  const { telemetry, cacheHitRate, payload, waterfall, uploadText, decodeRate } =
+    buildRequestTelemetryPresentation(log);
+  const network = telemetry?.network;
+  const responseSemantics = telemetry?.response;
+  const gap = responseSemantics?.max_chunk_gap_ms;
+  const pauseText = gap != null && gap >= STREAM_PAUSE_THRESHOLD_MS
+    ? `停顿 ${formatDurationMs(gap)}`
+    : null;
+  const stopReason = responseSemantics?.stop_reason;
+  const reasoningTokens = responseSemantics?.reasoning_tokens;
+  const toolCalls = responseSemantics?.tool_call_count;
+  const protocol = [
+    formatHttpVersionLabel(network?.http_version),
+    network?.proxy_mode === "explicit" ? formatProxySummary(network.proxy_mode) : null,
+  ].filter(Boolean).join(" / ");
+  const { uploadMs, firstOutputMs, failoverMs, headersMs } = waterfall.points;
+  const wire = payload?.request_wire_bytes;
+  const response = payload?.response_bytes;
+  const encoding = payload?.request_encoding;
+  const hasImages = (payload?.image_count ?? 0) > 0;
+  const imageBytes = payload?.image_bytes;
+  const payloadBadge = hasImages
+    ? `图×${payload?.image_count}${imageBytes == null ? "" : ` · ${formatBytes(imageBytes)}`}`
+    : wire != null && wire >= 512 * 1024 ? `↑${formatBytes(wire)}` : null;
+  const traffic = [
+    wire == null ? null : `↑${formatBytes(wire)}${encoding && encoding !== "identity" ? ` (${encoding})` : ""}`,
+    response == null ? null : `↓${formatBytes(response)}`,
+  ].filter(Boolean).join(" ");
+  const decodeText = decodeRate == null ? null : `纯吐字 ${formatTokensPerSecondShort(decodeRate)}`;
+  const richMetrics = richMetricsRow && !compactMode
+    ? [
+        traffic ? `载荷 ${traffic}` : null,
+        uploadText ? `上传 ${uploadText}` : null,
+        firstOutputMs == null ? null : `真首字 ${formatDurationMs(firstOutputMs)}`,
+        decodeText,
+        payload?.tool_count == null ? null : `工具 ${payload.tool_count}`,
+        payload?.message_count == null ? null : `消息 ${payload.message_count}`,
+        failoverMs == null ? null : `切换损耗 ${formatDurationMs(failoverMs)}`,
+        (network || responseSemantics) && cacheHitRate != null
+          ? `命中 ${formatPercent(cacheHitRate, 0)}` : null,
+        reasoningTokens != null && reasoningTokens > 0 ? `思考 ${formatInteger(reasoningTokens)}` : null,
+        toolCalls != null ? `调工具 ${formatInteger(toolCalls)}` : null,
+        protocol,
+      ].filter(Boolean).join(" · ")
+    : "";
+  const timingTooltip = [
+    ...waterfall.segments.map((segment) =>
+      segment.id === "upload" ? null : `${segment.label} ${formatDurationMs(segment.durationMs)}`
+    ),
+    headersMs == null ? null : `响应头 ${formatDurationMs(headersMs)}`,
+    ttfbMs == null ? null : `首包 ${formatDurationMs(ttfbMs)}`,
+    firstOutputMs == null ? null : `真首字 ${formatDurationMs(firstOutputMs)}`,
+    uploadText == null ? null : `上传 ${uploadText}${wire == null ? "" : ` · ${formatBytes(wire)}`}`,
+  ].filter(Boolean).join("\n");
+  const endToEndRate = outputTokensPerSecond ?? estimatedOutputTokensPerSecond;
+  const rateTooltip = [
+    endToEndRate == null ? null : `端到端速率 ${formatTokensPerSecond(endToEndRate, outputTokensPerSecond == null)}`,
+    decodeText,
+  ].filter(Boolean).join("\n");
 
   const costMultiplier = log.cost_multiplier;
   const isFree = Number.isFinite(costMultiplier) && costMultiplier === 0;
@@ -339,6 +412,24 @@ const RequestLogCard = memo(function RequestLogCard({
               )}
 
               {isFree && <FreeBadge />}
+              {isTruncatedStopReason(stopReason) && (
+                <span
+                  className="shrink-0 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10.5px] font-medium text-amber-700 dark:text-amber-300"
+                  title={stopReason}
+                >
+                  截断
+                </span>
+              )}
+              {payloadBadge && (
+                <LogMetricTooltip
+                  custom={showCustomTooltip}
+                  text={hasImages ? `图片与附件数量${imageBytes == null ? "" : " · 内联体积估算"}` : "发往上游的请求体积"}
+                >
+                  <span className="shrink-0 whitespace-nowrap rounded border border-line-subtle bg-surface-inset px-1.5 py-0.5 text-[10.5px] text-muted-foreground">
+                    {payloadBadge}
+                  </span>
+                </LogMetricTooltip>
+              )}
 
               {log.error_code && (
                 <span className="shrink-0 whitespace-nowrap rounded bg-amber-500/10 px-1.5 py-0.5 text-[10.5px] font-medium leading-4 text-amber-700 ring-1 ring-inset ring-amber-500/20 dark:bg-amber-500/15 dark:text-amber-300 dark:ring-amber-400/25">
@@ -453,14 +544,21 @@ const RequestLogCard = memo(function RequestLogCard({
                     </span>
                   ) : null}
                 </div>
-                <div className="col-start-3 row-start-1 flex items-center gap-1 h-4" title="TTFB">
-                  <span className="text-[10.5px] font-medium text-muted-foreground/80 select-none shrink-0">
-                    首字
-                  </span>
-                  <span className="font-mono tabular-nums text-[11.5px] font-semibold text-foreground truncate">
-                    {ttfbMs != null ? formatDurationMs(ttfbMs) : "—"}
-                  </span>
-                </div>
+                <LogMetricTooltip custom={showCustomTooltip} text={timingTooltip || "TTFB"}>
+                  <div className="col-start-3 row-start-1 flex items-center gap-1 h-4">
+                    <span className="text-[10.5px] font-medium text-muted-foreground/80 select-none shrink-0">
+                      首字
+                    </span>
+                    <span className="font-mono tabular-nums text-[11.5px] font-semibold text-foreground truncate">
+                      {ttfbMs != null ? formatDurationMs(ttfbMs) : "—"}
+                    </span>
+                    {uploadMs != null && uploadMs >= 200 ? (
+                      <span className="truncate text-[10px] text-muted-foreground">
+                        (传 {formatDurationMsShort(uploadMs)})
+                      </span>
+                    ) : null}
+                  </div>
+                </LogMetricTooltip>
                 <div
                   className="col-start-4 row-start-1 flex items-center gap-1 h-4"
                   title={costUsdText === "—" ? undefined : costUsdText}
@@ -498,43 +596,47 @@ const RequestLogCard = memo(function RequestLogCard({
                       : "—"}
                   </span>
                 </div>
-                <div
-                  className="col-start-3 row-start-2 flex items-center gap-1 h-4"
-                  title="Duration"
-                >
-                  <span className="text-[10.5px] font-medium text-muted-foreground/80 select-none shrink-0">
-                    耗时
-                  </span>
-                  <span className="font-mono tabular-nums text-[11.5px] font-semibold text-foreground truncate">
-                    {formatDurationMs(log.duration_ms)}
-                  </span>
-                </div>
-                <div
-                  className="col-start-4 row-start-2 flex items-center gap-1 h-4"
-                  title={
-                    outputTokensPerSecond != null || estimatedOutputTokensPerSecond != null
-                      ? outputTokensPerSecond != null
-                        ? formatTokensPerSecond(outputTokensPerSecond)
-                        : formatTokensPerSecond(estimatedOutputTokensPerSecond, true)
-                      : undefined
-                  }
-                >
-                  <span className="text-[10.5px] font-medium text-muted-foreground/80 select-none shrink-0">
-                    速率
-                  </span>
-                  {outputTokensPerSecond != null || estimatedOutputTokensPerSecond != null ? (
+                <LogMetricTooltip custom={showCustomTooltip} text={timingTooltip || "Duration"}>
+                  <div className="col-start-3 row-start-2 flex items-center gap-1 h-4">
+                    <span className="text-[10.5px] font-medium text-muted-foreground/80 select-none shrink-0">
+                      耗时
+                    </span>
                     <span className="font-mono tabular-nums text-[11.5px] font-semibold text-foreground truncate">
-                      {outputTokensPerSecond != null
-                        ? formatTokensPerSecondShort(outputTokensPerSecond)
-                        : formatTokensPerSecondShort(estimatedOutputTokensPerSecond!, true)}
+                      {formatDurationMs(log.duration_ms)}
                     </span>
-                  ) : (
-                    <span className="text-muted-foreground/40 text-xs font-mono select-none">
-                      —
+                  </div>
+                </LogMetricTooltip>
+                <LogMetricTooltip custom={showCustomTooltip} text={rateTooltip}>
+                  <div className="col-start-4 row-start-2 flex items-center gap-1 h-4">
+                    <span className="text-[10.5px] font-medium text-muted-foreground/80 select-none shrink-0">
+                      速率
                     </span>
-                  )}
-                </div>
+                    {endToEndRate != null ? (
+                      <span className="font-mono tabular-nums text-[11.5px] font-semibold text-foreground truncate">
+                        {formatTokensPerSecondShort(endToEndRate, outputTokensPerSecond == null)}
+                      </span>
+                    ) : (
+                      <span className="text-muted-foreground/40 text-xs font-mono select-none">
+                        —
+                      </span>
+                    )}
+                  </div>
+                </LogMetricTooltip>
               </div>
+            </div>
+          )}
+          {richMetricsRow && !compactMode && (richMetrics || pauseText) && (
+            <div
+              className="mt-1 truncate text-[10.5px] text-muted-foreground"
+              title={[richMetrics, pauseText].filter(Boolean).join(" · ")}
+            >
+              {richMetrics}
+              {pauseText && (
+                <>
+                  {richMetrics && " · "}
+                  <span className="font-medium text-amber-700 dark:text-amber-300">{pauseText}</span>
+                </>
+              )}
             </div>
           )}
         </div>
@@ -542,6 +644,21 @@ const RequestLogCard = memo(function RequestLogCard({
     </button>
   );
 });
+
+function LogMetricTooltip({
+  custom,
+  text,
+  children,
+}: {
+  custom: boolean;
+  text: string;
+  children: ReactElement<{ title?: string }>;
+}) {
+  if (!text) return children;
+  return custom
+    ? <Tooltip surface="panel" content={<span className="whitespace-pre-line">{text}</span>}>{children}</Tooltip>
+    : cloneElement(children, { title: text });
+}
 
 export type HomeRequestLogsDisplayOptions = {
   customTooltip: boolean;
@@ -563,6 +680,7 @@ const CURRENT_CONCURRENCY_DESCRIPTION = "按活跃模型推理请求统计；同
 const REQUEST_LOGS_TOP_THRESHOLD_PX = 4;
 
 export type HomeRequestLogsPanelProps = {
+  richMetricsRow?: boolean;
   displayOptions?: Partial<HomeRequestLogsDisplayOptions>;
   title?: string;
   summaryTextOverride?: string;
@@ -592,6 +710,7 @@ export type HomeRequestLogsPanelProps = {
 };
 
 export function HomeRequestLogsPanel({
+  richMetricsRow = false,
   displayOptions,
   title,
   summaryTextOverride,
@@ -665,6 +784,9 @@ export function HomeRequestLogsPanel({
         created_at_ms: trace.first_seen_ms,
         last_activity_ms: trace.last_seen_ms,
         current_attempt: null,
+        live_phase: null,
+        upload_sent_bytes: null,
+        upload_total_bytes: null,
       })),
     [previewTraces]
   );
@@ -826,6 +948,7 @@ export function HomeRequestLogsPanel({
 
       <div className="overflow-hidden flex-1 min-h-0 flex flex-col">
         <RequestLogsList
+          richMetricsRow={richMetricsRow}
           realtimeCards={activityProjection.realtimeCards}
           formatUnixSeconds={formatUnixSecondsStable}
           showCustomTooltip={resolvedDisplayOptions.customTooltip}
@@ -850,6 +973,7 @@ export function HomeRequestLogsPanel({
 
 // Inner list component that conditionally applies virtualization
 type RequestLogsListProps = {
+  richMetricsRow: boolean;
   realtimeCards: ProjectedRealtimeCard[];
   formatUnixSeconds: (ts: number) => string;
   showCustomTooltip: boolean;
@@ -869,6 +993,7 @@ type RequestLogsListProps = {
 };
 
 const RequestLogsList = memo(function RequestLogsList({
+  richMetricsRow,
   realtimeCards,
   formatUnixSeconds,
   showCustomTooltip,
@@ -941,6 +1066,7 @@ const RequestLogsList = memo(function RequestLogsList({
         })();
         return (
           <RequestLogCard
+            richMetricsRow={richMetricsRow}
             compactMode={compactMode}
             key={log.id}
             log={log}
@@ -1034,6 +1160,7 @@ const RequestLogsList = memo(function RequestLogsList({
               return (
                 <div key={vLog.id} data-index={virtualRow.index} ref={virtualizer.measureElement}>
                   <RequestLogCard
+                    richMetricsRow={richMetricsRow}
                     compactMode={compactMode}
                     log={vLog}
                     activityState={vRow.activityState}

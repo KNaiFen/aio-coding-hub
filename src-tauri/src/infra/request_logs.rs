@@ -28,6 +28,7 @@ use costing::{has_any_cost_usage, is_success_status, usage_for_cost};
 mod semantics;
 
 mod queries;
+pub(crate) use queries::validate_request_log_page_filters;
 use queries::{final_provider_from_attempts, parse_attempts, validate_cli_key};
 pub use queries::{
     get_by_id, get_by_trace_id, list_after_id_all, list_observer_recent_terminal,
@@ -829,12 +830,13 @@ fn insert_batch_with_rules(
 		  created_at,
 		  final_provider_id,
 		  provider_chain_json,
-		  error_details_json
+		  error_details_json,
+		  request_telemetry_json
 		) VALUES (
 		  ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10,
 		  ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20,
 		  ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30,
-		  ?31, ?32, ?33, ?34, ?35, ?36, ?37
+		  ?31, ?32, ?33, ?34, ?35, ?36, ?37, ?38
 		)
 		ON CONFLICT(trace_id) DO UPDATE SET
 		  method = excluded.method,
@@ -849,6 +851,7 @@ fn insert_batch_with_rules(
 	  visible_ttfb_ms = excluded.visible_ttfb_ms,
 	  upstream_stream_duration_ms = excluded.upstream_stream_duration_ms,
 	  upstream_stream_timing_version = excluded.upstream_stream_timing_version,
+	  request_telemetry_json = COALESCE(excluded.request_telemetry_json, request_logs.request_telemetry_json),
 	  final_upstream_attempt_duration_ms = excluded.final_upstream_attempt_duration_ms,
 	  final_upstream_attempt_timing_version = excluded.final_upstream_attempt_timing_version,
 	  estimated_final_upstream_attempt_duration_ms = excluded.estimated_final_upstream_attempt_duration_ms,
@@ -1043,6 +1046,7 @@ fn insert_batch_with_rules(
                 final_provider_id_db,
                 item.provider_chain_json,
                 item.error_details_json,
+                item.request_telemetry_json,
             ])
             .map_err(|e| DbWriteError::from_rusqlite("failed to insert request_log", e))?;
             usage_ledger::project_trace(&tx, &item.trace_id).map_err(|e| {
@@ -1149,11 +1153,13 @@ GROUP BY cli_key, session_id
 #[cfg(test)]
 mod tests {
     use super::{
-        aggregate_by_session_ids, insert_batch_once, parse_cx2cc_cost_basis, purge_expired,
-        reconcile_unresolved_pending, touch_activity, try_acquire_write_through_permit,
-        writer_loop, InsertBatchCache, RequestLogInsert, RequestLogReconcileReason,
-        COST_MULTIPLIER_CACHE_MAX_ENTRIES, EFFECTIVE_COST_MULTIPLIER_SQL,
-        MODEL_PRICE_CACHE_MAX_ENTRIES, RETENTION_PURGE_BATCH_SIZE, WRITE_BATCH_MAX,
+        aggregate_by_session_ids, get_by_trace_id, insert_batch_once, list_recent_all,
+        parse_cx2cc_cost_basis, purge_expired, reconcile_unresolved_pending,
+        snapshot_membership_excluding_traces, summaries_by_ids, touch_activity,
+        try_acquire_write_through_permit, writer_loop, InsertBatchCache, RequestLogInsert,
+        RequestLogPageFilters, RequestLogReconcileReason, COST_MULTIPLIER_CACHE_MAX_ENTRIES,
+        EFFECTIVE_COST_MULTIPLIER_SQL, MODEL_PRICE_CACHE_MAX_ENTRIES, RETENTION_PURGE_BATCH_SIZE,
+        WRITE_BATCH_MAX,
     };
     use rusqlite::{params, Connection};
     use std::sync::Arc;
@@ -1177,6 +1183,7 @@ mod tests {
             visible_ttfb_ms: Some(5),
             upstream_stream_duration_ms: None,
             upstream_stream_timing_version: 0,
+            request_telemetry_json: None,
             final_upstream_attempt_duration_ms: None,
             final_upstream_attempt_timing_version: 0,
             estimated_final_upstream_attempt_duration_ms: None,
@@ -1658,6 +1665,49 @@ WHERE trace_id = ?1
             .expect("read activity");
         assert_eq!(row.0, 1_770_000_090_000);
         assert_eq!(row.1.as_deref(), Some(r#"{"terminal_signal":"completed"}"#));
+    }
+
+    #[test]
+    fn telemetry_survives_pending_reconciliation_and_all_read_projections() {
+        let (app, db, _dir) = init_test_db();
+        let mut cache = InsertBatchCache::default();
+        let trace = "trace-telemetry";
+        let telemetry = r#"{"v":1,"timing":{"upload_ms":0},"payload":{"request_wire_bytes":128}}"#;
+        let pending = RequestLogInsert {
+            status: None,
+            duration_ms: 0,
+            ..request_log_insert(trace)
+        };
+        let pending_batch = std::slice::from_ref(&pending);
+        insert_batch_once(app.handle(), &db, pending_batch, &mut cache).unwrap();
+        let pending_row = get_by_trace_id(&db, trace).unwrap().unwrap();
+        assert_eq!(pending_row.request_telemetry_json, None);
+        let terminal = RequestLogInsert {
+            request_telemetry_json: Some(telemetry.to_string()),
+            ..request_log_insert(trace)
+        };
+        insert_batch_once(app.handle(), &db, &[terminal], &mut cache).unwrap();
+        insert_batch_once(app.handle(), &db, &[pending], &mut cache).unwrap();
+        let after_pending = get_by_trace_id(&db, trace).unwrap().unwrap();
+        assert_eq!(after_pending.status, Some(200));
+        assert_eq!(
+            after_pending.request_telemetry_json.as_deref(),
+            Some(telemetry)
+        );
+        // A second terminal write can refine other observations without losing telemetry.
+        insert_batch_once(app.handle(), &db, &[request_log_insert(trace)], &mut cache).unwrap();
+
+        let detail = get_by_trace_id(&db, trace).unwrap().unwrap();
+        assert_eq!(detail.id, pending_row.id);
+        assert_eq!(detail.status, Some(200));
+        assert_eq!(detail.request_telemetry_json.as_deref(), Some(telemetry));
+        let recent = list_recent_all(&db, 10).unwrap();
+        assert_eq!(recent[0].request_telemetry_json.as_deref(), Some(telemetry));
+        let ids =
+            snapshot_membership_excluding_traces(&db, &RequestLogPageFilters::default(), &[], 10)
+                .unwrap();
+        let page = summaries_by_ids(&db, &ids).unwrap();
+        assert_eq!(page[0].request_telemetry_json.as_deref(), Some(telemetry));
     }
 
     #[test]

@@ -38,12 +38,46 @@ function cards(traces: any[]): ProjectedRealtimeCard[] {
             created_at_ms: trace.first_seen_ms,
             last_activity_ms: trace.last_seen_ms,
             current_attempt: null,
+            live_phase: trace.live_phase ?? null,
+            upload_sent_bytes: trace.upload_sent_bytes ?? null,
+            upload_total_bytes: trace.upload_total_bytes ?? null,
           },
         }
   );
 }
 
 describe("components/home/RealtimeTraceCards", () => {
+  it.each([
+    [null, null, null, "等待首个尝试", null],
+    ["preparing", null, null, "准备中", null],
+    ["uploading", 1024, 2048, "上传中 1.0 KB / 2.0 KB", 50],
+    ["uploading", 3, 2, "上传中 3 B / 2 B", 100],
+    ["uploading", 0, 0, "上传中", null],
+    ["waiting_first_byte", null, null, "等待响应", null],
+    ["streaming", null, null, "接收响应", null],
+  ] as const)("shows live phase %s with upload bytes %s / %s", (phase, sent, total, label, percent) => {
+    render(
+      <RealtimeTraceCards
+        folderLookupBySessionKey={new Map()}
+        cards={cards([traceBase({
+          live_phase: phase,
+          upload_sent_bytes: sent,
+          upload_total_bytes: total,
+        })])}
+        nowMs={1_700_000_000_000}
+        formatUnixSeconds={String}
+        showCustomTooltip={false}
+      />
+    );
+    expect(screen.getByText(label)).toBeInTheDocument();
+    const progress = screen.queryByRole("progressbar", { name: "请求体上传进度" });
+    if (percent == null) {
+      expect(progress).not.toBeInTheDocument();
+    } else {
+      expect(progress).toHaveAttribute("aria-valuenow", String(percent));
+    }
+  });
+
   it("shows a response-rule badge and hides malformed markers", async () => {
     const user = userEvent.setup();
     const { rerender } = render(

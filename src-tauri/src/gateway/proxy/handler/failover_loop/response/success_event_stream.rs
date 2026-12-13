@@ -12,6 +12,7 @@ use crate::gateway::proxy::gemini_oauth;
 use crate::gateway::proxy::protocol_bridge;
 use crate::gateway::proxy::provider_router;
 use crate::gateway::proxy::status_override;
+use crate::gateway::proxy::telemetry::{meter_response, FirstChunkPhaseHook};
 use crate::gateway::proxy::upstream_client_error_rules;
 use futures_core::Stream;
 use std::pin::Pin;
@@ -193,6 +194,7 @@ struct BufferedStreamPrefixState {
     output_delta_last_seen_at: Option<Instant>,
     output_delta_event_count: u64,
     completion_seen: bool,
+    response_semantics: usage::SseResponseSemantics,
 }
 
 impl BufferedStreamPrefixState {
@@ -269,6 +271,11 @@ fn inspect_buffered_event_stream_prefix(
         let Some((event_name, data)) = crate::gateway::proxy::sse::parse_sse_frame(frame) else {
             continue;
         };
+        state.response_semantics.observe_prefix_frame(
+            config.upstream_protocol_key,
+            &event_name,
+            &data,
+        );
         let observed_at = Instant::now();
         if usage::has_stream_output_delta(config.upstream_protocol_key, &data) {
             state.output_delta_started_at.get_or_insert(observed_at);
@@ -559,6 +566,10 @@ async fn record_buffered_provider_failure<R: tauri::Runtime>(
         selection_method: dc::selection_method(provider_index, retry_index, session_reuse),
         reason_code: Some(category.reason_code()),
         attempt_started_ms: Some(attempt_started_ms),
+        connect_wait_ms: attempt_ctx.send_timing.connect_wait_ms.map(u128::from),
+        upload_ms: attempt_ctx.send_timing.upload_ms.map(u128::from),
+        response_headers_ms: attempt_ctx.send_timing.response_headers_ms.map(u128::from),
+        upstream_request_id: attempt_ctx.upstream_request_id.map(str::to_owned),
         attempt_duration_ms: Some(attempt_started.elapsed().as_millis()),
         circuit_state_before,
         circuit_state_after,
@@ -650,6 +661,10 @@ async fn finalize_buffered_stream_error_response<R: tauri::Runtime>(
         selection_method: dc::selection_method(provider_index, retry_index, session_reuse),
         reason_code: Some(dc::success_reason_code(provider_index, retry_index)),
         attempt_started_ms: Some(attempt_started_ms),
+        connect_wait_ms: attempt_ctx.send_timing.connect_wait_ms.map(u128::from),
+        upload_ms: attempt_ctx.send_timing.upload_ms.map(u128::from),
+        response_headers_ms: attempt_ctx.send_timing.response_headers_ms.map(u128::from),
+        upstream_request_id: attempt_ctx.upstream_request_id.map(str::to_owned),
         attempt_duration_ms: Some(attempt_started.elapsed().as_millis()),
         circuit_state_before: Some(circuit_before.state.as_str()),
         circuit_state_after: None,
@@ -751,6 +766,7 @@ async fn finalize_buffered_stream_error_response<R: tauri::Runtime>(
     let duration_ms = common.started.elapsed().as_millis();
     emit_request_event_and_enqueue_request_log(
         RequestEndArgs::from_context(RequestEndContextArgs {
+            request_telemetry_json: abort_guard.telemetry_json(),
             deps: RequestEndDeps::new(
                 &common.state.app,
                 &common.state.db,
@@ -832,6 +848,7 @@ pub(super) async fn handle_success_event_stream<R>(
     resp: reqwest::Response,
     status: StatusCode,
     mut response_headers: HeaderMap,
+    first_chunk_phase: Option<FirstChunkPhaseHook>,
 ) -> LoopControl
 where
     R: tauri::Runtime,
@@ -924,7 +941,15 @@ where
                 active_bridge_type,
                 provider_ctx_owned.provider_bridged,
             );
-        let mut upstream = decode_event_stream(resp.bytes_stream(), decode_gzip_before_guard);
+        let mut upstream = decode_event_stream(
+            meter_response(
+                resp,
+                common.telemetry.response_counter(),
+                true,
+                first_chunk_phase,
+            ),
+            decode_gzip_before_guard,
+        );
 
         enum FirstChunkProbe {
             Skipped,
@@ -1149,11 +1174,15 @@ where
             guard: common.stream_internal_error_guard,
         };
         loop {
-            match inspect_buffered_event_stream_prefix(
+            let decision = inspect_buffered_event_stream_prefix(
                 &prefix_config,
                 &mut prefix_state,
                 buffered_prefix.as_slice(),
-            ) {
+            );
+            common
+                .telemetry
+                .set_response_semantics(prefix_state.response_semantics.observed());
+            match decision {
                 BufferedStreamPrefixDecision::ProviderFailure {
                     error_code,
                     evidence,
@@ -1383,6 +1412,10 @@ where
             selection_method,
             reason_code: Some(reason_code),
             attempt_started_ms: Some(attempt_started_ms),
+            connect_wait_ms: attempt_ctx.send_timing.connect_wait_ms.map(u128::from),
+            upload_ms: attempt_ctx.send_timing.upload_ms.map(u128::from),
+            response_headers_ms: attempt_ctx.send_timing.response_headers_ms.map(u128::from),
+            upstream_request_id: attempt_ctx.upstream_request_id.map(str::to_owned),
             attempt_duration_ms: Some(attempt_started.elapsed().as_millis()),
             circuit_state_before: Some(circuit_before.state.as_str()),
             circuit_state_after: None,
@@ -1469,6 +1502,7 @@ where
             upstream_output_timing,
             attempt_started,
             buffered_output_event_count,
+            common.telemetry.response_counter(),
         );
 
         let upstream =
@@ -1688,8 +1722,11 @@ mod tests {
             "data: {\"type\":\"response.created\",\"response\":{\"id\":\"resp_1\"}}\n\n",
             "event: response.in_progress\n",
             "data: {\"type\":\"response.in_progress\",\"response\":{\"id\":\"resp_1\"}}\n\n",
-            "event: response.failed\n",
-            "data: {\"type\":\"response.failed\",\"error\":{\"message\":\"Selected model is at capacity\"}}\n\n"
+            "event: response.incomplete\n",
+            "data: {\"type\":\"response.incomplete\",\"response\":{\"status\":\"incomplete\",",
+            "\"incomplete_details\":{\"reason\":\"max_output_tokens\"},",
+            "\"output\":[{\"type\":\"function_call\"}],",
+            "\"error\":{\"message\":\"Selected model is at capacity\"}}}\n\n"
         )
         .as_bytes();
         let mut state = BufferedStreamPrefixState::default();
@@ -1716,6 +1753,11 @@ mod tests {
             }
             _ => panic!("capacity terminal event should be retried before commit"),
         }
+        assert_eq!(
+            state.response_semantics.observed().stop_reason.as_deref(),
+            Some("max_output_tokens")
+        );
+        assert_eq!(state.response_semantics.observed().tool_call_count, Some(1));
     }
 
     #[test]

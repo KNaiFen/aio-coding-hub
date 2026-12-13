@@ -14,6 +14,7 @@ mod mcp_local_swap;
 mod mcp_sync;
 mod prompt_default_sync_recovery;
 mod providers_crud;
+mod request_telemetry;
 mod settings_crud;
 mod skills_local_delete;
 mod skills_local_metadata;

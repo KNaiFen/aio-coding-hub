@@ -21,6 +21,7 @@ const TRACE_RECONCILIATION_MAX_ATTEMPTS = 10;
 type UseRequestLogsFeedOptions = {
   limit: number;
   enabled?: boolean;
+  pollWhenActive?: boolean;
   liveUpdatesEnabled?: boolean;
   liveUpdateIntervalMs?: number | false;
   refreshOnForeground?: boolean;
@@ -43,6 +44,7 @@ function resolveTraceReconciliationRetryDelayMs(baseDelayMs: number, attempt: nu
 export function useRequestLogsFeed({
   limit,
   enabled = true,
+  pollWhenActive,
   liveUpdatesEnabled = false,
   liveUpdateIntervalMs = false,
   refreshOnForeground = false,
@@ -50,7 +52,10 @@ export function useRequestLogsFeed({
 }: UseRequestLogsFeedOptions) {
   const foregroundActive = useDocumentVisibility();
   const requestLogsQuery = useRequestLogsListAllQuery(limit, { enabled });
-  const activeRequestsQuery = useActiveRequestLogsSnapshotQuery({ enabled });
+  const activeRequestsQuery = useActiveRequestLogsSnapshotQuery({
+    enabled,
+    pollWhenActive: enabled && foregroundActive && pollWhenActive === true,
+  });
   const incrementalRefreshMutation = useRequestLogsIncrementalRefreshMutation(limit);
   const liveRefreshEnabled = enabled && liveUpdatesEnabled && foregroundActive;
   const signalSubscriptionEnabled = enabled && liveUpdatesEnabled;

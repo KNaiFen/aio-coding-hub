@@ -273,6 +273,19 @@ impl<R: tauri::Runtime> GatewayAppState<R> {
         }
         super::http_client::get()
     }
+
+    pub(in crate::gateway) fn client_with_proxy_policy(
+        &self,
+    ) -> (reqwest::Client, super::http_client::ProxyPolicySnapshot) {
+        #[cfg(test)]
+        if let Some(client) = &self.http_client_override {
+            return (
+                client.clone(),
+                super::http_client::ProxyPolicySnapshot::DIRECT,
+            );
+        }
+        super::http_client::get_with_proxy_policy()
+    }
 }
 
 #[cfg(test)]

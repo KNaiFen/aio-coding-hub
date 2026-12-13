@@ -1,5 +1,5 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
-import { QueryClient } from "@tanstack/react-query";
+import { focusManager, QueryClient } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   REQUEST_ATTEMPT_LOGS_DEFAULT_LIMIT,
@@ -76,6 +76,25 @@ const PAGE_FILTERS: RequestLogPageFilters = {
 describe("query/requestLogs", () => {
   afterEach(() => {
     vi.clearAllMocks();
+  });
+
+  it.each([
+    { hasImages: true },
+    { minUploadMs: 1000 },
+    { minTtfbMs: 3000 },
+    { truncatedOnly: true },
+  ])("isolates observation filters in cursor and snapshot caches: %j", (filter) => {
+    const filtered = { ...PAGE_FILTERS, ...filter };
+    expect(requestLogsKeys.pageAll(filtered, null, 50)).not.toEqual(
+      requestLogsKeys.pageAll(PAGE_FILTERS, null, 50)
+    );
+    const key = requestLogsKeys.snapshotPageAll(filtered, "snapshot", 1, 50, 2);
+    expect(key.slice(0, -3)).not.toEqual(
+      requestLogsKeys.snapshotPageAll(PAGE_FILTERS, "snapshot", 1, 50, 2).slice(0, -3)
+    );
+    expect(key.slice(0, -3)).toEqual(
+      requestLogsKeys.snapshotPageAll(filtered, "snapshot", 2, 50, 2).slice(0, -3)
+    );
   });
 
   it("calls requestLogsListAll with tauri runtime", async () => {
@@ -355,6 +374,9 @@ describe("query/requestLogs", () => {
         created_at_ms: 1_000,
         last_activity_ms: 2_000,
         current_attempt: null,
+        live_phase: null,
+        upload_sent_bytes: null,
+        upload_total_bytes: null,
       },
     ]);
 
@@ -383,6 +405,45 @@ describe("query/requestLogs", () => {
       expect(result.current.isError).toBe(true);
     });
     expect(result.current.data).toBeUndefined();
+  });
+
+  it("polls only while the live snapshot has active requests", async () => {
+    setTauriRuntime();
+    vi.useFakeTimers();
+    focusManager.setFocused(true);
+    vi.mocked(activeRequestLogsSnapshot)
+      .mockResolvedValueOnce([{
+        trace_id: "trace-poll",
+        cli_key: "codex",
+        method: "POST",
+        path: "/v1/responses",
+        query: null,
+        session_id: null,
+        requested_model: null,
+        special_settings_json: null,
+        created_at_ms: 1000,
+        last_activity_ms: 1000,
+        current_attempt: null,
+        live_phase: "waiting_first_byte",
+        upload_sent_bytes: null,
+        upload_total_bytes: null,
+      }])
+      .mockResolvedValue([]);
+    const wrapper = createQueryWrapper(createTestQueryClient());
+    const view = renderHook(() => useActiveRequestLogsSnapshotQuery({ pollWhenActive: true }), {
+      wrapper,
+    });
+    try {
+      await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+      expect(activeRequestLogsSnapshot).toHaveBeenCalledTimes(2);
+      await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+      expect(activeRequestLogsSnapshot).toHaveBeenCalledTimes(2);
+      expect(view.result.current.data).toEqual([]);
+    } finally {
+      view.unmount();
+      focusManager.setFocused(undefined);
+      vi.useRealTimers();
+    }
   });
 
   it("does not call requestLogGet when logId is null (even on manual refetch)", async () => {

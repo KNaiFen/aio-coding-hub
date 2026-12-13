@@ -169,6 +169,8 @@ function toRequestLogSummary(value: GeneratedRequestLogSummary): RequestLogSumma
   return {
     ...value,
     cli_key: toCliKey(value.cli_key, "request_log.cli_key"),
+    request_telemetry_json:
+      typeof value.request_telemetry_json === "string" ? value.request_telemetry_json : null,
     final_upstream_attempt_duration_ms: timing.final_upstream_attempt_duration_ms ?? null,
     final_upstream_attempt_timing_version:
       timing.final_upstream_attempt_timing_version === 1 ? 1 : 0,
@@ -182,6 +184,8 @@ function toRequestLogDetail(value: GeneratedRequestLogDetail): RequestLogDetail 
   return {
     ...value,
     cli_key: toCliKey(value.cli_key, "request_log_get.cli_key"),
+    request_telemetry_json:
+      typeof value.request_telemetry_json === "string" ? value.request_telemetry_json : null,
     final_upstream_attempt_duration_ms: timing.final_upstream_attempt_duration_ms ?? null,
     final_upstream_attempt_timing_version:
       timing.final_upstream_attempt_timing_version === 1 ? 1 : 0,
@@ -215,6 +219,10 @@ function toGeneratedRequestLogPageFilters(
     errorScope: filters.errorScope ?? "all",
     createdAtMsFrom: filters.createdAtMsFrom ?? null,
     createdAtMsTo: filters.createdAtMsTo ?? null,
+    hasImages: filters.hasImages ?? false,
+    minUploadMs: filters.minUploadMs ?? null,
+    minTtfbMs: filters.minTtfbMs ?? null,
+    truncatedOnly: filters.truncatedOnly ?? false,
   };
 }
 

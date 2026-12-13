@@ -167,6 +167,9 @@ function activeRequest(trace_id: string, cli_key = "claude"): ActiveRequestSnaps
     created_at_ms: 1_000,
     last_activity_ms: 2_000,
     current_attempt: null,
+    live_phase: null,
+    upload_sent_bytes: null,
+    upload_total_bytes: null,
   };
 }
 
@@ -436,6 +439,114 @@ describe("pages/LogsPage", () => {
     expect(settled).toBe(true);
     expect(requestLogsSnapshotPageAll).toHaveBeenCalledTimes(3);
     expect(client.getQueryData(oldHistory)).toBeUndefined();
+  });
+
+  it("combines observation filters in snapshot requests and resets page and scroll freeze", async () => {
+    const realFeed = await vi.importActual<typeof import("../../hooks/useRequestLogsPageFeed")>(
+      "../../hooks/useRequestLogsPageFeed"
+    );
+    vi.mocked(useRequestLogsPageFeed).mockImplementation(realFeed.useRequestLogsPageFeed);
+    let sequence = 0;
+    vi.mocked(requestLogsSnapshotPageAll).mockImplementation(async (_, snapshotId, page, pageSize) => ({
+      items: [],
+      snapshotId: snapshotId ?? `observation-${++sequence}`,
+      totalCount: 125,
+      totalPages: 3,
+      page,
+      pageSize: pageSize ?? 50,
+      expiresAtMs: Date.now() + 60_000,
+    }));
+    renderWithProviders(<LogsPage />);
+    await waitFor(() => expect(latestFeedOptions()?.snapshotId).toBe("observation-1"));
+
+    const goToPageTwoAndFreeze = async () => {
+      fireEvent.change(screen.getByRole("spinbutton", { name: "跳转页码" }), {
+        target: { value: "2" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "跳转" }));
+      await waitFor(() => expect(screen.getByTestId("summary")).toHaveTextContent("第 2 / 3 页"));
+      fireEvent.click(screen.getByRole("button", { name: "模拟离顶" }));
+      expect(screen.getByTestId("activity-clock-now").textContent).not.toBe("");
+    };
+    await goToPageTwoAndFreeze();
+
+    const filters = { hasImages: false, minUploadMs: null, minTtfbMs: null, truncatedOnly: false };
+    for (const [label, next] of [
+      ["含图片", { hasImages: true }],
+      ["慢上传 ≥1s", { minUploadMs: 1000 }],
+      ["慢首字 ≥3s", { minTtfbMs: 3000 }],
+      ["输出截断", { truncatedOnly: true }],
+    ] as const) {
+      const button = screen.getByRole("button", { name: label });
+      fireEvent.click(button);
+      Object.assign(filters, next);
+      expect(button).toHaveAttribute("aria-pressed", "true");
+      expect(screen.getByTestId("activity-clock-now").textContent).toBe("");
+      expect(latestFeedOptions()).toMatchObject({ page: 1, preservePlaceholderPageData: false });
+      await waitFor(() =>
+        expect(requestLogsSnapshotPageAll).toHaveBeenLastCalledWith(
+          expect.objectContaining(filters), null, 1, 50
+        )
+      );
+    }
+    await waitFor(() => expect(latestFeedOptions()?.snapshotId).toBe("observation-5"));
+    await goToPageTwoAndFreeze();
+
+    fireEvent.click(screen.getByRole("button", { name: /清空筛选.*4/ }));
+    expect(latestFeedOptions()?.page).toBe(1);
+    expect(screen.getByTestId("activity-clock-now").textContent).toBe("");
+    expect(screen.getByRole("button", { name: "清空筛选" })).toBeDisabled();
+    await waitFor(() =>
+      expect(requestLogsSnapshotPageAll).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          hasImages: false, minUploadMs: null, minTtfbMs: null, truncatedOnly: false,
+        }),
+        null, 1, 50
+      )
+    );
+  });
+
+  it("matches observation filters against only completed realtime summaries", () => {
+    const telemetry = {
+      v: 1,
+      payload: { image_count: 1 },
+      timing: { upload_ms: 1000, first_output_ms: 9000 },
+      response: { stop_reason: " MAX_TOKENS " },
+    };
+    traceStoreState.traces = [
+      createTrace("pending"),
+      createTrace("legacy", { summary: { ttfb_ms: 3000 } }),
+      createTrace("matches", {
+        summary: { ttfb_ms: 3000, request_telemetry_json: JSON.stringify(telemetry) },
+      }),
+      createTrace("missing-ttfb", {
+        summary: { ttfb_ms: null, request_telemetry_json: JSON.stringify(telemetry) },
+      }),
+      createTrace("short-upload", {
+        summary: {
+          ttfb_ms: 3000,
+          request_telemetry_json: JSON.stringify({ ...telemetry, timing: { upload_ms: 999 } }),
+        },
+      }),
+      createTrace("not-truncated", {
+        summary: {
+          ttfb_ms: 3000,
+          request_telemetry_json: JSON.stringify({ ...telemetry, response: { stop_reason: "stop" } }),
+        },
+      }),
+    ];
+    mockPageFeed({ activeRequests: [activeRequest("active")] });
+    renderWithProviders(<LogsPage />);
+    expect(screen.getByTestId("active-ids")).toHaveTextContent("active");
+    fireEvent.click(screen.getByRole("button", { name: "慢首字 ≥3s" }));
+    expect(screen.getByTestId("active-count")).toHaveTextContent("0");
+    expect(screen.getByTestId("trace-ids").textContent).toBe("legacy,matches,short-upload,not-truncated");
+    fireEvent.click(screen.getByRole("button", { name: "含图片" }));
+    expect(screen.getByTestId("trace-ids").textContent).toBe("matches,short-upload,not-truncated");
+    fireEvent.click(screen.getByRole("button", { name: "慢上传 ≥1s" }));
+    expect(screen.getByTestId("trace-ids").textContent).toBe("matches,not-truncated");
+    fireEvent.click(screen.getByRole("button", { name: "输出截断" }));
+    expect(screen.getByTestId("trace-ids").textContent).toBe("matches");
   });
 
   it("navigates by any page number within the captured snapshot and displays totals", () => {

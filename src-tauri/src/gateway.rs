@@ -32,6 +32,46 @@ mod warmup;
 use crate::settings;
 use serde::Serialize;
 
+/// Gives the integration suite the production router, log writer, and active snapshot.
+#[doc(hidden)]
+pub fn request_telemetry_test_router<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+) -> crate::shared::error::AppResult<(
+    axum::Router,
+    tauri::async_runtime::JoinHandle<()>,
+    impl Fn() -> serde_json::Value + Send + Sync + 'static,
+)>
+where
+    R::Handle: Unpin,
+{
+    use std::sync::{Arc, Mutex};
+
+    let db = crate::db::init(app)?;
+    let (log_tx, writer) = crate::request_logs::start_buffered_writer(app.clone(), db.clone());
+    let active_requests = Arc::new(active_requests::ActiveRequestRegistry::default());
+    let router = routes::build_router(runtime::GatewayAppState {
+        app: app.clone(),
+        db,
+        log_tx,
+        circuit: Arc::new(crate::circuit_breaker::CircuitBreaker::new(
+            crate::circuit_breaker::CircuitBreakerConfig::default(),
+            Default::default(),
+            None,
+        )),
+        session: Arc::new(session_manager::SessionManager::new()),
+        codex_session_cache: Arc::new(Mutex::new(codex_session_id::CodexSessionIdCache::default())),
+        recent_errors: Arc::new(Mutex::new(proxy::RecentErrorCache::default())),
+        latency_cache: Arc::new(Mutex::new(proxy::ProviderBaseUrlPingCache::default())),
+        provider_enable_gate: Arc::new(runtime::ProviderEnableGate::default()),
+        #[cfg(test)]
+        http_client_override: None,
+        active_requests: Arc::clone(&active_requests),
+        access_control: access_token::GatewayAccessControl::default(),
+    });
+    let snapshot = move || serde_json::to_value(active_requests.snapshot()).unwrap();
+    Ok((router, writer, snapshot))
+}
+
 #[derive(Debug, Clone, Serialize, specta::Type, Default, PartialEq, Eq)]
 pub struct GatewayStatus {
     pub running: bool,

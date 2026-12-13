@@ -24,6 +24,9 @@ function activeRequest(
     created_at_ms: 1_700_000_000_000,
     last_activity_ms: 1_700_000_000_000,
     current_attempt: null,
+    live_phase: null,
+    upload_sent_bytes: null,
+    upload_total_bytes: null,
     ...overrides,
   };
 }
@@ -111,6 +114,7 @@ function summaryOf(traceId: string): TraceSummary {
     visible_ttfb_ms: null,
     upstream_stream_duration_ms: null,
     upstream_stream_timing_version: 0,
+    request_telemetry_json: null,
     final_upstream_attempt_duration_ms: null,
     final_upstream_attempt_timing_version: 0,
     attempts: [],

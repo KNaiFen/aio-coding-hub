@@ -16,10 +16,29 @@ import {
   resolveConfiguredModelRouteFromSpecialSettings,
   resolveCrossProviderModelRouteFromSpecialSettings,
   resolveModelRouteMappingFromSpecialSettings,
+  resolveRequestReasoningEffort,
   resolveUpstreamErrorResponseRuleMarker,
 } from "../requestLogSpecialSettings";
 
 describe("services/gateway/requestLogSpecialSettings", () => {
+  it("shows explicit effort for other CLIs and leaves Codex resolution intact", () => {
+    const settings = JSON.stringify([
+      { type: "request_reasoning_effort", effort: "HIGH", rawEffort: "low" },
+      { type: "codex_reasoning_effort", effort: "medium" },
+    ]);
+    expect(resolveRequestReasoningEffort("claude", "sonnet", settings)).toEqual({
+      effort: "high", source: "request",
+    });
+    expect(resolveRequestReasoningEffort("grok", null, JSON.stringify([
+      { type: "request_reasoning_effort", effort: null, rawEffort: " Ultra " },
+    ]))).toEqual({ effort: "ultra", source: "request" });
+    expect(resolveRequestReasoningEffort("gemini", "gemini", null)).toBeNull();
+    expect(resolveRequestReasoningEffort("codex", "gpt-5.5", settings))
+      .toEqual(resolveCodexReasoningEffort("gpt-5.5", settings));
+    expect(resolveRequestReasoningEffort("codex", "gpt-5.5", null))
+      .toEqual(resolveCodexReasoningEffort("gpt-5.5", null));
+  });
+
   it("resolves only an applied configured route for the final provider", () => {
     const settings = JSON.stringify([
       {

@@ -34,6 +34,7 @@ use crate::gateway::proxy::http_util::{
 };
 use crate::gateway::proxy::is_claude_count_tokens_request;
 use crate::gateway::proxy::provider_router;
+use crate::gateway::proxy::telemetry::ResponseBytes;
 use crate::gateway::proxy::upstream_client_error_rules;
 use crate::gateway::proxy::upstream_error_response_rules::{
     match_response_rule, needs_bounded_body_observation, supports_bounded_body_observation,
@@ -149,6 +150,7 @@ pub(super) struct ErrorBodyRead {
 async fn read_response_body_with_truncation(
     mut resp: reqwest::Response,
     max_bytes: u64,
+    counter: Option<&ResponseBytes>,
 ) -> Result<ErrorBodyRead, reqwest::Error> {
     let limit = max_bytes.min(usize::MAX as u64) as usize;
     if limit == 0 {
@@ -167,7 +169,11 @@ async fn read_response_body_with_truncation(
             truncated = true;
             break;
         }
-        let Some(chunk) = resp.chunk().await? else {
+        let chunk = resp.chunk().await?;
+        if let Some(counter) = counter {
+            counter.observe(chunk.as_ref().map(Bytes::len));
+        }
+        let Some(chunk) = chunk else {
             break;
         };
         let remaining = limit - out.len();
@@ -225,20 +231,21 @@ fn save_oauth_quota_exhausted_snapshot(
 pub(super) async fn read_response_body_for_rule_scan(
     resp: reqwest::Response,
     gzip_encoded: bool,
+    counter: Option<&ResponseBytes>,
 ) -> Result<ErrorBodyRead, reqwest::Error> {
     let max_bytes = if gzip_encoded {
         MAX_ENCODED_ERROR_BODY_READ_BYTES
     } else {
         error_body_scan_limit_bytes()
     };
-    read_response_body_with_truncation(resp, max_bytes).await
+    read_response_body_with_truncation(resp, max_bytes, counter).await
 }
 
 #[cfg(test)]
 pub(super) async fn read_response_body_for_error_scan(
     resp: reqwest::Response,
 ) -> Result<Bytes, reqwest::Error> {
-    read_response_body_with_truncation(resp, error_body_scan_limit_bytes())
+    read_response_body_with_truncation(resp, error_body_scan_limit_bytes(), None)
         .await
         .map(|read| read.bytes)
 }
@@ -499,7 +506,12 @@ pub(super) async fn handle_non_success_response<R: tauri::Runtime>(
     {
         if let Some(r) = resp.take() {
             let gzip_encoded = has_gzip_content_encoding(&response_headers);
-            let read_result = read_response_body_for_rule_scan(r, gzip_encoded).await;
+            let read_result = read_response_body_for_rule_scan(
+                r,
+                gzip_encoded,
+                ctx.telemetry.response_counter().as_deref(),
+            )
+            .await;
             if let Ok(read) = read_result {
                 let mut headers_for_scan = response_headers.clone();
                 strip_hop_headers(&mut headers_for_scan);
@@ -798,6 +810,10 @@ pub(super) async fn handle_non_success_response<R: tauri::Runtime>(
         selection_method,
         reason_code: Some(reason_code),
         attempt_started_ms: Some(attempt_started_ms),
+        connect_wait_ms: attempt_ctx.send_timing.connect_wait_ms.map(u128::from),
+        upload_ms: attempt_ctx.send_timing.upload_ms.map(u128::from),
+        response_headers_ms: attempt_ctx.send_timing.response_headers_ms.map(u128::from),
+        upstream_request_id: attempt_ctx.upstream_request_id.map(str::to_owned),
         attempt_duration_ms: Some(attempt_started.elapsed().as_millis()),
         circuit_state_before,
         circuit_state_after,
@@ -883,6 +899,7 @@ pub(super) async fn handle_non_success_response<R: tauri::Runtime>(
 
                     emit_request_event_and_enqueue_request_log(
                         RequestEndArgs::from_context(RequestEndContextArgs {
+                            request_telemetry_json: abort_guard.telemetry_json(),
                             deps: RequestEndDeps::new(
                                 &state.app,
                                 &state.db,
@@ -947,6 +964,7 @@ pub(super) async fn handle_non_success_response<R: tauri::Runtime>(
 
                 emit_request_event_and_enqueue_request_log(
                     RequestEndArgs::from_context(RequestEndContextArgs {
+                        request_telemetry_json: abort_guard.telemetry_json(),
                         deps: RequestEndDeps::new(
                             &state.app,
                             &state.db,
@@ -992,6 +1010,7 @@ pub(super) async fn handle_non_success_response<R: tauri::Runtime>(
 
             emit_request_event_and_enqueue_request_log(
                 RequestEndArgs::from_context(RequestEndContextArgs {
+                    request_telemetry_json: abort_guard.telemetry_json(),
                     deps: RequestEndDeps::new(
                         &state.app,
                         &state.db,
@@ -1381,7 +1400,7 @@ mod tests {
         let payload = vec![b'x'; limit + 4096];
         let (response, server_task) = known_length_response(payload).await;
 
-        let read = read_response_body_for_rule_scan(response, true)
+        let read = read_response_body_for_rule_scan(response, true, None)
             .await
             .expect("read bounded gzip input");
         server_task.abort();

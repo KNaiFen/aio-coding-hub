@@ -67,6 +67,10 @@ pub(super) fn push_skipped_provider_attempt(
         selection_method: Some(dc::SELECTION_METHOD_FILTERED),
         reason_code: skipped.reason_code,
         attempt_started_ms: Some(skipped.attempt_started_ms),
+        connect_wait_ms: None,
+        upload_ms: None,
+        response_headers_ms: None,
+        upstream_request_id: None,
         attempt_duration_ms: Some(0),
         // Gate skip did not change the circuit state; before == after.
         circuit_state_before: circuit.map(|s| s.state.as_str()),

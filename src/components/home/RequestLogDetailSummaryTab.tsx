@@ -1,11 +1,17 @@
 import type { RequestLogDetail } from "../../services/gateway/requestLogs";
+import { toast } from "sonner";
+import { Copy } from "lucide-react";
+import { copyText } from "../../services/clipboard";
+import { isSensitiveDiagnosticKey } from "../../services/diagnosticRedaction";
 import type { RequestLogErrorObservation } from "./requestLogErrorDetails";
 import { Card } from "../../ui/Card";
 import { cn } from "../../utils/cn";
 import {
   computeEstimatedOutputTokensPerSecond,
   computeOutputTokensPerSecond,
+  formatBytes,
   formatDurationMs,
+  formatPercent,
   formatTokensPerSecond,
   formatUsd,
   sanitizeTtfbMs,
@@ -13,7 +19,7 @@ import {
 import { RequestLogErrorObservationCard } from "./RequestLogErrorObservationCard";
 import {
   formatCodexReasoningEffortSource,
-  resolveCodexReasoningEffort,
+  resolveRequestReasoningEffort,
 } from "../../services/gateway/requestLogSpecialSettings";
 import {
   buildRequestLogAuditMeta,
@@ -24,6 +30,26 @@ import {
 } from "./requestLogPresentation";
 import { FastModeBadge } from "./LogBadges";
 import { hasPriorityServiceTierSpecialSetting } from "./requestLogSpecialSettings";
+import {
+  buildRequestTelemetryPresentation,
+  formatHttpVersionLabel,
+  formatProxySummary,
+  formatStopReasonLabel,
+  isTruncatedStopReason,
+  STREAM_PAUSE_THRESHOLD_MS,
+} from "./requestTelemetryPresentation";
+
+const WATERFALL_COLORS = {
+  prepare: "bg-slate-400",
+  failover: "bg-amber-500",
+  connect: "bg-violet-500",
+  upload: "bg-orange-500",
+  headers: "bg-blue-500",
+  firstByte: "bg-cyan-500",
+  firstOutput: "bg-fuchsia-500",
+  decode: "bg-emerald-500",
+  finish: "bg-slate-500",
+};
 
 export type RequestLogDetailSummaryTabProps = {
   selectedLog: RequestLogDetail;
@@ -45,11 +71,17 @@ export function RequestLogDetailSummaryTab({
   attemptCount: _attemptCount,
 }: RequestLogDetailSummaryTabProps) {
   const auditMeta = buildRequestLogAuditMeta(selectedLog);
-  const usageReasoningTokens = resolveRequestLogUsageReasoningTokens(selectedLog.usage_json);
-  const codexReasoningEffort =
-    selectedLog.cli_key === "codex"
-      ? resolveCodexReasoningEffort(selectedLog.requested_model, selectedLog.special_settings_json)
-      : null;
+  const { telemetry, cacheHitRate, payload, waterfall, uploadText, decodeRate } =
+    buildRequestTelemetryPresentation(selectedLog);
+  const network = telemetry?.network;
+  const responseSemantics = telemetry?.response;
+  const usageReasoningTokens = responseSemantics?.reasoning_tokens ??
+    resolveRequestLogUsageReasoningTokens(selectedLog.usage_json);
+  const reasoningEffort = resolveRequestReasoningEffort(
+    selectedLog.cli_key,
+    selectedLog.requested_model,
+    selectedLog.special_settings_json
+  );
   const modelDisplayMeta = resolveRequestLogModelDisplayMeta(
     selectedLog.cli_key,
     selectedLog.requested_model,
@@ -58,7 +90,10 @@ export function RequestLogDetailSummaryTab({
     selectedLog.final_provider_id
   );
   const showKeyMetrics =
-    hasTokens || codexReasoningEffort != null || modelDisplayMeta.isRouteMismatch;
+    hasTokens ||
+    reasoningEffort != null ||
+    responseSemantics?.reasoning_tokens != null ||
+    modelDisplayMeta.isRouteMismatch;
   const isPriorityServiceTier =
     selectedLog.cli_key === "codex" &&
     hasPriorityServiceTierSpecialSetting(selectedLog.special_settings_json);
@@ -69,11 +104,150 @@ export function RequestLogDetailSummaryTab({
     !selectedLog.error_code;
   const ttfbMs = sanitizeTtfbMs(selectedLog.ttfb_ms, displayDurationMs);
   const cacheCreation = resolveCacheCreationDisplay(selectedLog);
+  const { segments, totalMs, points } = waterfall;
+  const timingMetrics = [
+    ["网关准备", points.prepareMs == null ? null : formatDurationMs(points.prepareMs)],
+    ["切换损耗", points.failoverMs == null ? null : formatDurationMs(points.failoverMs)],
+    ["建连等待", points.connectMs == null ? null : formatDurationMs(points.connectMs)],
+    ["上传耗时", uploadText],
+    ["收到响应头", points.headersMs == null ? null : formatDurationMs(points.headersMs)],
+    ["首包 TTFB", points.firstByteMs == null ? null : formatDurationMs(points.firstByteMs)],
+    ["真首字 TTFT", points.firstOutputMs == null ? null : formatDurationMs(points.firstOutputMs)],
+    ["纯吐字耗时", points.decodeMs == null ? null : formatDurationMs(points.decodeMs)],
+    ["纯吐字速率", decodeRate == null ? null : formatTokensPerSecond(decodeRate)],
+  ] as const;
+  const wire = payload?.request_wire_bytes;
+  const decoded = payload?.request_decoded_bytes;
+  const response = payload?.response_bytes;
+  const imageBytes = payload?.image_bytes;
+  const payloadMetrics = [
+    ["上游请求体积", wire == null ? null : formatBytes(wire)],
+    ["上游请求编码", payload?.request_encoding],
+    ["入站解码体积", decoded == null ? null : formatBytes(decoded)],
+    ["上游响应体积", response == null ? null : formatBytes(response)],
+    ["图片与附件", payload?.image_count],
+    ["内联附件估算体积", imageBytes == null ? null : formatBytes(imageBytes)],
+    ["消息数", payload?.message_count],
+    ["工具数", payload?.tool_count],
+    ["流式请求", payload?.stream == null ? null : payload.stream ? "是" : "否"],
+  ] as const;
+  const rate = network?.ratelimit;
+  const rateLimit = [
+    rate?.requests_remaining == null ? null : `请求 ${rate.requests_remaining}`,
+    rate?.tokens_remaining == null ? null : `Token ${rate.tokens_remaining}`,
+    rate?.retry_after_secs == null ? null : `${rate.retry_after_secs}s 后可重试`,
+    rate?.reset_requests == null ? null : `请求重置 ${rate.reset_requests}`,
+    rate?.reset_tokens == null ? null : `Token 重置 ${rate.reset_tokens}`,
+  ].filter(Boolean).join(" · ");
+  const processingMs = network?.upstream_processing_ms;
+  const gap = responseSemantics?.max_chunk_gap_ms;
+  const stopReason = responseSemantics?.stop_reason;
+  const networkMetrics = [
+    ["HTTP 协议", formatHttpVersionLabel(network?.http_version)],
+    ["出口代理", formatProxySummary(network?.proxy_mode, network?.proxy_label)],
+    ["认证方式", network?.auth_mode],
+    ["协议桥接", network?.bridge_type],
+    ["上游处理耗时", processingMs == null ? null : formatDurationMs(processingMs)],
+    ["TTFB", processingMs == null || ttfbMs == null ? null : formatDurationMs(ttfbMs)],
+    ["结束原因", formatStopReasonLabel(stopReason), isTruncatedStopReason(stopReason), stopReason],
+    ["模型调用工具", responseSemantics?.tool_call_count],
+    ["流分片数", responseSemantics?.chunk_count],
+    ["最大分片间隔", gap == null ? null : formatDurationMs(gap),
+      gap != null && gap >= STREAM_PAUSE_THRESHOLD_MS],
+    ["限流余量", rateLimit || null],
+  ] as const;
+  const query = new URLSearchParams(selectedLog.query ?? "");
+  let queryRedacted = false;
+  for (const name of Array.from(query.keys())) {
+    if (name.toLowerCase() === "key" || isSensitiveDiagnosticKey(name)) {
+      query.set(name, "***");
+      queryRedacted = true;
+    }
+  }
+  const displayQuery = queryRedacted ? query.toString() : selectedLog.query;
+  const requestTarget = `${selectedLog.method} ${selectedLog.path}${displayQuery ? `?${displayQuery}` : ""}`;
 
   return (
     <div className="space-y-3">
       {/* Error observation card (request-level) */}
       <RequestLogErrorObservationCard observation={errorObservation} />
+
+      {segments.length > 0 && (
+        <Card padding="sm">
+          <div className="text-sm font-semibold text-foreground">耗时拆解</div>
+          {totalMs != null && totalMs > 0 && (
+            <div aria-hidden className="relative mt-3 h-2 overflow-hidden rounded-full bg-surface-inset">
+              {segments.map((segment) => (
+                <span
+                  key={segment.id}
+                  className={cn("absolute inset-y-0", WATERFALL_COLORS[segment.id])}
+                  style={{
+                    left: `${(100 * segment.startMs) / totalMs}%`,
+                    width: `${(100 * segment.durationMs) / totalMs}%`,
+                  }}
+                />
+              ))}
+            </div>
+          )}
+          <ul className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
+            {segments.map((segment) => (
+              <li key={segment.id} className="flex items-center gap-1.5" title={`${segment.durationMs} ms`}>
+                <span className={cn("size-2 rounded-full", WATERFALL_COLORS[segment.id])} />
+                {segment.label} {formatDurationMs(segment.durationMs)}
+              </li>
+            ))}
+          </ul>
+          <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
+            {timingMetrics.map(([label, value]) =>
+              value == null ? null : <MetricCard key={label} label={label} value={value} />
+            )}
+          </div>
+        </Card>
+      )}
+
+      <Card padding="sm">
+        <div className="text-sm font-semibold text-foreground">请求与载荷</div>
+        <div className="mt-2 break-all font-mono text-xs text-foreground">{requestTarget}</div>
+        <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
+          <CopyRequestId label="Trace ID" value={selectedLog.trace_id} />
+          {selectedLog.session_id && <CopyRequestId label="Session ID" value={selectedLog.session_id} />}
+        </div>
+        {payloadMetrics.some(([, value]) => value != null) && (
+          <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
+            {payloadMetrics.map(([label, value]) =>
+              value == null ? null : <MetricCard key={label} label={label} value={value} />
+            )}
+          </div>
+        )}
+      </Card>
+
+      {(network?.upstream_request_id || network?.cf_ray ||
+        networkMetrics.some(([, value]) => value != null)) && (
+        <Card padding="sm">
+          <div className="text-sm font-semibold text-foreground">网络与响应语义</div>
+          {(network?.upstream_request_id || network?.cf_ray) && (
+            <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+              {network.upstream_request_id && (
+                <CopyRequestId label="上游请求 ID" value={network.upstream_request_id} />
+              )}
+              {network.cf_ray && <span className="break-all">CF-Ray：{network.cf_ray}</span>}
+            </div>
+          )}
+          {networkMetrics.some(([, value]) => value != null) && (
+            <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
+              {networkMetrics.map(([label, value, warning, title]) => value == null ? null : (
+                <MetricCard
+                  key={label}
+                  label={label}
+                  value={value}
+                  tone={warning ? "warning" : "default"}
+                  title={title}
+                />
+              ))}
+            </div>
+          )}
+        </Card>
+      )}
 
       {/* Audit meta */}
       {auditMeta && auditMeta.tags.length > 0 ? (
@@ -130,15 +304,13 @@ export function RequestLogDetailSummaryTab({
                 title={modelDisplayMeta.title}
               />
             ) : null}
-            {codexReasoningEffort ? (
-              <>
-                <MetricCard label="请求等级" value={codexReasoningEffort.effort} />
-                <MetricCard
-                  label="等级来源"
-                  value={formatCodexReasoningEffortSource(codexReasoningEffort.source)}
-                />
-              </>
-            ) : null}
+            {reasoningEffort && <MetricCard label="请求等级" value={reasoningEffort.effort} />}
+            {selectedLog.cli_key === "codex" && reasoningEffort && (
+              <MetricCard
+                label="等级来源"
+                value={formatCodexReasoningEffortSource(reasoningEffort.source)}
+              />
+            )}
             <MetricCard
               label="缓存写入"
               value={
@@ -150,6 +322,9 @@ export function RequestLogDetailSummaryTab({
               }
             />
             <MetricCard label="缓存读取" value={selectedLog.cache_read_input_tokens} />
+            {cacheHitRate != null && (
+              <MetricCard label="缓存命中率" value={formatPercent(cacheHitRate)} />
+            )}
             <MetricCard label="总耗时" value={formatDurationMs(displayDurationMs)} />
             <MetricCard label="TTFB" value={ttfbMs != null ? formatDurationMs(ttfbMs) : "—"} />
             <MetricCard
@@ -187,6 +362,27 @@ export function RequestLogDetailSummaryTab({
   );
 }
 
+function CopyRequestId({ label, value }: { label: string; value: string }) {
+  return (
+    <button
+      type="button"
+      className="inline-flex min-w-0 items-center gap-1.5 text-left text-xs text-muted-foreground hover:text-foreground"
+      aria-label={`复制 ${label}`}
+      onClick={async () => {
+        try {
+          await copyText(value);
+          toast(`${label} 已复制`);
+        } catch {
+          toast(`复制 ${label} 失败`);
+        }
+      }}
+    >
+      <Copy className="size-3 shrink-0" />
+      <span className="break-all">{label}：<span className="font-mono">{value}</span></span>
+    </button>
+  );
+}
+
 function MetricCard({
   label,
   value,
@@ -195,7 +391,7 @@ function MetricCard({
 }: {
   label: string;
   value: string | number | null | undefined;
-  tone?: "default" | "danger" | "info";
+  tone?: "default" | "danger" | "info" | "warning";
   title?: string;
 }) {
   return (
@@ -206,7 +402,9 @@ function MetricCard({
           ? "border-rose-500/25 bg-rose-500/10"
           : tone === "info"
             ? "border-sky-500/25 bg-sky-500/10"
-            : "border-line-subtle bg-surface-inset/70"
+            : tone === "warning"
+              ? "border-amber-500/25 bg-amber-500/10"
+              : "border-line-subtle bg-surface-inset/70"
       )}
       title={title}
     >
@@ -215,7 +413,8 @@ function MetricCard({
         className={cn(
           "mt-1 break-words font-mono text-[15px] font-semibold tabular-nums leading-snug text-foreground",
           tone === "danger" && "break-all text-rose-700 dark:text-rose-200",
-          tone === "info" && "break-all text-sky-700 dark:text-sky-200"
+          tone === "info" && "break-all text-sky-700 dark:text-sky-200",
+          tone === "warning" && "text-amber-700 dark:text-amber-200"
         )}
       >
         {value == null || value === "" ? "—" : value}

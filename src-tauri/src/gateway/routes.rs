@@ -412,9 +412,16 @@ mod tests {
     }
 
     async fn spawn_hanging_upstream() -> (String, tokio::task::JoinHandle<()>) {
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        let mut listener = tokio::net::TcpListener::bind("127.0.0.1:0")
             .await
             .expect("bind upstream stub");
+        let port = listener.local_addr().expect("upstream addr").port();
+        if port == settings::DEFAULT_GATEWAY_PORT {
+            let _held = listener;
+            listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+                .await
+                .expect("rebind upstream stub");
+        }
         let addr = listener.local_addr().expect("upstream addr");
         let task = tokio::spawn(async move {
             if let Ok((mut socket, _)) = listener.accept().await {

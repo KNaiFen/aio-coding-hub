@@ -94,6 +94,7 @@ export function createRequestLogSummary(
     is_interrupted: isInterrupted,
     upstream_stream_duration_ms: overrides.upstream_stream_duration_ms ?? null,
     upstream_stream_timing_version: overrides.upstream_stream_timing_version ?? 0,
+    request_telemetry_json: overrides.request_telemetry_json ?? null,
     final_upstream_attempt_duration_ms: overrides.final_upstream_attempt_duration_ms ?? null,
     final_upstream_attempt_timing_version:
       overrides.final_upstream_attempt_timing_version ?? 0,
@@ -155,6 +156,7 @@ export function createRequestLogDetail(
     is_interrupted: isInterrupted,
     upstream_stream_duration_ms: overrides.upstream_stream_duration_ms ?? null,
     upstream_stream_timing_version: overrides.upstream_stream_timing_version ?? 0,
+    request_telemetry_json: overrides.request_telemetry_json ?? null,
     final_upstream_attempt_duration_ms: overrides.final_upstream_attempt_duration_ms ?? null,
     final_upstream_attempt_timing_version:
       overrides.final_upstream_attempt_timing_version ?? 0,

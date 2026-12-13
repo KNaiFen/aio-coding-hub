@@ -23,6 +23,7 @@ import { Tooltip } from "../../ui/Tooltip";
 import { cn } from "../../utils/cn";
 import {
   computeOutputTokensPerSecond,
+  formatBytes,
   formatDurationMs,
   formatInteger,
   formatTokensPerSecond,
@@ -345,9 +346,12 @@ export const RealtimeTraceCards = memo(function RealtimeTraceCards({
               ? attemptRoute.segments.map((seg) => seg.provider).join(" → ")
               : null;
         const providerTitle = providerText;
+        const activeRequest = card.kind === "active" ? card.activeRequest : null;
+        const livePhase = activeRequest?.live_phase;
+        const uploadSent = activeRequest?.upload_sent_bytes;
+        const uploadTotal = activeRequest?.upload_total_bytes;
         const idleMinutes = (() => {
-          if (card.kind !== "active") return null;
-          const activeRequest = card.activeRequest;
+          if (!activeRequest) return null;
           if (
             requestLogActiveActivityState(activeRequest.last_activity_ms, nowMs) !==
             "in_progress_idle"
@@ -360,13 +364,29 @@ export const RealtimeTraceCards = memo(function RealtimeTraceCards({
           );
         })();
         const liveStageText = (() => {
-          if (!isInProgress) return null;
+          if (!activeRequest) return null;
+          switch (livePhase) {
+            case "preparing":
+              return "准备中";
+            case "uploading":
+              return uploadTotal != null && uploadTotal > 0
+                ? `上传中 ${formatBytes(uploadSent)} / ${formatBytes(uploadTotal)}`
+                : "上传中";
+            case "waiting_first_byte":
+              return "等待响应";
+            case "streaming":
+              return "接收响应";
+          }
           if (idleMinutes != null) return `已静默 ${idleMinutes} 分钟`;
           if (!latestAttempt) return "等待首个尝试";
           if (hasFailover) return "切换处理中";
           if (latestAttempt.outcome === "started") return "处理中";
           return "等待结果";
         })();
+        const uploadPercent =
+          livePhase === "uploading" && uploadTotal != null && uploadTotal > 0
+            ? Math.min(100, Math.max(0, ((uploadSent ?? 0) / uploadTotal) * 100))
+            : null;
         const liveRouteText =
           routeSummary !== "—"
             ? routeSummary
@@ -513,7 +533,19 @@ export const RealtimeTraceCards = memo(function RealtimeTraceCards({
                       )}
                     >
                       <div className={LIVE_METRIC_LABEL}>当前阶段</div>
-                      <div className={LIVE_METRIC_STAGE_VALUE}>{liveStageText}</div>
+                      <div className={LIVE_METRIC_STAGE_VALUE} title={liveStageText ?? undefined}>
+                        {liveStageText}
+                      </div>
+                      {uploadPercent != null ? (
+                        <div
+                          role="progressbar"
+                          aria-label="请求体上传进度"
+                          aria-valuenow={uploadPercent}
+                          className="mt-1.5 h-1 overflow-hidden rounded-full bg-line-subtle"
+                        >
+                          <div className="h-full bg-primary" style={{ width: `${uploadPercent}%` }} />
+                        </div>
+                      ) : null}
                     </div>
                     <div
                       className={cn(

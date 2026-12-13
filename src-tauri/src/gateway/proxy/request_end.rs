@@ -221,6 +221,7 @@ impl RequestCompletion {
 }
 
 pub(super) struct RequestEndContextArgs<'a, R: tauri::Runtime = tauri::Wry> {
+    pub(super) request_telemetry_json: Option<String>,
     pub(super) deps: RequestEndDeps<'a, R>,
     pub(super) trace_id: &'a str,
     pub(super) cli_key: &'a str,
@@ -239,6 +240,7 @@ pub(super) struct RequestEndContextArgs<'a, R: tauri::Runtime = tauri::Wry> {
 }
 
 pub(super) struct RequestEndArgs<'a, R: tauri::Runtime = tauri::Wry> {
+    request_telemetry_json: Option<String>,
     deps: RequestEndDeps<'a, R>,
     trace_id: &'a str,
     cli_key: &'a str,
@@ -272,6 +274,7 @@ pub(super) struct RequestEndArgs<'a, R: tauri::Runtime = tauri::Wry> {
 impl<'a, R: tauri::Runtime> RequestEndArgs<'a, R> {
     pub(super) fn from_context(context: RequestEndContextArgs<'a, R>) -> Self {
         Self {
+            request_telemetry_json: context.request_telemetry_json,
             deps: context.deps,
             trace_id: context.trace_id,
             cli_key: context.cli_key,
@@ -776,6 +779,7 @@ fn build_request_end_payload(
         attempts_json.unwrap_or_else(|| serialize_attempts(&attempts))
     };
     let log_args = RequestLogEnqueueArgs {
+        request_telemetry_json: None,
         trace_id,
         cli_key,
         session_id,
@@ -986,6 +990,7 @@ impl RequestLogEnqueueArgs {
             event_visible_ttfb_ms,
             self.upstream_stream_duration_ms,
             self.upstream_stream_timing_version,
+            self.request_telemetry_json.clone(),
             self.final_upstream_attempt_duration_ms,
             self.final_upstream_attempt_timing_version,
             attempts,
@@ -1019,11 +1024,12 @@ fn prepare_request_end<R: tauri::Runtime>(
         args.log_usage_metrics,
         args.usage,
     );
-    let log_args = log_args.with_final_upstream_attempt_timing(
+    let mut log_args = log_args.with_final_upstream_attempt_timing(
         args.final_upstream_attempt_duration_ms,
         args.final_upstream_attempt_timing_version,
         args.estimated_final_upstream_attempt_duration_ms,
     );
+    log_args.request_telemetry_json = args.request_telemetry_json;
 
     PreparedRequestEnd {
         deps: args.deps,
@@ -1170,6 +1176,10 @@ mod tests {
             selection_method: None,
             reason_code: None,
             attempt_started_ms: Some(1),
+            connect_wait_ms: None,
+            upload_ms: None,
+            response_headers_ms: None,
+            upstream_request_id: None,
             attempt_duration_ms: Some(2),
             circuit_state_before: None,
             circuit_state_after: None,
@@ -1206,6 +1216,10 @@ mod tests {
             selection_method: Some("session_reuse"),
             reason_code: Some(ErrorCategory::SystemError.reason_code()),
             attempt_started_ms: Some(1),
+            connect_wait_ms: None,
+            upload_ms: None,
+            response_headers_ms: None,
+            upstream_request_id: None,
             attempt_duration_ms: Some(1_000),
             circuit_state_before: Some("CLOSED"),
             circuit_state_after: Some("OPEN"),
@@ -1280,6 +1294,7 @@ mod tests {
 
         emit_request_event_and_spawn_request_log(
             RequestEndArgs::from_context(RequestEndContextArgs {
+                request_telemetry_json: None,
                 deps: RequestEndDeps::new(&app_handle, &db, &log_tx, &active_requests),
                 trace_id: "trace-active-end",
                 cli_key: "claude",

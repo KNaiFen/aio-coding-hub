@@ -213,6 +213,15 @@ impl GatewayRequestBody {
         self.decoded.clone()
     }
 
+    pub(super) fn decoded_len(&self) -> Option<usize> {
+        let identity = self.encoding == RequestBodyEncoding::Identity
+            && self
+                .original_content_encoding
+                .as_ref()
+                .is_none_or(|encoding| encoding.to_str().is_ok());
+        (self.decoded_from_raw || identity).then_some(self.decoded.len())
+    }
+
     pub(super) fn semantic_headers(&self, headers: &HeaderMap) -> HeaderMap {
         let mut semantic = headers.clone();
         semantic.remove(header::CONTENT_LENGTH);

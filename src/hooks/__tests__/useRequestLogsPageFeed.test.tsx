@@ -198,6 +198,42 @@ describe("hooks/useRequestLogsPageFeed", () => {
     expect(result.current.requestLogsAvailable).toBe(true);
   });
 
+  it("polls in the visible live view without marking the page as refreshing", () => {
+    const { activeRefetch } = mockQueries();
+    vi.mocked(useActiveRequestLogsSnapshotQuery).mockReturnValue({
+      data: [],
+      isLoading: false,
+      isFetching: true,
+      isError: false,
+      refetch: activeRefetch,
+    } as any);
+
+    const { result, rerender } = renderHook(({ liveUpdatesEnabled }) =>
+      useRequestLogsPageFeed({
+        filters: FILTERS,
+        snapshotId: "snapshot-history",
+        page: 2,
+        snapshotRevision: 0,
+        limit: 50,
+        liveUpdatesEnabled,
+        onRefreshSnapshot: vi.fn(),
+      }), { initialProps: { liveUpdatesEnabled: true } }
+    );
+
+    expect(useActiveRequestLogsSnapshotQuery).toHaveBeenLastCalledWith({
+      enabled: true,
+      pollWhenActive: true,
+    });
+    expect(result.current.requestLogsRefreshing).toBe(false);
+
+    vi.mocked(useDocumentVisibility).mockReturnValue(false);
+    rerender({ liveUpdatesEnabled: true });
+    expect(useActiveRequestLogsSnapshotQuery).toHaveBeenLastCalledWith({
+      enabled: true,
+      pollWhenActive: false,
+    });
+  });
+
   it("refreshes the first snapshot page on completion signals", async () => {
     vi.useFakeTimers();
     const { activeRefetch, pageRefetch } = mockQueries();

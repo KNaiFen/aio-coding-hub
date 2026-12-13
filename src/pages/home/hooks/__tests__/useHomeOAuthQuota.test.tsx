@@ -101,6 +101,7 @@ function makeRequestLog(
     visible_ttfb_ms: partial.visible_ttfb_ms ?? null,
     upstream_stream_duration_ms: partial.upstream_stream_duration_ms ?? null,
     upstream_stream_timing_version: partial.upstream_stream_timing_version ?? 0,
+    request_telemetry_json: partial.request_telemetry_json ?? null,
     final_upstream_attempt_duration_ms: partial.final_upstream_attempt_duration_ms ?? null,
     final_upstream_attempt_timing_version:
       partial.final_upstream_attempt_timing_version ?? 0,

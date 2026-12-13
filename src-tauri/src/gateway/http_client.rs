@@ -16,7 +16,25 @@ use std::sync::{OnceLock, RwLock};
 use std::time::{Duration, Instant};
 
 /// Global HTTP client instance.
-static GLOBAL_CLIENT: OnceLock<RwLock<Client>> = OnceLock::new();
+static GLOBAL_CLIENT: OnceLock<RwLock<(Client, ProxyPolicySnapshot)>> = OnceLock::new();
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct ProxyPolicySnapshot {
+    pub(crate) mode: &'static str,
+    pub(crate) label: Option<String>,
+}
+
+impl ProxyPolicySnapshot {
+    pub(crate) const DIRECT: Self = Self {
+        mode: "direct",
+        label: None,
+    };
+
+    const SYSTEM: Self = Self {
+        mode: "system",
+        label: None,
+    };
+}
 
 /// Current proxy URL (for logging and status queries).
 static CURRENT_PROXY_URL: OnceLock<RwLock<Option<String>>> = OnceLock::new();
@@ -91,9 +109,9 @@ fn sort_socket_addrs_ipv4_first(addrs: &mut [SocketAddr]) {
 ///   Pass None or empty string for direct connection.
 pub fn init(proxy_url: Option<&str>) -> Result<(), String> {
     let effective_url = proxy_url.filter(|s| !s.trim().is_empty());
-    let client = build_client(effective_url)?;
+    let client = build_client_with_policy(effective_url)?;
 
-    if GLOBAL_CLIENT.set(RwLock::new(client.clone())).is_err() {
+    if GLOBAL_CLIENT.set(RwLock::new(client)).is_err() {
         tracing::warn!(
             "[HttpClient] Already initialized, updating instead: {}",
             effective_url
@@ -496,12 +514,10 @@ fn is_socks5_handshake_eof(err: &reqwest::Error) -> bool {
     format_error_chain(err).contains("SOCKS error: io error during SOCKS handshake")
 }
 
-fn build_socks5_local_dns_hint(proxy_url: &str, test_url: &str) -> String {
-    let suggested = to_socks5h_url(proxy_url).unwrap_or_else(|| proxy_url.to_string());
+fn build_socks5_local_dns_hint(test_url: &str) -> String {
     format!(
-        "Local-DNS SOCKS5 handshake failed for hostname test target '{}'. This proxy works with proxy-side DNS on the current reqwest stack. Try '{}' instead.",
-        test_url,
-        suggested
+        "Local-DNS SOCKS5 handshake failed for hostname test target '{}'. This proxy works with proxy-side DNS on the current reqwest stack. Switch the proxy scheme to socks5h://.",
+        test_url
     )
 }
 
@@ -528,7 +544,7 @@ async fn format_proxy_request_error(
         return format!(
             "{} {}",
             default_proxy_request_error(operation, proxy_url, err),
-            build_socks5_local_dns_hint(proxy_url, test_url)
+            build_socks5_local_dns_hint(test_url)
         );
     }
 
@@ -582,7 +598,7 @@ fn validate_proxy_url(url: &str) -> Result<(), String> {
 /// Should be called after validate_proxy succeeds.
 pub fn apply_proxy(proxy_url: Option<&str>) -> Result<(), String> {
     let effective_url = proxy_url.filter(|s| !s.trim().is_empty());
-    let new_client = build_client(effective_url)?;
+    let new_client = build_client_with_policy(effective_url)?;
 
     if let Some(lock) = GLOBAL_CLIENT.get() {
         let mut client = lock.write().unwrap_or_else(|poisoned| {
@@ -628,11 +644,22 @@ pub fn get() -> Client {
     GLOBAL_CLIENT
         .get()
         .and_then(|lock| lock.read().ok())
-        .map(|c| c.clone())
-        .unwrap_or_else(|| {
-            tracing::warn!("[HttpClient] Client not initialized, using fallback");
-            build_client(None).unwrap_or_default()
-        })
+        .map(|entry| entry.0.clone())
+        .unwrap_or_else(|| fallback_client().0)
+}
+
+pub(crate) fn get_with_proxy_policy() -> (Client, ProxyPolicySnapshot) {
+    GLOBAL_CLIENT
+        .get()
+        .and_then(|lock| lock.read().ok())
+        .map(|entry| entry.clone())
+        .unwrap_or_else(fallback_client)
+}
+
+fn fallback_client() -> (Client, ProxyPolicySnapshot) {
+    tracing::warn!("[HttpClient] Client not initialized, using fallback");
+    build_client_with_policy(None)
+        .unwrap_or_else(|_| (Client::default(), ProxyPolicySnapshot::SYSTEM))
 }
 
 /// Get the current proxy URL.
@@ -666,7 +693,7 @@ pub(crate) fn build_client_with_current_proxy(
 
 /// Apply the same proxy policy as gateway forwarding without changing caller timeouts or redirects.
 pub(crate) fn with_current_proxy(builder: ClientBuilder) -> Result<ClientBuilder, String> {
-    configure_proxy(builder, current_raw_proxy_url().as_deref())
+    configure_proxy(builder, current_raw_proxy_url().as_deref()).map(|(builder, _)| builder)
 }
 
 /// Internal only: retains credentials for native updater and child-process proxy configuration.
@@ -898,6 +925,12 @@ fn normalize_host_token(host: &str) -> Option<String> {
 
 /// Build HTTP client with optional proxy.
 fn build_client(proxy_url: Option<&str>) -> Result<Client, String> {
+    build_client_with_policy(proxy_url).map(|(client, _)| client)
+}
+
+fn build_client_with_policy(
+    proxy_url: Option<&str>,
+) -> Result<(Client, ProxyPolicySnapshot), String> {
     let builder = Client::builder()
         .user_agent(format!(
             "aio-coding-hub-gateway/{}",
@@ -907,15 +940,26 @@ fn build_client(proxy_url: Option<&str>) -> Result<Client, String> {
         .pool_max_idle_per_host(10)
         .tcp_keepalive(Duration::from_secs(60));
 
-    configure_proxy(builder, proxy_url)?
+    let (builder, policy) = configure_proxy(builder, proxy_url)?;
+    builder
         .build()
+        .map(|client| (client, policy))
         .map_err(|e| format!("Failed to build HTTP client: {e}"))
+}
+
+fn safe_proxy_label(raw: &str) -> Option<String> {
+    let url = Url::parse(raw).ok()?;
+    let host = url.host_str()?;
+    Some(match url.port() {
+        Some(port) => format!("{}://{host}:{port}", url.scheme()),
+        None => format!("{}://{host}", url.scheme()),
+    })
 }
 
 fn configure_proxy(
     mut builder: ClientBuilder,
     proxy_url: Option<&str>,
-) -> Result<ClientBuilder, String> {
+) -> Result<(ClientBuilder, ProxyPolicySnapshot), String> {
     if let Some(url) = proxy_url {
         validate_proxy_url(url)?;
         if proxy_uses_socks5_local_dns(url) {
@@ -925,14 +969,20 @@ fn configure_proxy(
             .map_err(|e| format!("Invalid proxy URL '{}': {}", mask_url(url), e))?;
         builder = builder.proxy(proxy);
         tracing::debug!("[HttpClient] Proxy configured: {}", mask_url(url));
+        Ok((
+            builder,
+            ProxyPolicySnapshot {
+                mode: "explicit",
+                label: safe_proxy_label(url),
+            },
+        ))
     } else if system_proxy_points_to_gateway() {
-        builder = builder.no_proxy();
         tracing::warn!("[HttpClient] System proxy points to gateway, bypassing to avoid recursion");
+        Ok((builder.no_proxy(), ProxyPolicySnapshot::DIRECT))
     } else {
         tracing::debug!("[HttpClient] Following system proxy (no explicit proxy configured)");
+        Ok((builder, ProxyPolicySnapshot::SYSTEM))
     }
-
-    Ok(builder)
 }
 
 /// Check if system proxy environment variables point to the gateway.
@@ -1030,17 +1080,7 @@ fn proxy_points_to_gateway_with_context(value: &str, context: &GatewaySelfCheckC
 
 /// Mask sensitive information in URL (for logging).
 pub fn mask_url(url: &str) -> String {
-    if let Ok(parsed) = Url::parse(url) {
-        let host = parsed.host_str().unwrap_or("?");
-        match parsed.port() {
-            Some(port) => format!("{}://{}:{}", parsed.scheme(), host, port),
-            None => format!("{}://{}", parsed.scheme(), host),
-        }
-    } else if url.len() > 20 {
-        format!("{}...", &url[..20])
-    } else {
-        url.to_string()
-    }
+    safe_proxy_label(url).unwrap_or_else(|| "<invalid URL>".to_string())
 }
 
 #[cfg(test)]
@@ -1325,6 +1365,20 @@ mod tests {
     }
 
     #[test]
+    fn proxy_label_contains_only_the_parsed_origin() {
+        assert_eq!(
+            safe_proxy_label("http://user:password@[::1]:7890/path?private=value#fragment"),
+            Some("http://[::1]:7890".to_string())
+        );
+        assert_eq!(
+            safe_proxy_label("https://proxy.example/path"),
+            Some("https://proxy.example".to_string())
+        );
+        assert_eq!(safe_proxy_label("http://user:password@[broken"), None);
+        assert_eq!(mask_url("http://user:password@[broken"), "<invalid URL>");
+    }
+
+    #[test]
     fn test_system_proxy_points_to_gateway() {
         let _guard = crate::test_support::test_env_lock();
 
@@ -1348,9 +1402,25 @@ mod tests {
 
         std::env::set_var("HTTP_PROXY", "http://127.0.0.1:37123");
         assert!(system_proxy_points_to_gateway());
+        let (_, direct) = configure_proxy(Client::builder(), None).unwrap();
+        assert_eq!(direct, ProxyPolicySnapshot::DIRECT);
+        let (_, explicit) = configure_proxy(
+            Client::builder(),
+            Some("http://user:password@127.0.0.1:7890"),
+        )
+        .unwrap();
+        assert_eq!(
+            explicit,
+            ProxyPolicySnapshot {
+                mode: "explicit",
+                label: Some("http://127.0.0.1:7890".to_string()),
+            }
+        );
 
         std::env::set_var("HTTP_PROXY", "http://127.0.0.1:7890");
         assert!(!system_proxy_points_to_gateway());
+        let (_, system) = configure_proxy(Client::builder(), None).unwrap();
+        assert_eq!(system, ProxyPolicySnapshot::SYSTEM);
 
         for key in &keys {
             std::env::remove_var(key);

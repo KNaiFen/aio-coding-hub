@@ -44,6 +44,7 @@ export function useHomeOverviewFeed({
   const requestLogsFeed = useRequestLogsFeed({
     limit: 50,
     enabled: overviewActive,
+    pollWhenActive: overviewForegroundActive,
   });
   const activeRequests = requestLogsFeed.activeRequests ?? [];
   const hasRecentUnresolvedRequestLog = requestLogsFeed.requestLogs.some(

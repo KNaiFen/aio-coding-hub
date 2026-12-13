@@ -1,6 +1,15 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { commands } from "../../../generated/bindings";
 import type { ActiveRequest } from "../activeRequests";
-import { countActiveInferenceRequests, isActiveInferenceRequest } from "../activeRequests";
+import {
+  activeRequestLogsSnapshot,
+  countActiveInferenceRequests,
+  isActiveInferenceRequest,
+} from "../activeRequests";
+
+vi.mock("../../../generated/bindings", () => ({
+  commands: { activeRequestLogsSnapshot: vi.fn() },
+}));
 
 function activeRequest(overrides: Partial<ActiveRequest> = {}): ActiveRequest {
   return {
@@ -14,12 +23,40 @@ function activeRequest(overrides: Partial<ActiveRequest> = {}): ActiveRequest {
     created_at_ms: 1_000,
     last_activity_ms: 2_000,
     current_attempt: null,
+    live_phase: null,
+    upload_sent_bytes: null,
+    upload_total_bytes: null,
     ...overrides,
     special_settings_json: overrides.special_settings_json ?? null,
   };
 }
 
 describe("services/gateway/activeRequests", () => {
+  it("keeps known phases and integer byte counts and normalizes old or invalid fields", async () => {
+    const row = activeRequest({
+      live_phase: "uploading",
+      upload_sent_bytes: 0,
+      upload_total_bytes: 1024,
+    });
+    const legacy = { ...row, live_phase: undefined, upload_sent_bytes: undefined, upload_total_bytes: undefined };
+    const invalid = { ...row, live_phase: "done", upload_sent_bytes: "10", upload_total_bytes: 1.5 };
+    vi.mocked(commands.activeRequestLogsSnapshot).mockResolvedValue({
+      status: "ok",
+      data: [row, legacy, invalid, {
+        ...row,
+        live_phase: "streaming",
+        upload_sent_bytes: -1,
+        upload_total_bytes: Infinity,
+      }] as ActiveRequest[],
+    });
+    await expect(activeRequestLogsSnapshot()).resolves.toEqual([
+      row,
+      activeRequest(),
+      activeRequest(),
+      activeRequest({ live_phase: "streaming" }),
+    ]);
+  });
+
   it("recognizes live inference and compaction endpoints only", () => {
     expect(isActiveInferenceRequest(activeRequest())).toBe(true);
     expect(

@@ -13,6 +13,7 @@ use super::request_end::{
 };
 
 pub(super) struct RequestAbortGuard<R: tauri::Runtime = tauri::Wry> {
+    telemetry: super::telemetry::RequestTelemetryState,
     app: tauri::AppHandle<R>,
     db: db::Db,
     log_tx: tokio::sync::mpsc::Sender<request_logs::RequestLogInsert>,
@@ -49,11 +50,13 @@ impl<R: tauri::Runtime> RequestAbortGuard<R> {
         session_id: Option<String>,
         requested_model: Option<String>,
         special_settings: Arc<Mutex<Vec<serde_json::Value>>>,
+        telemetry: super::telemetry::RequestTelemetryState,
         created_at_ms: i64,
         created_at: i64,
         started: Instant,
     ) -> Self {
         Self {
+            telemetry,
             app,
             db,
             log_tx,
@@ -79,6 +82,10 @@ impl<R: tauri::Runtime> RequestAbortGuard<R> {
         self.armed = false;
     }
 
+    pub(super) fn telemetry_json(&self) -> Option<String> {
+        self.telemetry.json(None)
+    }
+
     pub(super) fn update_requested_model(&mut self, requested_model: Option<String>) {
         self.requested_model = requested_model;
     }
@@ -88,6 +95,7 @@ impl<R: tauri::Runtime> RequestAbortGuard<R> {
     /// keeping the parent struct borrowable.
     pub(super) fn take(&mut self) -> Self {
         let taken = Self {
+            telemetry: self.telemetry.clone(),
             app: self.app.clone(),
             db: self.db.clone(),
             log_tx: self.log_tx.clone(),
@@ -120,6 +128,12 @@ impl<R: tauri::Runtime> RequestAbortGuard<R> {
             attempt.upstream_sent = true;
         }
     }
+
+    pub(super) fn set_in_flight_upstream_request_id(&mut self, request_id: Option<&str>) {
+        if let Some(attempt) = self.in_flight_attempt.as_mut() {
+            attempt.upstream_request_id = request_id.map(str::to_owned);
+        }
+    }
 }
 
 impl<R: tauri::Runtime> Drop for RequestAbortGuard<R> {
@@ -132,9 +146,23 @@ impl<R: tauri::Runtime> Drop for RequestAbortGuard<R> {
         }
 
         let duration_ms = self.started.elapsed().as_millis();
-        let abort_attempts: Vec<FailoverAttempt> = self.in_flight_attempt.iter().cloned().collect();
+        let abort_attempts: Vec<FailoverAttempt> = self
+            .in_flight_attempt
+            .clone()
+            .map(|mut attempt| {
+                if attempt.upstream_sent {
+                    let timing = self.telemetry.send_timing();
+                    attempt.connect_wait_ms = timing.connect_wait_ms.map(u128::from);
+                    attempt.upload_ms = timing.upload_ms.map(u128::from);
+                    attempt.response_headers_ms = timing.response_headers_ms.map(u128::from);
+                }
+                attempt
+            })
+            .into_iter()
+            .collect();
         emit_request_event_and_spawn_request_log(
             RequestEndArgs::from_context(RequestEndContextArgs {
+                request_telemetry_json: self.telemetry_json(),
                 deps: RequestEndDeps::new(&self.app, &self.db, &self.log_tx, &self.active_requests),
                 trace_id: self.trace_id.as_str(),
                 cli_key: self.cli_key.as_str(),
@@ -181,6 +209,10 @@ mod tests {
             selection_method: Some("session_reuse"),
             reason_code: None,
             attempt_started_ms: Some(123),
+            connect_wait_ms: None,
+            upload_ms: None,
+            response_headers_ms: None,
+            upstream_request_id: None,
             attempt_duration_ms: Some(0),
             circuit_state_before: Some("CLOSED"),
             circuit_state_after: None,

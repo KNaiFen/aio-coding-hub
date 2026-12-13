@@ -5,6 +5,7 @@ use crate::gateway::events::{ClaudeModelMapping, FailoverAttempt};
 use crate::gateway::proxy::abort_guard::RequestAbortGuard;
 use crate::gateway::proxy::cx2cc::settings::Cx2ccSettings;
 use crate::gateway::proxy::gemini_oauth;
+use crate::gateway::proxy::telemetry::{RequestTelemetryState, SendTiming};
 use crate::gateway::proxy::upstream_error_response_rules::UpstreamErrorResponseRewrite;
 use crate::gateway::response_fixer;
 use crate::gateway::runtime::GatewayAppState;
@@ -18,6 +19,7 @@ use std::time::{Duration, Instant};
 pub(super) const MAX_NON_SSE_BODY_BYTES: usize = 20 * 1024 * 1024;
 
 pub(super) struct CommonCtxArgs<'a, R: tauri::Runtime = tauri::Wry> {
+    pub(super) telemetry: &'a RequestTelemetryState,
     pub(super) state: &'a GatewayAppState<R>,
     pub(super) cli_key: &'a String,
     pub(super) forwarded_path: &'a String,
@@ -55,6 +57,7 @@ pub(super) struct CommonCtxArgs<'a, R: tauri::Runtime = tauri::Wry> {
 }
 
 pub(super) struct CommonCtx<'a, R: tauri::Runtime = tauri::Wry> {
+    pub(super) telemetry: &'a RequestTelemetryState,
     pub(super) state: &'a GatewayAppState<R>,
     pub(super) cli_key: &'a String,
     pub(super) forwarded_path: &'a String,
@@ -103,6 +106,7 @@ impl<'a, R: tauri::Runtime> CommonCtx<'a, R> {
     pub(super) fn new(args: CommonCtxArgs<'a, R>) -> Self {
         Self {
             state: args.state,
+            telemetry: args.telemetry,
             cli_key: args.cli_key,
             forwarded_path: args.forwarded_path,
             observe: args.observe,
@@ -147,6 +151,7 @@ impl<'a, R: tauri::Runtime> From<CommonCtxArgs<'a, R>> for CommonCtx<'a, R> {
 }
 
 pub(super) struct CommonCtxOwned<'a, R: tauri::Runtime = tauri::Wry> {
+    pub(super) telemetry: RequestTelemetryState,
     pub(super) state: &'a GatewayAppState<R>,
     pub(super) cli_key: String,
     pub(super) forwarded_path: String,
@@ -184,6 +189,7 @@ impl<'a, R: tauri::Runtime> From<CommonCtx<'a, R>> for CommonCtxOwned<'a, R> {
     fn from(ctx: CommonCtx<'a, R>) -> Self {
         Self {
             state: ctx.state,
+            telemetry: ctx.telemetry.clone(),
             cli_key: ctx.cli_key.clone(),
             forwarded_path: ctx.forwarded_path.clone(),
             observe: ctx.observe,
@@ -281,6 +287,7 @@ pub(super) fn build_stream_finalize_ctx<R: tauri::Runtime>(
     let attempts_json = serde_json::to_string(attempts).unwrap_or_else(|_| "[]".to_string());
 
     StreamFinalizeCtx {
+        telemetry: ctx.telemetry.clone(),
         app: ctx.state.app.clone(),
         enable_debug_log: ctx.enable_debug_log,
         db: ctx.state.db.clone(),
@@ -348,6 +355,8 @@ pub(super) fn build_stream_finalize_ctx<R: tauri::Runtime>(
 
 #[derive(Clone, Copy)]
 pub(super) struct AttemptCtx<'a> {
+    pub(super) send_timing: SendTiming,
+    pub(super) upstream_request_id: Option<&'a str>,
     pub(super) attempt_index: u32,
     pub(super) retry_index: u32,
     pub(super) attempt_started_ms: u128,

@@ -4,6 +4,7 @@ use crate::domain::provider_models::REMOTE_MODEL_ID_MAX_BYTES;
 use crate::shared::cli_key::CliKey;
 use regex::Regex;
 use serde_json::{json, Value};
+use std::collections::HashSet;
 use std::sync::LazyLock;
 
 const STREAM_INTERNAL_ERROR_MESSAGE_MAX_CHARS: usize = 2_048;
@@ -661,6 +662,137 @@ fn extract_from_json_value(value: &Value, semantics: UsageSemantics) -> Option<U
     None
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize)]
+pub struct ResponseSemantics {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stop_reason: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tool_call_count: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reasoning_tokens: Option<u64>,
+}
+
+fn non_empty_text(value: &Value) -> Option<&str> {
+    let text = value.as_str()?.trim();
+    (!text.is_empty()).then_some(text)
+}
+
+fn primary_choice(value: &Value) -> Option<&Value> {
+    let choices = value["choices"].as_array()?;
+    choices
+        .iter()
+        .find(|choice| choice["index"].as_u64() == Some(0))
+        .or_else(|| choices.first())
+}
+
+fn is_claude_tool(value: &Value) -> bool {
+    matches!(value["type"].as_str(), Some("tool_use" | "server_tool_use"))
+}
+
+fn is_responses_tool(value: &Value) -> bool {
+    matches!(
+        value["type"].as_str(),
+        Some(
+            "function_call"
+                | "custom_tool_call"
+                | "mcp_call"
+                | "web_search_call"
+                | "code_interpreter_call"
+                | "file_search_call"
+                | "computer_call"
+        )
+    )
+}
+
+fn responses_stop_reason(value: &Value) -> Option<&str> {
+    let status = non_empty_text(&value["status"])?;
+    if status == "incomplete" {
+        non_empty_text(&value["incomplete_details"]["reason"]).or(Some(status))
+    } else {
+        Some(status)
+    }
+}
+
+fn gemini_candidate(value: &Value) -> &Value {
+    &value.get("response").unwrap_or(value)["candidates"][0]
+}
+
+fn gemini_function_calls(candidate: &Value) -> impl Iterator<Item = &Value> {
+    candidate["content"]["parts"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|part| part.get("functionCall"))
+}
+
+fn array_items(value: &Value) -> impl Iterator<Item = &Value> {
+    value.as_array().into_iter().flatten()
+}
+
+fn positive_count(count: usize) -> Option<u32> {
+    (count > 0).then(|| u32::try_from(count).unwrap_or(u32::MAX))
+}
+
+fn bounded_stop_reason(reason: &str) -> String {
+    reason.chars().take(64).collect()
+}
+
+fn reasoning_count(metrics: &UsageMetrics) -> Option<u64> {
+    u64::try_from(metrics.reasoning_tokens?).ok()
+}
+
+impl ResponseSemantics {
+    pub(crate) fn from_json(cli_key: &str, value: &Value) -> Self {
+        let protocol = UsageSemantics::from_cli_key(cli_key);
+        let metrics = extract_from_json_value(value, protocol);
+        Self::from_json_with_metrics(protocol, value, metrics.as_ref())
+    }
+
+    fn from_json_with_metrics(
+        protocol: UsageSemantics,
+        value: &Value,
+        metrics: Option<&UsageMetrics>,
+    ) -> Self {
+        let (reason, tools) = match protocol {
+            UsageSemantics::Claude => (
+                non_empty_text(&value["stop_reason"]),
+                array_items(&value["content"])
+                    .filter(|item| is_claude_tool(item))
+                    .count(),
+            ),
+            UsageSemantics::OpenAi => {
+                if let Some(choice) = primary_choice(value) {
+                    (
+                        non_empty_text(&choice["finish_reason"]),
+                        array_items(&choice["message"]["tool_calls"]).count(),
+                    )
+                } else {
+                    let response = value.get("response").unwrap_or(value);
+                    (
+                        responses_stop_reason(response),
+                        array_items(&response["output"])
+                            .filter(|item| is_responses_tool(item))
+                            .count(),
+                    )
+                }
+            }
+            UsageSemantics::Gemini => {
+                let candidate = gemini_candidate(value);
+                (
+                    non_empty_text(&candidate["finishReason"]),
+                    gemini_function_calls(candidate).count(),
+                )
+            }
+            UsageSemantics::Other => (None, 0),
+        };
+        Self {
+            stop_reason: reason.map(bounded_stop_reason),
+            tool_call_count: positive_count(tools),
+            reasoning_tokens: metrics.and_then(reasoning_count),
+        }
+    }
+}
+
 pub fn parse_usage_from_json_bytes(cli_key: &str, body: &[u8]) -> Option<UsageExtract> {
     let value: Value = serde_json::from_slice(body).ok()?;
     let metrics = extract_from_json_value(&value, UsageSemantics::from_cli_key(cli_key))?;
@@ -670,12 +802,153 @@ pub fn parse_usage_from_json_bytes(cli_key: &str, body: &[u8]) -> Option<UsageEx
     })
 }
 
+pub(crate) fn parse_usage_and_semantics_from_json_bytes(
+    cli_key: &str,
+    body: &[u8],
+) -> serde_json::Result<(Option<UsageExtract>, ResponseSemantics)> {
+    let value: Value = serde_json::from_slice(body)?;
+    let protocol = UsageSemantics::from_cli_key(cli_key);
+    let metrics = extract_from_json_value(&value, protocol);
+    let semantics = ResponseSemantics::from_json_with_metrics(protocol, &value, metrics.as_ref());
+    let usage = metrics.map(|metrics| UsageExtract {
+        usage_json: normalize_usage_json(&metrics),
+        metrics,
+    });
+    Ok((usage, semantics))
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct SseResponseSemantics {
+    observed: ResponseSemantics,
+    tool_indices: HashSet<u64>,
+    tool_ids: HashSet<String>,
+    tool_calls: u32,
+    final_output_seen: bool,
+}
+
+impl SseResponseSemantics {
+    pub(crate) fn observed(&self) -> &ResponseSemantics {
+        &self.observed
+    }
+
+    pub(crate) fn observe_prefix_frame(&mut self, cli_key: &str, event: &str, data: &Value) {
+        let protocol = UsageSemantics::from_cli_key(cli_key);
+        self.observe_frame(protocol, event, data);
+        if let Some(reasoning) =
+            extract_from_json_value(data, protocol).and_then(|metrics| reasoning_count(&metrics))
+        {
+            if reasoning > 0 || self.observed.reasoning_tokens.is_none() {
+                self.observed.reasoning_tokens = Some(reasoning);
+            }
+        }
+    }
+
+    fn observe_tool_keys(
+        &mut self,
+        index: Option<u64>,
+        id: Option<&str>,
+    ) -> (Option<bool>, Option<bool>) {
+        let new_index = index.map(|index| self.tool_indices.insert(index));
+        let new_id =
+            id.map(|id| !self.tool_ids.contains(id) && self.tool_ids.insert(id.to_owned()));
+        (new_index, new_id)
+    }
+
+    fn observe_frame(&mut self, protocol: UsageSemantics, event: &str, data: &Value) {
+        let kind = data["type"].as_str();
+        let is = |name| event == name || kind == Some(name);
+        let reason = match protocol {
+            UsageSemantics::Claude => {
+                if is("content_block_start") && is_claude_tool(&data["content_block"]) {
+                    self.tool_calls = self.tool_calls.saturating_add(1);
+                }
+                let delta_reason = if is("message_delta") {
+                    non_empty_text(&data["delta"]["stop_reason"])
+                } else {
+                    None
+                };
+                delta_reason.or_else(|| non_empty_text(&data["stop_reason"]))
+            }
+            UsageSemantics::OpenAi => {
+                if let Some(choice) = primary_choice(data) {
+                    for tool in array_items(&choice["delta"]["tool_calls"]) {
+                        let (index, id) = self
+                            .observe_tool_keys(tool["index"].as_u64(), non_empty_text(&tool["id"]));
+                        if index.or(id) == Some(true) {
+                            self.tool_calls = self.tool_calls.saturating_add(1);
+                        }
+                    }
+                    non_empty_text(&choice["finish_reason"])
+                } else if let Some(response) = data.get("response").filter(|response| {
+                    [
+                        "response.completed",
+                        "response.done",
+                        "response.incomplete",
+                        "response.failed",
+                        "response.cancelled",
+                        "response.canceled",
+                        "response.error",
+                    ]
+                    .into_iter()
+                    .any(is)
+                        || response["status"].as_str().is_some_and(|status| {
+                            status == "incomplete"
+                                || is_completion_status(status)
+                                || is_terminal_error_status(status)
+                        })
+                }) {
+                    if let Some(output) = response["output"].as_array() {
+                        self.final_output_seen = true;
+                        self.observed.tool_call_count = positive_count(
+                            output.iter().filter(|item| is_responses_tool(item)).count(),
+                        );
+                    }
+                    responses_stop_reason(response)
+                } else {
+                    if !self.final_output_seen
+                        && (is("response.output_item.added") || is("response.output_item.done"))
+                        && is_responses_tool(&data["item"])
+                    {
+                        let (index, id) = self.observe_tool_keys(
+                            data["output_index"].as_u64(),
+                            non_empty_text(&data["item"]["id"]),
+                        );
+                        if id.or(index) == Some(true) {
+                            self.tool_calls = self.tool_calls.saturating_add(1);
+                        }
+                    }
+                    None
+                }
+            }
+            UsageSemantics::Gemini => {
+                let candidate = gemini_candidate(data);
+                for call in gemini_function_calls(candidate) {
+                    let (_, id) = self.observe_tool_keys(None, non_empty_text(&call["id"]));
+                    if id != Some(false) {
+                        self.tool_calls = self.tool_calls.saturating_add(1);
+                    }
+                }
+                non_empty_text(&candidate["finishReason"])
+            }
+            UsageSemantics::Other => None,
+        };
+        if let Some(reason) = reason {
+            self.observed.stop_reason = Some(bounded_stop_reason(reason));
+        }
+        if !self.final_output_seen {
+            self.observed.tool_call_count = (self.tool_calls > 0).then_some(self.tool_calls);
+        }
+    }
+}
+
 pub fn parse_usage_from_json_or_sse_bytes(cli_key: &str, body: &[u8]) -> Option<UsageExtract> {
-    parse_usage_from_json_bytes(cli_key, body).or_else(|| {
-        let mut tracker = SseUsageTracker::new(cli_key);
-        tracker.ingest_chunk(body);
-        tracker.finalize()
-    })
+    parse_usage_from_json_bytes(cli_key, body).or_else(|| parse_usage_from_sse_bytes(cli_key, body))
+}
+
+pub(crate) fn parse_usage_from_sse_bytes(cli_key: &str, body: &[u8]) -> Option<UsageExtract> {
+    let mut tracker = SseUsageTracker::new(cli_key);
+    tracker.ingest_chunk(body);
+    tracker.finalize()
 }
 
 pub fn parse_model_from_json_or_sse_bytes(cli_key: &str, body: &[u8]) -> Option<String> {
@@ -757,6 +1030,7 @@ fn merge_reasoning_tokens(base: Option<i64>, patch: Option<i64>) -> Option<i64> 
 #[derive(Debug)]
 pub struct SseUsageTracker {
     semantics: UsageSemantics,
+    response_semantics: Option<SseResponseSemantics>,
     buffer: Vec<u8>,
     current_event: Vec<u8>,
     current_data: Vec<u8>,
@@ -1074,6 +1348,7 @@ impl SseUsageTracker {
     pub fn new(cli_key: &str) -> Self {
         Self {
             semantics: UsageSemantics::from_cli_key(cli_key),
+            response_semantics: None,
             buffer: Vec::new(),
             current_event: Vec::new(),
             current_data: Vec::new(),
@@ -1099,6 +1374,31 @@ impl SseUsageTracker {
 
     pub fn completion_seen(&self) -> bool {
         self.completion_seen
+    }
+
+    pub(crate) fn with_response_semantics(mut self) -> Self {
+        self.response_semantics = Some(SseResponseSemantics::default());
+        self
+    }
+
+    pub(crate) fn response_semantics(&self) -> ResponseSemantics {
+        let mut observed = self
+            .response_semantics
+            .as_ref()
+            .map(|state| state.observed().clone())
+            .unwrap_or_default();
+        let reasoning = |metrics: Option<&UsageMetrics>| metrics.and_then(reasoning_count);
+        let start_and_delta = (&self.claude_message_start, &self.claude_message_delta);
+        observed.reasoning_tokens = match start_and_delta {
+            (Some(start), Some(delta)) => {
+                merge_reasoning_tokens(start.reasoning_tokens, delta.reasoning_tokens)
+                    .and_then(|tokens| u64::try_from(tokens).ok())
+            }
+            (Some(start), None) => reasoning(Some(start)),
+            (None, Some(delta)) => reasoning(Some(delta)),
+            (None, None) => reasoning(self.last_generic.as_ref()),
+        };
+        observed
     }
 
     /// Exact stream-level completion evidence suitable for freezing an upstream
@@ -1306,6 +1606,13 @@ impl SseUsageTracker {
     }
 
     fn ingest_event(&mut self, event: &[u8], data: &Value) {
+        if let Some(semantics) = self.response_semantics.as_mut() {
+            semantics.observe_frame(
+                self.semantics,
+                std::str::from_utf8(event).unwrap_or_default(),
+                data,
+            );
+        }
         if self.stream_internal_error_evidence.is_none() {
             if let (Some(classifier), Ok(event_name)) = (
                 self.stream_internal_error_classifier.as_ref(),

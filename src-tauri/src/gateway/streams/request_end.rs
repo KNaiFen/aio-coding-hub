@@ -316,11 +316,14 @@ pub(super) fn emit_request_event_and_spawn_request_log<R: tauri::Runtime>(
         ctx.created_at,
         completion.usage,
     );
-    let log_args = log_args.with_final_upstream_attempt_timing(
+    let mut log_args = log_args.with_final_upstream_attempt_timing(
         completion.final_upstream_attempt_duration_ms,
         completion.final_upstream_attempt_timing_version,
         completion.estimated_final_upstream_attempt_duration_ms,
     );
+    log_args.request_telemetry_json = ctx
+        .telemetry
+        .json(ctx.upstream_output_timing.first_output_ms());
 
     ctx.active_requests.finish(
         ctx.trace_id.as_str(),
@@ -381,6 +384,7 @@ mod tests {
         let session = Arc::new(session_manager::SessionManager::new());
         let route_generation = session.capture_route_generation("codex");
         StreamFinalizeCtx {
+            telemetry: Default::default(),
             enable_debug_log: false,
             app,
             db,

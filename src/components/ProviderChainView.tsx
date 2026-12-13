@@ -11,7 +11,7 @@ import {
   type StreamInternalErrorEvidence,
 } from "../services/gateway/attemptsJson";
 import { normalizeCircuitState } from "../services/gateway/circuitState";
-import { formatCircuitRecovery } from "../utils/formatters";
+import { formatCircuitRecovery, formatDurationMs } from "../utils/formatters";
 import { copyText } from "../services/clipboard";
 import { Tooltip } from "../ui/Tooltip";
 
@@ -35,6 +35,10 @@ type ProviderChainAttempt = {
   status: number | null;
   attempt_started_ms: number | null;
   attempt_duration_ms: number | null;
+  connect_wait_ms: number | null;
+  upload_ms: number | null;
+  response_headers_ms: number | null;
+  upstream_request_id: string | null;
   provider_index: number | null;
   retry_index: number | null;
   session_reuse: boolean | null;
@@ -97,6 +101,10 @@ export function ProviderChainView({
         status: a.status ?? null,
         attempt_started_ms: a.attempt_started_ms ?? null,
         attempt_duration_ms: a.attempt_duration_ms ?? null,
+        connect_wait_ms: a.connect_wait_ms ?? null,
+        upload_ms: a.upload_ms ?? null,
+        response_headers_ms: a.response_headers_ms ?? null,
+        upstream_request_id: a.upstream_request_id ?? null,
         provider_index: a.provider_index ?? null,
         retry_index: a.retry_index ?? null,
         session_reuse: a.session_reuse ?? null,
@@ -137,6 +145,10 @@ export function ProviderChainView({
           status: log.status ?? json?.status ?? null,
           attempt_started_ms: log.attempt_started_ms ?? json?.attempt_started_ms ?? null,
           attempt_duration_ms: log.attempt_duration_ms ?? json?.attempt_duration_ms ?? null,
+          connect_wait_ms: json?.connect_wait_ms ?? null,
+          upload_ms: json?.upload_ms ?? null,
+          response_headers_ms: json?.response_headers_ms ?? null,
+          upstream_request_id: json?.upstream_request_id ?? null,
           provider_index: json?.provider_index ?? null,
           retry_index: json?.retry_index ?? null,
           session_reuse: json?.session_reuse ?? null,
@@ -273,6 +285,13 @@ function AttemptCard({
   hasMultipleAttempts: boolean;
 }) {
   const [expanded, setExpanded] = useState(true);
+  const sendStages = [
+    attempt.connect_wait_ms == null ? null : `建连 ${formatDurationMs(attempt.connect_wait_ms)}`,
+    attempt.upload_ms == null ? null : `上传 ${formatDurationMs(attempt.upload_ms)}`,
+    attempt.response_headers_ms == null
+      ? null
+      : `响应头 ${formatDurationMs(attempt.response_headers_ms)}`,
+  ].filter(Boolean);
   const success = attempt.outcome === "success";
   const skipped = attempt.outcome === "skipped";
   const providerIdentity = formatProviderIdentity(attempt.provider_name, attempt.provider_id);
@@ -362,6 +381,14 @@ function AttemptCard({
 
             {/* Decision tags */}
             <DecisionTags attempt={attempt} />
+            {sendStages.length > 0 ? (
+              <div className="text-xs tabular-nums text-muted-foreground">{sendStages.join(" · ")}</div>
+            ) : null}
+            {attempt.upstream_request_id && (
+              <div className="truncate font-mono text-xs text-muted-foreground" title={attempt.upstream_request_id}>
+                Req ID: {attempt.upstream_request_id}
+              </div>
+            )}
 
             {attempt.base_url ? (
               <div className="flex items-start gap-2 text-sm">

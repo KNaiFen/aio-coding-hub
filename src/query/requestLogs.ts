@@ -168,7 +168,10 @@ export function useRequestLogsSnapshotPageAllQuery(
   return query;
 }
 
-export function useActiveRequestLogsSnapshotQuery(options?: { enabled?: boolean }) {
+export function useActiveRequestLogsSnapshotQuery(options?: {
+  enabled?: boolean;
+  pollWhenActive?: boolean;
+}) {
   const enabled = isRequestLogsQueryEnabled(options?.enabled);
 
   return useQuery<ActiveRequest[]>({
@@ -183,6 +186,10 @@ export function useActiveRequestLogsSnapshotQuery(options?: { enabled?: boolean 
     },
     enabled,
     placeholderData: keepPreviousData,
+    refetchInterval: options?.pollWhenActive
+      ? (query) => ((query.state.data?.length ?? 0) > 0 ? 1000 : false)
+      : false,
+    refetchIntervalInBackground: false,
   });
 }
 

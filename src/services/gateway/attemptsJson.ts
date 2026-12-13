@@ -4,6 +4,7 @@
 // - `timeout_secs` is the structured first-byte timeout; never parse it out of `outcome`.
 
 import type { StreamInternalErrorEvidence } from "../../generated/bindings";
+import { normalizeTelemetryNumber, normalizeUpstreamRequestId } from "./requestTelemetry";
 
 export type { StreamInternalErrorEvidence } from "../../generated/bindings";
 
@@ -25,6 +26,10 @@ export type AttemptJsonEntry = {
   reason_code?: string | null;
   attempt_started_ms?: number | null;
   attempt_duration_ms?: number | null;
+  connect_wait_ms?: number | null;
+  upload_ms?: number | null;
+  response_headers_ms?: number | null;
+  upstream_request_id?: string | null;
   circuit_state_before?: string | null;
   circuit_state_after?: string | null;
   circuit_failure_count?: number | null;
@@ -104,6 +109,9 @@ function isAttemptJsonEntry(value: unknown): value is AttemptJsonEntry {
       "circuit_recover_at_unix",
       "timeout_secs",
     ].every((key) => isOptionalFiniteNumber(record[key])) &&
+    ["connect_wait_ms", "upload_ms", "response_headers_ms"].every(
+      (key) => record[key] == null || normalizeTelemetryNumber(record[key]) != null
+    ) &&
     isOptionalBoolean(record.session_reuse)
   );
 }
@@ -142,6 +150,9 @@ export function parseAttemptsJson(raw: string | null | undefined): AttemptJsonEn
     return parsed.map((entry) => {
       return {
         ...entry,
+        ...(entry.upstream_request_id === undefined
+          ? {}
+          : { upstream_request_id: normalizeUpstreamRequestId(entry.upstream_request_id) }),
         stream_internal_error: parseStreamInternalErrorEvidence(entry.stream_internal_error),
       };
     });

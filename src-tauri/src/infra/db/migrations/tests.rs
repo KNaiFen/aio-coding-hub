@@ -3676,13 +3676,13 @@ WHERE (type = 'view' AND name = 'usage_events')
 }
 
 #[test]
-fn current_v55_reopen_keeps_schema_cookie_and_daily_projection() {
+fn current_schema_reopen_keeps_schema_cookie_and_daily_projection() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("current-v55.db");
+    let path = dir.path().join("current-schema.db");
     let schema_cookie = {
         let mut conn = Connection::open(&path).unwrap();
         apply_migrations(&mut conn).unwrap();
-        assert_eq!(read_user_version(&conn).unwrap(), 55);
+        assert_eq!(read_user_version(&conn).unwrap(), LATEST_SCHEMA_VERSION);
         conn.execute(
             "UPDATE usage_provider_daily_rollup_backfill_state SET next_local_day = '2024-01-02' WHERE id = 1",
             [],
@@ -3694,7 +3694,7 @@ fn current_v55_reopen_keeps_schema_cookie_and_daily_projection() {
 
     let mut conn = Connection::open(path).unwrap();
     apply_migrations(&mut conn).unwrap();
-    assert_eq!(read_user_version(&conn).unwrap(), 55);
+    assert_eq!(read_user_version(&conn).unwrap(), LATEST_SCHEMA_VERSION);
     assert_eq!(
         conn.pragma_query_value(None, "schema_version", |row| row.get::<_, i64>(0))
             .unwrap(),
@@ -3716,6 +3716,38 @@ fn current_v55_reopen_keeps_schema_cookie_and_daily_projection() {
         )
         .unwrap();
     assert!(pending_index_exists);
+}
+
+#[test]
+fn migration_v56_keeps_legacy_rows_and_repairs_the_optional_column() {
+    let mut conn = Connection::open_in_memory().unwrap();
+    apply_migrations(&mut conn).unwrap();
+    conn.execute_batch(
+        "ALTER TABLE request_logs DROP COLUMN request_telemetry_json;
+         PRAGMA user_version=55;
+         INSERT INTO request_logs(trace_id, cli_key, method, path, duration_ms, attempts_json, created_at, created_at_ms)
+         VALUES ('legacy-v55', 'codex', 'POST', '/v1/responses', 55, '[]', 1, 1000);",
+    )
+    .unwrap();
+    v55_to_v56::migrate_v55_to_v56(&mut conn).unwrap();
+    v55_to_v56::migrate_v55_to_v56(&mut conn).unwrap();
+    assert_eq!(read_user_version(&conn).unwrap(), 56);
+    let read_legacy = |conn: &Connection| {
+        conn.query_row(
+            "SELECT request_telemetry_json FROM request_logs WHERE trace_id='legacy-v55'",
+            [],
+            |row| row.get::<_, Option<String>>(0),
+        )
+        .unwrap()
+    };
+    assert_eq!(read_legacy(&conn), None);
+
+    conn.execute_batch("ALTER TABLE request_logs DROP COLUMN request_telemetry_json;")
+        .unwrap();
+    apply_runtime_ensure_patches(&mut conn).unwrap();
+    apply_runtime_ensure_patches(&mut conn).unwrap();
+    assert_eq!(read_user_version(&conn).unwrap(), 56);
+    assert_eq!(read_legacy(&conn), None);
 }
 
 #[test]

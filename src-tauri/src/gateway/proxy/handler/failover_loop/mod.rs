@@ -369,6 +369,7 @@ where
     let introspection_body =
         body_for_introspection(&input.base_headers, input.body_bytes.as_ref()).into_owned();
     let ctx = CommonCtx::from(CommonCtxArgs {
+        telemetry: &input.telemetry,
         state: &input.state,
         cli_key: &input.cli_key,
         forwarded_path: &input.forwarded_path,

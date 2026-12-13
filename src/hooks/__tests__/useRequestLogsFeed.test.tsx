@@ -123,6 +123,9 @@ describe("hooks/useRequestLogsFeed", () => {
           created_at_ms: 1_000,
           last_activity_ms: 2_000,
           current_attempt: null,
+          live_phase: null,
+          upload_sent_bytes: null,
+          upload_total_bytes: null,
         },
       ],
       isLoading: false,
@@ -132,7 +135,10 @@ describe("hooks/useRequestLogsFeed", () => {
 
     const { result } = renderHook(() => useRequestLogsFeed({ limit: 20 }));
 
-    expect(useActiveRequestLogsSnapshotQuery).toHaveBeenCalledWith({ enabled: true });
+    expect(useActiveRequestLogsSnapshotQuery).toHaveBeenCalledWith({
+      enabled: true,
+      pollWhenActive: false,
+    });
     expect(result.current.activeRequests.map((row) => row.trace_id)).toEqual(["trace-active"]);
     expect(result.current.activeRequestsAvailable).toBe(true);
   });

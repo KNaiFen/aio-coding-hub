@@ -475,6 +475,22 @@ export function resolveCodexReasoningEffort(
   return { effort: "unknown", source: "unknown" };
 }
 
+export function resolveRequestReasoningEffort(
+  cliKey: string,
+  requestedModel: string | null | undefined,
+  specialSettingsJson: string | null | undefined
+) {
+  if (cliKey === "codex") return resolveCodexReasoningEffort(requestedModel, specialSettingsJson);
+  const setting = parseRequestLogSpecialSettings(specialSettingsJson)
+    .reverse()
+    .find((item) => item.type === "request_reasoning_effort");
+  if (!setting) return null;
+  const effort = (
+    parsedSettingString(setting.effort).trim() || parsedSettingString(setting.rawEffort).trim()
+  ).toLowerCase();
+  return effort ? { effort, source: "request" as const } : null;
+}
+
 export function hasExplicitCodexReasoningEffortSpecialSetting(
   specialSettingsJson: string | null | undefined
 ) {
