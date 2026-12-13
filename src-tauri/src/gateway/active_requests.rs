@@ -1,7 +1,7 @@
 use crate::gateway::events::GatewayAttemptEvent;
 use serde::Serialize;
 use std::collections::HashMap;
-use std::sync::RwLock;
+use std::sync::{Arc, RwLock};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ActiveRequestStart {
@@ -14,6 +14,15 @@ pub(crate) struct ActiveRequestStart {
     pub(crate) requested_model: Option<String>,
     pub(crate) special_settings_json: Option<String>,
     pub(crate) created_at_ms: i64,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, specta::Type, PartialEq, Eq, PartialOrd, Ord)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum ActiveRequestLivePhase {
+    Preparing,
+    Uploading,
+    WaitingFirstByte,
+    Streaming,
 }
 
 #[derive(Debug, Clone, Serialize, specta::Type, PartialEq, Eq)]
@@ -29,6 +38,9 @@ pub(crate) struct ActiveRequestSnapshotItem {
     pub created_at_ms: i64,
     pub last_activity_ms: i64,
     pub current_attempt: Option<GatewayAttemptEvent>,
+    pub live_phase: Option<ActiveRequestLivePhase>,
+    pub upload_sent_bytes: Option<u64>,
+    pub upload_total_bytes: Option<u64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -44,6 +56,10 @@ struct ActiveRequestEntry {
     start: ActiveRequestStart,
     last_activity_ms: i64,
     current_attempt: Option<GatewayAttemptEvent>,
+    live_phase: Option<ActiveRequestLivePhase>,
+    upload_sent_bytes: Option<u64>,
+    upload_total_bytes: Option<u64>,
+    phase_attempt_index: u32,
 }
 
 #[derive(Debug, Default)]
@@ -61,6 +77,10 @@ impl ActiveRequestRegistry {
                     start,
                     last_activity_ms,
                     current_attempt: None,
+                    live_phase: Some(ActiveRequestLivePhase::Preparing),
+                    upload_sent_bytes: None,
+                    upload_total_bytes: None,
+                    phase_attempt_index: 0,
                 },
             );
         }
@@ -86,8 +106,37 @@ impl ActiveRequestRegistry {
             {
                 return;
             }
+            if attempt.attempt_index > entry.phase_attempt_index {
+                entry.phase_attempt_index = attempt.attempt_index;
+                entry.live_phase = Some(ActiveRequestLivePhase::Preparing);
+                entry.upload_sent_bytes = None;
+                entry.upload_total_bytes = None;
+            }
             entry.last_activity_ms = entry.last_activity_ms.max(last_activity_ms.max(0));
             entry.current_attempt = Some(attempt);
+        }
+    }
+
+    pub(crate) fn update_phase(
+        &self,
+        trace_id: &str,
+        attempt_index: u32,
+        phase: ActiveRequestLivePhase,
+        upload_sent_bytes: Option<u64>,
+        upload_total_bytes: Option<u64>,
+        last_activity_ms: i64,
+    ) {
+        if let Ok(mut entries) = self.entries.write() {
+            if let Some(entry) = entries.get_mut(trace_id) {
+                // An early upstream response can race with outstanding upload polls.
+                if (attempt_index, Some(phase)) >= (entry.phase_attempt_index, entry.live_phase) {
+                    entry.phase_attempt_index = attempt_index;
+                    entry.live_phase = Some(phase);
+                    entry.upload_sent_bytes = upload_sent_bytes;
+                    entry.upload_total_bytes = upload_total_bytes;
+                    entry.last_activity_ms = entry.last_activity_ms.max(last_activity_ms);
+                }
+            }
         }
     }
 
@@ -146,7 +195,34 @@ impl ActiveRequestEntry {
             created_at_ms: self.start.created_at_ms,
             last_activity_ms: self.last_activity_ms,
             current_attempt: self.current_attempt,
+            live_phase: self.live_phase,
+            upload_sent_bytes: self.upload_sent_bytes,
+            upload_total_bytes: self.upload_total_bytes,
         }
+    }
+}
+
+pub(crate) struct LiveUploadReporter {
+    pub(crate) trace_id: String,
+    pub(crate) attempt_index: u32,
+    pub(crate) active_requests: Arc<ActiveRequestRegistry>,
+}
+
+impl LiveUploadReporter {
+    pub(crate) fn report(
+        &self,
+        phase: ActiveRequestLivePhase,
+        sent: Option<u64>,
+        total: Option<u64>,
+    ) {
+        self.active_requests.update_phase(
+            &self.trace_id,
+            self.attempt_index,
+            phase,
+            sent,
+            total,
+            crate::shared::time::now_unix_millis(),
+        );
     }
 }
 
@@ -299,6 +375,35 @@ mod tests {
         let snapshot = registry.snapshot();
         assert_eq!(snapshot[0].current_attempt, Some(newer));
         assert_eq!(snapshot[0].last_activity_ms, 1_200);
+    }
+
+    #[test]
+    fn registry_resets_upload_progress_on_new_attempt_and_ignores_stale_updates() {
+        use ActiveRequestLivePhase::*;
+
+        let trace = "trace-phases";
+        let registry = ActiveRequestRegistry::default();
+        registry.register(active_request_start(trace));
+        assert_eq!(registry.snapshot()[0].live_phase, Some(Preparing));
+
+        registry.record_attempt_start(gateway_attempt(trace, 1, "Provider A"), 1_100);
+        registry.update_phase(trace, 1, Uploading, Some(32), Some(64), 1_200);
+        assert_eq!(registry.snapshot()[0].upload_sent_bytes, Some(32));
+
+        registry.record_attempt_start(gateway_attempt(trace, 2, "Provider A"), 1_300);
+        registry.update_phase(trace, 1, Streaming, None, None, 1_400);
+        let reset = &registry.snapshot()[0];
+        assert_eq!(reset.live_phase, Some(Preparing));
+        assert_eq!(reset.upload_sent_bytes, None);
+        assert_eq!(reset.upload_total_bytes, None);
+        assert_eq!(reset.last_activity_ms, 1_300);
+
+        registry.update_phase(trace, 2, WaitingFirstByte, None, None, 1_100);
+        registry.update_phase(trace, 2, Uploading, Some(32), Some(64), 1_400);
+        let waiting = &registry.snapshot()[0];
+        assert_eq!(waiting.live_phase, Some(WaitingFirstByte));
+        assert_eq!(waiting.upload_sent_bytes, None);
+        assert_eq!(waiting.last_activity_ms, 1_300);
     }
 
     #[test]

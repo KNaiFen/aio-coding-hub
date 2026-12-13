@@ -19,6 +19,7 @@ pub struct RequestLogInsert {
     pub visible_ttfb_ms: Option<i64>,
     pub upstream_stream_duration_ms: Option<i64>,
     pub upstream_stream_timing_version: i64,
+    pub request_telemetry_json: Option<String>,
     pub final_upstream_attempt_duration_ms: Option<i64>,
     pub final_upstream_attempt_timing_version: i64,
     pub estimated_final_upstream_attempt_duration_ms: Option<i64>,
@@ -85,6 +86,7 @@ pub struct RequestLogSummary {
     pub visible_ttfb_ms: Option<i64>,
     pub upstream_stream_duration_ms: Option<i64>,
     pub upstream_stream_timing_version: i64,
+    pub request_telemetry_json: Option<String>,
     pub final_upstream_attempt_duration_ms: Option<i64>,
     pub final_upstream_attempt_timing_version: i64,
     pub estimated_final_upstream_attempt_duration_ms: Option<i64>,
@@ -130,6 +132,14 @@ pub struct RequestLogPageFilters {
     pub error_scope: RequestLogErrorScope,
     pub created_at_ms_from: Option<i64>,
     pub created_at_ms_to: Option<i64>,
+    #[serde(default)]
+    pub has_images: bool,
+    #[serde(default)]
+    pub min_upload_ms: Option<i64>,
+    #[serde(default)]
+    pub min_ttfb_ms: Option<i64>,
+    #[serde(default)]
+    pub truncated_only: bool,
 }
 
 #[derive(Debug, Clone, Copy, Default, Deserialize, Serialize, PartialEq, Eq, specta::Type)]
@@ -196,6 +206,7 @@ pub struct RequestLogDetail {
     pub visible_ttfb_ms: Option<i64>,
     pub upstream_stream_duration_ms: Option<i64>,
     pub upstream_stream_timing_version: i64,
+    pub request_telemetry_json: Option<String>,
     pub final_upstream_attempt_duration_ms: Option<i64>,
     pub final_upstream_attempt_timing_version: i64,
     pub estimated_final_upstream_attempt_duration_ms: Option<i64>,
@@ -254,6 +265,10 @@ mod tests {
             error_scope: RequestLogErrorScope::AllErrors,
             created_at_ms_from: Some(1_700_000_000_000),
             created_at_ms_to: Some(1_700_000_060_000),
+            has_images: true,
+            min_upload_ms: Some(1_000),
+            min_ttfb_ms: Some(3_000),
+            truncated_only: true,
         };
 
         assert_eq!(
@@ -265,7 +280,11 @@ mod tests {
                 "methodPathContains": "post /responses",
                 "errorScope": "all_errors",
                 "createdAtMsFrom": 1700000000000_i64,
-                "createdAtMsTo": 1700000060000_i64
+                "createdAtMsTo": 1700000060000_i64,
+                "hasImages": true,
+                "minUploadMs": 1000,
+                "minTtfbMs": 3000,
+                "truncatedOnly": true
             })
         );
         assert_eq!(

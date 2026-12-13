@@ -176,6 +176,10 @@ describe("services/gateway/requestLogs", () => {
         errorScope: "all",
         createdAtMsFrom: null,
         createdAtMsTo: null,
+        hasImages: false,
+        minUploadMs: null,
+        minTtfbMs: null,
+        truncatedOnly: false,
       },
       "opaque-current",
       100
@@ -188,6 +192,10 @@ describe("services/gateway/requestLogs", () => {
       status: null,
       errorCodeContains: null,
       methodPathContains: null,
+      hasImages: true,
+      minUploadMs: 1000,
+      minTtfbMs: 3000,
+      truncatedOnly: true,
     };
     vi.mocked(commands.requestLogsSnapshotPageAll).mockResolvedValueOnce({
       status: "ok",

@@ -108,6 +108,7 @@ const REQUEST_LOG_SUMMARY_FIELDS: &str = "
   visible_ttfb_ms,
   upstream_stream_duration_ms,
   upstream_stream_timing_version,
+  request_telemetry_json,
   final_upstream_attempt_duration_ms,
   final_upstream_attempt_timing_version,
   estimated_final_upstream_attempt_duration_ms,
@@ -147,6 +148,7 @@ const REQUEST_LOG_DETAIL_FIELDS: &str = "
   visible_ttfb_ms,
   upstream_stream_duration_ms,
   upstream_stream_timing_version,
+  request_telemetry_json,
   final_upstream_attempt_duration_ms,
   final_upstream_attempt_timing_version,
   estimated_final_upstream_attempt_duration_ms,
@@ -187,6 +189,10 @@ struct ValidatedPageFilters<'a> {
     error_scope: RequestLogErrorScope,
     created_at_ms_from: Option<i64>,
     created_at_ms_to: Option<i64>,
+    has_images: bool,
+    min_upload_ms: Option<i64>,
+    min_ttfb_ms: Option<i64>,
+    truncated_only: bool,
 }
 
 pub(super) fn validate_cli_key(cli_key: &str) -> Result<(), String> {
@@ -250,6 +256,17 @@ fn validate_page_filters(
         }
     }
 
+    for (field, minimum) in [
+        ("minUploadMs", filters.min_upload_ms),
+        ("minTtfbMs", filters.min_ttfb_ms),
+    ] {
+        if minimum.is_some_and(|value| !(0..=9_007_199_254_740_991).contains(&value)) {
+            return Err(invalid_page_input(&format!(
+                "{field} must be between 0 and 9007199254740991 milliseconds"
+            )));
+        }
+    }
+
     Ok(ValidatedPageFilters {
         cli_key: filters.cli_key.as_deref(),
         status: filters.status.as_ref(),
@@ -266,7 +283,17 @@ fn validate_page_filters(
         error_scope: filters.error_scope,
         created_at_ms_from: filters.created_at_ms_from,
         created_at_ms_to: filters.created_at_ms_to,
+        has_images: filters.has_images,
+        min_upload_ms: filters.min_upload_ms,
+        min_ttfb_ms: filters.min_ttfb_ms,
+        truncated_only: filters.truncated_only,
     })
+}
+
+pub(crate) fn validate_request_log_page_filters(
+    filters: &RequestLogPageFilters,
+) -> crate::shared::error::AppResult<()> {
+    validate_page_filters(filters).map(|_| ())
 }
 
 fn page_conditions_and_params(
@@ -319,6 +346,37 @@ fn page_conditions_and_params(
     if let Some(to) = filters.created_at_ms_to {
         conditions.push("created_at_ms < ?".to_string());
         query_params.push(to.into());
+    }
+    // CASE keeps JSON extraction behind validation even if SQLite reorders WHERE terms.
+    if filters.has_images {
+        conditions.push(
+            "(CASE WHEN json_valid(request_telemetry_json) THEN
+                json_type(request_telemetry_json, '$.payload.image_count') = 'integer'
+                AND json_extract(request_telemetry_json, '$.payload.image_count') > 0 END)"
+                .to_string(),
+        );
+    }
+    if let Some(min_ms) = filters.min_upload_ms {
+        conditions.push(
+            "(CASE WHEN json_valid(request_telemetry_json) THEN
+                json_type(request_telemetry_json, '$.timing.upload_ms') = 'integer'
+                AND json_extract(request_telemetry_json, '$.timing.upload_ms') >= ? END)"
+                .to_string(),
+        );
+        query_params.push(min_ms.into());
+    }
+    if let Some(min_ms) = filters.min_ttfb_ms {
+        conditions.push("(ttfb_ms IS NOT NULL AND ttfb_ms >= ?)".to_string());
+        query_params.push(min_ms.into());
+    }
+    if filters.truncated_only {
+        conditions.push(
+            "(CASE WHEN json_valid(request_telemetry_json) THEN
+                json_type(request_telemetry_json, '$.response.stop_reason') = 'text'
+                AND lower(trim(json_extract(request_telemetry_json, '$.response.stop_reason')))
+                    IN ('max_tokens', 'length', 'max_output_tokens') END)"
+                .to_string(),
+        );
     }
     if !excluded_trace_ids.is_empty() {
         if let Ok(encoded_trace_ids) = serde_json::to_string(excluded_trace_ids) {
@@ -659,6 +717,7 @@ fn row_to_summary(row: &rusqlite::Row<'_>) -> Result<RequestLogSummary, rusqlite
         duration_ms: row.get("duration_ms")?,
         ttfb_ms: row.get("ttfb_ms")?,
         visible_ttfb_ms: row.get("visible_ttfb_ms")?,
+        request_telemetry_json: row.get("request_telemetry_json").unwrap_or(None),
         upstream_stream_duration_ms: row.get("upstream_stream_duration_ms")?,
         upstream_stream_timing_version: row
             .get::<_, Option<i64>>("upstream_stream_timing_version")?
@@ -726,6 +785,7 @@ fn row_to_detail(row: &rusqlite::Row<'_>) -> Result<RequestLogDetail, rusqlite::
         duration_ms: row.get("duration_ms")?,
         ttfb_ms: row.get("ttfb_ms")?,
         visible_ttfb_ms: row.get("visible_ttfb_ms")?,
+        request_telemetry_json: row.get("request_telemetry_json").unwrap_or(None),
         upstream_stream_duration_ms: row.get("upstream_stream_duration_ms")?,
         upstream_stream_timing_version: row
             .get::<_, Option<i64>>("upstream_stream_timing_version")?
@@ -1918,6 +1978,140 @@ INSERT INTO providers (id, name, source_provider_id, bridge_type) VALUES (12, 'C
     }
 
     #[test]
+    fn observation_filters_use_typed_telemetry_and_share_snapshot_membership() {
+        let dir = tempdir().unwrap();
+        let db = db::init_for_tests(&dir.path().join("request-logs-observation.db")).unwrap();
+        let conn = db.open_connection().unwrap();
+        let cases = [
+            (1, None, Some(3_000)),
+            (2, Some("broken JSON"), None),
+            (
+                3,
+                Some(r#"{"payload":{"image_count":"5"},"timing":{"upload_ms":"1000"}}"#),
+                None,
+            ),
+            (
+                4,
+                Some(r#"{"payload":{"image_count":1.5},"timing":{"upload_ms":1000.5}}"#),
+                None,
+            ),
+            (
+                5,
+                Some(concat!(
+                    r#"{"payload":{"image_count":true},"timing":{"upload_ms":true},"#,
+                    r#""response":{"stop_reason":true}}"#,
+                )),
+                None,
+            ),
+            (
+                6,
+                Some(r#"{"payload":{"image_count":5},"timing":{"upload_ms":999}}"#),
+                None,
+            ),
+            (
+                7,
+                Some(concat!(
+                    r#"{"payload":{"image_count":0},"timing":{"upload_ms":1000},"#,
+                    r#""response":{"stop_reason":"end_turn"}}"#,
+                )),
+                None,
+            ),
+            (
+                8,
+                Some(concat!(
+                    r#"{"payload":{"image_count":1},"timing":{"upload_ms":1000},"#,
+                    r#""response":{"stop_reason":" MAX_TOKENS "}}"#,
+                )),
+                Some(3_000),
+            ),
+            (
+                9,
+                Some(concat!(
+                    r#"{"payload":{"image_count":1},"timing":{"upload_ms":1001},"#,
+                    r#""response":{"stop_reason":"length"}}"#,
+                )),
+                Some(3_001),
+            ),
+            (
+                10,
+                Some(r#"{"response":{"stop_reason":"max_output_tokens"}}"#),
+                Some(2_999),
+            ),
+        ];
+        for (id, telemetry, ttfb) in cases {
+            seed_request_log(&conn, id, &format!("trace-{id}"), "codex", "/v1/responses");
+            conn.execute(
+                "UPDATE request_logs SET request_telemetry_json = ?1, ttfb_ms = ?2 WHERE id = ?3",
+                rusqlite::params![telemetry, ttfb, id],
+            )
+            .unwrap();
+        }
+        drop(conn);
+
+        for (filters, expected) in [
+            (
+                RequestLogPageFilters {
+                    has_images: true,
+                    ..Default::default()
+                },
+                vec![9, 8, 6],
+            ),
+            (
+                RequestLogPageFilters {
+                    min_upload_ms: Some(1_000),
+                    ..Default::default()
+                },
+                vec![9, 8, 7],
+            ),
+            (
+                RequestLogPageFilters {
+                    min_ttfb_ms: Some(3_000),
+                    ..Default::default()
+                },
+                vec![9, 8, 1],
+            ),
+            (
+                RequestLogPageFilters {
+                    truncated_only: true,
+                    ..Default::default()
+                },
+                vec![10, 9, 8],
+            ),
+            (
+                RequestLogPageFilters {
+                    has_images: true,
+                    min_upload_ms: Some(1_000),
+                    min_ttfb_ms: Some(3_000),
+                    truncated_only: true,
+                    ..Default::default()
+                },
+                vec![9, 8],
+            ),
+        ] {
+            let page = page_all(&db, &filters, None, 50).unwrap();
+            assert_eq!(
+                page.items.iter().map(|item| item.id).collect::<Vec<_>>(),
+                expected
+            );
+            let excluded = ["trace-9".to_string()];
+            let page = page_all_excluding_traces(&db, &filters, None, 50, &excluded).unwrap();
+            let membership =
+                snapshot_membership_excluding_traces(&db, &filters, &excluded, 50).unwrap();
+            assert_eq!(
+                membership,
+                expected
+                    .into_iter()
+                    .filter(|id| *id != 9)
+                    .collect::<Vec<_>>()
+            );
+            assert_eq!(
+                membership,
+                page.items.iter().map(|item| item.id).collect::<Vec<_>>()
+            );
+        }
+    }
+
+    #[test]
     fn page_all_rejects_invalid_cursor_and_filter_boundaries() {
         let dir = tempdir().unwrap();
         let db_path = dir.path().join("request-logs-page-invalid.db");
@@ -1967,6 +2161,25 @@ INSERT INTO providers (id, name, source_provider_id, bridge_type) VALUES (12, 'C
         for filters in invalid_filters {
             let error = page_all(&db, &filters, None, 50).unwrap_err();
             assert_eq!(error.code(), "SEC_INVALID_INPUT");
+        }
+        for value in [-1, 9_007_199_254_740_992] {
+            for (min_upload_ms, min_ttfb_ms) in [(Some(value), None), (None, Some(value))] {
+                let filters = RequestLogPageFilters {
+                    min_upload_ms,
+                    min_ttfb_ms,
+                    ..Default::default()
+                };
+                assert_eq!(
+                    page_all(&db, &filters, None, 50).unwrap_err().code(),
+                    "SEC_INVALID_INPUT"
+                );
+                assert_eq!(
+                    snapshot_membership_excluding_traces(&db, &filters, &[], 50)
+                        .unwrap_err()
+                        .code(),
+                    "SEC_INVALID_INPUT"
+                );
+            }
         }
         for limit in [0, 201] {
             let error = page_all(&db, &filters, None, limit).unwrap_err();

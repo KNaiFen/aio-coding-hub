@@ -29,6 +29,12 @@ where
     R: tauri::Runtime,
     R::Handle: Unpin,
 {
+    let upstream_request_id = ctx
+        .telemetry
+        .observe_response_headers(resp.version(), resp.headers());
+    loop_state
+        .abort_guard
+        .set_in_flight_upstream_request_id(upstream_request_id.as_deref());
     let status = resp.status();
     let response_headers = resp.headers().clone();
     let response_content_type = response_headers
@@ -62,6 +68,8 @@ where
         retry_index: indices.retry_index,
         attempt_started_ms: timing.attempt_started_ms,
         attempt_started: timing.attempt_started,
+        send_timing: timing.send_timing,
+        upstream_request_id: upstream_request_id.as_deref(),
         circuit_before: &circuit_before,
         gemini_oauth_response_mode: prepared.gemini_oauth_response_mode,
         cx2cc_active: prepared.cx2cc_active,
@@ -117,6 +125,7 @@ where
                 resp,
                 status,
                 response_headers,
+                timing.live_phase,
             )
             .await;
         }
@@ -129,6 +138,7 @@ where
             resp,
             status,
             response_headers,
+            timing.live_phase,
         )
         .await;
     }
@@ -169,6 +179,8 @@ where
         retry_index: indices.retry_index,
         attempt_started_ms: timing.attempt_started_ms,
         attempt_started: timing.attempt_started,
+        send_timing: timing.send_timing,
+        upstream_request_id: upstream_request_id.as_deref(),
         circuit_before: &circuit_before,
         gemini_oauth_response_mode: prepared.gemini_oauth_response_mode,
         cx2cc_active: prepared.cx2cc_active,

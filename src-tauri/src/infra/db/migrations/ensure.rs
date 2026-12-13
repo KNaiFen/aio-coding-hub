@@ -1145,6 +1145,7 @@ fn ensure_request_logs_extended_columns(conn: &mut Connection) -> Result<(), Str
 
     super::v47_to_v48::ensure_request_log_stream_timing_columns(conn)?;
     super::v48_to_v49::ensure_request_log_final_attempt_timing_columns(conn)?;
+    super::v55_to_v56::ensure_request_log_telemetry_column(conn)?;
     conn.execute_batch(
         "CREATE INDEX IF NOT EXISTS idx_request_logs_unresolved_pending
          ON request_logs(trace_id) WHERE status IS NULL AND error_code IS NULL;",
@@ -1466,7 +1467,7 @@ pub(super) fn column_exists(
     Ok(false)
 }
 
-fn table_exists(conn: &Connection, table: &str) -> Result<bool, String> {
+pub(super) fn table_exists(conn: &Connection, table: &str) -> Result<bool, String> {
     conn.query_row(
         "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1)",
         [table],

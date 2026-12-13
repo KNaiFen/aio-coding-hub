@@ -1,5 +1,144 @@
 use super::*;
 
+#[test]
+fn response_semantics_from_json_are_independent_of_usage() {
+    let cases = [
+        (
+            "claude",
+            json!({
+                "stop_reason": " max_tokens ",
+                "content": [{"type": "tool_use"}, {"type": "server_tool_use"}, {"type": "thinking"}]
+            }),
+            "max_tokens",
+            2,
+            None,
+        ),
+        (
+            "grok",
+            json!({
+                "choices": [
+                    {"index": 1, "finish_reason": "stop"},
+                    {"index": 0, "finish_reason": "length", "message": {"tool_calls": [{}]}}
+                ],
+                "usage": {"completion_tokens": 7, "completion_tokens_details": {"reasoning_tokens": 4}}
+            }),
+            "length",
+            1,
+            Some(4),
+        ),
+        (
+            "openai_responses",
+            json!({
+                "status": "incomplete",
+                "incomplete_details": {"reason": "max_output_tokens"},
+                "output": [{"type": "mcp_call"}, {"type": "file_search_call"}, {"type": "message"}]
+            }),
+            "max_output_tokens",
+            2,
+            None,
+        ),
+        (
+            "gemini",
+            json!({
+                "response": {
+                    "candidates": [{
+                        "finishReason": "STOP",
+                        "content": {"parts": [{"functionCall": {"name": "lookup"}}]}
+                    }, {"finishReason": "OTHER"}],
+                    "usageMetadata": {"candidatesTokenCount": 8, "thoughtsTokenCount": 3}
+                }
+            }),
+            "STOP",
+            1,
+            Some(3),
+        ),
+    ];
+    for (protocol, value, reason, tools, reasoning_tokens) in cases {
+        let bytes = serde_json::to_vec(&value).unwrap();
+        let (usage, semantics) =
+            parse_usage_and_semantics_from_json_bytes(protocol, &bytes).unwrap();
+        assert_eq!(usage.is_some(), reasoning_tokens.is_some(), "{protocol}");
+        assert_eq!(
+            semantics,
+            ResponseSemantics {
+                stop_reason: Some(reason.to_owned()),
+                tool_call_count: Some(tools),
+                reasoning_tokens,
+            },
+            "{protocol}"
+        );
+    }
+}
+
+#[test]
+fn sse_response_semantics_use_primary_choices_and_prefer_the_final_responses_snapshot() {
+    type Case<'a> = (&'a str, &'a [&'a str], &'a str, u32, Option<u64>);
+    let cases: [Case<'_>; 4] = [
+        (
+            "claude",
+            &[
+                r#"{"type":"content_block_start","content_block":{"type":"tool_use"}}"#,
+                r#"{"type":"content_block_start","content_block":{"type":"server_tool_use"}}"#,
+                r#"{"type":"message_delta","delta":{"stop_reason":"max_tokens"}}"#,
+            ],
+            "max_tokens",
+            2,
+            None,
+        ),
+        (
+            "openai_chat",
+            &[
+                r#"{"choices":[{"index":1,"finish_reason":"stop"},{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call-0"},{"id":"call-1"}]}}]}"#,
+                r#"{"choices":[{"delta":{"tool_calls":[{"index":0},{"id":"call-0"},{"id":"call-1"}]},"finish_reason":"length"}]}"#,
+                r#"{"choices":[],"usage":{"reasoning_tokens":0}}"#,
+            ],
+            "length",
+            2,
+            Some(0),
+        ),
+        (
+            "codex",
+            &[
+                r#"{"type":"response.output_item.added","output_index":0,"item":{"id":"tool-0","type":"function_call"}}"#,
+                r#"{"type":"response.output_item.done","output_index":0,"item":{"id":"tool-0","type":"function_call"}}"#,
+                r#"{"type":"response.output_item.done","output_index":0,"item":{"type":"function_call"}}"#,
+                r#"{"type":"response.output_item.done","output_index":1,"item":{"type":"web_search_call"}}"#,
+                r#"{"type":"response.incomplete","response":{"status":"incomplete","incomplete_details":{"reason":"max_output_tokens"},"output":[{"type":"custom_tool_call"}],"usage":{"output_tokens":9,"output_tokens_details":{"reasoning_tokens":4}}}}"#,
+            ],
+            "max_output_tokens",
+            1,
+            Some(4),
+        ),
+        (
+            "gemini",
+            &[
+                r#"{"candidates":[{"content":{"parts":[{"functionCall":{"id":"same"}}]}}]}"#,
+                r#"{"response":{"candidates":[{"finishReason":"STOP","content":{"parts":[{"functionCall":{"id":"same"}},{"functionCall":{"name":"other"}}]}}]}}"#,
+            ],
+            "STOP",
+            2,
+            None,
+        ),
+    ];
+    for (protocol, frames, reason, tools, reasoning_tokens) in cases {
+        let mut tracker = SseUsageTracker::new(protocol).with_response_semantics();
+        for (index, payload) in frames.iter().enumerate() {
+            if protocol == "codex" && index == frames.len() - 1 {
+                assert_eq!(tracker.response_semantics().tool_call_count, Some(2));
+            }
+            tracker.ingest_chunk(format!("data: {payload}\n\n").as_bytes());
+        }
+        let expected = ResponseSemantics {
+            stop_reason: Some(reason.to_owned()),
+            tool_call_count: Some(tools),
+            reasoning_tokens,
+        };
+        assert_eq!(tracker.response_semantics(), expected, "{protocol}");
+        assert_eq!(tracker.finalize().is_some(), reasoning_tokens.is_some());
+        assert_eq!(tracker.response_semantics(), expected, "{protocol}");
+    }
+}
+
 const EXPECTED_OPENAI_CACHE_CREATION_ALIASES: [&str; 8] = [
     "/cache_creation_input_tokens",
     "/cache_write_input_tokens",

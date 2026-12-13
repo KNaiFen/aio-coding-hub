@@ -176,9 +176,100 @@ describe("home/RequestLogDetailDialog", () => {
     expect(screen.getByText("速率")).toBeInTheDocument();
     expect(screen.getByText("花费")).toBeInTheDocument();
     expectMetricValue("费用系数", "x1.25");
+    expect(screen.queryByText("耗时拆解")).not.toBeInTheDocument();
+    expect(screen.queryByText("上游请求体积")).not.toBeInTheDocument();
+    expect(screen.queryByText("网络与响应语义")).not.toBeInTheDocument();
 
     // Raw data not visible on summary tab
     expect(screen.queryByText(/usage_json/)).not.toBeInTheDocument();
+  });
+
+  it("presents the timing waterfall, payload and raw telemetry with the attempt phases", () => {
+    setRequestLogQueryState({
+      selectedLog: createSelectedLog({
+        status: 200,
+        error_code: null,
+        trace_id: "trace-telemetry",
+        session_id: "session-telemetry",
+        query: "beta=true&key=SYNTHETIC_SECRET",
+        duration_ms: 1800,
+        ttfb_ms: 900,
+        cli_key: "claude",
+        usage_json: '{"completion_tokens_details":{"reasoning_tokens":2}}',
+        special_settings_json: JSON.stringify([{ type: "request_reasoning_effort", effort: "high" }]),
+        effective_input_tokens: 30,
+        cache_creation_input_tokens: 10,
+        cache_read_input_tokens: 60,
+        request_telemetry_json: JSON.stringify({
+          v: 1,
+          timing: {
+            gateway_prepare_ms: 8,
+            final_attempt_send_offset_ms: 20,
+            connect_wait_ms: 120,
+            upload_ms: 450,
+            response_headers_ms: 700,
+            first_output_ms: 1000,
+          },
+          payload: { request_wire_bytes: 1024, response_bytes: 128, message_count: 2, stream: true },
+          network: {
+            upstream_request_id: "upstream-123",
+            http_version: "h2",
+            proxy_mode: "explicit",
+            proxy_label: "http://proxy.example",
+            cf_ray: "ray-123",
+            upstream_processing_ms: 42,
+            ratelimit: { requests_remaining: 0, retry_after_secs: 3 },
+          },
+          response: {
+            stop_reason: "max_output_tokens",
+            reasoning_tokens: 12,
+            tool_call_count: 2,
+            chunk_count: 6,
+            max_chunk_gap_ms: 3000,
+          },
+        }),
+        attempts_json: JSON.stringify([{
+          provider_id: 12,
+          provider_name: "Claude Bridge",
+          base_url: "https://example.invalid",
+          outcome: "success",
+          status: 200,
+          connect_wait_ms: 120,
+          upload_ms: 450,
+          response_headers_ms: 700,
+          upstream_request_id: "upstream-123",
+        }]),
+      }),
+    });
+
+    render(<RequestLogDetailDialog selectedLogId={1} onSelectLogId={vi.fn()} />);
+    expect(screen.getByText("耗时拆解")).toBeInTheDocument();
+    expect(screen.getByText("请求与载荷")).toBeInTheDocument();
+    expectMetricValue("真首字 TTFT", "1.00s");
+    expectMetricValue("上游响应体积", "128 B");
+    expect(screen.getByText("网络与响应语义")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "复制 上游请求 ID" })).toHaveTextContent("upstream-123");
+    expect(screen.getByText("CF-Ray：ray-123")).toBeInTheDocument();
+    expectMetricValue("HTTP 协议", "HTTP/2");
+    expectMetricValue("出口代理", "显式代理 (http://proxy.example)");
+    expectMetricValue("上游处理耗时", "42ms");
+    expectMetricValue("结束原因", "截断 (max_output_tokens)");
+    expectMetricValue("模型调用工具", "2");
+    expectMetricValue("流分片数", "6");
+    expectMetricValue("最大分片间隔", "3.00s");
+    expectMetricValue("限流余量", "请求 0 · 3s 后可重试");
+    expectMetricValue("缓存命中率", "60.0%");
+    expectMetricValue("思考 Token", "12");
+    expectMetricValue("请求等级", "high");
+    expect(screen.getByText(/beta=true&key=\*\*\*/)).toBeInTheDocument();
+    expect(screen.queryByText(/SYNTHETIC_SECRET/)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "复制 Trace ID" })).toHaveTextContent("trace-telemetry");
+    expect(screen.getByRole("button", { name: "复制 Session ID" })).toHaveTextContent("session-telemetry");
+    switchToTab("决策链");
+    expect(screen.getByText("建连 120ms · 上传 450ms · 响应头 700ms")).toBeInTheDocument();
+    expect(screen.getByText("Req ID: upstream-123")).toHaveAttribute("title", "upstream-123");
+    switchToTab("原始数据");
+    expect(screen.getByText("request_telemetry_json")).toBeInTheDocument();
   });
 
   it("shows Codex fast mode badge on the summary tab", () => {

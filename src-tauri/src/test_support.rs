@@ -2,6 +2,8 @@
 
 use std::path::PathBuf;
 
+pub use crate::gateway::request_telemetry_test_router;
+
 #[cfg(test)]
 use crate::shared::mutex_ext::MutexExt;
 #[cfg(test)]
@@ -940,6 +942,16 @@ pub fn sort_mode_delete<R: tauri::Runtime>(
     let db = crate::infra::db::init(app)?;
     crate::sort_modes::delete_mode(&db, mode_id)?;
     Ok(true)
+}
+
+pub fn provider_default_route_set_order<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    cli_key: &str,
+    ordered_provider_ids: Vec<i64>,
+) -> crate::shared::error::AppResult<()> {
+    let db = crate::infra::db::init(app)?;
+    crate::providers::default_route_set_order(&db, cli_key, ordered_provider_ids)?;
+    Ok(())
 }
 
 pub fn sort_mode_active_set_json<R: tauri::Runtime>(

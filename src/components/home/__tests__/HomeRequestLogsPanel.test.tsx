@@ -49,6 +49,9 @@ function activeRequest(
     last_activity_ms: Date.now(),
     ...overrides,
     current_attempt: overrides.current_attempt ?? null,
+    live_phase: overrides.live_phase ?? null,
+    upload_sent_bytes: overrides.upload_sent_bytes ?? null,
+    upload_total_bytes: overrides.upload_total_bytes ?? null,
   };
 }
 
@@ -58,6 +61,73 @@ describe("components/home/HomeRequestLogsPanel", () => {
     vi.useRealTimers();
     useCliSessionsFolderLookupByIdsQueryMock.mockReset();
     useCliSessionsFolderLookupByIdsQueryMock.mockReturnValue({ data: [], isLoading: false });
+  });
+
+  it("shows truncation on Home and adds request diagnostics only in wide Logs", () => {
+    const data = createRequestLogSummary({
+      cli_key: "claude",
+      requested_model: "sonnet",
+      special_settings_json: JSON.stringify([{ type: "request_reasoning_effort", effort: "high" }]),
+      effective_input_tokens: 30,
+      cache_creation_input_tokens: 10,
+      cache_read_input_tokens: 60,
+      request_telemetry_json: JSON.stringify({
+        v: 1,
+        timing: {
+          gateway_prepare_ms: 8,
+          final_attempt_send_offset_ms: 8,
+          upload_ms: 2410,
+          response_headers_ms: 3200,
+        },
+        payload: {
+          image_count: 2,
+          image_bytes: 2_516_582,
+          request_wire_bytes: 2_516_582,
+          request_encoding: "gzip",
+          response_bytes: 18_432,
+          tool_count: 32,
+        },
+        network: { http_version: "h2", proxy_mode: "explicit" },
+        response: { stop_reason: "max_tokens", reasoning_tokens: 18, tool_call_count: 3, max_chunk_gap_ms: 3000 },
+      }),
+      duration_ms: 4000,
+      ttfb_ms: 3300,
+    });
+    const renderPanel = (richMetricsRow = false, compactModeOverride = false, log = data) => (
+      <MemoryRouter>
+        <HomeRequestLogsPanel
+          traces={[]}
+          requestLogs={[log]}
+          requestLogsLoading={false}
+          requestLogsRefreshing={false}
+          requestLogsAvailable
+          compactModeOverride={compactModeOverride}
+          richMetricsRow={richMetricsRow}
+          onRefreshRequestLogs={vi.fn()}
+          selectedLogId={null}
+          onSelectLogId={vi.fn()}
+        />
+      </MemoryRouter>
+    );
+    const view = render(renderPanel());
+    expect(screen.getByText("图×2 · 2.4 MB")).toBeInTheDocument();
+    expect(screen.getByText("(传 2.4s)")).toBeInTheDocument();
+    expect(screen.getByText("截断")).toHaveAttribute("title", "max_tokens");
+    expect(screen.getByText(/sonnet-high/)).toBeInTheDocument();
+    expect(screen.queryByText(/载荷 ↑/)).not.toBeInTheDocument();
+
+    view.rerender(renderPanel(true));
+    expect(screen.getByText(/载荷 ↑2\.4 MB \(gzip\) ↓18\.0 KB.*工具 32/)).toBeInTheDocument();
+    expect(screen.getByText(/命中 60%.*思考 18.*调工具 3.*HTTP\/2 \/ 显式代理/)).toBeInTheDocument();
+    expect(screen.getByText("停顿 3.00s")).toBeInTheDocument();
+
+    view.rerender(renderPanel(true, true));
+    expect(screen.queryByText(/载荷 ↑/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/停顿/)).not.toBeInTheDocument();
+    expect(screen.getByText("截断")).toBeInTheDocument();
+    view.rerender(renderPanel(true, false, createRequestLogSummary()));
+    expect(screen.queryByText(/载荷 ↑|图×/)).not.toBeInTheDocument();
+    expect(screen.queryByText("截断")).not.toBeInTheDocument();
   });
 
   it("renders each live inference request as concurrency when explicitly enabled", () => {

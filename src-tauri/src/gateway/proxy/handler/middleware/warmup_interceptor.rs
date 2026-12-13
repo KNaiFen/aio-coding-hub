@@ -96,6 +96,10 @@ fn respond_warmup_intercept<R: tauri::Runtime>(
         selection_method: None,
         reason_code: Some(dc::REASON_REQUEST_SUCCESS),
         attempt_started_ms: None,
+        connect_wait_ms: None,
+        upload_ms: None,
+        response_headers_ms: None,
+        upstream_request_id: None,
         attempt_duration_ms: None,
         circuit_state_before: None,
         circuit_state_after: None,
@@ -111,6 +115,7 @@ fn respond_warmup_intercept<R: tauri::Runtime>(
 
     emit_request_event_and_spawn_request_log(
         RequestEndArgs::from_context(RequestEndContextArgs {
+            request_telemetry_json: ctx.telemetry.json(None),
             deps: RequestEndDeps::new(
                 &ctx.state.app,
                 &ctx.state.db,

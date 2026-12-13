@@ -2285,6 +2285,7 @@ export const commands = {
 
 /** user-defined types **/
 
+export type ActiveRequestLivePhase = "preparing" | "uploading" | "waiting_first_byte" | "streaming";
 export type ActiveRequestSnapshotItem = {
   trace_id: string;
   cli_key: string;
@@ -2297,6 +2298,9 @@ export type ActiveRequestSnapshotItem = {
   created_at_ms: number;
   last_activity_ms: number;
   current_attempt: GatewayAttemptEvent | null;
+  live_phase: ActiveRequestLivePhase | null;
+  upload_sent_bytes: number | null;
+  upload_total_bytes: number | null;
 };
 export type AppAboutInfo = {
   os: string;
@@ -2767,6 +2771,10 @@ export type FailoverAttempt = {
   reason_code: string | null;
   attempt_started_ms: number | null;
   attempt_duration_ms: number | null;
+  connect_wait_ms: number | null;
+  upload_ms: number | null;
+  response_headers_ms: number | null;
+  upstream_request_id: string | null;
   circuit_state_before: string | null;
   circuit_state_after: string | null;
   circuit_failure_count: number | null;
@@ -2890,6 +2898,7 @@ export type GatewayRequestEvent = {
   visible_ttfb_ms: number | null;
   upstream_stream_duration_ms: number | null;
   upstream_stream_timing_version: number;
+  request_telemetry_json: string | null;
   final_upstream_attempt_duration_ms: number | null;
   final_upstream_attempt_timing_version: number;
   attempts: FailoverAttempt[];
@@ -3615,6 +3624,7 @@ export type RequestLogDetail = {
   visible_ttfb_ms: number | null;
   upstream_stream_duration_ms: number | null;
   upstream_stream_timing_version: number;
+  request_telemetry_json: string | null;
   final_upstream_attempt_duration_ms: number | null;
   final_upstream_attempt_timing_version: number;
   estimated_final_upstream_attempt_duration_ms: number | null;
@@ -3652,6 +3662,10 @@ export type RequestLogPageFilters = {
   errorScope?: RequestLogErrorScope;
   createdAtMsFrom: number | null;
   createdAtMsTo: number | null;
+  hasImages?: boolean;
+  minUploadMs?: number | null;
+  minTtfbMs?: number | null;
+  truncatedOnly?: boolean;
 };
 export type RequestLogRouteHop = {
   provider_id: number;
@@ -3696,6 +3710,7 @@ export type RequestLogSummary = {
   visible_ttfb_ms: number | null;
   upstream_stream_duration_ms: number | null;
   upstream_stream_timing_version: number;
+  request_telemetry_json: string | null;
   final_upstream_attempt_duration_ms: number | null;
   final_upstream_attempt_timing_version: number;
   estimated_final_upstream_attempt_duration_ms: number | null;

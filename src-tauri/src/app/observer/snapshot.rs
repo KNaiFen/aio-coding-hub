@@ -1510,6 +1510,9 @@ mod tests {
             created_at_ms,
             last_activity_ms: created_at_ms,
             current_attempt: None,
+            live_phase: None,
+            upload_sent_bytes: None,
+            upload_total_bytes: None,
         }
     }
 
@@ -1672,6 +1675,7 @@ mod tests {
             created_at_ms: id,
             last_activity_ms: None,
             activity_details_json: None,
+            request_telemetry_json: None,
             created_at: id,
         };
         let newest = make(3, "A");

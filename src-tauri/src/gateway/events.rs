@@ -90,6 +90,12 @@ pub(super) struct FailoverAttempt {
     pub(super) reason_code: Option<&'static str>,
     pub(super) attempt_started_ms: Option<u128>,
     pub(super) attempt_duration_ms: Option<u128>,
+    // Per-attempt send phase timings; serialize as explicit null per the
+    // gateway event contract.
+    pub(super) connect_wait_ms: Option<u128>,
+    pub(super) upload_ms: Option<u128>,
+    pub(super) response_headers_ms: Option<u128>,
+    pub(super) upstream_request_id: Option<String>,
     pub(super) circuit_state_before: Option<&'static str>,
     pub(super) circuit_state_after: Option<&'static str>,
     pub(super) circuit_failure_count: Option<u32>,
@@ -145,6 +151,7 @@ pub(crate) struct GatewayRequestEvent {
     visible_ttfb_ms: Option<u128>,
     upstream_stream_duration_ms: Option<u128>,
     upstream_stream_timing_version: i64,
+    request_telemetry_json: Option<String>,
     final_upstream_attempt_duration_ms: Option<u128>,
     final_upstream_attempt_timing_version: i64,
     attempts: Vec<FailoverAttempt>,
@@ -500,6 +507,9 @@ fn trim_request_event_attempts(mut attempts: Vec<FailoverAttempt>) -> Vec<Failov
 }
 
 fn bound_request_event(mut payload: GatewayRequestEvent) -> GatewayRequestEvent {
+    payload.request_telemetry_json = payload
+        .request_telemetry_json
+        .filter(|json| json.len() <= 16_384);
     payload.method = truncate_chars(payload.method, EVENT_METHOD_MAX_CHARS);
     payload.path = truncate_chars(payload.path, EVENT_PATH_MAX_CHARS);
     truncate_optional_chars(&mut payload.query, EVENT_QUERY_MAX_CHARS);
@@ -606,6 +616,7 @@ pub(super) fn emit_request_event<R: tauri::Runtime>(
     visible_ttfb_ms: Option<u128>,
     upstream_stream_duration_ms: Option<u128>,
     upstream_stream_timing_version: i64,
+    request_telemetry_json: Option<String>,
     final_upstream_attempt_duration_ms: Option<u128>,
     final_upstream_attempt_timing_version: i64,
     attempts: Vec<FailoverAttempt>,
@@ -639,6 +650,7 @@ pub(super) fn emit_request_event<R: tauri::Runtime>(
     let usage = usage.unwrap_or_default();
     let effective_input_tokens = request_event_effective_input_tokens(&cli_key, &attempts, &usage);
     let payload = GatewayRequestEvent {
+        request_telemetry_json,
         trace_id,
         cli_key,
         session_id,
@@ -826,6 +838,10 @@ mod tests {
             selection_method: Some(decision_chain::SELECTION_METHOD_ORDERED),
             reason_code: Some(decision_chain::REASON_RETRY_FAILED),
             attempt_started_ms: Some(provider_id as u128),
+            connect_wait_ms: None,
+            upload_ms: None,
+            response_headers_ms: None,
+            upstream_request_id: None,
             attempt_duration_ms: Some(5),
             circuit_state_before: None,
             circuit_state_after: None,
@@ -936,6 +952,7 @@ mod tests {
             visible_ttfb_ms: Some(420),
             upstream_stream_duration_ms: Some(1_500),
             upstream_stream_timing_version: 1,
+            request_telemetry_json: None,
             final_upstream_attempt_duration_ms: Some(1_920),
             final_upstream_attempt_timing_version: 1,
             attempts: vec![FailoverAttempt {
@@ -956,6 +973,10 @@ mod tests {
                 selection_method: Some(decision_chain::SELECTION_METHOD_ORDERED),
                 reason_code: Some(decision_chain::REASON_REQUEST_SUCCESS),
                 attempt_started_ms: Some(1_750_000_000_123),
+                connect_wait_ms: None,
+                upload_ms: None,
+                response_headers_ms: None,
+                upstream_request_id: None,
                 attempt_duration_ms: Some(458),
                 circuit_state_before: Some("CLOSED"),
                 circuit_state_after: Some("CLOSED"),
@@ -1378,6 +1399,7 @@ mod tests {
             visible_ttfb_ms: Some(10),
             upstream_stream_duration_ms: None,
             upstream_stream_timing_version: 0,
+            request_telemetry_json: None,
             final_upstream_attempt_duration_ms: None,
             final_upstream_attempt_timing_version: 0,
             attempts: Vec::new(),

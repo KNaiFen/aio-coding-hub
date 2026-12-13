@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 
 use super::super::events::{emit_gateway_debug_log, emit_gateway_debug_log_if_enabled};
 use super::super::model_route_mapping;
+use super::super::proxy::telemetry::ResponseBytes;
 use super::super::proxy::{
     is_fake_200_non_stream_body, upstream_client_error_rules, GatewayErrorCode,
 };
@@ -173,6 +174,7 @@ pub(in crate::gateway) fn spawn_upstream_output_timing_stream<S>(
     timing: UpstreamOutputTiming,
     attempt_started: Instant,
     mut buffered_output_events_remaining: u64,
+    response: Option<Arc<ResponseBytes>>,
 ) -> RelayBodyStream
 where
     S: Stream<Item = Result<Bytes, reqwest::Error>> + Unpin + Send + 'static,
@@ -183,7 +185,8 @@ where
     let protocol_key = protocol_key.to_string();
 
     tokio::spawn(async move {
-        let mut tracker = usage::SseUsageTracker::new(&protocol_key);
+        let mut tracker = usage::SseUsageTracker::new(&protocol_key).with_response_semantics();
+        let mut semantics = usage::ResponseSemantics::default();
         let mut upstream_ended_normally = false;
         loop {
             let Some(item) = next_item(&mut upstream).await else {
@@ -194,6 +197,13 @@ where
                 let before = tracker.output_delta_event_count();
                 let completion_before = tracker.protocol_completion_seen();
                 tracker.ingest_chunk(chunk.as_ref());
+                if let Some(response) = &response {
+                    let observed = tracker.response_semantics();
+                    if observed != semantics {
+                        response.set_semantics(&observed);
+                        semantics = observed;
+                    }
+                }
                 observe_new_output_events(
                     &tracker,
                     &timing,
@@ -214,6 +224,9 @@ where
                 Ok(()) => {}
                 Err(tokio::sync::mpsc::error::TrySendError::Full(item)) => {
                     // A full queue means later observations would include downstream pacing.
+                    if let Some(response) = &response {
+                        response.mark_backpressure();
+                    }
                     invalidate_for_downstream_backpressure(&timing);
                     if tx.send(item).await.is_err() {
                         break;
@@ -229,6 +242,9 @@ where
         let before = tracker.output_delta_event_count();
         let completion_before = tracker.protocol_completion_seen();
         let _ = tracker.finalize();
+        if let Some(response) = &response {
+            response.set_semantics(&tracker.response_semantics());
+        }
         observe_new_output_events(
             &tracker,
             &timing,
@@ -1364,6 +1380,7 @@ mod tests {
         let session = Arc::new(session_manager::SessionManager::new());
         let route_generation = session.capture_route_generation("codex");
         StreamFinalizeCtx {
+            telemetry: Default::default(),
             enable_debug_log: false,
             app,
             db,
@@ -2008,6 +2025,7 @@ mod tests {
             timing.clone(),
             attempt_started,
             0,
+            None,
         );
 
         tokio::time::sleep(Duration::from_millis(2)).await;
@@ -2043,6 +2061,7 @@ mod tests {
             timing.clone(),
             attempt_started,
             0,
+            None,
         );
 
         tokio::time::sleep(Duration::from_millis(2)).await;
@@ -2071,6 +2090,7 @@ mod tests {
             timing.clone(),
             attempt_started,
             0,
+            None,
         );
 
         tokio::time::sleep(Duration::from_millis(2)).await;
@@ -2115,6 +2135,7 @@ mod tests {
             timing.clone(),
             attempt_started,
             0,
+            None,
         );
 
         tokio::time::sleep(Duration::from_millis(2)).await;
@@ -2165,6 +2186,7 @@ mod tests {
             upstream_timing,
             attempt_started,
             0,
+            None,
         );
 
         let body = spawn_usage_sse_relay_body(
@@ -2242,6 +2264,7 @@ mod tests {
             upstream_timing,
             attempt_started,
             0,
+            None,
         );
         let body = spawn_usage_sse_relay_body(
             timed_upstream,
@@ -2313,6 +2336,7 @@ mod tests {
             upstream_timing,
             attempt_started,
             0,
+            None,
         );
         let body = spawn_usage_sse_relay_body(
             timed_upstream,
@@ -2451,6 +2475,7 @@ mod tests {
             upstream_timing,
             attempt_started,
             0,
+            None,
         );
         let body = spawn_usage_sse_relay_body(timed_upstream, ctx, None, None, false);
         let mut body_stream = body.into_data_stream();

@@ -101,58 +101,63 @@ pub(super) async fn handle_thinking_rectifiers_400<R: tauri::Runtime>(
         && (enable_thinking_signature_rectifier || enable_thinking_budget_rectifier)
     {
         let gzip_encoded = has_gzip_content_encoding(&response_headers);
-        let buffered_body =
-            match super::upstream_error::read_response_body_for_rule_scan(resp, gzip_encoded).await
-            {
-                Ok(read) => read,
-                Err(err) => {
-                    let duration_ms = started.elapsed().as_millis();
-                    let client_attempts = if ctx.verbose_provider_error {
-                        attempts.clone()
-                    } else {
-                        vec![]
-                    };
-                    let resp = error_response(
-                        StatusCode::BAD_GATEWAY,
-                        trace_id.clone(),
+        let buffered_body = match super::upstream_error::read_response_body_for_rule_scan(
+            resp,
+            gzip_encoded,
+            ctx.telemetry.response_counter().as_deref(),
+        )
+        .await
+        {
+            Ok(read) => read,
+            Err(err) => {
+                let duration_ms = started.elapsed().as_millis();
+                let client_attempts = if ctx.verbose_provider_error {
+                    attempts.clone()
+                } else {
+                    vec![]
+                };
+                let resp = error_response(
+                    StatusCode::BAD_GATEWAY,
+                    trace_id.clone(),
+                    GatewayErrorCode::UpstreamBodyReadError.as_str(),
+                    format!("failed to read upstream error body: {err}"),
+                    client_attempts,
+                );
+                emit_request_event_and_enqueue_request_log(
+                    RequestEndArgs::from_context(RequestEndContextArgs {
+                        request_telemetry_json: abort_guard.telemetry_json(),
+                        deps: RequestEndDeps::new(
+                            &state.app,
+                            &state.db,
+                            &state.log_tx,
+                            &state.active_requests,
+                        ),
+                        trace_id: trace_id.as_str(),
+                        cli_key: cli_key.as_str(),
+                        method: method_hint.as_str(),
+                        path: forwarded_path.as_str(),
+                        observe: ctx.observe,
+                        query: query.as_deref(),
+                        excluded_from_stats: false,
+                        duration_ms,
+                        attempts: attempts.as_slice(),
+                        special_settings_json: None,
+                        session_id,
+                        requested_model,
+                        created_at_ms,
+                        created_at,
+                    })
+                    .with_completion(RequestCompletion::failure(
+                        StatusCode::BAD_GATEWAY.as_u16(),
+                        Some(ErrorCategory::SystemError.as_str()),
                         GatewayErrorCode::UpstreamBodyReadError.as_str(),
-                        format!("failed to read upstream error body: {err}"),
-                        client_attempts,
-                    );
-                    emit_request_event_and_enqueue_request_log(
-                        RequestEndArgs::from_context(RequestEndContextArgs {
-                            deps: RequestEndDeps::new(
-                                &state.app,
-                                &state.db,
-                                &state.log_tx,
-                                &state.active_requests,
-                            ),
-                            trace_id: trace_id.as_str(),
-                            cli_key: cli_key.as_str(),
-                            method: method_hint.as_str(),
-                            path: forwarded_path.as_str(),
-                            observe: ctx.observe,
-                            query: query.as_deref(),
-                            excluded_from_stats: false,
-                            duration_ms,
-                            attempts: attempts.as_slice(),
-                            special_settings_json: None,
-                            session_id,
-                            requested_model,
-                            created_at_ms,
-                            created_at,
-                        })
-                        .with_completion(RequestCompletion::failure(
-                            StatusCode::BAD_GATEWAY.as_u16(),
-                            Some(ErrorCategory::SystemError.as_str()),
-                            GatewayErrorCode::UpstreamBodyReadError.as_str(),
-                        )),
-                    )
-                    .await;
-                    abort_guard.disarm();
-                    return LoopControl::Return(resp);
-                }
-            };
+                    )),
+                )
+                .await;
+                abort_guard.disarm();
+                return LoopControl::Return(resp);
+            }
+        };
 
         let (body_for_scan, mut response_rule_body) = if gzip_encoded {
             let decoded = gunzip_bytes_prefix(
@@ -488,6 +493,10 @@ pub(super) async fn handle_thinking_rectifiers_400<R: tauri::Runtime>(
             selection_method,
             reason_code: Some(reason_code),
             attempt_started_ms: Some(attempt_started_ms),
+            connect_wait_ms: attempt_ctx.send_timing.connect_wait_ms.map(u128::from),
+            upload_ms: attempt_ctx.send_timing.upload_ms.map(u128::from),
+            response_headers_ms: attempt_ctx.send_timing.response_headers_ms.map(u128::from),
+            upstream_request_id: attempt_ctx.upstream_request_id.map(str::to_owned),
             attempt_duration_ms: Some(attempt_started.elapsed().as_millis()),
             circuit_state_before,
             circuit_state_after,
@@ -564,6 +573,7 @@ pub(super) async fn handle_thinking_rectifiers_400<R: tauri::Runtime>(
 
                         emit_request_event_and_enqueue_request_log(
                             RequestEndArgs::from_context(RequestEndContextArgs {
+                                request_telemetry_json: abort_guard.telemetry_json(),
                                 deps: RequestEndDeps::new(
                                     &state.app,
                                     &state.db,
@@ -634,6 +644,7 @@ pub(super) async fn handle_thinking_rectifiers_400<R: tauri::Runtime>(
 
                 emit_request_event_and_enqueue_request_log(
                     RequestEndArgs::from_context(RequestEndContextArgs {
+                        request_telemetry_json: abort_guard.telemetry_json(),
                         deps: RequestEndDeps::new(
                             &state.app,
                             &state.db,

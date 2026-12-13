@@ -23,6 +23,7 @@ mod request_end;
 mod sse;
 pub(in crate::gateway) use sse::{find_sse_event_end, parse_sse_frame};
 pub(in crate::gateway) mod status_override;
+pub(super) mod telemetry;
 mod types;
 pub(in crate::gateway) mod upstream_client_error_rules;
 mod upstream_error_response_rules;
@@ -184,6 +185,7 @@ pub(super) struct RequestLogEnqueueArgs {
     pub(super) visible_ttfb_ms: Option<u128>,
     pub(super) upstream_stream_duration_ms: Option<u128>,
     pub(super) upstream_stream_timing_version: i64,
+    pub(super) request_telemetry_json: Option<String>,
     pub(super) final_upstream_attempt_duration_ms: Option<u128>,
     pub(super) final_upstream_attempt_timing_version: i64,
     pub(super) estimated_final_upstream_attempt_duration_ms: Option<u128>,

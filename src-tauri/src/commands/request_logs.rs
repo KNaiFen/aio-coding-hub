@@ -48,6 +48,7 @@ fn request_logs_snapshot_page_number(page: i64) -> Result<usize, String> {
 fn request_logs_snapshot_filter_fingerprint(
     filters: &request_logs::RequestLogPageFilters,
 ) -> Result<String, String> {
+    request_logs::validate_request_log_page_filters(filters).map_err(|error| error.to_string())?;
     serde_json::to_string(filters)
         .map_err(|error| format!("SYSTEM_ERROR: failed to encode request logs filters: {error}"))
 }
@@ -271,8 +272,10 @@ pub(crate) async fn active_request_logs_snapshot(
 mod tests {
     use super::{
         request_attempt_logs_limit, request_logs_limit, request_logs_page_limit,
-        request_logs_snapshot_page_number,
+        request_logs_snapshot_filter_fingerprint, request_logs_snapshot_page_number,
+        RequestLogSnapshotState,
     };
+    use crate::request_logs::RequestLogPageFilters;
 
     #[test]
     fn request_logs_limit_uses_default_and_clamps() {
@@ -310,5 +313,51 @@ mod tests {
                 .unwrap_err()
                 .starts_with("SEC_INVALID_INPUT:"));
         }
+    }
+
+    #[test]
+    fn snapshot_reuse_requires_the_same_observation_filters() {
+        let state = RequestLogSnapshotState::default();
+        let baseline =
+            request_logs_snapshot_filter_fingerprint(&RequestLogPageFilters::default()).unwrap();
+        let created = state.create(baseline.clone(), 1, vec![2, 1], 1).unwrap();
+        assert_eq!(
+            state
+                .page(&created.snapshot_id, &baseline, 1, 2)
+                .unwrap()
+                .ids,
+            vec![1]
+        );
+
+        for filters in [
+            RequestLogPageFilters {
+                has_images: true,
+                ..Default::default()
+            },
+            RequestLogPageFilters {
+                min_upload_ms: Some(0),
+                ..Default::default()
+            },
+            RequestLogPageFilters {
+                min_ttfb_ms: Some(9_007_199_254_740_991),
+                ..Default::default()
+            },
+            RequestLogPageFilters {
+                truncated_only: true,
+                ..Default::default()
+            },
+        ] {
+            let fingerprint = request_logs_snapshot_filter_fingerprint(&filters).unwrap();
+            assert!(state
+                .page(&created.snapshot_id, &fingerprint, 1, 2)
+                .is_err());
+        }
+        let invalid = RequestLogPageFilters {
+            min_upload_ms: Some(-1),
+            ..Default::default()
+        };
+        assert!(request_logs_snapshot_filter_fingerprint(&invalid)
+            .unwrap_err()
+            .starts_with("SEC_INVALID_INPUT:"));
     }
 }

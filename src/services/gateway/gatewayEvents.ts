@@ -10,6 +10,11 @@ import { ingestCacheAnomalyRequest, ingestCacheAnomalyRequestStart } from "./cac
 import type { ClaudeModelMapping } from "./claudeModelMapping";
 import { MAX_ATTEMPTS_PER_TRACE } from "./traceLimits";
 import { parseStreamInternalErrorEvidence } from "./attemptsJson";
+import {
+  normalizeTelemetryNumber,
+  normalizeUpstreamRequestId,
+  parseRequestTelemetry,
+} from "./requestTelemetry";
 import type {
   FailoverAttempt,
   GatewayAttemptEvent as GeneratedGatewayAttemptEvent,
@@ -37,7 +42,12 @@ export type GatewayAttempt = Pick<
   | "status"
   | "stream_internal_error"
   | "requested_upstream_model"
->;
+> & {
+  connect_wait_ms?: number | null;
+  upload_ms?: number | null;
+  response_headers_ms?: number | null;
+  upstream_request_id?: string | null;
+};
 
 export type GatewayRequestEvent = Omit<GeneratedGatewayRequestEvent, "attempts"> & {
   attempts: GatewayAttempt[];
@@ -269,6 +279,10 @@ function normalizeGatewayAttempt(payload: unknown): GatewayAttempt | null {
     outcome: truncateString(payload.outcome, EVENT_STATE_MAX_LENGTH),
     upstream_sent: payload.upstream_sent === true,
     status: payload.status ?? null,
+    connect_wait_ms: normalizeTelemetryNumber(payload.connect_wait_ms),
+    upload_ms: normalizeTelemetryNumber(payload.upload_ms),
+    response_headers_ms: normalizeTelemetryNumber(payload.response_headers_ms),
+    upstream_request_id: normalizeUpstreamRequestId(payload.upstream_request_id),
     stream_internal_error: parseStreamInternalErrorEvidence(payload.stream_internal_error),
     requested_upstream_model:
       truncateNullableString(payload.requested_upstream_model, EVENT_SHORT_TEXT_MAX_LENGTH) ?? null,
@@ -454,6 +468,11 @@ export function normalizeGatewayRequestEvent(payload: unknown): GatewayRequestEv
       ttfb_ms: payload.ttfb_ms ?? null,
       visible_ttfb_ms: payload.visible_ttfb_ms ?? null,
       upstream_stream_duration_ms: payload.upstream_stream_duration_ms ?? null,
+      request_telemetry_json:
+        typeof payload.request_telemetry_json === "string" &&
+        parseRequestTelemetry(payload.request_telemetry_json) != null
+          ? payload.request_telemetry_json
+          : null,
       upstream_stream_timing_version: normalizeUpstreamStreamTimingVersion(
         payload.upstream_stream_timing_version
       ),

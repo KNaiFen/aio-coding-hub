@@ -61,10 +61,13 @@ export function useRequestLogsPageFeed({
     snapshotRevision,
     { enabled }
   );
-  const activeRequestsQuery = useActiveRequestLogsSnapshotQuery({ enabled });
   const latestPage = page === 1;
   const signalSubscriptionEnabled = enabled && liveUpdatesEnabled;
   const liveRefreshEnabled = signalSubscriptionEnabled && foregroundActive;
+  const activeRequestsQuery = useActiveRequestLogsSnapshotQuery({
+    enabled,
+    pollWhenActive: liveRefreshEnabled,
+  });
   const pageLiveRefreshEnabled = liveRefreshEnabled && latestPage;
   const refreshWindowMs = normalizeRefreshWindowMs(liveUpdateWindowMs);
 
@@ -168,8 +171,7 @@ export function useRequestLogsPageFeed({
         : activeRequestsQuery.data != null;
   const requestLogsLoading = pageTransitionLoading;
   const requestLogsRefreshing =
-    (pageQuery.isFetching && !pageTransitionLoading) ||
-    (activeRequestsQuery.isFetching && !activeRequestsQuery.isLoading);
+    (pageQuery.isFetching && !pageTransitionLoading) || activeRequestsQuery.isLoading;
   const requestLogsAvailable: boolean | null = pageTransitionLoading
     ? null
     : pageQuery.data != null;

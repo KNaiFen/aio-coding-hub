@@ -7,11 +7,13 @@ import { CalendarClock, ChevronLeft, ChevronRight, RefreshCw } from "lucide-reac
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { HomeRequestLogsPanel } from "../components/home/HomeRequestLogsPanel";
 import { RequestLogDetailDialog } from "../components/home/RequestLogDetailDialog";
+import { isTruncatedStopReason } from "../components/home/requestTelemetryPresentation";
 import { cliFilterItemsWith, type CliFilterKey } from "../constants/clis";
 import { GatewayErrorCodes } from "../constants/gatewayErrorCodes";
 import { useRequestLogsPageFeed } from "../hooks/useRequestLogsPageFeed";
 import type { ActiveRequestSnapshotItem } from "../services/gateway/requestActivityProjection";
 import { useTraceStore, type TraceSession } from "../services/gateway/traceStore";
+import { parseRequestTelemetry } from "../services/gateway/requestTelemetry";
 import type {
   RequestLogErrorScope,
   RequestLogPageFilters,
@@ -38,6 +40,19 @@ const LOG_ERROR_SCOPE_ITEMS: Array<TabListItem<RequestLogErrorScope>> = [
   { key: "all_errors", label: "全部报错" },
   { key: "stream_internal_error", label: "流内错误" },
 ];
+const OBSERVATION_FILTERS = [
+  { key: "hasImages", label: "含图片" },
+  { key: "slowUpload", label: "慢上传 ≥1s" },
+  { key: "slowTtfb", label: "慢首字 ≥3s" },
+  { key: "truncatedOnly", label: "输出截断" },
+] as const;
+type ObservationFilterKey = (typeof OBSERVATION_FILTERS)[number]["key"];
+const NO_OBSERVATION_FILTERS: Record<ObservationFilterKey, boolean> = {
+  hasImages: false,
+  slowUpload: false,
+  slowTtfb: false,
+  truncatedOnly: false,
+};
 const INTERRUPTED_ERROR_CODES = new Set<string>([
   GatewayErrorCodes.REQUEST_ABORTED,
   GatewayErrorCodes.STREAM_ABORTED,
@@ -58,6 +73,7 @@ type LogsPageState = {
   appliedErrorCodeFilter: string;
   appliedPathFilter: string;
   errorScope: RequestLogErrorScope;
+  observationFilters: Record<ObservationFilterKey, boolean>;
   timeFromDraft: string;
   timeToDraft: string;
   appliedTimeFrom: string;
@@ -102,6 +118,7 @@ type LogsPageAction =
       pathFilter: string;
     }
   | { type: "setErrorScope"; errorScope: RequestLogErrorScope }
+  | { type: "toggleObservationFilter"; key: ObservationFilterKey }
   | { type: "setTimeFromDraft"; value: string }
   | { type: "setTimeToDraft"; value: string }
   | { type: "applyTimeRange"; range: TimeRangeInputs }
@@ -153,6 +170,7 @@ function createInitialLogsPageState(): LogsPageState {
     appliedErrorCodeFilter: "",
     appliedPathFilter: "",
     errorScope: "all",
+    observationFilters: NO_OBSERVATION_FILTERS,
     timeFromDraft: "",
     timeToDraft: "",
     appliedTimeFrom: "",
@@ -205,6 +223,13 @@ function logsPageReducer(state: LogsPageState, action: LogsPageAction): LogsPage
       });
     case "setErrorScope":
       return withFreshSnapshot(state, { errorScope: action.errorScope });
+    case "toggleObservationFilter":
+      return withFreshSnapshot(state, {
+        observationFilters: {
+          ...state.observationFilters,
+          [action.key]: !state.observationFilters[action.key],
+        },
+      });
     case "setTimeFromDraft":
       return { ...state, timeFromDraft: action.value };
     case "setTimeToDraft":
@@ -263,6 +288,7 @@ function logsPageReducer(state: LogsPageState, action: LogsPageAction): LogsPage
         appliedErrorCodeFilter: "",
         appliedPathFilter: "",
         errorScope: "all",
+        observationFilters: NO_OBSERVATION_FILTERS,
         timeFromDraft: "",
         timeToDraft: "",
         appliedTimeFrom: "",
@@ -422,6 +448,23 @@ function traceMatchesFilters(
   return matchesErrorScope(errorScope, status, errorCode, streamInternalError);
 }
 
+function matchesObservationFilters(
+  summary: TraceSession["summary"],
+  { hasImages, minUploadMs, minTtfbMs, truncatedOnly }: RequestLogPageFilters
+) {
+  if (!summary) return false;
+  if (minTtfbMs != null && !(summary.ttfb_ms != null && summary.ttfb_ms >= minTtfbMs)) return false;
+  if (!hasImages && minUploadMs == null && !truncatedOnly) return true;
+
+  const telemetry = parseRequestTelemetry(summary.request_telemetry_json);
+  const uploadMs = telemetry?.timing.upload_ms;
+  return (
+    (!hasImages || (telemetry?.payload.image_count ?? 0) > 0) &&
+    (minUploadMs == null || (uploadMs != null && uploadMs >= minUploadMs)) &&
+    (!truncatedOnly || isTruncatedStopReason(telemetry?.response?.stop_reason))
+  );
+}
+
 export function LogsPage() {
   const { traces } = useTraceStore();
   const showCustomTooltip = true;
@@ -435,6 +478,7 @@ export function LogsPage() {
     appliedErrorCodeFilter,
     appliedPathFilter,
     errorScope,
+    observationFilters,
     timeFromDraft,
     timeToDraft,
     appliedTimeFrom,
@@ -473,6 +517,10 @@ export function LogsPage() {
       errorScope,
       createdAtMsFrom: appliedTimeFromMs,
       createdAtMsTo: appliedTimeToMs,
+      hasImages: observationFilters.hasImages,
+      minUploadMs: observationFilters.slowUpload ? 1000 : null,
+      minTtfbMs: observationFilters.slowTtfb ? 3000 : null,
+      truncatedOnly: observationFilters.truncatedOnly,
     }),
     [
       appliedErrorCodeFilter,
@@ -482,6 +530,7 @@ export function LogsPage() {
       appliedTimeToMs,
       cliKey,
       errorScope,
+      observationFilters,
     ]
   );
   const pendingRefresh = useRef<{
@@ -610,6 +659,8 @@ export function LogsPage() {
 
   const statusPredicate = useMemo(() => buildStatusPredicate(appliedStatus), [appliedStatus]);
   const hasAppliedTimeRange = appliedTimeFromMs != null || appliedTimeToMs != null;
+  const observationFilterCount = Object.values(observationFilters).filter(Boolean).length;
+  const hasObservationFilters = observationFilterCount > 0;
   const activeFilterCount = [
     cliKey !== "all",
     appliedStatusFilter.trim().length > 0,
@@ -617,11 +668,11 @@ export function LogsPage() {
     appliedPathFilter.trim().length > 0,
     errorScope !== "all",
     hasAppliedTimeRange,
-  ].filter(Boolean).length;
+  ].filter(Boolean).length + observationFilterCount;
   const filteredActiveRequests = useMemo(() => {
     const errorNeedle = appliedErrorCodeFilter.trim().toLowerCase();
     const pathNeedle = appliedPathFilter.trim().toLowerCase();
-    if (errorScope !== "all" || hasAppliedTimeRange) return [];
+    if (errorScope !== "all" || hasAppliedTimeRange || hasObservationFilters) return [];
 
     return activeRequests.filter((request) => {
       if (cliKey !== "all" && request.cli_key !== cliKey) return false;
@@ -636,22 +687,25 @@ export function LogsPage() {
     cliKey,
     errorScope,
     hasAppliedTimeRange,
+    hasObservationFilters,
     statusPredicate,
   ]);
   const filteredTraces = useMemo(() => {
     const errorNeedle = appliedErrorCodeFilter.trim().toLowerCase();
     const pathNeedle = appliedPathFilter.trim().toLowerCase();
-    return traces.filter((trace) =>
-      traceMatchesFilters(
-        trace,
-        cliKey,
-        statusPredicate,
-        errorNeedle,
-        pathNeedle,
-        errorScope,
-        appliedTimeFromMs,
-        appliedTimeToMs
-      )
+    return traces.filter(
+      (trace) =>
+        traceMatchesFilters(
+          trace,
+          cliKey,
+          statusPredicate,
+          errorNeedle,
+          pathNeedle,
+          errorScope,
+          appliedTimeFromMs,
+          appliedTimeToMs
+        ) &&
+        (!hasObservationFilters || matchesObservationFilters(trace.summary, pageFilters))
     );
   }, [
     appliedErrorCodeFilter,
@@ -660,6 +714,8 @@ export function LogsPage() {
     appliedTimeToMs,
     cliKey,
     errorScope,
+    hasObservationFilters,
+    pageFilters,
     statusPredicate,
     traces,
   ]);
@@ -996,9 +1052,24 @@ export function LogsPage() {
             />
           </div>
         </div>
+        <div role="group" aria-label="观测快捷筛选" className="flex flex-wrap items-center gap-1.5">
+          {OBSERVATION_FILTERS.map(({ key, label }) => (
+            <Button
+              key={key}
+              variant={observationFilters[key] ? "primary" : "secondary"}
+              size="sm"
+              aria-pressed={observationFilters[key]}
+              onClick={() => dispatch({ type: "toggleObservationFilter", key })}
+              disabled={requestLogsAvailable === false}
+            >
+              {label}
+            </Button>
+          ))}
+        </div>
       </Card>
 
       <HomeRequestLogsPanel
+        richMetricsRow
         displayOptions={{
           customTooltip: showCustomTooltip,
           openLogsPageButton: false,

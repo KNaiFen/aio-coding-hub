@@ -5,8 +5,10 @@
 
 use super::provider_iterator::PreparedProvider;
 use super::*;
+use crate::gateway::active_requests::LiveUploadReporter;
 use crate::gateway::proxy::abort_guard::RequestAbortGuard;
 use crate::gateway::proxy::request_context::RequestContext;
+use crate::gateway::proxy::telemetry::SendTiming;
 use std::sync::{Arc, Mutex};
 
 /// Mutable per-provider state that persists across retries within one provider.
@@ -51,8 +53,10 @@ impl RetryLoopState {
 
 /// Timing captured at the start of an attempt, before the upstream send.
 pub(super) struct AttemptTiming {
+    pub(super) send_timing: SendTiming,
     pub(super) attempt_started_ms: u128,
     pub(super) attempt_started: Instant,
+    pub(super) live_phase: Option<Arc<LiveUploadReporter>>,
 }
 
 /// Result of building + sending one attempt.
@@ -326,24 +330,48 @@ where
         &upstream_body,
     );
 
-    let timing = AttemptTiming {
-        attempt_started_ms,
-        attempt_started: Instant::now(),
-    };
-
     if let Some(abort_guard) = abort_guard {
         abort_guard.mark_in_flight_upstream_sent();
     }
 
-    let send_result = send::send_upstream_with_first_byte_timeout(
-        ctx,
+    let attempt_started = Instant::now();
+    let (client, proxy_policy) = ctx.state.client_with_proxy_policy();
+    let upload_probe = input.telemetry.begin_send(
+        attempt_started
+            .saturating_duration_since(input.started)
+            .as_millis(),
+        &headers,
+        upstream_body.len(),
+        proxy_policy,
+        prepared.auth_mode.as_str(),
+        prepared.active_bridge_type.as_deref(),
+    );
+    let live_phase = input.observe_request.then(|| {
+        Arc::new(LiveUploadReporter {
+            trace_id: input.trace_id.clone(),
+            attempt_index,
+            active_requests: Arc::clone(&input.state.active_requests),
+        })
+    });
+    let (send_result, send_timing) = send::send_upstream_with_first_byte_timeout(
+        client,
         input.req_method.clone(),
         url,
         headers,
         upstream_body,
         first_byte_timeout,
+        attempt_started,
+        upload_probe,
+        live_phase.as_ref(),
     )
     .await;
+    input.telemetry.finish_send(send_timing);
+    let timing = AttemptTiming {
+        attempt_started_ms,
+        attempt_started,
+        send_timing,
+        live_phase,
+    };
 
     match send_result {
         send::SendResult::Ok(resp) => PreparedSendOutcome::Response(resp, timing),
@@ -532,6 +560,8 @@ fn build_attempt_ctx<'a>(
     prepared: &'a PreparedProvider,
 ) -> AttemptCtx<'a> {
     AttemptCtx {
+        send_timing: SendTiming::default(),
+        upstream_request_id: None,
         attempt_index,
         retry_index,
         attempt_started_ms,
@@ -594,6 +624,10 @@ fn emit_started_event<R: tauri::Runtime>(
         ),
         reason_code: None,
         attempt_started_ms: Some(attempt_started_ms),
+        connect_wait_ms: None,
+        upload_ms: None,
+        response_headers_ms: None,
+        upstream_request_id: None,
         attempt_duration_ms: Some(0),
         circuit_state_before: Some(circuit_before.state.as_str()),
         circuit_state_after: None,

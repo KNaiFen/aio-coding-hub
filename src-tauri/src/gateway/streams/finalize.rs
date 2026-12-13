@@ -118,6 +118,7 @@ mod tests {
         let session = Arc::new(session_manager::SessionManager::new());
         let route_generation = session.capture_route_generation("codex");
         StreamFinalizeCtx {
+            telemetry: Default::default(),
             enable_debug_log: false,
             app,
             db,

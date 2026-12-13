@@ -103,6 +103,7 @@ pub(super) fn push_special_setting(special_settings: &SpecialSettings, setting: 
 // ---------------------------------------------------------------------------
 
 pub(super) struct EarlyErrorLogCtx<'a, R: tauri::Runtime = tauri::Wry> {
+    telemetry: &'a crate::gateway::proxy::telemetry::RequestTelemetryState,
     pub(super) state: &'a GatewayAppState<R>,
     pub(super) trace_id: &'a str,
     pub(super) cli_key: &'a str,
@@ -119,6 +120,7 @@ pub(super) fn build_early_error_log_ctx<'a, R: tauri::Runtime>(
     ctx: &'a super::middleware::ProxyContext<R>,
 ) -> EarlyErrorLogCtx<'a, R> {
     EarlyErrorLogCtx {
+        telemetry: &ctx.telemetry,
         state: &ctx.state,
         trace_id: &ctx.trace_id,
         cli_key: &ctx.cli_key,
@@ -136,6 +138,7 @@ fn build_early_error_log_ctx_from_request<'a, R: tauri::Runtime>(
     ctx: &'a crate::gateway::proxy::request_context::RequestContext<R>,
 ) -> EarlyErrorLogCtx<'a, R> {
     EarlyErrorLogCtx {
+        telemetry: &ctx.telemetry,
         state: &ctx.state,
         trace_id: &ctx.trace_id,
         cli_key: &ctx.cli_key,
@@ -209,6 +212,7 @@ fn early_error_request_end_args<'a, R: tauri::Runtime>(
     requested_model: Option<String>,
 ) -> RequestEndArgs<'a, R> {
     RequestEndArgs::from_context(RequestEndContextArgs {
+        request_telemetry_json: ctx.telemetry.json(None),
         deps: RequestEndDeps::new(
             &ctx.state.app,
             &ctx.state.db,

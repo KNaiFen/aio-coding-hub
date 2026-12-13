@@ -17,6 +17,7 @@ import {
   parseRequestLogSpecialSettings,
   resolveAioManagedModelRouteFromSpecialSettings,
   resolveCodexReasoningEffort,
+  resolveRequestReasoningEffort,
   resolveClaudeModelMappingFromSpecialSettings,
   resolveConfiguredModelRouteFromSpecialSettings,
   resolveCrossProviderModelRouteFromSpecialSettings,
@@ -276,6 +277,9 @@ export function resolveRequestLogModelDisplayMeta(
     specialSettingsJson,
     finalProviderId
   );
+  const explicitEffort = cliKey === "codex"
+    ? null
+    : resolveRequestReasoningEffort(cliKey, requestedModel, specialSettingsJson)?.effort;
   if (configuredRoute) {
     const unexpectedRouteMapping =
       routeMapping && !isExpectedConfiguredRouteObservation(configuredRoute, routeMapping)
@@ -287,7 +291,7 @@ export function resolveRequestLogModelDisplayMeta(
         ? `${baseModelText}-${
             resolveCodexReasoningEffort(configuredRoute.sourceModel, specialSettingsJson).effort
           }`
-        : baseModelText;
+        : explicitEffort ? `${baseModelText}-${explicitEffort}` : baseModelText;
     const expectedAutoReview = isExpectedCodexAutoReviewModelRoute(unexpectedRouteMapping);
     const configuredRouteText = unexpectedRouteMapping
       ? `${formatConfiguredRouteText(configuredRoute)} · 上游返回 ${formatModelRoutePart(
@@ -336,9 +340,10 @@ export function resolveRequestLogModelDisplayMeta(
 
   const modelText = formatClaudeModelMappingText(requestedModel, mapping);
   if (cliKey !== "codex") {
+    const text = explicitEffort ? `${modelText}-${explicitEffort}` : modelText;
     return {
-      text: modelText,
-      title: modelText,
+      text,
+      title: text,
       routeMapping: null,
       configuredRoute: null,
       configuredRouteText: null,

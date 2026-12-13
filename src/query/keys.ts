@@ -86,6 +86,10 @@ type RequestLogPageKeyFilters = {
   errorScope?: string;
   createdAtMsFrom?: number | null;
   createdAtMsTo?: number | null;
+  hasImages?: boolean;
+  minUploadMs?: number | null;
+  minTtfbMs?: number | null;
+  truncatedOnly?: boolean;
 };
 
 export const requestLogsKeys = {
@@ -106,6 +110,10 @@ export const requestLogsKeys = {
       filters.errorScope ?? "all",
       filters.createdAtMsFrom ?? null,
       filters.createdAtMsTo ?? null,
+      filters.hasImages ?? false,
+      filters.minUploadMs ?? null,
+      filters.minTtfbMs ?? null,
+      filters.truncatedOnly ?? false,
       cursor,
       limit,
     ] as const,
@@ -128,6 +136,10 @@ export const requestLogsKeys = {
       filters.errorScope ?? "all",
       filters.createdAtMsFrom ?? null,
       filters.createdAtMsTo ?? null,
+      filters.hasImages ?? false,
+      filters.minUploadMs ?? null,
+      filters.minTtfbMs ?? null,
+      filters.truncatedOnly ?? false,
       snapshotId,
       page,
       limit,

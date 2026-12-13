@@ -3,6 +3,12 @@ import { invokeGeneratedIpc, mapGeneratedCommandResponse } from "../generatedIpc
 
 export type ActiveRequest = ActiveRequestSnapshotItem;
 
+const LIVE_PHASES = ["preparing", "uploading", "waiting_first_byte", "streaming"] as const;
+
+function normalizeUploadBytes(value: unknown): number | null {
+  return typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : null;
+}
+
 function normalizedRequestPath(path: string) {
   const withoutQuery = path.trim().split("?", 1)[0] ?? "";
   return withoutQuery.replace(/\/+$/, "").toLowerCase() || "/";
@@ -53,6 +59,13 @@ export async function activeRequestLogsSnapshot() {
     title: "读取进行中请求失败",
     cmd: "active_request_logs_snapshot",
     invoke: async () =>
-      mapGeneratedCommandResponse(await commands.activeRequestLogsSnapshot(), (rows) => rows),
+      mapGeneratedCommandResponse(await commands.activeRequestLogsSnapshot(), (rows) =>
+        rows.map((row) => ({
+          ...row,
+          live_phase: LIVE_PHASES.find((phase) => phase === row.live_phase) ?? null,
+          upload_sent_bytes: normalizeUploadBytes(row.upload_sent_bytes),
+          upload_total_bytes: normalizeUploadBytes(row.upload_total_bytes),
+        }))
+      ),
   });
 }
