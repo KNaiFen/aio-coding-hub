@@ -35,7 +35,6 @@ import {
   writeHomeUsageDayStartHourToStorage,
 } from "../../services/home/homeUsageDayBoundary";
 import { Button } from "../../ui/Button";
-import { Card } from "../../ui/Card";
 import { Select } from "../../ui/Select";
 import { Spinner } from "../../ui/Spinner";
 import { Switch } from "../../ui/Switch";
@@ -49,7 +48,6 @@ import {
   formatPercent,
   formatUsdCompact,
 } from "../../utils/formatters";
-import { StatCard, StatCardSkeleton } from "../usage/StatCard";
 import { QueryErrorCard } from "../shared/QueryErrorCard";
 import { buildPreviewTokenDayDetail } from "./previewTokenData";
 import { HomeTokenDayDetailPanel } from "./HomeTokenDayDetailPanel";
@@ -472,6 +470,15 @@ function buildHomeUsageLeaderboardCsv(
   return buildCsvContent(headers, rows);
 }
 
+const SUMMARY_DOT_CLASS = {
+  purple: "bg-violet-500",
+  blue: "bg-primary",
+  orange: "bg-amber-500",
+  cyan: "bg-sky-500",
+  green: "bg-emerald-500",
+  slate: "",
+} as const;
+
 function TokenSummaryCards({
   summary,
   rows,
@@ -487,43 +494,70 @@ function TokenSummaryCards({
 }) {
   if (loading && !summary) {
     return (
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 xl:grid-cols-7">
+      <div className="grid shrink-0 grid-cols-2 divide-x divide-y divide-line-subtle border-y border-line-subtle bg-background lg:grid-cols-4 xl:grid-cols-7 xl:divide-y-0">
         {SUMMARY_SKELETON_KEYS.map((key) => (
-          <StatCardSkeleton key={key} />
+          <div key={key} className="animate-pulse px-3 py-2.5">
+            <div className="h-3 w-16 rounded bg-surface-muted" />
+            <div className="mt-2 h-5 w-20 rounded bg-surface-muted" />
+          </div>
         ))}
       </div>
     );
   }
 
+  const items = [
+    {
+      title: "含缓存总 Token",
+      value: formatTokenValue(summary?.total_tokens),
+      dot: SUMMARY_DOT_CLASS.purple,
+    },
+    {
+      title: "输入+输出 Token",
+      value: formatTokenValue(summary?.io_total_tokens),
+      dot: SUMMARY_DOT_CLASS.blue,
+    },
+    {
+      title: "总花费",
+      value: formatCostValue(totalCostUsd),
+      dot: SUMMARY_DOT_CLASS.orange,
+    },
+    {
+      title: "请求总耗时",
+      value: formatCompactDurationMs(summary?.total_duration_ms),
+      dot: SUMMARY_DOT_CLASS.cyan,
+    },
+    {
+      title: "成功请求",
+      value: formatInteger(summary?.requests_success),
+      dot: SUMMARY_DOT_CLASS.green,
+    },
+    {
+      title: "缓存命中率",
+      value: formatPercent(summaryCacheHitRate(summary)),
+      dot: SUMMARY_DOT_CLASS.purple,
+    },
+    {
+      title: `${scopeLabel(scope)}数`,
+      value: formatInteger(rows.length),
+      dot: SUMMARY_DOT_CLASS.slate,
+    },
+  ];
+
   return (
-    <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 xl:grid-cols-7">
-      <StatCard
-        title="含缓存总 Token"
-        value={formatTokenValue(summary?.total_tokens)}
-        accent="purple"
-      />
-      <StatCard
-        title="输入+输出 Token"
-        value={formatTokenValue(summary?.io_total_tokens)}
-        accent="blue"
-      />
-      <StatCard title="总花费" value={formatCostValue(totalCostUsd)} accent="orange" />
-      <StatCard
-        title="请求总耗时"
-        value={formatCompactDurationMs(summary?.total_duration_ms)}
-        accent="cyan"
-      />
-      <StatCard title="成功请求" value={formatInteger(summary?.requests_success)} accent="green" />
-      <StatCard
-        title="缓存命中率"
-        value={formatPercent(summaryCacheHitRate(summary))}
-        accent="purple"
-      />
-      <StatCard
-        title={`${scopeLabel(scope)}数`}
-        value={formatInteger(rows.length)}
-        accent="slate"
-      />
+    <div className="grid shrink-0 grid-cols-2 divide-x divide-y divide-line-subtle border-y border-line-subtle bg-background lg:grid-cols-4 xl:grid-cols-7 xl:divide-y-0">
+      {items.map((item) => (
+        <div key={item.title} className="flex min-w-0 flex-col px-3 py-2.5">
+          <div className="flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground">
+            {item.dot ? (
+              <span aria-hidden="true" className={cn("h-1.5 w-1.5 shrink-0 rounded-full", item.dot)} />
+            ) : null}
+            <span className="truncate">{item.title}</span>
+          </div>
+          <div className="mt-1 font-mono text-lg font-semibold leading-tight tracking-tight tabular-nums text-foreground">
+            {item.value}
+          </div>
+        </div>
+      ))}
     </div>
   );
 }
@@ -694,7 +728,7 @@ function TokenLeaderboardTable({
                   <tr>
                     <td
                       colSpan={9}
-                      className="border-b border-border bg-secondary/70 px-4 py-4 dark:border-border dark:bg-card/40"
+                      className="border-b border-line-subtle bg-surface-inset/60 px-4 py-4"
                     >
                       <HomeTokenDayDetailPanel
                         detail={dayDetail?.day === row.key ? dayDetail : null}
@@ -736,7 +770,7 @@ function CustomRangeForm({
         value={customStartDate}
         onChange={(event) => onCustomStartDateChange(event.currentTarget.value)}
         aria-label="开始日期"
-        className="h-8 rounded-md border border-line bg-surface-inset px-2 font-mono text-xs text-foreground outline-none transition focus:border-ring focus:bg-surface-panel focus:ring-2 focus:ring-ring/20"
+        className="h-7 rounded-md border border-line-subtle bg-background px-2 font-mono text-xs text-foreground outline-none transition focus:border-ring focus:ring-2 focus:ring-ring/20"
       />
       <span className="text-xs text-muted-foreground">→</span>
       <input
@@ -744,14 +778,17 @@ function CustomRangeForm({
         value={customEndDate}
         onChange={(event) => onCustomEndDateChange(event.currentTarget.value)}
         aria-label="结束日期"
-        className="h-8 rounded-md border border-line bg-surface-inset px-2 font-mono text-xs text-foreground outline-none transition focus:border-ring focus:bg-surface-panel focus:ring-2 focus:ring-ring/20"
+        className="h-7 rounded-md border border-line-subtle bg-background px-2 font-mono text-xs text-foreground outline-none transition focus:border-ring focus:ring-2 focus:ring-ring/20"
       />
       <Button
         size="sm"
-        variant={active ? "primary" : "secondary"}
+        variant={active ? "secondary" : "ghost"}
         aria-pressed={active}
         onClick={onApplyCustomRange}
-        className="whitespace-nowrap"
+        className={cn(
+          "h-7 whitespace-nowrap",
+          active && "border-line-strong bg-surface-raised font-semibold text-foreground"
+        )}
       >
         自定义
       </Button>
@@ -982,16 +1019,16 @@ export function HomeTokenCostPanel({ devPreviewEnabled = false }: HomeTokenCostP
   }, [customPending, dayStartHour, displayLoading, displaySummary, scope, sortedDisplayRows]);
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-4 overflow-hidden">
-      <div className="flex flex-col gap-2.5 lg:flex-row lg:items-start lg:justify-between">
+    <div className="flex h-full min-h-0 flex-col gap-3 overflow-hidden">
+      <div className="flex shrink-0 flex-col gap-2 lg:flex-row lg:items-start lg:justify-between">
         <fieldset className="flex min-w-0 flex-col gap-2 border-0 p-0">
           <legend className="sr-only">用量筛选</legend>
           <div
             role="group"
             aria-label="用量筛选设置"
-            className="flex flex-wrap items-center gap-1.5"
+            className="flex flex-wrap items-center gap-3"
           >
-            <div className="flex h-8 items-center gap-1.5 rounded-lg border border-line-subtle bg-surface-panel px-2.5 text-xs text-muted-foreground shadow-elevated">
+            <div className="flex h-7 items-center gap-1.5 text-xs text-muted-foreground">
               <span className="whitespace-nowrap">转接去重</span>
               <Switch
                 checked={excludeCx2CcGatewayBridge}
@@ -1002,13 +1039,13 @@ export function HomeTokenCostPanel({ devPreviewEnabled = false }: HomeTokenCostP
                 aria-label="过滤转接重复用量"
               />
             </div>
-            <label className="flex h-8 items-center gap-1.5 rounded-lg border border-line-subtle bg-surface-panel px-2.5 text-xs text-muted-foreground shadow-elevated">
+            <label className="flex h-7 items-center gap-1.5 text-xs text-muted-foreground">
               <span className="whitespace-nowrap">统计日开始</span>
               <Select
                 aria-label="统计日开始"
                 value={String(dayStartHour)}
                 onChange={(event) => handleDayStartHourChange(Number(event.currentTarget.value))}
-                className="h-6 w-auto rounded border-0 bg-transparent pl-1 pr-6 py-0 font-mono text-xs shadow-none focus:bg-transparent focus:ring-0 focus:ring-offset-0"
+                className="h-7 w-auto rounded-md border border-line-subtle bg-background pl-2 pr-6 py-0 font-mono text-xs shadow-none focus:ring-1"
               >
                 {HOME_USAGE_DAY_START_HOUR_OPTIONS.map((hour) => (
                   <option key={hour} value={hour}>
@@ -1021,7 +1058,7 @@ export function HomeTokenCostPanel({ devPreviewEnabled = false }: HomeTokenCostP
           <div
             role="group"
             aria-label="用量时间范围"
-            className="flex flex-wrap items-center gap-1.5"
+            className="flex flex-wrap items-center gap-1"
           >
             {TOKEN_COST_RANGE_ITEMS.map((item) => {
               const active = range === item.key;
@@ -1029,10 +1066,13 @@ export function HomeTokenCostPanel({ devPreviewEnabled = false }: HomeTokenCostP
                 <Button
                   key={item.key}
                   size="sm"
-                  variant={active ? "primary" : "secondary"}
+                  variant={active ? "secondary" : "ghost"}
                   aria-pressed={active}
                   onClick={() => dispatch({ type: "setRange", range: item.key })}
-                  className="whitespace-nowrap"
+                  className={cn(
+                    "h-7 whitespace-nowrap",
+                    active && "border-line-strong bg-surface-raised font-semibold text-foreground"
+                  )}
                 >
                   {item.label}
                 </Button>
@@ -1055,6 +1095,8 @@ export function HomeTokenCostPanel({ devPreviewEnabled = false }: HomeTokenCostP
             value={scope}
             onChange={(scope) => dispatch({ type: "setScope", scope })}
             size="sm"
+            variant="underline"
+            className="border-b-0"
           />
         </div>
       </div>
@@ -1073,16 +1115,16 @@ export function HomeTokenCostPanel({ devPreviewEnabled = false }: HomeTokenCostP
         onRetry={model.refresh}
       />
 
-      <Card padding="none" className="flex min-h-0 flex-1 flex-col overflow-hidden">
-        <div className="shrink-0 border-b border-border px-6 pb-4 pt-5 dark:border-border">
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden border-t border-line-subtle bg-background">
+        <div className="shrink-0 border-b border-line-subtle px-4 py-2.5">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="text-base font-semibold text-foreground">{scopeLabel(scope)}排行</div>
+            <div className="text-sm font-semibold text-foreground">{scopeLabel(scope)}排行</div>
             <Button
               size="sm"
-              variant="secondary"
+              variant="ghost"
               disabled={exportCsvDisabled}
               onClick={() => void handleExportCsv()}
-              className="whitespace-nowrap"
+              className="h-7 whitespace-nowrap"
             >
               {exportingCsv ? (
                 <Spinner size="sm" />
@@ -1109,7 +1151,7 @@ export function HomeTokenCostPanel({ devPreviewEnabled = false }: HomeTokenCostP
           onSort={handleLeaderboardSort}
           onToggleDay={handleToggleDay}
         />
-      </Card>
+      </div>
     </div>
   );
 }

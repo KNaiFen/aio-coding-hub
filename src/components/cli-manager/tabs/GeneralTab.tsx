@@ -18,7 +18,6 @@ import {
   validateUpstreamProxyFields,
 } from "../../../services/settings/settingsValidation";
 import { Button } from "../../../ui/Button";
-import { Card } from "../../../ui/Card";
 import { Input } from "../../../ui/Input";
 import { SettingsRow } from "../../../ui/SettingsRow";
 import { Switch } from "../../../ui/Switch";
@@ -210,8 +209,8 @@ export function GatewayPolicyGeneralTab({
   }
 
   return (
-    <div className="space-y-4">
-      <Card padding="sm" className="space-y-2">
+    <div className="space-y-6 pb-4">
+      <section className="space-y-2 border-b border-line-subtle pb-4">
         <h2 className="text-sm font-semibold text-foreground">本地接入端点</h2>
         {!baseUrl ? (
           <p className="text-xs text-muted-foreground">
@@ -229,7 +228,7 @@ export function GatewayPolicyGeneralTab({
             const path = `/${channel}`;
             const address = baseUrl ? `${baseUrl}${path}` : null;
             return (
-              <li key={channel} className="flex items-center gap-2 py-1">
+              <li key={channel} className="flex items-center gap-2 py-1.5">
                 <div className="min-w-0 flex-1">
                   <code className="break-all text-xs text-foreground">{address ?? path}</code>
                   {channel === "v1" ? (
@@ -258,16 +257,16 @@ export function GatewayPolicyGeneralTab({
             );
           })}
         </ul>
-      </Card>
+      </section>
 
-      <Card padding="none" className="overflow-hidden">
-        <div className="border-b border-line-subtle px-5 py-4">
+      <section className="space-y-6">
+        <div className="border-b border-line-subtle pb-3">
           <h2 className="text-sm font-semibold text-foreground">通用配置</h2>
           <p className="mt-0.5 text-xs text-muted-foreground">网关整流、通知、超时与熔断策略。</p>
         </div>
 
         {settingsReadErrorMessage ? (
-          <div className="border-b border-amber-500/25 bg-amber-500/10 px-5 py-3 text-xs text-amber-800 dark:text-amber-300">
+          <div className="rounded-md border border-amber-500/25 bg-amber-500/[0.06] px-4 py-3 text-xs text-amber-800 dark:text-amber-300">
             {settingsReadErrorMessage}
           </div>
         ) : null}
@@ -275,9 +274,9 @@ export function GatewayPolicyGeneralTab({
         {availability === "unavailable" ? (
           <div className="py-8 text-center text-sm text-muted-foreground">数据不可用</div>
         ) : (
-          <div className="space-y-4 p-4">
-            <div className="rounded-xl border border-line-subtle bg-surface-panel p-4 shadow-card">
-              <h3 className="mb-3 flex items-center gap-2 border-b border-line-subtle pb-3 text-sm font-semibold text-foreground">
+          <div className="space-y-6">
+            <section className="border-b border-line-subtle pb-5">
+              <h3 className="mb-2 flex items-center gap-2 border-b border-line-subtle pb-2.5 text-sm font-semibold text-foreground">
                 <Shield className="h-4 w-4 text-muted-foreground" />
                 网关整流器
               </h3>
@@ -446,10 +445,10 @@ export function GatewayPolicyGeneralTab({
                   />
                 </SettingsRow>
               </div>
-            </div>
+            </section>
 
-            <div className="rounded-xl border border-line-subtle bg-surface-panel p-4 shadow-card">
-              <h3 className="mb-3 flex items-center gap-2 border-b border-line-subtle pb-3 text-sm font-semibold text-foreground">
+            <section className="border-b border-line-subtle pb-5">
+              <h3 className="mb-2 flex items-center gap-2 border-b border-line-subtle pb-2.5 text-sm font-semibold text-foreground">
                 <Route className="h-4 w-4 text-muted-foreground" />
                 会话路由
               </h3>
@@ -465,10 +464,10 @@ export function GatewayPolicyGeneralTab({
                   />
                 </SettingsRow>
               </div>
-            </div>
+            </section>
 
-            <div className="rounded-xl border border-line-subtle bg-surface-panel p-4 shadow-card">
-              <div className="mb-3 border-b border-line-subtle pb-3">
+            <section className="border-b border-line-subtle pb-5">
+              <div className="mb-2 border-b border-line-subtle pb-2.5">
                 <h3 className="flex items-center gap-2 text-sm font-semibold text-foreground">
                   <Bell className="h-4 w-4 text-muted-foreground" />
                   通知
@@ -509,10 +508,10 @@ export function GatewayPolicyGeneralTab({
                   />
                 </SettingsRow>
               </div>
-            </div>
+            </section>
 
-            <div className="rounded-xl border border-line-subtle bg-surface-panel p-4 shadow-card">
-              <div className="mb-3 border-b border-line-subtle pb-3">
+            <section className="border-b border-line-subtle pb-5">
+              <div className="mb-2 border-b border-line-subtle pb-2.5">
                 <h3 className="flex items-center gap-2 text-sm font-semibold text-foreground">
                   <TrendingDown className="h-4 w-4 text-muted-foreground" />
                   缓存异常监测（实验）
@@ -547,11 +546,11 @@ export function GatewayPolicyGeneralTab({
                   打开控制台
                 </Button>
               </div>
-            </div>
+            </section>
 
             {appSettings ? (
-              <div className="rounded-xl border border-line-subtle bg-surface-panel p-4 shadow-card">
-                <h3 className="mb-3 flex items-center gap-2 border-b border-line-subtle pb-3 text-sm font-semibold text-foreground">
+              <section className="border-b border-line-subtle pb-5">
+                <h3 className="mb-2 flex items-center gap-2 border-b border-line-subtle pb-2.5 text-sm font-semibold text-foreground">
                   <Shield className="h-4 w-4 text-muted-foreground" />
                   Codex 网关兼容与探活
                 </h3>
@@ -603,7 +602,7 @@ export function GatewayPolicyGeneralTab({
                     />
                   </SettingsRow>
                 </div>
-              </div>
+              </section>
             ) : null}
 
             {appSettings ? (
@@ -624,8 +623,8 @@ export function GatewayPolicyGeneralTab({
               </>
             ) : null}
 
-            <div className="rounded-xl border border-line-subtle bg-surface-panel p-4 shadow-card">
-              <div className="mb-3 border-b border-line-subtle pb-3">
+            <section className="border-b border-line-subtle pb-5">
+              <div className="mb-2 border-b border-line-subtle pb-2.5">
                 <h3 className="flex items-center gap-2 text-sm font-semibold text-foreground">
                   <Shield className="h-4 w-4 text-muted-foreground" />
                   超时策略
@@ -670,13 +669,12 @@ export function GatewayPolicyGeneralTab({
                   }
                 )}
               </div>
-            </div>
+            </section>
 
             <CollapsibleSettingsCard
-              icon={<Shield className="h-4 w-4" />}
+              icon={<Shield className="h-4 w-4 text-muted-foreground" />}
               title="熔断与重试"
               subtitle="控制 Provider 失败后的冷却、瞬时重试与熔断行为。"
-              iconClassName="border-amber-500/20 bg-amber-500/10 text-amber-600 dark:text-amber-400"
             >
               <div className="divide-y divide-line-subtle">
                 {renderNumberSetting("provider_cooldown_seconds", circuitBreaker.cooldown, {
@@ -770,10 +768,9 @@ export function GatewayPolicyGeneralTab({
             ) : null}
 
             <CollapsibleSettingsCard
-              icon={<Shuffle className="h-4 w-4" />}
+              icon={<Shuffle className="h-4 w-4 text-muted-foreground" />}
               title="模型路由"
               subtitle="全局模型名称与思考强度覆盖。"
-              iconClassName="border-emerald-500/20 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
             >
               <ModelRoutingPolicyFields
                 policy={modelRoutingPolicy}
@@ -806,20 +803,18 @@ export function GatewayPolicyGeneralTab({
             </CollapsibleSettingsCard>
           </div>
         )}
-      </Card>
+      </section>
     </div>
   );
 }
 
 function CollapsibleSettingsCard({
   icon,
-  iconClassName,
   title,
   subtitle,
   children,
 }: {
   icon: ReactNode;
-  iconClassName?: string;
   title: string;
   subtitle: string;
   children: ReactNode;
@@ -827,22 +822,15 @@ function CollapsibleSettingsCard({
   const [open, setOpen] = useState(false);
 
   return (
-    <div className="overflow-hidden rounded-xl border border-line-subtle bg-surface-panel shadow-card">
+    <section className="border-b border-line-subtle">
       <button
         type="button"
-        className="flex w-full items-center justify-between gap-4 px-5 py-4 text-left transition-colors hover:bg-state-hover/50"
+        className="flex w-full items-center justify-between gap-4 py-3 text-left transition-colors hover:bg-state-hover/40"
         aria-expanded={open}
         onClick={() => setOpen((prev) => !prev)}
       >
-        <div className="flex min-w-0 items-center gap-3.5">
-          <div
-            className={cn(
-              "flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border",
-              iconClassName
-            )}
-          >
-            {icon}
-          </div>
+        <div className="flex min-w-0 items-center gap-2.5">
+          <span className="shrink-0 text-muted-foreground">{icon}</span>
           <div className="min-w-0">
             <div className="text-sm font-semibold text-foreground">{title}</div>
             <div className="mt-0.5 text-xs text-muted-foreground">{subtitle}</div>
@@ -855,8 +843,8 @@ function CollapsibleSettingsCard({
           )}
         />
       </button>
-      {open ? <div className="border-t border-line-subtle px-5 py-4">{children}</div> : null}
-    </div>
+      {open ? <div className="border-t border-line-subtle py-4">{children}</div> : null}
+    </section>
   );
 }
 
@@ -1069,8 +1057,8 @@ function UpstreamProxySettingsCard({
   }
 
   return (
-    <div className="rounded-xl border border-line-subtle bg-surface-panel p-4 shadow-card">
-      <div className="mb-3 border-b border-line-subtle pb-3">
+    <section className="border-b border-line-subtle pb-5">
+      <div className="mb-2 border-b border-line-subtle pb-2.5">
         <h3 className="flex items-center gap-2 text-sm font-semibold text-foreground">
           <Globe className="h-4 w-4 text-muted-foreground" />
           上游代理
@@ -1187,6 +1175,6 @@ function UpstreamProxySettingsCard({
           ) : null}
         </SettingsRow>
       </div>
-    </div>
+    </section>
   );
 }

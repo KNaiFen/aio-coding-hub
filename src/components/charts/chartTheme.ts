@@ -45,8 +45,8 @@ export function getAxisStyle(isDark: boolean) {
   return {
     fontSize: 10,
     fontWeight: 500,
-    fill: isDark ? "#8A909E" : "#64748B",
-    color: isDark ? "#8A909E" : "#64748B",
+    fill: isDark ? "#8F98A8" : "#606878",
+    color: isDark ? "#8F98A8" : "#606878",
   };
 }
 
@@ -55,7 +55,7 @@ export function getAxisStyle(isDark: boolean) {
  */
 export function getGridLineStyle(isDark: boolean) {
   return {
-    stroke: isDark ? "rgba(255, 255, 255, 0.06)" : "rgba(15, 23, 42, 0.06)",
+    stroke: isDark ? "rgba(255, 255, 255, 0.06)" : "rgba(17, 19, 24, 0.06)",
     strokeDasharray: "3 3",
   };
 }
@@ -65,11 +65,13 @@ export function getGridLineStyle(isDark: boolean) {
  */
 export function getTooltipStyle(isDark: boolean) {
   return {
-    backgroundColor: "hsl(var(--surface-panel))",
-    border: isDark ? "1px solid rgba(255, 255, 255, 0.08)" : "1px solid rgba(15, 23, 42, 0.08)",
-    borderRadius: "8px",
-    boxShadow: isDark ? "0 8px 24px rgba(0, 0, 0, 0.45)" : "0 4px 12px rgba(15, 23, 42, 0.1)",
-    padding: "12px",
+    backgroundColor: isDark ? "hsl(var(--popover))" : "hsl(var(--surface-panel))",
+    border: isDark ? "1px solid rgba(255, 255, 255, 0.1)" : "1px solid rgba(17, 19, 24, 0.1)",
+    borderRadius: "6px",
+    boxShadow: isDark
+      ? "0 16px 38px -8px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(255, 255, 255, 0.06)"
+      : "0 12px 32px -6px rgba(17, 19, 24, 0.14), 0 2px 6px rgba(17, 19, 24, 0.06)",
+    padding: "10px 12px",
     color: "hsl(var(--foreground))",
   };
 }
@@ -81,7 +83,7 @@ export function getLegendStyle(isDark: boolean) {
   return {
     fontSize: 11,
     fontWeight: 500,
-    color: isDark ? "#9CA3AF" : "#475569",
+    color: isDark ? "#AEB5C2" : "#4D5564",
   };
 }
 
@@ -89,7 +91,7 @@ export function getLegendStyle(isDark: boolean) {
  * Axis line stroke color (dark-mode aware)
  */
 export function getAxisLineStroke(isDark: boolean) {
-  return isDark ? "rgba(255, 255, 255, 0.12)" : "rgba(15, 23, 42, 0.12)";
+  return isDark ? "rgba(255, 255, 255, 0.1)" : "rgba(17, 19, 24, 0.1)";
 }
 
 /**
@@ -110,7 +112,7 @@ export const createAreaGradient = (color: string, id: string) => ({
   y2: "1",
   gradientUnits: "userSpaceOnUse" as const,
   stops: [
-    { offset: "0%", stopColor: color, stopOpacity: 0.25 },
+    { offset: "0%", stopColor: color, stopOpacity: 0.2 },
     { offset: "100%", stopColor: color, stopOpacity: 0.0 },
   ],
 });
@@ -127,6 +129,6 @@ export const CHART_ANIMATION = {
  * Threshold zone colors
  */
 export const THRESHOLD_COLORS = {
-  warning: "rgba(220, 38, 38, 0.06)",
-  warningLine: "rgba(220, 38, 38, 0.70)",
+  warning: "rgba(230, 110, 124, 0.08)",
+  warningLine: "rgba(230, 110, 124, 0.70)",
 } as const;

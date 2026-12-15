@@ -54,7 +54,7 @@ function SidebarNavigation({ collapsed }: { collapsed: boolean }) {
       aria-label="Main navigation"
       className={cn(
         "flex-1 min-h-0 overflow-y-auto scrollbar-thin scrollbar-overlay py-2.5",
-        collapsed ? "space-y-2 px-1.5" : "space-y-3 px-2.5"
+        collapsed ? "space-y-2 px-0" : "space-y-3 px-2"
       )}
     >
       {NAV_SECTIONS.map((section, sectionIndex) => {
@@ -92,10 +92,15 @@ function SidebarNavigation({ collapsed }: { collapsed: boolean }) {
                     cn(
                       "group nav-link-item relative flex items-center rounded-md text-[13px]",
                       "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring/35 focus-visible:ring-offset-1 focus-visible:ring-offset-sidebar",
-                      collapsed ? "mx-auto h-8 w-9 justify-center" : "h-8 gap-2.5 px-2.5",
+                      collapsed ? "mx-auto h-[34px] w-[34px] justify-center" : "h-8 gap-2.5 px-2.5",
                       isActive
-                        ? "bg-state-selected/70 text-state-selected-foreground font-semibold before:absolute before:bottom-1.5 before:left-0 before:top-1.5 before:w-[2.5px] before:rounded-r-full before:bg-primary"
-                        : "font-medium text-sidebar-foreground/85 hover:bg-state-hover hover:text-sidebar-foreground"
+                        ? cn(
+                            "bg-surface-raised font-semibold text-foreground before:absolute before:w-[2px] before:bg-primary",
+                            collapsed
+                              ? "before:-left-2 before:bottom-2 before:top-2"
+                              : "before:bottom-1.5 before:left-0 before:top-1.5"
+                          )
+                        : "font-medium text-muted-foreground hover:bg-state-hover hover:text-foreground"
                     )
                   }
                 >
@@ -105,7 +110,7 @@ function SidebarNavigation({ collapsed }: { collapsed: boolean }) {
                         className={cn(
                           "h-4 w-4 shrink-0 transition-opacity",
                           isActive
-                            ? "text-primary opacity-100"
+                            ? "text-foreground opacity-100"
                             : "opacity-75 group-hover:opacity-100"
                         )}
                         aria-hidden="true"
@@ -129,7 +134,7 @@ export function Sidebar({ className, collapsed = false }: SidebarProps) {
       data-collapsed={collapsed ? "true" : "false"}
       className={cn(
         "flex h-full shrink-0 flex-col border-r border-sidebar-border bg-sidebar transition-[width] duration-200",
-        collapsed ? "w-[56px]" : "w-[216px]",
+        collapsed ? "w-[52px]" : "w-[200px]",
         className
       )}
     >

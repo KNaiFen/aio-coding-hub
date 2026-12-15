@@ -1,7 +1,6 @@
 import { ChevronDown } from "lucide-react";
 import { lazy, Suspense, useState, type ComponentProps } from "react";
 import { Button } from "../../ui/Button";
-import { Card } from "../../ui/Card";
 import { Spinner } from "../../ui/Spinner";
 import { cn } from "../../utils/cn";
 import { formatInteger } from "../../utils/formatters";
@@ -52,8 +51,8 @@ export function HomeRuntimeStatusBar({
   ] as const;
 
   return (
-    <Card padding="none" className="shrink-0">
-      <div className="flex flex-wrap items-center gap-1.5 px-2.5 py-1.5">
+    <div className="shrink-0 border-t border-line-subtle bg-surface-inset/50">
+      <div className="flex flex-wrap items-center gap-1.5 px-3 py-1.5">
         {trays.map(({ key, label, count }) => {
           const expanded = expandedTray === key;
           const warning = key === "providerLimit" && providerLimitWarning;
@@ -63,15 +62,20 @@ export function HomeRuntimeStatusBar({
               type="button"
               variant="ghost"
               size="sm"
-              className={cn("h-6 gap-1 px-1.5 text-[11px]", expanded && "bg-state-selected")}
+              className={cn(
+                "h-6 gap-1.5 px-2 text-xs",
+                expanded
+                  ? "bg-surface-panel font-semibold text-foreground"
+                  : "text-muted-foreground hover:text-foreground"
+              )}
               aria-expanded={expanded}
               onClick={() => setExpandedTray(expanded ? null : key)}
             >
               {label}
               <span
                 className={cn(
-                  "rounded bg-surface-inset px-1 font-mono text-[10px] tabular-nums text-muted-foreground",
-                  warning && "text-amber-600 dark:text-amber-400"
+                  "font-mono text-[11px] tabular-nums",
+                  warning ? "font-semibold text-amber-600 dark:text-amber-400" : "text-muted-foreground"
                 )}
                 title={warning ? "有供应商限额已使用至少 80%" : undefined}
               >
@@ -89,7 +93,7 @@ export function HomeRuntimeStatusBar({
         />
       </div>
       {expandedTray ? (
-        <div className="border-t border-line-subtle p-2.5">
+        <div className="border-t border-line-subtle bg-background p-3">
           <div className="flex h-[220px] min-h-0 flex-col">
             <Suspense
               fallback={
@@ -110,6 +114,6 @@ export function HomeRuntimeStatusBar({
           </div>
         </div>
       ) : null}
-    </Card>
+    </div>
   );
 }

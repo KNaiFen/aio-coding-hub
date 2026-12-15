@@ -4,7 +4,6 @@ import { Copy } from "lucide-react";
 import { copyText } from "../../services/clipboard";
 import { isSensitiveDiagnosticKey } from "../../services/diagnosticRedaction";
 import type { RequestLogErrorObservation } from "./requestLogErrorDetails";
-import { Card } from "../../ui/Card";
 import { cn } from "../../utils/cn";
 import {
   computeEstimatedOutputTokensPerSecond,
@@ -28,7 +27,7 @@ import {
   resolveRequestLogModelDisplayMeta,
   resolveRequestLogUsageReasoningTokens,
 } from "./requestLogPresentation";
-import { FastModeBadge } from "./LogBadges";
+import { FastModeBadge, LogStatusInline } from "./LogBadges";
 import { hasPriorityServiceTierSpecialSetting } from "./requestLogSpecialSettings";
 import {
   buildRequestTelemetryPresentation,
@@ -40,15 +39,15 @@ import {
 } from "./requestTelemetryPresentation";
 
 const WATERFALL_COLORS = {
-  prepare: "bg-slate-400",
+  prepare: "bg-muted-foreground/45",
   failover: "bg-amber-500",
-  connect: "bg-violet-500",
-  upload: "bg-orange-500",
-  headers: "bg-blue-500",
-  firstByte: "bg-cyan-500",
-  firstOutput: "bg-fuchsia-500",
-  decode: "bg-emerald-500",
-  finish: "bg-slate-500",
+  connect: "bg-muted-foreground/65",
+  upload: "bg-amber-400/80",
+  headers: "bg-sky-500/75",
+  firstByte: "bg-primary",
+  firstOutput: "bg-sky-400",
+  decode: "bg-emerald-600 dark:bg-emerald-400",
+  finish: "bg-muted-foreground/50",
 };
 
 export type RequestLogDetailSummaryTabProps = {
@@ -168,15 +167,22 @@ export function RequestLogDetailSummaryTab({
   const requestTarget = `${selectedLog.method} ${selectedLog.path}${displayQuery ? `?${displayQuery}` : ""}`;
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-4">
       {/* Error observation card (request-level) */}
       <RequestLogErrorObservationCard observation={errorObservation} />
 
       {segments.length > 0 && (
-        <Card padding="sm">
-          <div className="text-sm font-semibold text-foreground">耗时拆解</div>
+        <section className="border-t border-line-subtle pt-3 first:border-t-0 first:pt-0">
+          <div className="flex items-baseline justify-between gap-2">
+            <div className="text-xs font-semibold text-foreground">耗时拆解</div>
+            {totalMs != null && totalMs > 0 ? (
+              <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
+                {formatDurationMs(totalMs)}
+              </span>
+            ) : null}
+          </div>
           {totalMs != null && totalMs > 0 && (
-            <div aria-hidden className="relative mt-3 h-2 overflow-hidden rounded-full bg-surface-inset">
+            <div aria-hidden className="relative mt-2 h-1.5 overflow-hidden rounded-[1px] bg-surface-muted">
               {segments.map((segment) => (
                 <span
                   key={segment.id}
@@ -189,44 +195,44 @@ export function RequestLogDetailSummaryTab({
               ))}
             </div>
           )}
-          <ul className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
+          <ul className="mt-2 flex flex-wrap gap-x-3 gap-y-1 font-mono text-[11px] tabular-nums text-muted-foreground">
             {segments.map((segment) => (
               <li key={segment.id} className="flex items-center gap-1.5" title={`${segment.durationMs} ms`}>
-                <span className={cn("size-2 rounded-full", WATERFALL_COLORS[segment.id])} />
+                <span className={cn("size-1.5 rounded-full", WATERFALL_COLORS[segment.id])} />
                 {segment.label} {formatDurationMs(segment.durationMs)}
               </li>
             ))}
           </ul>
-          <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
+          <div className="mt-2.5 grid grid-cols-2 gap-x-5 gap-y-2 sm:grid-cols-3">
             {timingMetrics.map(([label, value]) =>
               value == null ? null : <MetricCard key={label} label={label} value={value} />
             )}
           </div>
-        </Card>
+        </section>
       )}
 
-      <Card padding="sm">
-        <div className="text-sm font-semibold text-foreground">请求与载荷</div>
-        <div className="mt-2 break-all font-mono text-xs text-foreground">{requestTarget}</div>
-        <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
+      <section className="border-t border-line-subtle pt-3 first:border-t-0 first:pt-0">
+        <div className="text-xs font-semibold text-foreground">请求与载荷</div>
+        <div className="mt-1.5 break-all font-mono text-xs text-foreground">{requestTarget}</div>
+        <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1">
           <CopyRequestId label="Trace ID" value={selectedLog.trace_id} />
           {selectedLog.session_id && <CopyRequestId label="Session ID" value={selectedLog.session_id} />}
         </div>
         {payloadMetrics.some(([, value]) => value != null) && (
-          <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
+          <div className="mt-2.5 grid grid-cols-2 gap-x-5 gap-y-2 sm:grid-cols-3">
             {payloadMetrics.map(([label, value]) =>
               value == null ? null : <MetricCard key={label} label={label} value={value} />
             )}
           </div>
         )}
-      </Card>
+      </section>
 
       {(network?.upstream_request_id || network?.cf_ray ||
         networkMetrics.some(([, value]) => value != null)) && (
-        <Card padding="sm">
-          <div className="text-sm font-semibold text-foreground">网络与响应语义</div>
+        <section className="border-t border-line-subtle pt-3 first:border-t-0 first:pt-0">
+          <div className="text-xs font-semibold text-foreground">网络与响应语义</div>
           {(network?.upstream_request_id || network?.cf_ray) && (
-            <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+            <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
               {network.upstream_request_id && (
                 <CopyRequestId label="上游请求 ID" value={network.upstream_request_id} />
               )}
@@ -234,7 +240,7 @@ export function RequestLogDetailSummaryTab({
             </div>
           )}
           {networkMetrics.some(([, value]) => value != null) && (
-            <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
+            <div className="mt-2.5 grid grid-cols-2 gap-x-5 gap-y-2 sm:grid-cols-3">
               {networkMetrics.map(([label, value, warning, title]) => value == null ? null : (
                 <MetricCard
                   key={label}
@@ -246,19 +252,19 @@ export function RequestLogDetailSummaryTab({
               ))}
             </div>
           )}
-        </Card>
+        </section>
       )}
 
       {/* Audit meta */}
       {auditMeta && auditMeta.tags.length > 0 ? (
-        <Card padding="sm">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div className="text-sm font-semibold text-foreground">审计语义</div>
-            <div className="flex flex-wrap items-center gap-2">
+        <section className="border-t border-line-subtle pt-3 first:border-t-0 first:pt-0">
+          <div className="flex flex-wrap items-baseline justify-between gap-3">
+            <div className="text-xs font-semibold text-foreground">审计语义</div>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
               {auditMeta.tags.map((tag) => (
                 <span
                   key={tag.label}
-                  className={cn("rounded-md px-2 py-0.5 text-xs font-medium", tag.className)}
+                  className={cn("text-xs font-medium", tag.className)}
                   title={tag.title}
                 >
                   {tag.label}
@@ -267,32 +273,32 @@ export function RequestLogDetailSummaryTab({
             </div>
           </div>
           {auditMeta.summary ? (
-            <div className="mt-3 text-sm text-muted-foreground dark:text-secondary-foreground">
+            <div className="mt-1.5 text-xs leading-relaxed text-muted-foreground dark:text-secondary-foreground">
               {auditMeta.summary}
             </div>
           ) : null}
-        </Card>
+        </section>
       ) : null}
 
       {/* Key metrics */}
       {showKeyMetrics ? (
-        <Card padding="sm">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div className="text-sm font-semibold text-foreground">关键指标</div>
-            <div className="flex flex-wrap items-center gap-2">
+        <section className="border-t border-line-subtle pt-3 first:border-t-0 first:pt-0">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="text-xs font-semibold text-foreground">关键指标</div>
+            <div className="flex flex-wrap items-center gap-3">
               {isPriorityServiceTier ? <FastModeBadge showCustomTooltip={false} /> : null}
               {statusBadge ? (
-                <span
-                  className={cn("rounded-md px-2 py-0.5 text-xs font-medium", statusBadge.tone)}
+                <LogStatusInline
+                  text={statusBadge.text}
+                  tone={statusBadge.tone}
+                  dotClass={statusBadge.dotClass}
                   title={statusBadge.title}
-                >
-                  {statusBadge.text}
-                </span>
+                />
               ) : null}
             </div>
           </div>
 
-          <div className="mt-3 grid gap-2 grid-cols-2 sm:grid-cols-3 lg:grid-cols-4">
+          <div className="mt-2.5 grid grid-cols-2 gap-x-5 gap-y-2 sm:grid-cols-3 lg:grid-cols-4">
             <MetricCard label="未缓存输入 Token" value={selectedLog.effective_input_tokens} />
             <MetricCard label="输出 Token" value={selectedLog.output_tokens} />
             <MetricCard label="思考 Token" value={usageReasoningTokens} />
@@ -356,7 +362,7 @@ export function RequestLogDetailSummaryTab({
               value={formatCostMultiplier(selectedLog.cost_multiplier)}
             />
           </div>
-        </Card>
+        </section>
       ) : null}
     </div>
   );
@@ -396,25 +402,16 @@ function MetricCard({
 }) {
   return (
     <div
-      className={cn(
-        "rounded-lg border px-3 py-2.5",
-        tone === "danger"
-          ? "border-rose-500/25 bg-rose-500/10"
-          : tone === "info"
-            ? "border-sky-500/25 bg-sky-500/10"
-            : tone === "warning"
-              ? "border-amber-500/25 bg-amber-500/10"
-              : "border-line-subtle bg-surface-inset/70"
-      )}
+      className="min-w-0 border-b border-line-subtle/70 py-1.5"
       title={title}
     >
       <div className="text-[11px] font-medium text-muted-foreground">{label}</div>
       <div
         className={cn(
-          "mt-1 break-words font-mono text-[15px] font-semibold tabular-nums leading-snug text-foreground",
-          tone === "danger" && "break-all text-rose-700 dark:text-rose-200",
-          tone === "info" && "break-all text-sky-700 dark:text-sky-200",
-          tone === "warning" && "text-amber-700 dark:text-amber-200"
+          "mt-0.5 break-words font-mono text-[14px] font-semibold tabular-nums leading-snug text-foreground",
+          tone === "danger" && "break-all text-rose-700 dark:text-rose-300",
+          tone === "info" && "break-all text-sky-700 dark:text-sky-300",
+          tone === "warning" && "text-amber-700 dark:text-amber-300"
         )}
       >
         {value == null || value === "" ? "—" : value}

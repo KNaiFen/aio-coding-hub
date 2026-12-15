@@ -164,8 +164,9 @@ describe("components/home/HomeRequestLogsPanel", () => {
       "按活跃模型推理请求统计；同一会话与子代理的每个请求均计 1"
     );
     expect(within(exactCount).getByText("13")).toHaveClass(
-      "text-indigo-600",
-      "dark:text-indigo-400"
+      "font-mono",
+      "tabular-nums",
+      "text-primary"
     );
 
     view.rerender(renderPanel([...parents, ...subagents.slice(0, -2), auxiliary], true));
@@ -668,9 +669,14 @@ describe("components/home/HomeRequestLogsPanel", () => {
         })
       )
     );
-    expectMetric("缓存写入", "—");
+    const inputMetric = expectMetric("未缓存输入", "700");
     const outputMetric = expectMetric("输出", "—");
-    expect(outputMetric).toHaveClass("col-start-1", "row-start-2");
+    expect(outputMetric.parentElement).toBe(inputMetric.parentElement);
+    expect(inputMetric.nextElementSibling).toBe(outputMetric);
+    const cacheReadMetric = expectMetric("缓存读取", "100");
+    const cacheWriteMetric = expectMetric("缓存写入", "—");
+    expect(cacheWriteMetric.parentElement).toBe(cacheReadMetric.parentElement);
+    expect(cacheReadMetric.nextElementSibling).toBe(cacheWriteMetric);
   });
 
   it("renders Claude model mapping from historical request logs", () => {

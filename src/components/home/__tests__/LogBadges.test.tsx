@@ -16,8 +16,11 @@ describe("components/home/LogBadges", () => {
       </div>
     );
 
-    expect(screen.getAllByText("会话复用")[0]).toHaveAttribute("title");
-    expect(screen.getAllByText("会话复用")[0]).toHaveClass("ring-blue-400/35");
+    expect(screen.getAllByText("会话复用")[0]).toHaveAttribute(
+      "title",
+      expect.stringContaining("session_id")
+    );
+    expect(screen.getAllByText("会话复用")[0]).toHaveClass("cursor-help");
     expect(screen.getAllByText("fast")[0]).toHaveAttribute("title");
     expect(screen.getByText("免费")).toBeInTheDocument();
     expect(getErrorCodeLabel(GatewayErrorCodes.UPSTREAM_TIMEOUT)).toBe("上游超时");

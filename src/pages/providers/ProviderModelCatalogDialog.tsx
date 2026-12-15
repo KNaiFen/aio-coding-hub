@@ -507,11 +507,11 @@ function ModelRow({
           <span className="break-all font-mono text-sm font-medium text-foreground">
             {model.remoteModelId}
           </span>
-          <span className="rounded border border-line-subtle bg-surface-inset px-1.5 py-0.5 text-[10.5px] font-medium leading-4 text-muted-foreground">
+          <span className="font-mono text-[11px] font-medium leading-4 text-muted-foreground">
             {model.source === "manual" ? "手工" : "发现"}
           </span>
           {model.stale ? (
-            <span className="rounded border border-amber-500/25 bg-amber-500/10 px-1.5 py-0.5 text-[10.5px] font-medium leading-4 text-amber-700 dark:border-amber-400/25 dark:bg-amber-500/15 dark:text-amber-300">
+            <span className="font-mono text-[11px] font-medium leading-4 text-amber-700 dark:text-amber-300">
               已过期
             </span>
           ) : null}

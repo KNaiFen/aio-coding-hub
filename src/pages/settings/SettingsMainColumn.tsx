@@ -7,7 +7,6 @@ import type { GatewayStatus } from "../../services/gateway/gateway";
 import type { HomeUsagePeriod } from "../../services/settings/settings";
 import { useGatewayStartMutation, useGatewayStopMutation } from "../../query/gateway";
 import { Button } from "../../ui/Button";
-import { Card } from "../../ui/Card";
 import { Input } from "../../ui/Input";
 import { SettingsRow } from "../../ui/SettingsRow";
 import { Switch } from "../../ui/Switch";
@@ -116,23 +115,23 @@ function GatewayServiceCard({
   gatewayStopMutation: ReturnType<typeof useGatewayStopMutation>;
 }) {
   return (
-    <Card>
-      <div className="mb-3 flex items-center justify-between border-b border-line-subtle pb-3">
+    <section className="border-b border-line-subtle pb-5">
+      <div className="mb-2 flex items-center justify-between border-b border-line-subtle pb-2.5">
         <div className="text-sm font-semibold text-foreground">网关服务</div>
         <span
           className={cn(
-            "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium",
+            "inline-flex items-center gap-1.5 font-mono text-xs font-medium",
             gatewayAvailable === "checking" || gatewayAvailable === "unavailable"
-              ? "border-line-subtle bg-surface-inset text-muted-foreground"
+              ? "text-muted-foreground"
               : gateway?.running
-                ? "border-emerald-500/20 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"
-                : "border-line-subtle bg-surface-inset text-muted-foreground"
+                ? "text-emerald-700 dark:text-emerald-400"
+                : "text-muted-foreground"
           )}
         >
           <span
             aria-hidden="true"
             className={cn(
-              "h-1.5 w-1.5 rounded-full",
+              "h-[5px] w-[5px] rounded-full",
               gatewayAvailable === "available" && gateway?.running
                 ? "bg-emerald-500"
                 : "bg-line-strong"
@@ -231,7 +230,7 @@ function GatewayServiceCard({
           />
         </SettingsRow>
       </div>
-    </Card>
+    </section>
   );
 }
 
@@ -300,7 +299,7 @@ function SystemSettingsPanel({
   settingsInputsDisabled: boolean;
 }) {
   return (
-    <div className="rounded-xl border border-line-subtle bg-surface-inset/60 p-4">
+    <section>
       <h3 className="mb-2 border-b border-line-subtle pb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
         系统设置
       </h3>
@@ -396,7 +395,7 @@ function SystemSettingsPanel({
           </div>
         </SettingsRow>
       </div>
-    </div>
+    </section>
   );
 }
 
@@ -415,7 +414,7 @@ function NotificationSettingsPanel({
   | "sendSystemNotificationTest"
 >) {
   return (
-    <div className="rounded-xl border border-line-subtle bg-surface-inset/60 p-4">
+    <section>
       <h3 className="mb-2 border-b border-line-subtle pb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
         系统通知
       </h3>
@@ -423,14 +422,25 @@ function NotificationSettingsPanel({
         <SettingsRow label="权限状态">
           <span
             className={cn(
-              "rounded-full border px-2.5 py-0.5 text-xs font-medium",
+              "inline-flex items-center gap-1.5 font-mono text-xs font-medium",
               noticePermissionStatus === "granted"
-                ? "border-emerald-500/20 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"
+                ? "text-emerald-700 dark:text-emerald-400"
                 : noticePermissionStatus === "checking" || noticePermissionStatus === "unknown"
-                  ? "border-line-subtle bg-surface-panel text-muted-foreground"
-                  : "border-amber-500/25 bg-amber-500/10 text-amber-700 dark:text-amber-400"
+                  ? "text-muted-foreground"
+                  : "text-amber-700 dark:text-amber-300"
             )}
           >
+            <span
+              aria-hidden="true"
+              className={cn(
+                "h-[5px] w-[5px] rounded-full",
+                noticePermissionStatus === "granted"
+                  ? "bg-emerald-500"
+                  : noticePermissionStatus === "checking" || noticePermissionStatus === "unknown"
+                    ? "bg-line-strong"
+                    : "bg-amber-500"
+              )}
+            />
             {noticePermissionStatus === "checking"
               ? "检查中"
               : noticePermissionStatus === "granted"
@@ -463,7 +473,7 @@ function NotificationSettingsPanel({
           </Button>
         </SettingsRow>
       </div>
-    </div>
+    </section>
   );
 }
 
@@ -487,7 +497,7 @@ function SegmentedButtonGroup<T extends string | number>({
   return (
     <div
       className={cn(
-        "flex items-center gap-0.5 rounded-lg border border-line-subtle bg-surface-inset p-0.5",
+        "flex items-center gap-0.5 rounded-md border border-line-subtle bg-surface-inset p-0.5",
         className
       )}
     >
@@ -496,10 +506,10 @@ function SegmentedButtonGroup<T extends string | number>({
           key={option.value}
           type="button"
           className={cn(
-            "flex items-center justify-center rounded-md border px-2.5 py-1 text-xs transition-colors",
+            "flex items-center justify-center rounded border px-2.5 py-1 text-xs transition-colors",
             buttonClassName,
             value === option.value
-              ? "cursor-default border-line-subtle bg-surface-panel font-semibold text-foreground shadow-elevated"
+              ? "cursor-default border-line-subtle bg-surface-panel font-semibold text-foreground"
               : "cursor-pointer border-transparent font-medium text-muted-foreground hover:bg-state-hover/60 hover:text-foreground"
           )}
           aria-pressed={pressed ? value === option.value : undefined}
@@ -621,7 +631,7 @@ function UiPreferencesPanel({
   settingsInputsDisabled: boolean;
 }) {
   return (
-    <div className="rounded-xl border border-line-subtle bg-surface-inset/60 p-4">
+    <section>
       <h3 className="mb-2 border-b border-line-subtle pb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
         UI 偏好
       </h3>
@@ -659,7 +669,7 @@ function UiPreferencesPanel({
           requestPersist={requestPersist}
         />
       </div>
-    </div>
+    </section>
   );
 }
 
@@ -673,19 +683,19 @@ function SettingsConfigCard({
   uiPreferencesProps: Parameters<typeof UiPreferencesPanel>[0];
 }) {
   return (
-    <Card>
-      <div className="mb-3 border-b border-line-subtle pb-3">
+    <section className="pb-2">
+      <div className="mb-4 border-b border-line-subtle pb-2.5">
         <div className="text-sm font-semibold text-foreground">参数配置</div>
       </div>
 
-      <div className="space-y-4">
-        <div className="grid gap-4 lg:grid-cols-2 lg:items-start">
+      <div className="space-y-6">
+        <div className="grid gap-6 border-b border-line-subtle pb-5 lg:grid-cols-2 lg:items-start">
           <SystemSettingsPanel {...systemSettingsProps} />
           <NotificationSettingsPanel {...notificationSettingsProps} />
         </div>
         <UiPreferencesPanel {...uiPreferencesProps} />
       </div>
-    </Card>
+    </section>
   );
 }
 
@@ -736,11 +746,11 @@ export function SettingsMainColumn({
     gatewayAvailable !== "available" || !gateway?.running || settingsSaving;
 
   return (
-    <div className="space-y-4 lg:col-span-8">
+    <div className="space-y-6 pb-4 lg:col-span-8">
       {settingsReadErrorMessage ? (
         <div
           role="alert"
-          className="rounded-xl border border-amber-500/25 bg-amber-500/10 px-4 py-3 text-xs text-amber-800 dark:text-amber-300"
+          className="rounded-md border border-amber-500/25 bg-amber-500/[0.06] px-4 py-3 text-xs text-amber-800 dark:text-amber-300"
         >
           {settingsReadErrorMessage}
         </div>

@@ -46,12 +46,12 @@ export function CacheTrendBody({
   customApplied: CustomDateRangeApplied | null;
 }) {
   if (cacheTrendLoading && cacheTrendRows.length === 0) {
-    return <div className="h-80 animate-pulse rounded-xl bg-surface-inset" />;
+    return <div className="h-80 animate-pulse border-y border-line-subtle bg-surface-inset/70" />;
   }
 
   if (cacheTrendRows.length === 0) {
     return (
-      <div className="rounded-xl border border-line-subtle bg-surface-inset/50 px-4 py-6 text-sm text-muted-foreground">
+      <div className="border-y border-line-subtle py-6 text-sm text-muted-foreground">
         {errorText
           ? '加载失败：暂无可展示的数据。请点击上方"重试"。'
           : customPending
@@ -63,7 +63,7 @@ export function CacheTrendBody({
 
   return (
     <>
-      <div className="h-80 rounded-xl border border-line-subtle bg-surface-inset/35 p-3">
+      <div className="h-80 border-y border-line-subtle bg-background py-3">
         <UsageProviderCacheRateTrendChart rows={cacheTrendRows} className="h-full" />
       </div>
       <div className="mt-3 text-xs text-muted-foreground">
@@ -96,6 +96,7 @@ export function MetricsTrendBody({
       value={metric}
       onChange={setMetric}
       size="sm"
+      variant="underline"
       className="shrink-0"
     />
   );
@@ -104,7 +105,7 @@ export function MetricsTrendBody({
     return (
       <>
         <div className="mb-3">{toggle}</div>
-        <div className="h-80 animate-pulse rounded-xl bg-surface-inset" />
+        <div className="h-80 animate-pulse border-y border-line-subtle bg-surface-inset/70" />
       </>
     );
   }
@@ -113,7 +114,7 @@ export function MetricsTrendBody({
     return (
       <>
         <div className="mb-3">{toggle}</div>
-        <div className="rounded-xl border border-line-subtle bg-surface-inset/50 px-4 py-6 text-sm text-muted-foreground">
+        <div className="border-y border-line-subtle py-6 text-sm text-muted-foreground">
           {errorText
             ? '加载失败：暂无可展示的数据。请点击上方"重试"。'
             : customPending
@@ -128,7 +129,7 @@ export function MetricsTrendBody({
     return (
       <>
         <div className="mb-3">{toggle}</div>
-        <div className="rounded-xl border border-line-subtle bg-surface-inset/50 px-4 py-6 text-sm text-muted-foreground">
+        <div className="border-y border-line-subtle py-6 text-sm text-muted-foreground">
           当前指标暂无有效样本。
         </div>
       </>
@@ -138,7 +139,7 @@ export function MetricsTrendBody({
   return (
     <>
       <div className="mb-3">{toggle}</div>
-      <div className="h-80 rounded-xl border border-line-subtle bg-surface-inset/35 p-3">
+      <div className="h-80 border-y border-line-subtle bg-background py-3">
         <UsageProviderMetricsTrendChart
           rows={metricsTrendRows}
           metric={metric}

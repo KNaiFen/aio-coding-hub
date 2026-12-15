@@ -16,8 +16,8 @@ const PADDING_CLASS: Record<CardPadding, string> = {
 };
 
 const VARIANT_CLASS: Record<CardVariant, string> = {
-  panel: "border border-line-subtle bg-surface-panel shadow-card",
-  raised: "border border-line bg-surface-raised shadow-elevated",
+  panel: "border border-line-subtle bg-surface-panel",
+  raised: "border border-line-subtle bg-surface-raised",
   inset: "border border-line-subtle bg-surface-inset",
 };
 
@@ -25,7 +25,7 @@ export function Card({ padding = "md", variant = "panel", className, ...props }:
   return (
     <div
       className={cn(
-        "overflow-hidden rounded-2xl",
+        "overflow-hidden rounded-lg",
         VARIANT_CLASS[variant],
         PADDING_CLASS[padding],
         className

@@ -13,8 +13,8 @@ export type EmptyStateProps = {
 };
 
 const VARIANT_CLASS: Record<EmptyStateVariant, string> = {
-  default: "",
-  dashed: "rounded-xl border border-dashed border-line bg-surface-inset/60 p-6",
+  default: "py-5",
+  dashed: "rounded-lg border border-dashed border-line-subtle px-5 py-6",
 };
 
 export function EmptyState({
@@ -30,13 +30,12 @@ export function EmptyState({
       className={cn(
         "flex flex-col items-center justify-center text-center",
         VARIANT_CLASS[variant],
-        variant === "default" && "py-4",
         className
       )}
     >
-      {icon ? <div className="mb-3 text-muted-foreground">{icon}</div> : null}
-      <div className="text-sm text-muted-foreground">{title}</div>
-      {description ? <div className="mt-1 text-sm text-muted-foreground">{description}</div> : null}
+      {icon ? <div className="mb-2.5 text-muted-foreground/80">{icon}</div> : null}
+      <div className="text-[13px] font-medium text-secondary-foreground">{title}</div>
+      {description ? <div className="mt-1 text-xs text-muted-foreground">{description}</div> : null}
       {action ? <div className="mt-3">{action}</div> : null}
     </div>
   );

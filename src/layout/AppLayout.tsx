@@ -54,7 +54,7 @@ export function AppLayout() {
     <div className="flex h-screen flex-col overflow-hidden bg-background text-foreground">
       <a
         href="#main-content"
-        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-card focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-foreground focus:shadow-lg focus:ring-2 focus:ring-ring"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-card focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-foreground focus:shadow-panel focus:ring-2 focus:ring-ring"
       >
         Skip to content
       </a>
@@ -70,7 +70,7 @@ export function AppLayout() {
 
         <main
           id="main-content"
-          className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background px-6 py-4"
+          className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background px-5 py-3"
         >
           <AppStartupStatusBanner />
           <div className="min-h-0 flex-1">

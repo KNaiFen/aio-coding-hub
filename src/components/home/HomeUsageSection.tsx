@@ -3,7 +3,6 @@
 
 import { lazy, Suspense, useMemo, useState } from "react";
 import type { UsageHourlyRow } from "../../services/usage/usage";
-import { Card } from "../../ui/Card";
 import { TabList } from "../../ui/TabList";
 import { buildRecentDayKeys } from "../../utils/dateKeys";
 const UsageTokensChart = lazy(() =>
@@ -86,10 +85,10 @@ export function HomeUsageSection({
   );
 
   return (
-    <Card className="flex h-40 min-h-40 shrink-0 flex-col" padding="sm">
+    <div className="flex h-[168px] min-h-[168px] shrink-0 flex-col px-4 py-2.5 lg:h-full">
       <div className="mb-1.5 flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
-        <div className="flex flex-wrap items-baseline gap-x-1.5">
-          <h2 className="text-sm font-semibold text-foreground">用量统计</h2>
+        <div className="flex flex-wrap items-baseline gap-x-2">
+          <h2 className="text-xs font-semibold tracking-[-0.015em] text-foreground">用量统计</h2>
           {mode === "todayHourly" ? (
             <span className="font-mono text-[10px] tabular-nums text-muted-foreground">
               自然日 0–23 时
@@ -104,7 +103,9 @@ export function HomeUsageSection({
           ]}
           value={mode}
           onChange={setMode}
-          buttonClassName="whitespace-nowrap px-1.5 py-0.5 font-mono text-[11px] tabular-nums"
+          variant="underline"
+          className="border-b-0"
+          buttonClassName="whitespace-nowrap py-0.5 font-mono text-[11px] tabular-nums"
         />
       </div>
       {usageHeatmapLoading && displayedUsageHeatmapRows.length === 0 ? (
@@ -121,6 +122,6 @@ export function HomeUsageSection({
           </Suspense>
         </div>
       )}
-    </Card>
+    </div>
   );
 }

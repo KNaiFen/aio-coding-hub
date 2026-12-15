@@ -3,12 +3,22 @@
 // - Selection state is controlled by parent; the detail dialog is rendered outside the grid layout.
 
 import {
-  cloneElement, memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState,
+  cloneElement,
+  memo,
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useReducer,
+  useRef,
+  useState,
   type ReactElement,
+  type ReactNode,
 } from "react";
 import { useNavigate } from "react-router-dom";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { cliBadgeToneStatic, cliShortLabel } from "../../constants/clis";
+import { cliShortLabel } from "../../constants/clis";
 import { type PersistedRequestLogActivityState } from "../../services/gateway/requestLogState";
 import {
   buildRequestActivitySourceIndex,
@@ -21,10 +31,13 @@ import {
 } from "../../services/gateway/requestActivityProjection";
 import { countActiveInferenceRequests } from "../../services/gateway/activeRequests";
 import type { RequestLogSummary } from "../../services/gateway/requestLogs";
-import { hasCodexSystemRequestSpecialSetting } from "../../services/gateway/requestLogSpecialSettings";
+import {
+  hasCodexSystemRequestSpecialSetting,
+  resolveCodexContextCompactionMarker,
+  resolveUpstreamErrorResponseRuleMarker,
+} from "../../services/gateway/requestLogSpecialSettings";
 import type { TraceSession } from "../../services/gateway/traceStore";
 import { Button } from "../../ui/Button";
-import { Card } from "../../ui/Card";
 import { EmptyState } from "../../ui/EmptyState";
 import { Spinner } from "../../ui/Spinner";
 import { Switch } from "../../ui/Switch";
@@ -58,31 +71,32 @@ import {
   resolveCacheCreationDisplay,
   resolveRequestLogModelDisplayMeta,
 } from "./requestLogPresentation";
-import { FastModeBadge, FreeBadge, SessionReuseBadge } from "./LogBadges";
+import {
+  FastModeBadge,
+  FreeBadge,
+  LogDotMetaList,
+  LogKvMetric,
+  LogModelLine,
+  LogStatusInline,
+  SessionReuseBadge,
+  type LogMetaItem,
+} from "./LogBadges";
 import {
   hasPriorityServiceTierSpecialSetting,
   resolveClaudeModelMappingFromSpecialSettings,
 } from "./requestLogSpecialSettings";
 import { getErrorCodeLabel } from "./requestLogErrorLabels";
-import {
-  ArrowUp,
-  ArrowUpRight,
-  CheckCircle2,
-  Clock,
-  RefreshCw,
-  Server,
-  XCircle,
-} from "lucide-react";
+import { ArrowUp, ArrowUpRight, RefreshCw } from "lucide-react";
 import {
   CodexContextCompactionBadge,
   RealtimeTraceCards,
   UpstreamErrorResponseRuleBadge,
 } from "./RealtimeTraceCards";
-import { CliBrandIcon } from "./CliBrandIcon";
 import { buildPreviewRequestLogs, buildPreviewTraces } from "./previewData";
 
-// Estimated height for each request log card (px): padding + 2 rows of content + margin
-const ESTIMATED_LOG_CARD_HEIGHT = 90;
+// Estimated height for each request log row (px)
+const ESTIMATED_LOG_CARD_HEIGHT = 64;
+const ESTIMATED_COMPACT_LOG_CARD_HEIGHT = 42;
 
 // Threshold below which we skip virtualization (overhead not worth it).
 // Set to 30 so the default 50-item HomePage list benefits from virtualization.
@@ -118,7 +132,8 @@ const RequestLogCard = memo(function RequestLogCard({
     ? {
         text: "未完成",
         semanticText: "请求未完成",
-        tone: "bg-amber-500/10 text-amber-700 ring-1 ring-inset ring-amber-500/20 dark:bg-amber-500/15 dark:text-amber-300 dark:ring-amber-400/25",
+        tone: "font-medium text-amber-700 dark:text-amber-300",
+        dotClass: "bg-amber-500",
         title: "请求未完成：历史日志缺少终态，当前网关没有对应的进行中请求",
         isError: false,
         isClientAbort: false,
@@ -148,7 +163,6 @@ const RequestLogCard = memo(function RequestLogCard({
 
   const providerTitle = providerText;
   const cliLabel = cliShortLabel(log.cli_key);
-  const cliTone = cliBadgeToneStatic(log.cli_key);
 
   const modelDisplayMeta = resolveRequestLogModelDisplayMeta(
     log.cli_key,
@@ -165,7 +179,6 @@ const RequestLogCard = memo(function RequestLogCard({
 
   const isCodexSystemRequest =
     log.cli_key === "codex" && hasCodexSystemRequestSpecialSetting(log.special_settings_json);
-  const compactTextClass = compactMode ? "whitespace-normal break-all" : "truncate";
 
   const ttfbMs = sanitizeTtfbMs(log.ttfb_ms, log.duration_ms);
   const hasSuccessfulTerminalResult =
@@ -261,356 +274,400 @@ const RequestLogCard = memo(function RequestLogCard({
   const cacheWrite = resolveCacheCreationDisplay(log);
 
   const effectiveInputTokens = log.effective_input_tokens ?? null;
+  const hasCodexCompaction =
+    log.cli_key.trim().toLowerCase() === "codex" &&
+    resolveCodexContextCompactionMarker(log.special_settings_json) != null;
+  const hasUpstreamErrorRule =
+    resolveUpstreamErrorResponseRuleMarker(log.special_settings_json) != null;
+
+  const metaItems: LogMetaItem[] = [];
+  const pushMeta = (key: string, node: ReactNode) => metaItems.push({ key, node });
+  if (!compactMode && auditMeta.summary) {
+    pushMeta(
+      "summary",
+      <span
+        className={cn(
+          isSevereRouteMismatch
+            ? "font-medium text-rose-600 dark:text-rose-300"
+            : modelDisplayMeta.isExpectedAutoReviewRoute
+              ? "font-medium text-sky-700 dark:text-sky-300"
+              : "text-muted-foreground"
+        )}
+      >
+        {auditMeta.summary}
+      </span>
+    );
+  }
+  if (modelDisplayMeta.isConfiguredRoute) {
+    pushMeta(
+      "configured-route",
+      <span
+        className="cursor-help font-medium text-teal-700 dark:text-teal-300"
+        title={modelDisplayMeta.title}
+      >
+        模型路由
+      </span>
+    );
+  }
+  if (hasCodexCompaction) {
+    pushMeta(
+      "compaction",
+      <CodexContextCompactionBadge
+        cliKey={log.cli_key}
+        specialSettingsJson={log.special_settings_json}
+        showCustomTooltip={showCustomTooltip}
+      />
+    );
+  }
+  if (hasUpstreamErrorRule) {
+    pushMeta(
+      "resp-rule",
+      <UpstreamErrorResponseRuleBadge
+        specialSettingsJson={log.special_settings_json}
+        showCustomTooltip={showCustomTooltip}
+      />
+    );
+  }
+  if (isCodexSystemRequest) {
+    pushMeta(
+      "codex-sys",
+      <span className="font-medium text-foreground/85">Codex 系统请求</span>
+    );
+  }
+  if (isTruncatedStopReason(stopReason)) {
+    pushMeta(
+      "truncated",
+      <span className="font-medium text-amber-700 dark:text-amber-300" title={stopReason ?? undefined}>
+        截断
+      </span>
+    );
+  }
+  if (payloadBadge) {
+    pushMeta(
+      "payload",
+      <LogMetricTooltip
+        custom={showCustomTooltip}
+        text={
+          hasImages
+            ? `图片与附件数量${imageBytes == null ? "" : " · 内联体积估算"}`
+            : "发往上游的请求体积"
+        }
+      >
+        <span className="font-mono text-secondary-foreground">{payloadBadge}</span>
+      </LogMetricTooltip>
+    );
+  }
+  if (!compactMode && log.session_reuse) {
+    pushMeta("session-reuse", <SessionReuseBadge showCustomTooltip={showCustomTooltip} />);
+  }
+  if (log.error_code) {
+    pushMeta(
+      "error-code",
+      <span className="font-medium text-amber-700 dark:text-amber-300">
+        {getErrorCodeLabel(log.error_code)}
+      </span>
+    );
+  }
+  for (const tag of auditMeta.tags) {
+    pushMeta(
+      `tag-${tag.label}`,
+      <span className={cn("font-medium", tag.className)} title={tag.title}>
+        {tag.label}
+      </span>
+    );
+  }
+
+  const routeHasFailover =
+    (routeMeta.hasRoute && routeMeta.transitionCount > 0) || log.has_failover;
+  const routeHasRetryOrSkip =
+    routeMeta.hasRoute && (routeMeta.retryCount > 0 || routeMeta.skippedCount > 0);
+  const routeToneClass = routeHasFailover
+    ? "border-b border-dotted border-amber-500/55 pb-[0.5px] font-medium text-amber-700 dark:text-amber-300"
+    : routeHasRetryOrSkip
+      ? "border-b border-dotted border-line-strong pb-[0.5px] font-medium text-foreground/85"
+      : "text-muted-foreground";
+
+  const modelSuffix = (
+    <>
+      {!compactMode && isPriorityServiceTier ? (
+        <FastModeBadge showCustomTooltip={showCustomTooltip} />
+      ) : null}
+      {isFree ? <FreeBadge /> : null}
+    </>
+  );
 
   return (
     <button
       type="button"
       onClick={() => onSelectLogId(log.id > 0 ? log.id : null)}
-      className="w-full text-left group"
+      className={cn(
+        "block w-full border-b border-line-subtle text-left transition-colors duration-100 group",
+        isSelected
+          ? "border-l-2 border-l-primary bg-surface-panel"
+          : auditMeta.muted
+            ? "opacity-75 hover:bg-state-hover/60 hover:opacity-100"
+            : "hover:bg-state-hover/60"
+      )}
     >
-      <div
-        className={cn(
-          "relative mx-2 my-1.5 rounded-lg border transition-colors duration-150 group/item",
-          isSelected
-            ? "border-state-selected-border bg-state-selected/45"
-            : auditMeta.muted
-              ? "border-line-subtle bg-surface-inset/50 opacity-75 hover:border-line hover:bg-surface-inset/80 hover:opacity-100"
-              : "border-line-subtle bg-surface-panel/70 hover:border-line hover:bg-state-hover/40"
-        )}
-      >
-        {/* Selection indicator */}
-        <div
-          className={cn(
-            "absolute bottom-2.5 left-0 top-2.5 w-[2.5px] rounded-full transition-opacity duration-150",
-            isSelected ? "bg-primary opacity-100" : "bg-line-strong opacity-0 group-hover/item:opacity-40"
-          )}
-        />
-
-        <div className={cn("px-3", compactMode ? "py-2" : "py-2.5")}>
-          <div
-            className={cn(
-              compactMode
-                ? "grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-2 gap-y-1"
-                : "mb-1.5 flex min-w-0 items-center gap-1.5"
-            )}
-          >
-            <div
-              className={cn(
-                "min-w-0",
-                compactMode ? "flex flex-wrap items-start gap-1.5" : "contents"
-              )}
-            >
-              <span
-                className={cn(
-                  "inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded px-1.5 py-0.5 text-[10.5px] font-medium leading-4",
-                  statusBadge.tone
-                )}
-                title={statusBadge.title}
-              >
-                {isInterrupted ? (
-                  <Clock className="h-3 w-3 shrink-0" />
-                ) : statusBadge.isError ? (
-                  <XCircle className="h-3 w-3 shrink-0" />
-                ) : (
-                  <CheckCircle2 className="h-3 w-3 shrink-0" />
-                )}
-                <span className="flex-1 text-center">{statusBadge.text}</span>
-              </span>
-
-              <span
-                className={cn(
-                  "inline-flex min-w-0 items-center gap-1 rounded px-1.5 py-0.5 text-[10.5px] font-medium leading-4",
-                  isSevereRouteMismatch
-                    ? "bg-rose-500/10 text-rose-700 ring-1 ring-inset ring-rose-500/20 dark:bg-rose-500/15 dark:text-rose-200 dark:ring-rose-400/25"
-                    : modelDisplayMeta.isExpectedAutoReviewRoute
-                      ? "bg-sky-500/10 text-sky-700 ring-1 ring-inset ring-sky-500/20 dark:bg-sky-500/15 dark:text-sky-200 dark:ring-sky-400/25"
-                      : cliTone
-                )}
-                title={modelTitle}
-              >
-                <CliBrandIcon
-                  cliKey={log.cli_key}
-                  className="h-2.5 w-2.5 shrink-0 rounded-[3px] object-contain"
-                />
-                <span className="shrink-0">{cliLabel} /</span>
-                <span
-                  className={cn(
-                    compactTextClass,
-                    isSevereRouteMismatch && "font-semibold text-rose-600 dark:text-rose-300",
-                    modelDisplayMeta.isExpectedAutoReviewRoute &&
-                      "font-semibold text-sky-700 dark:text-sky-200"
-                  )}
-                >
-                  {modelText}
-                </span>
-              </span>
-
-              {modelDisplayMeta.isConfiguredRoute ? (
-                <span
-                  className="inline-flex shrink-0 cursor-help items-center whitespace-nowrap rounded border border-teal-500/25 bg-teal-500/10 px-1.5 py-0.5 text-[10.5px] font-medium leading-4 text-teal-700 dark:border-teal-400/25 dark:bg-teal-500/15 dark:text-teal-300"
-                  title={modelDisplayMeta.title}
-                >
-                  模型路由
-                </span>
-              ) : null}
-
-              <CodexContextCompactionBadge
-                cliKey={log.cli_key}
-                specialSettingsJson={log.special_settings_json}
-                showCustomTooltip={showCustomTooltip}
-              />
-
-              <UpstreamErrorResponseRuleBadge
-                specialSettingsJson={log.special_settings_json}
-                showCustomTooltip={showCustomTooltip}
-              />
-
-              {isCodexSystemRequest ? (
-                <span className="shrink-0 whitespace-nowrap rounded border border-line-subtle bg-surface-inset px-1.5 py-0.5 text-[10.5px] font-medium leading-4 text-foreground">
-                  Codex 系统请求
-                </span>
-              ) : null}
-
-              {compactMode && (
-                <span
-                  className="inline-flex min-w-0 items-center gap-1 rounded border border-line-subtle bg-surface-inset px-1.5 py-0.5 text-[10.5px] font-medium leading-4 text-muted-foreground"
-                  title={providerTitle}
-                >
-                  <Server className="h-3 w-3 shrink-0 text-muted-foreground/70" />
-                  <span className={compactTextClass}>{providerText}</span>
-                </span>
-              )}
-
-              {isFree && <FreeBadge />}
-              {isTruncatedStopReason(stopReason) && (
-                <span
-                  className="shrink-0 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10.5px] font-medium text-amber-700 dark:text-amber-300"
-                  title={stopReason}
-                >
-                  截断
-                </span>
-              )}
-              {payloadBadge && (
-                <LogMetricTooltip
-                  custom={showCustomTooltip}
-                  text={hasImages ? `图片与附件数量${imageBytes == null ? "" : " · 内联体积估算"}` : "发往上游的请求体积"}
-                >
-                  <span className="shrink-0 whitespace-nowrap rounded border border-line-subtle bg-surface-inset px-1.5 py-0.5 text-[10.5px] text-muted-foreground">
-                    {payloadBadge}
-                  </span>
-                </LogMetricTooltip>
-              )}
-
-              {log.error_code && (
-                <span className="shrink-0 whitespace-nowrap rounded bg-amber-500/10 px-1.5 py-0.5 text-[10.5px] font-medium leading-4 text-amber-700 ring-1 ring-inset ring-amber-500/20 dark:bg-amber-500/15 dark:text-amber-300 dark:ring-amber-400/25">
-                  {getErrorCodeLabel(log.error_code)}
-                </span>
-              )}
-
-              {auditMeta.tags.map((tag) => (
-                <span
-                  key={tag.label}
-                  className={cn(
-                    "shrink-0 whitespace-nowrap rounded px-1.5 py-0.5 text-[10.5px] font-medium leading-4",
-                    tag.className
-                  )}
-                  title={tag.title}
-                >
-                  {tag.label}
-                </span>
-              ))}
-            </div>
-
-            <span
-              className={cn(
-                "flex shrink-0 items-center gap-1.5 whitespace-nowrap text-xs text-muted-foreground",
-                compactMode ? "self-start" : "ml-auto w-[150px] justify-end"
-              )}
-            >
-              {log.session_reuse && <SessionReuseBadge showCustomTooltip={showCustomTooltip} />}
-              <span className="flex w-[64px] shrink-0 select-none items-center justify-end gap-1 font-mono tabular-nums">
-                <Clock className="h-3 w-3 shrink-0" />
-                <span>{formatUnixSeconds(log.created_at)}</span>
-              </span>
-            </span>
+      {compactMode ? (
+        <div className="flex items-center gap-3 px-4 py-2 sm:px-[22px]">
+          <div className="w-[90px] shrink-0">
+            <LogStatusInline
+              text={statusBadge.text}
+              tone={statusBadge.tone}
+              dotClass={statusBadge.dotClass}
+              title={statusBadge.title}
+            />
           </div>
 
-          {!compactMode && auditMeta.summary ? (
-            <div className="mb-1.5 text-[11px] text-muted-foreground">{auditMeta.summary}</div>
-          ) : null}
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-0.5">
+            <LogModelLine
+              cliKey={log.cli_key}
+              cliLabel={cliLabel}
+              modelText={modelText}
+              modelTitle={modelTitle}
+              isSevereRouteMismatch={isSevereRouteMismatch}
+              isExpectedAutoReviewRoute={modelDisplayMeta.isExpectedAutoReviewRoute}
+              muted={auditMeta.muted}
+              suffix={modelSuffix}
+            />
+            <LogDotMetaList items={metaItems} />
+          </div>
 
-          {!compactMode && (
-            <div className="flex items-start gap-3 text-[11px]">
-              <div className="flex flex-col gap-y-0.5 w-[110px] shrink-0" title={providerTitle}>
-                <div className="flex items-center gap-1 h-4">
-                  <Server className="h-3 w-3 text-muted-foreground/60 shrink-0" />
-                  <span className="truncate font-semibold text-foreground/85">{providerText}</span>
-                </div>
-                <div className="flex items-center h-4">
-                  <div className="flex items-center gap-1 min-w-0 w-full">
-                    {routeMeta.hasRoute && routeMeta.tooltipText ? (
-                      showCustomTooltip ? (
-                        <Tooltip
-                          content={routeMeta.tooltipContent}
-                          className="min-w-0 flex-1"
-                          contentClassName="max-h-[min(32rem,var(--radix-tooltip-content-available-height,calc(100vh-1.5rem)))] w-[min(35rem,calc(100vw-1.5rem))] max-w-none overflow-y-auto overscroll-contain break-words p-3"
-                          placement="top"
-                          surface="panel"
-                          interactive
-                          collisionPadding={12}
-                        >
-                          <span
-                            className="block min-w-0 max-w-full cursor-help truncate whitespace-nowrap font-mono text-[11px] tabular-nums text-muted-foreground hover:text-foreground"
-                            aria-label={routeMeta.summary}
-                          >
-                            {routeMeta.label}
-                          </span>
-                        </Tooltip>
-                      ) : (
-                        <span
-                          className="block min-w-0 flex-1 cursor-help truncate whitespace-nowrap font-mono text-[11px] tabular-nums text-muted-foreground"
-                          aria-label={routeMeta.summary}
-                          title={`${routeMeta.summary}；${routeMeta.tooltipText}`}
-                        >
-                          {routeMeta.label}
-                        </span>
-                      )
-                    ) : null}
+          <div className="flex shrink-0 items-center gap-3 text-xs text-muted-foreground">
+            <span
+              className="max-w-[140px] truncate font-medium text-foreground/85"
+              title={providerTitle}
+            >
+              {providerText}
+            </span>
+            {log.session_reuse ? <SessionReuseBadge showCustomTooltip={showCustomTooltip} /> : null}
+            <span className="w-12 text-right font-mono text-[11px] tabular-nums whitespace-nowrap">
+              {formatUnixSeconds(log.created_at)}
+            </span>
+          </div>
+        </div>
+      ) : (
+        <div className="aio-log-grid py-2.5">
+          {/* Col 1: Status */}
+          <div className="min-w-0">
+            <LogStatusInline
+              text={statusBadge.text}
+              tone={statusBadge.tone}
+              dotClass={statusBadge.dotClass}
+              title={statusBadge.title}
+            />
+          </div>
 
-                    {showCostMultiplier ? (
-                      <span className="inline-flex items-center font-mono text-[11px] font-medium tabular-nums text-muted-foreground shrink-0">
-                        {costMultiplierText}
-                      </span>
-                    ) : null}
-                  </div>
-                </div>
+          {/* Col 2: CLI / Model + Diagnostics & Telemetry */}
+          <div className="flex min-w-0 flex-col gap-0.5">
+            <LogModelLine
+              cliKey={log.cli_key}
+              cliLabel={cliLabel}
+              modelText={modelText}
+              modelTitle={modelTitle}
+              isSevereRouteMismatch={isSevereRouteMismatch}
+              isExpectedAutoReviewRoute={modelDisplayMeta.isExpectedAutoReviewRoute}
+              muted={auditMeta.muted}
+              suffix={modelSuffix}
+            />
+            <LogDotMetaList items={metaItems} />
+            {richMetricsRow && (richMetrics || pauseText) ? (
+              <div
+                className="truncate font-mono text-[10.5px] leading-4 text-muted-foreground"
+                title={[richMetrics, pauseText].filter(Boolean).join(" · ")}
+              >
+                {richMetrics}
+                {pauseText ? (
+                  <>
+                    {richMetrics ? " · " : null}
+                    <span className="font-medium text-amber-700 dark:text-amber-300">
+                      {pauseText}
+                    </span>
+                  </>
+                ) : null}
               </div>
+            ) : null}
+          </div>
 
-              <div className="grid grid-cols-4 gap-x-3 gap-y-0.5 flex-1 text-muted-foreground">
-                <div
-                  className="col-start-1 row-start-1 flex items-center gap-1 h-4"
-                  title="Input Tokens"
+          {/* Col 3: Provider / Route */}
+          <div className="flex min-w-0 flex-col gap-0.5" title={providerTitle}>
+            <div className="flex min-w-0 items-baseline gap-1.5">
+              <span
+                className={cn(
+                  "truncate text-xs font-medium",
+                  auditMeta.muted ? "text-muted-foreground" : "text-foreground"
+                )}
+              >
+                {providerText}
+              </span>
+              {showCostMultiplier && !isFree ? (
+                <span className="shrink-0 font-mono text-[11px] tabular-nums text-muted-foreground">
+                  {costMultiplierText}
+                </span>
+              ) : null}
+            </div>
+            {routeMeta.hasRoute && routeMeta.tooltipText ? (
+              showCustomTooltip ? (
+                <Tooltip
+                  content={routeMeta.tooltipContent}
+                  className="w-fit max-w-full"
+                  contentClassName="max-h-[min(32rem,var(--radix-tooltip-content-available-height,calc(100vh-1.5rem)))] w-[min(35rem,calc(100vw-1.5rem))] max-w-none overflow-y-auto overscroll-contain break-words p-3"
+                  placement="top"
+                  surface="panel"
+                  interactive
+                  collisionPadding={12}
                 >
-                  <span className="text-[10.5px] font-medium text-muted-foreground/80 select-none shrink-0">
-                    未缓存输入
+                  <span
+                    className={cn(
+                      "block w-fit max-w-full cursor-help truncate whitespace-nowrap font-mono text-[11px] tabular-nums hover:text-foreground",
+                      routeToneClass
+                    )}
+                    aria-label={routeMeta.summary}
+                  >
+                    {routeMeta.label}
                   </span>
-                  <span className="font-mono tabular-nums text-[11.5px] font-semibold text-foreground truncate">
-                    {effectiveInputTokens != null ? formatInteger(effectiveInputTokens) : "—"}
-                  </span>
-                </div>
-                <div
-                  className="col-start-2 row-start-1 flex items-center gap-1 h-4"
-                  title="Cache Write"
+                </Tooltip>
+              ) : (
+                <span
+                  className={cn(
+                    "block w-fit max-w-full cursor-help truncate whitespace-nowrap font-mono text-[11px] tabular-nums",
+                    routeToneClass
+                  )}
+                  aria-label={routeMeta.summary}
+                  title={`${routeMeta.summary}；${routeMeta.tooltipText}`}
                 >
-                  <span className="text-[10.5px] font-medium text-muted-foreground/80 select-none shrink-0">
-                    缓存写入
+                  {routeMeta.label}
+                </span>
+              )
+            ) : null}
+          </div>
+
+          {/* Col 4: Input / Output */}
+          <div className="flex min-w-0 flex-col gap-0.5 font-mono tabular-nums">
+            <LogKvMetric
+              srLabel="未缓存输入"
+              visibleLabel="入"
+              value={effectiveInputTokens != null ? formatInteger(effectiveInputTokens) : "—"}
+              title="Input Tokens"
+              zeroOrEmpty={effectiveInputTokens == null || effectiveInputTokens === 0}
+            />
+            <LogKvMetric
+              srLabel="输出"
+              visibleLabel="出"
+              value={log.output_tokens != null ? formatInteger(log.output_tokens) : "—"}
+              title="Output Tokens"
+              sub
+              zeroOrEmpty={log.output_tokens == null || log.output_tokens === 0}
+            />
+          </div>
+
+          {/* Col 5: Cache Read / Write */}
+          <div className="flex min-w-0 flex-col gap-0.5 font-mono tabular-nums">
+            <LogKvMetric
+              srLabel="缓存读取"
+              visibleLabel="读"
+              value={
+                log.cache_read_input_tokens != null
+                  ? formatInteger(log.cache_read_input_tokens)
+                  : "—"
+              }
+              title="Cache Read"
+              zeroOrEmpty={
+                log.cache_read_input_tokens == null || log.cache_read_input_tokens === 0
+              }
+            />
+            <LogKvMetric
+              srLabel="缓存写入"
+              visibleLabel="写"
+              value={cacheWrite ? formatInteger(cacheWrite.tokens) : "—"}
+              suffix={
+                cacheWrite?.ttl && cacheWrite.tokens > 0 ? (
+                  <span className="font-mono text-[10px] text-muted-foreground/75">
+                    ({cacheWrite.ttl})
                   </span>
-                  <span className="font-mono tabular-nums text-[11.5px] font-semibold text-foreground truncate">
-                    {cacheWrite ? formatInteger(cacheWrite.tokens) : "—"}
+                ) : undefined
+              }
+              title="Cache Write"
+              sub
+              zeroOrEmpty={!cacheWrite || cacheWrite.tokens === 0}
+            />
+          </div>
+
+          {/* Col 6: TTFB / Duration */}
+          <div className="flex min-w-0 flex-col gap-0.5 font-mono tabular-nums">
+            <LogMetricTooltip custom={showCustomTooltip} text={timingTooltip || "TTFB"}>
+              <div className="flex min-w-0 items-baseline justify-between gap-1.5 whitespace-nowrap">
+                <span className="shrink-0 font-sans text-[10px] text-muted-foreground/80 select-none">
+                  首字
+                </span>
+                <span className="inline-flex min-w-0 items-baseline justify-end gap-1">
+                  <span
+                    className={cn(
+                      "font-mono text-xs tabular-nums",
+                      ttfbMs == null ? "text-muted-foreground" : "text-foreground"
+                    )}
+                  >
+                    {ttfbMs != null ? formatDurationMs(ttfbMs) : "—"}
                   </span>
-                  {cacheWrite?.ttl && cacheWrite.tokens > 0 ? (
-                    <span className="font-mono text-[10px] font-medium text-muted-foreground/70">
-                      ({cacheWrite.ttl})
+                  {uploadMs != null && uploadMs >= 200 ? (
+                    <span className="truncate font-sans text-[10px] text-muted-foreground">
+                      (传 {formatDurationMsShort(uploadMs)})
                     </span>
                   ) : null}
-                </div>
-                <LogMetricTooltip custom={showCustomTooltip} text={timingTooltip || "TTFB"}>
-                  <div className="col-start-3 row-start-1 flex items-center gap-1 h-4">
-                    <span className="text-[10.5px] font-medium text-muted-foreground/80 select-none shrink-0">
-                      首字
-                    </span>
-                    <span className="font-mono tabular-nums text-[11.5px] font-semibold text-foreground truncate">
-                      {ttfbMs != null ? formatDurationMs(ttfbMs) : "—"}
-                    </span>
-                    {uploadMs != null && uploadMs >= 200 ? (
-                      <span className="truncate text-[10px] text-muted-foreground">
-                        (传 {formatDurationMsShort(uploadMs)})
-                      </span>
-                    ) : null}
-                  </div>
-                </LogMetricTooltip>
-                <div
-                  className="col-start-4 row-start-1 flex items-center gap-1 h-4"
-                  title={costUsdText === "—" ? undefined : costUsdText}
-                >
-                  <span className="text-[10.5px] font-medium text-muted-foreground/80 select-none shrink-0">
-                    花费
-                  </span>
-                  <span className="font-mono tabular-nums text-[11.5px] font-semibold text-foreground truncate">
-                    {costUsdText}
-                  </span>
-                  {isPriorityServiceTier && <FastModeBadge showCustomTooltip={showCustomTooltip} />}
-                </div>
-
-                <div
-                  className="col-start-1 row-start-2 flex items-center gap-1 h-4"
-                  title="Output Tokens"
-                >
-                  <span className="text-[10.5px] font-medium text-muted-foreground/80 select-none shrink-0">
-                    输出
-                  </span>
-                  <span className="font-mono tabular-nums text-[11.5px] font-semibold text-foreground truncate">
-                    {log.output_tokens != null ? formatInteger(log.output_tokens) : "—"}
-                  </span>
-                </div>
-                <div
-                  className="col-start-2 row-start-2 flex items-center gap-1 h-4"
-                  title="Cache Read"
-                >
-                  <span className="text-[10.5px] font-medium text-muted-foreground/80 select-none shrink-0">
-                    缓存读取
-                  </span>
-                  <span className="font-mono tabular-nums text-[11.5px] font-semibold text-foreground truncate">
-                    {log.cache_read_input_tokens != null
-                      ? formatInteger(log.cache_read_input_tokens)
-                      : "—"}
-                  </span>
-                </div>
-                <LogMetricTooltip custom={showCustomTooltip} text={timingTooltip || "Duration"}>
-                  <div className="col-start-3 row-start-2 flex items-center gap-1 h-4">
-                    <span className="text-[10.5px] font-medium text-muted-foreground/80 select-none shrink-0">
-                      耗时
-                    </span>
-                    <span className="font-mono tabular-nums text-[11.5px] font-semibold text-foreground truncate">
-                      {formatDurationMs(log.duration_ms)}
-                    </span>
-                  </div>
-                </LogMetricTooltip>
-                <LogMetricTooltip custom={showCustomTooltip} text={rateTooltip}>
-                  <div className="col-start-4 row-start-2 flex items-center gap-1 h-4">
-                    <span className="text-[10.5px] font-medium text-muted-foreground/80 select-none shrink-0">
-                      速率
-                    </span>
-                    {endToEndRate != null ? (
-                      <span className="font-mono tabular-nums text-[11.5px] font-semibold text-foreground truncate">
-                        {formatTokensPerSecondShort(endToEndRate, outputTokensPerSecond == null)}
-                      </span>
-                    ) : (
-                      <span className="text-muted-foreground/40 text-xs font-mono select-none">
-                        —
-                      </span>
-                    )}
-                  </div>
-                </LogMetricTooltip>
+                </span>
               </div>
-            </div>
-          )}
-          {richMetricsRow && !compactMode && (richMetrics || pauseText) && (
+            </LogMetricTooltip>
+            <LogMetricTooltip custom={showCustomTooltip} text={timingTooltip || "Duration"}>
+              <div className="flex min-w-0 items-baseline justify-between gap-1.5 whitespace-nowrap">
+                <span className="shrink-0 font-sans text-[10px] text-muted-foreground/80 select-none">
+                  耗时
+                </span>
+                <span className="font-mono text-[11px] tabular-nums text-secondary-foreground">
+                  {formatDurationMs(log.duration_ms)}
+                </span>
+              </div>
+            </LogMetricTooltip>
+          </div>
+
+          {/* Col 7: Cost / Rate */}
+          <div className="flex min-w-0 flex-col gap-0.5 text-right font-mono tabular-nums">
             <div
-              className="mt-1 truncate text-[10.5px] text-muted-foreground"
-              title={[richMetrics, pauseText].filter(Boolean).join(" · ")}
+              className="flex items-baseline justify-end whitespace-nowrap"
+              title={costUsdText === "—" ? undefined : costUsdText}
             >
-              {richMetrics}
-              {pauseText && (
-                <>
-                  {richMetrics && " · "}
-                  <span className="font-medium text-amber-700 dark:text-amber-300">{pauseText}</span>
-                </>
-              )}
+              <span className="sr-only">花费</span>
+              <span
+                className={cn(
+                  "text-xs",
+                  costUsdText === "—"
+                    ? "text-muted-foreground"
+                    : "font-semibold text-foreground"
+                )}
+              >
+                {costUsdText}
+              </span>
             </div>
-          )}
+            <LogMetricTooltip custom={showCustomTooltip} text={rateTooltip}>
+              <div className="flex items-baseline justify-end whitespace-nowrap">
+                <span className="sr-only">速率</span>
+                {endToEndRate != null ? (
+                  <span className="text-[11px] text-muted-foreground">
+                    {formatTokensPerSecondShort(endToEndRate, outputTokensPerSecond == null)}
+                  </span>
+                ) : (
+                  <span className="text-[11px] text-muted-foreground/60">—</span>
+                )}
+              </div>
+            </LogMetricTooltip>
+          </div>
+
+          {/* Col 8: Time */}
+          <span className="whitespace-nowrap text-right font-mono text-[11px] tabular-nums text-muted-foreground">
+            {formatUnixSeconds(log.created_at)}
+          </span>
         </div>
-      </div>
+      )}
     </button>
   );
 });
@@ -805,11 +862,13 @@ export function HomeRequestLogsPanel({
           : `共 ${activityProjection.summaryCount} 条`);
 
   return (
-    <Card padding="sm" className="flex h-full min-h-0 flex-col gap-3 lg:col-span-7">
+    <div className="aio-log-container flex h-full min-h-0 flex-1 flex-col border-t border-line-subtle bg-background">
       {resolvedDisplayOptions.header !== false ? (
-        <div className="flex flex-wrap items-center justify-between gap-3 shrink-0">
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="text-sm font-semibold">{title ?? "最近代理记录"}</div>
+        <div className="flex min-h-9 shrink-0 flex-wrap items-center justify-between gap-3 border-b border-line-subtle bg-surface-inset/50 px-4 py-1.5 sm:px-[22px]">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="text-[12.5px] font-semibold tracking-[-0.015em] text-foreground">
+              {title ?? "最近代理记录"}
+            </div>
             {showCurrentConcurrency ? (
               <div
                 className="inline-flex items-baseline gap-1 text-xs text-muted-foreground"
@@ -818,7 +877,7 @@ export function HomeRequestLogsPanel({
                 title={CURRENT_CONCURRENCY_DESCRIPTION}
               >
                 <span>当前并发</span>
-                <span className="font-mono font-semibold tabular-nums text-indigo-600 dark:text-indigo-400">
+                <span className="font-mono font-semibold tabular-nums text-primary">
                   {currentConcurrency ?? "--"}
                 </span>
                 <span id={currentConcurrencyDescriptionId} className="sr-only">
@@ -830,7 +889,9 @@ export function HomeRequestLogsPanel({
 
           <div className="flex items-center gap-2">
             {resolvedDisplayOptions.summaryText ? (
-              <div className="text-xs text-muted-foreground">{summaryText}</div>
+              <div className="font-mono text-xs tabular-nums text-muted-foreground">
+                {summaryText}
+              </div>
             ) : null}
             {resolvedDisplayOptions.openLogsPageButton && (
               <Button
@@ -879,7 +940,7 @@ export function HomeRequestLogsPanel({
         </div>
       ) : null}
 
-      <div className="overflow-hidden flex-1 min-h-0 flex flex-col">
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
         <RequestLogsList
           richMetricsRow={richMetricsRow}
           realtimeCards={activityProjection.realtimeCards}
@@ -900,7 +961,7 @@ export function HomeRequestLogsPanel({
           onSelectLogId={onSelectLogId}
         />
       </div>
-    </Card>
+    </div>
   );
 }
 
@@ -994,12 +1055,14 @@ const RequestLogsList = memo(function RequestLogsList({
   const virtualizer = useVirtualizer({
     count: requestRows.length,
     getScrollElement: () => scrollRef.current,
-    estimateSize: () => ESTIMATED_LOG_CARD_HEIGHT,
+    estimateSize: () =>
+      compactMode ? ESTIMATED_COMPACT_LOG_CARD_HEIGHT : ESTIMATED_LOG_CARD_HEIGHT,
     overscan: 8,
     enabled: useVirtual,
   });
 
   const virtualItems = virtualizer.getVirtualItems();
+  const showColumnHeader = !compactMode && (hasRealtimeCards || requestRows.length > 0);
 
   // Non-virtualized fallback for small lists
   const plainList = !useVirtual && requestRows.length > 0 && (
@@ -1024,12 +1087,25 @@ const RequestLogsList = memo(function RequestLogsList({
   );
 
   return (
-    <div
-      ref={scrollRef}
-      data-testid="request-logs-scroll-container"
-      className="scrollbar-overlay relative flex-1 overflow-auto pr-1 py-2"
-      onScroll={reportScrollPosition}
-    >
+    <>
+      {showColumnHeader ? (
+        <div className="aio-log-grid h-7 shrink-0 border-b border-line-subtle bg-background font-mono text-[10.5px] whitespace-nowrap text-muted-foreground select-none">
+          <span>状态</span>
+          <span>CLI / 模型 · 诊断与特征</span>
+          <span>供应商 / 路由</span>
+          <span className="text-right">输入 / 输出</span>
+          <span className="text-right">缓存读 / 写</span>
+          <span className="text-right">首字 / 耗时</span>
+          <span className="text-right">花费 / 速率</span>
+          <span className="text-right">时间</span>
+        </div>
+      ) : null}
+      <div
+        ref={scrollRef}
+        data-testid="request-logs-scroll-container"
+        className="scrollbar-overlay relative flex-1 overflow-auto"
+        onScroll={reportScrollPosition}
+      >
       {pendingNewRequestCount > 0 && onShowNewRequestLogs ? (
         <div
           className="pointer-events-none sticky top-2 z-20 flex h-0 justify-center px-2"
@@ -1109,6 +1185,7 @@ const RequestLogsList = memo(function RequestLogsList({
       ) : (
         plainList
       )}
-    </div>
+      </div>
+    </>
   );
 });

@@ -6,39 +6,39 @@
   :root {
     color-scheme: light;
 
-    /* Warm Alabaster semantic tokens */
-    --background: 220 14% 96%;
-    --foreground: 222 24% 12%;
+    /* Swiss Hairline Pure White semantic tokens */
+    --background: 0 0% 100%;
+    --foreground: 223 17% 8%;
 
     --card: 0 0% 100%;
-    --card-foreground: 222 24% 12%;
+    --card-foreground: 223 17% 8%;
 
     --popover: 0 0% 100%;
-    --popover-foreground: 222 24% 12%;
+    --popover-foreground: 223 17% 8%;
 
-    --primary: 224 76% 52%;
+    --primary: 213 100% 45%;
     --primary-foreground: 0 0% 100%;
 
-    --secondary: 220 13% 92%;
-    --secondary-foreground: 220 14% 30%;
+    --secondary: 210 17% 97.6%;
+    --secondary-foreground: 219 13% 35%;
 
-    --muted: 220 13% 92%;
-    --muted-foreground: 220 10% 46%;
+    --muted: 216 16% 94.5%;
+    --muted-foreground: 219 12% 43%;
 
-    --accent: 224 76% 52%;
+    --accent: 213 100% 45%;
     --accent-foreground: 0 0% 100%;
 
-    --destructive: 0 80% 55%;
+    --destructive: 351 64% 49%;
     --destructive-foreground: 0 0% 100%;
 
-    --border: 220 13% 86.5%;
-    --input: 220 13% 86.5%;
-    --ring: 224 76% 52%;
+    --border: 216 14% 82%;
+    --input: 216 14% 82%;
+    --ring: 213 100% 45%;
 
-    --radius: 0.5rem;
+    --radius: 0.375rem;
 
     /* Heatmap styling tokens (ecosystem GitHub Green) */
-    --heatmap-l0: hsl(220 13% 91%);
+    --heatmap-l0: hsl(216 16% 94.5%);
     --heatmap-l1: hsl(138 48% 85%);
     --heatmap-l2: hsl(138 52% 68%);
     --heatmap-l3: hsl(138 60% 48%);
@@ -46,120 +46,120 @@
     --heatmap-l4-glow: 0 0 6px hsla(138 65% 34% / 0.22);
 
     /* Glass and unified restrained brand accents */
-    --glass-border: 220 13% 86.5% / 0.8;
-    --page-accent-color: 224 76% 52%;
-    --page-secondary-color: 198 85% 48%;
+    --glass-border: 216 14% 82% / 0.8;
+    --page-accent-color: 213 100% 45%;
+    --page-secondary-color: 213 92% 64%;
     --chart-active-dot-fill: 0 0% 100%;
-    --shadow-page-accent-soft: 0 0 8px hsla(var(--page-accent-color) / 0.35);
-    --drop-shadow-page-accent: 0 0 8px hsla(var(--page-accent-color) / 0.16);
+    --shadow-page-accent-soft: 0 0 8px hsla(var(--page-accent-color) / 0.25);
+    --drop-shadow-page-accent: 0 0 8px hsla(var(--page-accent-color) / 0.14);
     --theme-option-light: 38 92% 50%;
     --theme-option-dark: 262 83% 58%;
     --theme-option-system: 199 89% 48%;
 
     /* Sidebar & TitleBar frame */
-    --titlebar: 220 14% 97.5%;
+    --titlebar: 210 17% 97.6%;
     --sidebar-option-active: 0 0% 100%;
-    --shadow-sidebar-option: 0 1px 2px rgb(15 23 42 / 0.08);
+    --shadow-sidebar-option: none;
 
     /* Live trace cards */
     --trace-live-from: 0 0% 100%;
-    --trace-live-to: 220 14% 98%;
-    --trace-metric-surface: 220 13% 93.5%;
-    --trace-metric-border: 220 13% 88%;
-    --shadow-pill-subtle: 0 1px 2px rgb(15 23 42 / 0.02);
-    --shadow-trace-metric: 0 1px 2px rgb(15 23 42 / 0.03);
-    --shadow-trace-card: 0 1px 2px rgb(15 23 42 / 0.04);
-    --shadow-trace-card-hover: 0 4px 12px rgb(15 23 42 / 0.06);
-    --shadow-trace-panel-hover: 0 6px 18px rgb(15 23 42 / 0.08);
-    --shadow-trace-panel-live-hover: 0 6px 18px rgb(15 23 42 / 0.1);
-    --shadow-request-log-selected: 0 1px 3px rgb(38 92 224 / 0.12);
-    --shadow-request-log-hover: 0 2px 8px rgb(15 23 42 / 0.04);
-    --shadow-request-log-hover-dark: 0 4px 16px rgb(0 0 0 / 0.35);
+    --trace-live-to: 210 17% 97.6%;
+    --trace-metric-surface: 210 17% 97.6%;
+    --trace-metric-border: 220 14% 91%;
+    --shadow-pill-subtle: none;
+    --shadow-trace-metric: none;
+    --shadow-trace-card: none;
+    --shadow-trace-card-hover: none;
+    --shadow-trace-panel-hover: none;
+    --shadow-trace-panel-live-hover: none;
+    --shadow-request-log-selected: none;
+    --shadow-request-log-hover: none;
+    --shadow-request-log-hover-dark: none;
 
-    /* Elevation scale */
-    --shadow-card: 0 1px 2px rgb(15 23 42 / 0.04);
-    --shadow-elevated: 0 1px 2px rgb(15 23 42 / 0.05);
-    --shadow-panel: 0 8px 24px -6px rgb(15 23 42 / 0.12), 0 2px 6px -2px rgb(15 23 42 / 0.06);
-    --shadow-dialog: 0 18px 48px rgb(15 23 42 / 0.18);
+    /* Elevation scale (flat surfaces; overlays retain depth) */
+    --shadow-card: none;
+    --shadow-elevated: none;
+    --shadow-panel: 0 12px 32px -6px rgb(17 19 24 / 0.14), 0 2px 6px rgb(17 19 24 / 0.06);
+    --shadow-dialog: 0 18px 48px rgb(17 19 24 / 0.18);
 
-    /* Desktop surface hierarchy (Warm Alabaster) */
-    --surface-canvas: 220 14% 96%;
+    /* Desktop surface hierarchy (Swiss Hairline Pure White) */
+    --surface-canvas: 0 0% 100%;
     --surface-panel: 0 0% 100%;
-    --surface-raised: 0 0% 100%;
-    --surface-inset: 220 13% 93.5%;
-    --surface-muted: 220 13% 92%;
+    --surface-raised: 216 16% 94.5%;
+    --surface-inset: 210 17% 97.6%;
+    --surface-muted: 216 16% 94.5%;
 
-    --border-subtle: 220 13% 90%;
-    --border-default: 220 13% 86.5%;
-    --border-strong: 220 12% 75%;
+    --border-subtle: 220 14% 91%;
+    --border-default: 216 14% 82%;
+    --border-strong: 217 13% 71%;
 
-    --state-hover: 220 14% 92.5%;
-    --state-selected: 224 80% 95.5%;
-    --state-selected-foreground: 224 76% 44%;
-    --state-selected-border: 224 72% 82%;
+    --state-hover: 216 20% 96%;
+    --state-selected: 214 95% 96%;
+    --state-selected-foreground: 213 100% 40%;
+    --state-selected-border: 213 80% 80%;
 
     /* Chart palette */
-    --chart-1: 224 76% 52%;
-    --chart-2: 215 25% 27%;
-    --chart-3: 198 85% 48%;
-    --chart-4: 142 45% 44%;
-    --chart-5: 38 85% 48%;
+    --chart-1: 213 100% 45%;
+    --chart-2: 219 13% 35%;
+    --chart-3: 213 92% 64%;
+    --chart-4: 156 41% 49%;
+    --chart-5: 35 73% 59%;
 
     /* Sidebar tokens */
-    --sidebar: 220 14% 97.5%;
-    --sidebar-foreground: 222 24% 12%;
-    --sidebar-primary: 224 76% 52%;
+    --sidebar: 210 17% 97.6%;
+    --sidebar-foreground: 223 17% 8%;
+    --sidebar-primary: 213 100% 45%;
     --sidebar-primary-foreground: 0 0% 100%;
-    --sidebar-accent: 220 14% 92.5%;
-    --sidebar-accent-foreground: 220 14% 30%;
-    --sidebar-border: 220 13% 90%;
-    --sidebar-ring: 224 76% 52%;
+    --sidebar-accent: 216 20% 96%;
+    --sidebar-accent-foreground: 219 13% 35%;
+    --sidebar-border: 220 14% 91%;
+    --sidebar-ring: 213 100% 45%;
     --sidebar-panel: 0 0% 100%;
-    --sidebar-muted: 220 13% 92%;
+    --sidebar-muted: 216 16% 94.5%;
 
     /* Scrollbar */
     --scrollbar-width: 6px;
     --scrollbar-height: 6px;
     --scrollbar-track: transparent;
-    --color-scrollbar: rgba(15, 23, 42, 0.14);
-    --color-scrollbar-hover: rgba(15, 23, 42, 0.28);
-    --color-scrollbar-active: rgba(38, 92, 224, 0.45);
+    --color-scrollbar: rgba(17, 19, 24, 0.14);
+    --color-scrollbar-hover: rgba(17, 19, 24, 0.28);
+    --color-scrollbar-active: rgba(0, 102, 230, 0.45);
   }
 
   .dark {
     color-scheme: dark;
 
-    /* Obsidian Graphite semantic tokens */
-    --background: 225 10% 7.5%;
-    --foreground: 220 14% 93%;
+    /* Matte Graphite Dark semantic tokens */
+    --background: 223 13% 11%;
+    --foreground: 220 12% 92.5%;
 
-    --card: 225 9% 10.5%;
-    --card-foreground: 220 14% 93%;
+    --card: 225 12% 13.5%;
+    --card-foreground: 220 12% 92.5%;
 
-    --popover: 225 9% 10.5%;
-    --popover-foreground: 220 14% 93%;
+    --popover: 224 12% 16.5%;
+    --popover-foreground: 220 12% 92.5%;
 
-    --primary: 221 86% 62%;
-    --primary-foreground: 0 0% 100%;
+    --primary: 213 92% 64%;
+    --primary-foreground: 223 13% 11%;
 
-    --secondary: 225 8% 14%;
-    --secondary-foreground: 220 10% 78%;
+    --secondary: 224 12% 16.5%;
+    --secondary-foreground: 219 13% 72%;
 
-    --muted: 225 8% 14%;
-    --muted-foreground: 220 8% 55%;
+    --muted: 224 12% 16.5%;
+    --muted-foreground: 219 13% 61%;
 
-    --accent: 221 86% 62%;
-    --accent-foreground: 0 0% 100%;
+    --accent: 213 92% 64%;
+    --accent-foreground: 223 13% 11%;
 
-    --destructive: 0 65% 48%;
-    --destructive-foreground: 220 14% 93%;
+    --destructive: 353 69% 67%;
+    --destructive-foreground: 223 13% 11%;
 
-    --border: 225 8% 18.5%;
-    --input: 225 8% 18.5%;
-    --ring: 221 86% 62%;
+    --border: 223 13% 24%;
+    --input: 223 13% 24%;
+    --ring: 213 92% 64%;
 
     /* Heatmap styling tokens (dark adaptive GitHub Green) */
-    --heatmap-l0: hsl(225 8% 14%);
+    --heatmap-l0: hsl(224 12% 16.5%);
     --heatmap-l1: hsl(142 46% 17%);
     --heatmap-l2: hsl(140 50% 27%);
     --heatmap-l3: hsl(138 58% 42%);
@@ -168,81 +168,80 @@
 
     /* Glass and unified restrained brand accents */
     --glass-border: 0 0% 100% / 0.08;
-    --page-accent-color: 221 86% 62%;
-    --page-secondary-color: 198 85% 58%;
-    --chart-active-dot-fill: 225 9% 13%;
-    --shadow-page-accent-soft: 0 0 8px hsla(var(--page-accent-color) / 0.35);
-    --drop-shadow-page-accent: 0 0 8px hsla(var(--page-accent-color) / 0.16);
+    --page-accent-color: 213 92% 64%;
+    --page-secondary-color: 213 92% 64%;
+    --chart-active-dot-fill: 225 12% 13.5%;
+    --shadow-page-accent-soft: 0 0 8px hsla(var(--page-accent-color) / 0.25);
+    --drop-shadow-page-accent: 0 0 8px hsla(var(--page-accent-color) / 0.14);
     --theme-option-light: 38 90% 55%;
     --theme-option-dark: 263 90% 65%;
     --theme-option-system: 199 90% 60%;
 
     /* Sidebar & TitleBar frame */
-    --titlebar: 225 11% 6.2%;
-    --sidebar-option-active: 225 9% 15%;
-    --shadow-sidebar-option: 0 1px 2px rgb(0 0 0 / 0.35);
+    --titlebar: 225 12% 13.5%;
+    --sidebar-option-active: 224 12% 16.5%;
+    --shadow-sidebar-option: none;
 
     /* Live trace cards */
-    --trace-live-from: 225 9% 10.5%;
-    --trace-live-to: 225 9% 12%;
-    --trace-metric-surface: 225 11% 6.5%;
-    --trace-metric-border: 225 8% 18.5%;
-    --shadow-pill-subtle: 0 1px 2px rgb(0 0 0 / 0.2);
-    --shadow-trace-metric: inset 0 1px 0 rgb(255 255 255 / 0.02);
-    --shadow-trace-card: inset 0 1px 0 rgb(255 255 255 / 0.03);
-    --shadow-trace-card-hover: 0 4px 16px rgb(0 0 0 / 0.32);
-    --shadow-trace-panel-hover: 0 8px 24px rgb(0 0 0 / 0.4);
-    --shadow-trace-panel-live-hover: 0 8px 28px rgb(0 0 0 / 0.42);
-    --shadow-request-log-selected:
-      0 2px 12px rgb(0 0 0 / 0.35), inset 0 1px 0 rgb(255 255 255 / 0.04);
-    --shadow-request-log-hover: 0 4px 12px rgb(0 0 0 / 0.25);
-    --shadow-request-log-hover-dark: 0 8px 24px rgb(0 0 0 / 0.4);
+    --trace-live-from: 225 12% 13.5%;
+    --trace-live-to: 224 12% 16.5%;
+    --trace-metric-surface: 224 13% 12%;
+    --trace-metric-border: 222 13% 20%;
+    --shadow-pill-subtle: none;
+    --shadow-trace-metric: none;
+    --shadow-trace-card: none;
+    --shadow-trace-card-hover: none;
+    --shadow-trace-panel-hover: none;
+    --shadow-trace-panel-live-hover: none;
+    --shadow-request-log-selected: none;
+    --shadow-request-log-hover: none;
+    --shadow-request-log-hover-dark: none;
 
-    /* Elevation scale */
-    --shadow-card: inset 0 1px 0 rgb(255 255 255 / 0.03);
-    --shadow-elevated: 0 1px 2px rgb(0 0 0 / 0.35);
-    --shadow-panel: 0 8px 24px -6px rgb(0 0 0 / 0.5), 0 2px 6px -2px rgb(0 0 0 / 0.35);
-    --shadow-dialog: 0 18px 48px rgb(0 0 0 / 0.6);
+    /* Elevation scale (flat surfaces; overlays retain depth) */
+    --shadow-card: none;
+    --shadow-elevated: none;
+    --shadow-panel: 0 16px 38px -8px rgb(0 0 0 / 0.5), 0 0 0 1px rgb(255 255 255 / 0.06);
+    --shadow-dialog: 0 20px 52px rgb(0 0 0 / 0.62), 0 0 0 1px rgb(255 255 255 / 0.06);
 
-    /* Desktop surface hierarchy (Obsidian Graphite) */
-    --surface-canvas: 225 10% 7.5%;
-    --surface-panel: 225 9% 10.5%;
-    --surface-raised: 225 9% 13%;
-    --surface-inset: 225 11% 6.5%;
-    --surface-muted: 225 8% 14%;
+    /* Desktop surface hierarchy (Matte Graphite Dark) */
+    --surface-canvas: 223 13% 11%;
+    --surface-panel: 225 12% 13.5%;
+    --surface-raised: 224 12% 16.5%;
+    --surface-inset: 224 13% 12%;
+    --surface-muted: 224 12% 16.5%;
 
-    --border-subtle: 225 8% 15%;
-    --border-default: 225 8% 18.5%;
-    --border-strong: 225 8% 26%;
+    --border-subtle: 222 13% 20%;
+    --border-default: 223 13% 24%;
+    --border-strong: 223 13% 29%;
 
-    --state-hover: 225 8% 16.5%;
-    --state-selected: 221 48% 18%;
-    --state-selected-foreground: 217 92% 76%;
-    --state-selected-border: 221 55% 34%;
+    --state-hover: 222 13% 15.5%;
+    --state-selected: 224 12% 18%;
+    --state-selected-foreground: 220 12% 95%;
+    --state-selected-border: 213 60% 42%;
 
     /* Chart palette (dark) */
-    --chart-1: 221 86% 62%;
-    --chart-2: 220 12% 68%;
+    --chart-1: 213 92% 64%;
+    --chart-2: 219 13% 72%;
     --chart-3: 198 85% 58%;
-    --chart-4: 142 50% 52%;
-    --chart-5: 38 85% 58%;
+    --chart-4: 156 41% 49%;
+    --chart-5: 35 73% 59%;
 
     /* Sidebar tokens (dark) */
-    --sidebar: 225 11% 6.2%;
-    --sidebar-foreground: 220 14% 93%;
-    --sidebar-primary: 221 86% 62%;
-    --sidebar-primary-foreground: 0 0% 100%;
-    --sidebar-accent: 225 8% 16.5%;
-    --sidebar-accent-foreground: 220 10% 78%;
-    --sidebar-border: 225 8% 15%;
-    --sidebar-ring: 221 86% 62%;
-    --sidebar-panel: 225 9% 10.5%;
-    --sidebar-muted: 225 8% 14%;
+    --sidebar: 225 12% 13.5%;
+    --sidebar-foreground: 220 12% 92.5%;
+    --sidebar-primary: 213 92% 64%;
+    --sidebar-primary-foreground: 223 13% 11%;
+    --sidebar-accent: 222 13% 15.5%;
+    --sidebar-accent-foreground: 219 13% 72%;
+    --sidebar-border: 222 13% 20%;
+    --sidebar-ring: 213 92% 64%;
+    --sidebar-panel: 225 12% 13.5%;
+    --sidebar-muted: 224 12% 16.5%;
 
     /* Scrollbar */
     --color-scrollbar: rgba(255, 255, 255, 0.14);
     --color-scrollbar-hover: rgba(255, 255, 255, 0.28);
-    --color-scrollbar-active: rgba(76, 130, 247, 0.5);
+    --color-scrollbar-active: rgba(78, 154, 248, 0.5);
   }
 
   /* Base heading family/color only; explicit Tailwind classes own size and weight. */
@@ -413,12 +412,35 @@ html.dark .tray-provider-mini-surface {
 
 /* Native select custom chevron (keeps <select> root & avoids tailwind-merge bg conflicts) */
 .ui-select-chevron {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%236b7280' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23606878' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
   background-position: right 0.6rem center;
   background-repeat: no-repeat;
   background-size: 14px 14px;
 }
 
 .dark .ui-select-chevron {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%238b93a1' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%238F98A8' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+}
+
+/* Wave 2 shared Swiss tabular request-log grid */
+.aio-log-container {
+  container-type: inline-size;
+}
+
+.aio-log-grid {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr) 148px 78px 98px 78px 86px 44px;
+  column-gap: 22px;
+  padding-left: 22px;
+  padding-right: 22px;
+  align-items: center;
+}
+
+@container (max-width: 1080px) {
+  .aio-log-grid {
+    grid-template-columns: 90px minmax(0, 1fr) 136px 74px 92px 74px 82px 42px;
+    column-gap: 16px;
+    padding-left: 16px;
+    padding-right: 16px;
+  }
 }

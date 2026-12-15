@@ -10,7 +10,6 @@ import { useDocumentVisibility } from "../hooks/useDocumentVisibility";
 import { useGatewaySessionsListQuery } from "../query/gateway";
 import { useSettingsQuery } from "../query/settings";
 import { Button } from "../ui/Button";
-import { Card } from "../ui/Card";
 import { Dialog } from "../ui/Dialog";
 import { PageHeader } from "../ui/PageHeader";
 import { Spinner } from "../ui/Spinner";
@@ -95,19 +94,26 @@ function HomePageHeaderActions({
           {devPreviewEnabled ? "Dev关闭预览数据" : "Dev开启预览数据"}
         </Button>
       ) : null}
-      <TabList ariaLabel="首页视图切换" items={tabs} value={tab} onChange={onTabChange} />
+      <TabList
+        ariaLabel="首页视图切换"
+        items={tabs}
+        value={tab}
+        onChange={onTabChange}
+        variant="underline"
+        className="border-b-0"
+      />
     </>
   );
 }
 
 function HomeTabLoadingFallback({ label }: { label: string }) {
   return (
-    <Card padding="md" className="flex h-full items-center justify-center">
+    <div className="flex h-full items-center justify-center border-t border-line-subtle bg-background">
       <div className="flex items-center gap-3 text-sm text-muted-foreground">
         <Spinner />
         <span>{label}</span>
       </div>
-    </Card>
+    </div>
   );
 }
 

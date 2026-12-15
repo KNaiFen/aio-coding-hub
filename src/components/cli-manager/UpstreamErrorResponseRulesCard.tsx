@@ -222,21 +222,19 @@ export function UpstreamErrorResponseRulesCard({ rules, disabled, onPersist }: P
 
   return (
     <>
-      <div className="overflow-hidden rounded-xl border border-line-subtle bg-surface-panel shadow-card">
-        <div className="flex items-center gap-3 px-5 py-4">
+      <section className="border-b border-line-subtle">
+        <div className="flex items-center gap-3 py-3">
           <button
             type="button"
-            className="flex min-w-0 flex-1 items-center gap-3.5 text-left"
+            className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
             aria-expanded={open}
             onClick={() => setOpen((value) => !value)}
           >
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-rose-500/20 bg-rose-500/10 text-rose-600 dark:text-rose-400">
-              <ShieldAlert className="h-4 w-4" />
-            </div>
+            <ShieldAlert className="h-4 w-4 shrink-0 text-muted-foreground" />
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-sm font-semibold text-foreground">上游错误响应规则</span>
-                <span className="rounded-md border border-line-subtle bg-surface-inset px-2 py-0.5 font-mono text-xs tabular-nums text-muted-foreground">
+                <span className="font-mono text-xs tabular-nums text-muted-foreground">
                   {stableRules.length}
                 </span>
               </div>
@@ -260,7 +258,7 @@ export function UpstreamErrorResponseRulesCard({ rules, disabled, onPersist }: P
             type="button"
             aria-label={open ? "收起上游错误响应规则" : "展开上游错误响应规则"}
             aria-expanded={open}
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-state-hover hover:text-foreground"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-state-hover hover:text-foreground"
             onClick={() => setOpen((value) => !value)}
           >
             <ChevronDown className={cn("h-4 w-4 transition-transform", open && "rotate-180")} />
@@ -268,7 +266,7 @@ export function UpstreamErrorResponseRulesCard({ rules, disabled, onPersist }: P
         </div>
 
         {open ? (
-          <div className="border-t border-line-subtle px-5 py-4">
+          <div className="border-t border-line-subtle py-4">
             {sortedRules.length === 0 ? (
               <div className="py-5 text-center text-sm text-muted-foreground">暂无规则</div>
             ) : (
@@ -286,11 +284,11 @@ export function UpstreamErrorResponseRulesCard({ rules, disabled, onPersist }: P
                         <span className="truncate text-sm font-medium text-foreground">
                           {rule.name}
                         </span>
-                        <span className="rounded-md border border-line-subtle bg-surface-inset px-1.5 py-0.5 font-mono text-[11px] tabular-nums text-muted-foreground">
+                        <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
                           P{rule.priority}
                         </span>
                         {!rule.enabled ? (
-                          <span className="rounded-md border border-line-subtle bg-surface-inset px-1.5 py-0.5 text-[11px] text-muted-foreground">
+                          <span className="font-mono text-[11px] text-muted-foreground">
                             已停用
                           </span>
                         ) : null}
@@ -329,7 +327,7 @@ export function UpstreamErrorResponseRulesCard({ rules, disabled, onPersist }: P
             )}
           </div>
         ) : null}
-      </div>
+      </section>
 
       <RuleEditorDialog
         editor={editor}
@@ -436,16 +434,16 @@ function RuleEditorDialog({
         <section className="border-t border-line-subtle pt-4">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
             <h3 className="text-sm font-semibold text-foreground">匹配条件</h3>
-            <div className="inline-flex rounded-lg border border-line-subtle bg-surface-inset p-0.5">
+            <div className="inline-flex rounded-md border border-line-subtle bg-surface-inset p-0.5">
               {(["any", "all"] as const).map((mode) => (
                 <button
                   key={mode}
                   type="button"
                   disabled={saving}
                   className={cn(
-                    "rounded-md border px-3 py-1 text-xs transition-colors",
+                    "rounded border px-3 py-1 text-xs transition-colors",
                     rule.match_mode === mode
-                      ? "border-line-subtle bg-surface-panel font-medium text-foreground shadow-elevated"
+                      ? "border-line-subtle bg-surface-panel font-medium text-foreground"
                       : "border-transparent text-muted-foreground hover:text-foreground"
                   )}
                   onClick={() => setRule({ match_mode: mode })}
@@ -500,7 +498,7 @@ function RuleEditorDialog({
               </div>
             </Field>
             <Field label="供应商" hint="不选即全部">
-              <div className="max-h-40 space-y-2 overflow-y-auto rounded-lg border border-line-subtle bg-surface-inset/40 p-2">
+              <div className="max-h-40 space-y-2 overflow-y-auto rounded-md border border-line-subtle bg-surface-inset/35 p-2">
                 {providerLoadState === "loading" ? (
                   <div className="px-1 py-2 text-xs text-muted-foreground">正在读取…</div>
                 ) : null}

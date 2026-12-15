@@ -24,7 +24,7 @@ export function GatewayPolicyPage() {
   );
 
   return (
-    <div className="flex h-full flex-col gap-4 overflow-hidden">
+    <div className="flex h-full flex-col gap-3 overflow-hidden">
       <PageHeader
         title="网关策略"
         actions={
@@ -34,7 +34,8 @@ export function GatewayPolicyPage() {
               items={GATEWAY_POLICY_TABS}
               value={model.tab}
               onChange={model.setTab}
-              className="w-max"
+              variant="underline"
+              className="w-max border-b-0"
               buttonClassName="shrink-0 whitespace-nowrap"
             />
           </div>

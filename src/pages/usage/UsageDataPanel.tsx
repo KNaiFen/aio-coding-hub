@@ -10,7 +10,6 @@ import type {
   UsageSummary,
 } from "../../services/usage/usage";
 import type { AvailabilityTimelineData } from "../../components/usage/usageAvailabilityTimeline";
-import { Card } from "../../ui/Card";
 import type { UsageTableTab } from "./types";
 import { useAutoFocus, useInert } from "./useInert";
 import { UsageDataPanelContent } from "./UsageDataPanelContent";
@@ -89,9 +88,9 @@ function CustomPendingOverlay({
       ref={overlayRef}
       tabIndex={-1}
       aria-live="polite"
-      className="absolute inset-0 z-20 flex items-center justify-center rounded-2xl bg-surface-canvas/70 backdrop-blur-[2px]"
+      className="absolute inset-0 z-20 flex items-center justify-center bg-background/75 backdrop-blur-[2px]"
     >
-      <div className="rounded-xl border border-line bg-surface-raised px-6 py-4 text-center shadow-panel">
+      <div className="rounded-md border border-line bg-surface-panel px-6 py-4 text-center shadow-panel">
         <div className="text-sm font-medium text-foreground">请选择日期后点击"应用"查看数据</div>
         <div className="mt-1 text-xs text-muted-foreground">当前显示为上一次查询的缓存数据</div>
       </div>
@@ -124,7 +123,7 @@ export function UsageDataPanel(props: UsageDataPanelProps) {
   useAutoFocus(overlayRef, overlayOpen);
 
   return (
-    <Card padding="none" className="relative flex min-h-0 flex-1 flex-col lg:overflow-hidden">
+    <div className="relative flex min-h-0 flex-1 flex-col bg-background lg:overflow-hidden">
       <UsageDataPanelContent
         {...props}
         contentRef={contentRef}
@@ -132,6 +131,6 @@ export function UsageDataPanel(props: UsageDataPanelProps) {
         activeStale={activeStale}
       />
       <CustomPendingOverlay open={overlayOpen} overlayRef={overlayRef} />
-    </Card>
+    </div>
   );
 }

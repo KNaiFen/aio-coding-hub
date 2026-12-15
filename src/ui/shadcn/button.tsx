@@ -4,18 +4,18 @@ import { cn } from "@/ui/shadcn/utils";
 
 const buttonVariants = cva(
   [
-    "inline-flex items-center justify-center gap-2 rounded-lg border border-transparent font-medium transition-colors",
-    "active:scale-[0.97]",
+    "inline-flex items-center justify-center gap-2 rounded-md border border-transparent font-medium transition-colors",
+    "active:scale-[0.98]",
     "disabled:cursor-not-allowed disabled:opacity-50 disabled:active:scale-100",
-    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30",
+    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/35",
     "focus-visible:ring-offset-1 focus-visible:ring-offset-background",
   ].join(" "),
   {
     variants: {
       variant: {
-        primary: "border-primary bg-primary text-primary-foreground shadow-sm hover:bg-primary/90",
+        primary: "border-primary bg-primary text-primary-foreground hover:bg-primary/90",
         secondary:
-          "border-line bg-surface-panel text-foreground shadow-elevated hover:bg-state-hover hover:border-line-strong",
+          "border-line bg-surface-panel text-foreground hover:bg-state-hover hover:border-line-strong",
         ghost: "text-muted-foreground hover:bg-state-hover hover:text-foreground",
         warning:
           "border-amber-300/70 bg-amber-50 text-amber-800 hover:bg-amber-100 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300 dark:hover:bg-amber-500/20",

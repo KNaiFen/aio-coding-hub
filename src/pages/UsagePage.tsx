@@ -4,7 +4,6 @@ import type { UsageScope } from "../services/usage/usage";
 import { UsageFilters } from "../components/usage/UsageFilters";
 import { UsageSummaryCards } from "../components/usage/UsageSummaryCards";
 import { QueryErrorCard } from "../components/shared/QueryErrorCard";
-import { Card } from "../ui/Card";
 import { PageHeader } from "../ui/PageHeader";
 import { UsageDataPanel } from "./usage/UsageDataPanel";
 import { PROVIDER_FILTER_ALL } from "./usage/constants";
@@ -85,11 +84,9 @@ function TauriUnavailableHint({ open }: { open: boolean }) {
   if (!open) return null;
 
   return (
-    <Card padding="md" className="shrink-0">
-      <div className="text-sm text-muted-foreground">
-        当前环境未检测到 Tauri Runtime。请通过桌面端查看用量。
-      </div>
-    </Card>
+    <div className="shrink-0 border-y border-line-subtle py-2.5 text-sm text-muted-foreground">
+      当前环境未检测到 Tauri Runtime。请通过桌面端查看用量。
+    </div>
   );
 }
 
@@ -188,7 +185,7 @@ function UsagePageView({
   availability: UsageAvailabilityState;
 }) {
   return (
-    <div className="flex h-full flex-col gap-4 overflow-hidden">
+    <div className="flex h-full flex-col gap-3 overflow-hidden">
       <div className="shrink-0">
         <UsagePageHeader loading={model.loading} filters={filters} />
       </div>

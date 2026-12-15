@@ -1,11 +1,10 @@
 import { useMemo } from "react";
-import { Card } from "../../ui/Card";
+import { Button } from "../../ui/Button";
 import { EmptyState } from "../../ui/EmptyState";
 import { Spinner } from "../../ui/Spinner";
 import { cn } from "../../utils/cn";
 import { formatInteger, formatPercent, formatDurationMs } from "../../utils/formatters";
 import { RefreshCw } from "lucide-react";
-import { StatCard, StatCardSkeleton } from "./StatCard";
 import type {
   AvailabilityTimelineData,
   ProviderTimeline,
@@ -140,7 +139,7 @@ function ProviderTimelineRow({
       {/* Middle: Timeline dots */}
       <div className="min-w-0 flex-1 py-2">
         <div
-          className="grid h-8 rounded-md border border-line-subtle/60 bg-surface-inset"
+          className="grid h-8 border-y border-line-subtle/60 bg-surface-inset/40"
           style={{ gridTemplateColumns: `repeat(${provider.buckets.length}, 1fr)` }}
         >
           {provider.buckets.map((bucket) => (
@@ -205,28 +204,45 @@ function AvailabilitySummaryCards({
 
   if (loading) {
     return (
-      <div className="grid grid-cols-3 gap-3">
-        <StatCardSkeleton />
-        <StatCardSkeleton />
-        <StatCardSkeleton />
+      <div className="grid grid-cols-3 divide-x divide-line-subtle border-y border-line-subtle bg-background">
+        {[0, 1, 2].map((key) => (
+          <div key={key} className="min-w-0 animate-pulse space-y-1.5 px-4 py-3">
+            <div className="h-3 w-16 rounded bg-surface-muted" />
+            <div className="h-6 w-20 rounded bg-surface-muted" />
+          </div>
+        ))}
       </div>
     );
   }
 
   return (
-    <div className="grid grid-cols-3 gap-3">
-      <StatCard
-        title="总体可用率"
-        value={formatPercent(overallRate, 2)}
-        accent="green"
-        hint={`${providers.length} 个供应商`}
-      />
-      <StatCard title="平均延迟" value={formatDurationMs(avgLatency)} accent="blue" />
-      <StatCard
-        title="错误率"
-        value={formatPercent(errorRate, 2)}
-        accent={errorRate >= 0.05 ? "orange" : "slate"}
-      />
+    <div className="grid grid-cols-3 divide-x divide-line-subtle border-y border-line-subtle bg-background">
+      <div className="min-w-0 space-y-1 px-4 py-3">
+        <div className="truncate text-xs font-medium text-muted-foreground">总体可用率</div>
+        <div className="font-mono text-2xl font-semibold leading-[1.1] tracking-tight tabular-nums text-foreground">
+          {formatPercent(overallRate, 2)}
+        </div>
+        <div className="font-mono text-[11px] tabular-nums text-muted-foreground">
+          {providers.length} 个供应商
+        </div>
+      </div>
+      <div className="min-w-0 space-y-1 px-4 py-3">
+        <div className="truncate text-xs font-medium text-muted-foreground">平均延迟</div>
+        <div className="font-mono text-2xl font-semibold leading-[1.1] tracking-tight tabular-nums text-foreground">
+          {formatDurationMs(avgLatency)}
+        </div>
+      </div>
+      <div className="min-w-0 space-y-1 px-4 py-3">
+        <div className="truncate text-xs font-medium text-muted-foreground">错误率</div>
+        <div
+          className={cn(
+            "font-mono text-2xl font-semibold leading-[1.1] tracking-tight tabular-nums",
+            errorRate >= 0.05 ? "text-amber-700 dark:text-amber-300" : "text-foreground"
+          )}
+        >
+          {formatPercent(errorRate, 2)}
+        </div>
+      </div>
     </div>
   );
 }
@@ -246,7 +262,7 @@ export function UsageAvailabilityPanel({
 }: UsageAvailabilityPanelProps) {
   if (loading || !data) {
     return (
-      <div className="flex flex-col gap-4 px-5 pb-5 pt-4">
+      <div className="flex flex-col gap-4 px-1 pb-4 pt-3">
         <AvailabilitySummaryCards providers={[]} loading />
         <div className="flex items-center gap-2 text-sm text-muted-foreground">
           <Spinner size="sm" />
@@ -258,7 +274,7 @@ export function UsageAvailabilityPanel({
 
   if (data.providers.length === 0) {
     return (
-      <div className="flex flex-col gap-4 px-5 pb-5 pt-4">
+      <div className="flex flex-col gap-4 px-1 pb-4 pt-3">
         <AvailabilitySummaryCards providers={[]} loading={false} />
         <EmptyState title="暂无请求记录" description="当有请求经过网关后，可用率数据将自动展示。" />
       </div>
@@ -274,26 +290,28 @@ export function UsageAvailabilityPanel({
   const rangeMs = data.bucketEndMs - data.bucketStartMs;
 
   return (
-    <div className="flex flex-col gap-4 px-5 pb-5 pt-4">
+    <div className="flex flex-col gap-4 px-1 pb-4 pt-3">
       <AvailabilitySummaryCards providers={data.providers} loading={false} />
 
       {/* Timeline section */}
-      <Card padding="md" className="rounded-xl">
-        <div className="mb-3 flex items-center justify-between border-b border-line-subtle pb-3">
+      <section className="flex flex-col">
+        <div className="mb-3 flex items-center justify-between border-b border-line-subtle pb-2.5">
           <h3 className="text-sm font-semibold text-foreground">供应商可用性时间线</h3>
           <div className="flex items-center gap-2.5">
-            <span className="rounded-md border border-line-subtle bg-surface-inset px-2 py-0.5 font-mono text-[11px] tabular-nums text-muted-foreground">
+            <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
               时间分段: {data.bucketSizeLabel}
             </span>
-            <button
-              type="button"
+            <Button
+              variant="ghost"
+              size="icon"
               onClick={onRefresh}
               disabled={refreshing}
-              className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-line-subtle bg-surface-inset text-muted-foreground transition-colors hover:bg-state-hover hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
+              className="h-7 w-7"
+              aria-label="刷新可用率数据"
               title="刷新可用率数据"
             >
               <RefreshCw className={cn("h-3.5 w-3.5", refreshing && "animate-spin")} />
-            </button>
+            </Button>
           </div>
         </div>
 
@@ -321,7 +339,7 @@ export function UsageAvailabilityPanel({
             />
           ))}
         </div>
-      </Card>
+      </section>
     </div>
   );
 }

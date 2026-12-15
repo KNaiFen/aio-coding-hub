@@ -10,8 +10,8 @@ export function Select({ className, mono, ref, ...props }: SelectProps) {
       ref={ref}
       className={cn(
         "h-9 w-full appearance-none rounded-md border border-line bg-surface-inset pl-2.5 pr-8 text-sm text-foreground outline-none transition-colors ui-select-chevron",
-        "focus:border-ring focus:bg-surface-panel focus:ring-2 focus:ring-ring/20",
-        "disabled:cursor-not-allowed disabled:bg-surface-muted disabled:opacity-60",
+        "hover:border-line-strong focus:border-ring focus:bg-surface-panel focus:ring-2 focus:ring-ring/25",
+        "disabled:cursor-not-allowed disabled:bg-surface-muted disabled:opacity-60 disabled:hover:border-line",
         mono ? "font-mono" : null,
         className
       )}

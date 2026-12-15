@@ -68,16 +68,14 @@ export function RouteTooltipContent({ hops, finalStatus, summary }: RouteTooltip
   if (hops.length === 0) return null;
 
   return (
-    <div className="flex min-w-0 flex-col gap-2 py-0.5">
+    <div className="flex min-w-0 flex-col gap-1.5 py-0.5">
       {summary ? (
-        <div className="rounded-md bg-secondary/80 px-2 py-1.5 text-[11px] leading-relaxed text-foreground">
-          {summary}
-        </div>
+        <div className="text-[11px] font-medium leading-relaxed text-foreground">{summary}</div>
       ) : null}
 
-      <div className="flex items-start gap-1 text-[11px] font-medium text-foreground">
-        <span className="shrink-0 pt-px text-muted-foreground">链路</span>
-        <span className="flex items-center gap-1 flex-wrap">
+      <div className="flex items-start gap-1.5 border-b border-line-subtle pb-2 text-[11px] text-muted-foreground">
+        <span className="shrink-0 pt-px">链路</span>
+        <span className="flex flex-wrap items-center gap-1 font-mono text-foreground">
           {hops.map((hop, idx) => {
             const name = resolveProviderName(hop.provider_name);
             return (
@@ -86,16 +84,14 @@ export function RouteTooltipContent({ hops, finalStatus, summary }: RouteTooltip
                 className="flex items-center gap-1"
               >
                 {idx > 0 && <span className="text-muted-foreground">→</span>}
-                <span className="text-foreground">{name}</span>
+                <span>{name}</span>
               </span>
             );
           })}
         </span>
       </div>
 
-      <div className="border-t border-border/80" />
-
-      <div className="flex flex-col gap-1.5">
+      <div className="flex flex-col">
         {hops.map((hop, idx) => (
           <RouteHopRow
             key={`${hop.provider_id}-${hop.status ?? "pending"}-${hop.error_code ?? "ok"}-${idx}`}
@@ -103,7 +99,6 @@ export function RouteTooltipContent({ hops, finalStatus, summary }: RouteTooltip
             isLast={idx === hops.length - 1}
             finalStatus={finalStatus}
             index={idx}
-            totalHops={hops.length}
           />
         ))}
       </div>
@@ -118,10 +113,9 @@ type RouteHopRowProps = {
   index: number;
   isLast: boolean;
   finalStatus: number | null;
-  totalHops: number;
 };
 
-function RouteHopRow({ hop, index, isLast, finalStatus, totalHops }: RouteHopRowProps) {
+function RouteHopRow({ hop, index, isLast, finalStatus }: RouteHopRowProps) {
   const providerName = resolveProviderName(hop.provider_name);
   const status = hop.status ?? (isLast ? finalStatus : null) ?? null;
   const attemptCount = normalizeAttempts(hop.attempts);
@@ -146,61 +140,38 @@ function RouteHopRow({ hop, index, isLast, finalStatus, totalHops }: RouteHopRow
         ? `失败（重试 ${retryCount} 次）`
         : "失败";
 
-  const statusTone = skipped
-    ? "bg-muted text-muted-foreground ring-1 ring-inset ring-border/70"
+  const semanticColor = skipped
+    ? "text-muted-foreground"
     : hop.ok
-      ? "bg-emerald-50 text-emerald-700 ring-1 ring-inset ring-emerald-500/15 dark:bg-emerald-500/15 dark:text-emerald-300 dark:ring-emerald-400/20"
-      : "bg-rose-50 text-rose-700 ring-1 ring-inset ring-rose-500/15 dark:bg-rose-500/15 dark:text-rose-300 dark:ring-rose-400/20";
-
-  const dotTone = skipped
-    ? "bg-muted text-muted-foreground ring-1 ring-border"
-    : hop.ok
-      ? "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-500/20 dark:bg-emerald-500/15 dark:text-emerald-300 dark:ring-emerald-400/25"
-      : "bg-rose-50 text-rose-700 ring-1 ring-rose-500/20 dark:bg-rose-500/15 dark:text-rose-300 dark:ring-rose-400/25";
+      ? "text-emerald-700 dark:text-emerald-400"
+      : "text-rose-700 dark:text-rose-400";
 
   return (
-    <div className="flex items-start gap-2">
-      <div className="flex flex-col items-center shrink-0 pt-0.5">
-        <span
-          className={cn(
-            "inline-flex items-center justify-center h-4 w-4 rounded-full text-[9px] font-bold",
-            dotTone
-          )}
-        >
-          {index + 1}
-        </span>
-        {!isLast && totalHops > 1 && <div className="w-px h-3 bg-secondary mt-0.5" />}
-      </div>
+    <div className="flex items-start gap-2 border-t border-line-subtle py-1.5 first:border-t-0 first:pt-0 last:pb-0">
+      <span
+        className={cn(
+          "w-3.5 shrink-0 pt-px font-mono text-[11px] font-semibold tabular-nums",
+          semanticColor
+        )}
+      >
+        {index + 1}
+      </span>
 
-      <div className="flex flex-col gap-0.5 min-w-0 flex-1">
-        <div className="flex min-w-0 items-center gap-1.5">
+      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <div className="flex min-w-0 items-baseline justify-between gap-2">
           <span className="truncate text-[11px] font-medium text-foreground" title={providerName}>
             {providerName}
           </span>
-          <span
-            className={cn(
-              "inline-flex items-center rounded px-1 py-px text-[10px] font-medium shrink-0",
-              statusTone
-            )}
-          >
+          <span className={cn("shrink-0 text-[11px] font-medium", semanticColor)}>
             {statusLabel}
           </span>
         </div>
 
         {(status != null || errorLabel || decisionLabel || visibleReason || skipped) && (
-          <div className="min-w-0 space-y-0.5 text-[10px]">
+          <div className="min-w-0 space-y-0.5 text-[10.5px]">
             <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
               {status != null && !skipped && (
-                <span
-                  className={cn(
-                    "font-mono tabular-nums",
-                    hop.ok
-                      ? "text-emerald-700 dark:text-emerald-300"
-                      : "text-rose-700 dark:text-rose-300"
-                  )}
-                >
-                  {status}
-                </span>
+                <span className={cn("font-mono tabular-nums", semanticColor)}>{status}</span>
               )}
               {errorLabel && (
                 <span className="text-amber-700 dark:text-amber-300">{errorLabel}</span>

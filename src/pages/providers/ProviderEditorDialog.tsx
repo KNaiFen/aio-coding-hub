@@ -236,7 +236,7 @@ function ProviderModelRoutingPolicySection({
   }
 
   return (
-    <div className="overflow-hidden rounded-xl border border-line-subtle bg-surface-inset/45">
+    <div className="overflow-hidden rounded-lg border border-line-subtle bg-surface-inset/35">
       <div className="flex w-full items-center justify-between gap-3 px-4 py-3 transition-colors hover:bg-state-hover/40">
         <button
           type="button"
@@ -265,7 +265,7 @@ function ProviderModelRoutingPolicySection({
         </div>
       </div>
       {enabled ? (
-        <div className="space-y-3.5 border-t border-line-subtle bg-surface-panel/50 px-4 py-3.5">
+        <div className="space-y-3.5 border-t border-line-subtle bg-background px-4 py-3.5">
           <div className="space-y-4">
             <div>
               <div className="text-sm font-medium text-foreground">普通规则</div>
@@ -378,18 +378,18 @@ function ProviderCrossRoutingPolicySection({
         </div>
 
         {disabledMessage ? (
-          <div className="rounded-lg border border-dashed border-line bg-surface-inset/50 px-3 py-3 text-sm text-muted-foreground">
+          <div className="rounded-md border border-dashed border-line-subtle px-3 py-3 text-sm text-muted-foreground">
             {disabledMessage}
           </div>
         ) : form.crossRoutingPolicy ? (
           <div className="space-y-3">
             {form.routingCandidatesLoading ? (
-              <div className="rounded-lg border border-dashed border-line bg-surface-inset/50 px-3 py-3 text-sm text-muted-foreground">
+              <div className="rounded-md border border-dashed border-line-subtle px-3 py-3 text-sm text-muted-foreground">
                 正在加载目标供应商候选；已保存规则暂时只读。
               </div>
             ) : null}
             {form.routingCandidatesError ? (
-              <div className="rounded-lg border border-dashed border-line bg-surface-inset/50 px-3 py-3 text-sm text-amber-700 dark:text-amber-300">
+              <div className="rounded-md border border-dashed border-line-subtle px-3 py-3 text-sm text-amber-700 dark:text-amber-300">
                 无法读取目标供应商候选；已保存规则仍可见，但当前目标暂不可验证。
               </div>
             ) : null}
@@ -445,7 +445,7 @@ function ProviderRetryPolicySection({ form }: { form: ReturnType<typeof useProvi
   }
 
   return (
-    <div className="overflow-hidden rounded-xl border border-line-subtle bg-surface-inset/45">
+    <div className="overflow-hidden rounded-lg border border-line-subtle bg-surface-inset/35">
       <div className="flex w-full items-center justify-between gap-3 px-4 py-3 transition-colors hover:bg-state-hover/40">
         <button
           type="button"
@@ -474,7 +474,7 @@ function ProviderRetryPolicySection({ form }: { form: ReturnType<typeof useProvi
         </div>
       </div>
       {enabled ? (
-        <div className="space-y-3.5 border-t border-line-subtle bg-surface-panel/50 px-4 py-3.5">
+        <div className="space-y-3.5 border-t border-line-subtle bg-background px-4 py-3.5">
           <RetryPolicyFields policy={policy} disabled={form.saving} onChange={updatePolicy} />
         </div>
       ) : null}

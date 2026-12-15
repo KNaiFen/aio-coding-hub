@@ -98,6 +98,42 @@ describe("ui/TabList", () => {
     );
   });
 
+  it("renders the underline variant without box backgrounds and supports keyboard navigation", () => {
+    const onChange = vi.fn();
+    render(
+      <TabList
+        ariaLabel="underline tabs"
+        items={[...defaultItems]}
+        value="tab1"
+        onChange={onChange}
+        variant="underline"
+        buttonClassName="underline-btn"
+      />
+    );
+
+    const tablist = screen.getByRole("tablist", { name: "underline tabs" });
+    expect(tablist).toHaveClass("border-b", "border-line-subtle");
+    expect(tablist).not.toHaveClass("bg-surface-inset");
+
+    const activeTab = screen.getByRole("tab", { name: "Tab One" });
+    const inactiveTab = screen.getByRole("tab", { name: "Tab Two" });
+    expect(activeTab).toHaveAttribute("aria-selected", "true");
+    expect(activeTab).toHaveClass(
+      "text-foreground",
+      "font-semibold",
+      "after:bg-primary",
+      "underline-btn"
+    );
+    expect(activeTab).not.toHaveClass("bg-surface-panel");
+    expect(inactiveTab).toHaveClass("text-muted-foreground", "underline-btn");
+
+    fireEvent.keyDown(tablist, { key: "ArrowRight" });
+    expect(onChange).toHaveBeenCalledWith("tab2");
+
+    fireEvent.keyDown(tablist, { key: "End" });
+    expect(onChange).toHaveBeenCalledWith("tab3");
+  });
+
   it("supports keyboard tab navigation", () => {
     const onChange = vi.fn();
     render(<TabList ariaLabel="tabs" items={[...defaultItems]} value="tab2" onChange={onChange} />);

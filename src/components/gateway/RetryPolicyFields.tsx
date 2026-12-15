@@ -260,12 +260,13 @@ export function RetryPolicyFields({
           {UPSTREAM_RETRY_TRANSPORT_ERRORS.map((kind) => (
             <label
               key={kind}
-              className="inline-flex items-center gap-2 rounded-md border border-line-subtle bg-surface-inset/50 px-2.5 py-1.5 text-xs text-foreground"
+              className="inline-flex cursor-pointer items-center gap-2 rounded-md border border-line-subtle px-2.5 py-1.5 text-xs text-foreground transition-colors hover:bg-state-hover/40"
             >
               <input
                 type="checkbox"
                 checked={policy.transport_errors.includes(kind)}
                 disabled={disabled}
+                className="h-3.5 w-3.5 accent-primary"
                 onChange={() =>
                   onChange(toggleRetryTransportError(policy, kind as UpstreamTransportRetryKind))
                 }
@@ -360,7 +361,7 @@ export function RetryPolicyFields({
             />
           )}
         </FormField>
-        <div className="flex items-center justify-between gap-3 rounded-lg border border-line-subtle bg-surface-inset/50 px-3 py-2">
+        <div className="flex items-center justify-between gap-3 border-t border-line-subtle pt-2.5 md:border-l md:border-t-0 md:pl-4 md:pt-0">
           <div>
             <div className="text-xs font-medium text-foreground">计入熔断</div>
             <div className="text-[11px] text-muted-foreground">关闭时仅最终失败计数。</div>

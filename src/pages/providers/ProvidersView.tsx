@@ -234,16 +234,16 @@ export function ProvidersView({
 
   return (
     <>
-      <div className="flex flex-col gap-4 lg:min-h-0 lg:flex-1">
-        <div className="flex flex-col gap-2 lg:flex-row lg:items-center lg:justify-between">
+      <div className="flex flex-col gap-3 lg:min-h-0 lg:flex-1">
+        <div className="flex flex-col gap-2 border-b border-line-subtle pb-2.5 lg:flex-row lg:items-center lg:justify-between">
           <div className="flex flex-wrap items-center gap-1.5">
             <button
               type="button"
               onClick={() => setSelectedTags(new Set())}
-              className={`inline-flex h-8 items-center rounded-full border px-3 text-xs transition-colors ${
+              className={`inline-flex h-7 items-center rounded-md border px-2.5 text-xs transition-colors ${
                 selectedTags.size === 0
-                  ? "border-state-selected-border bg-state-selected font-semibold text-state-selected-foreground"
-                  : "border-line-subtle bg-surface-panel font-medium text-muted-foreground hover:bg-state-hover hover:text-foreground"
+                  ? "border-line bg-surface-raised font-semibold text-foreground"
+                  : "border-transparent bg-transparent font-medium text-muted-foreground hover:bg-state-hover hover:text-foreground"
               }`}
             >
               全部({providers.length})
@@ -267,10 +267,10 @@ export function ProvidersView({
                           return next;
                         });
                       }}
-                      className={`inline-flex h-8 items-center rounded-full border px-3 text-xs transition-colors ${
+                      className={`inline-flex h-7 items-center rounded-md border px-2.5 text-xs transition-colors ${
                         isSelected
-                          ? "border-state-selected-border bg-state-selected font-semibold text-state-selected-foreground"
-                          : "border-line-subtle bg-surface-panel font-medium text-muted-foreground hover:bg-state-hover hover:text-foreground"
+                          ? "border-line bg-surface-raised font-semibold text-foreground"
+                          : "border-transparent bg-transparent font-medium text-muted-foreground hover:bg-state-hover hover:text-foreground"
                       }`}
                     >
                       {tag}({count})
@@ -289,7 +289,7 @@ export function ProvidersView({
               <Button
                 onClick={() => void resetCircuitAll(activeCli)}
                 variant="secondary"
-                size="md"
+                size="sm"
                 disabled={circuitResettingAll || circuitLoading || providers.length === 0}
               >
                 {circuitResettingAll
@@ -306,7 +306,7 @@ export function ProvidersView({
                 value={providerSearch}
                 onChange={(e) => setProviderSearch(e.currentTarget.value)}
                 placeholder="搜索当前 CLI 下的供应商名称"
-                className="h-8 pl-8 text-xs"
+                className="h-7 pl-8 text-xs"
                 aria-label="搜索供应商名称"
               />
             </div>
@@ -314,7 +314,7 @@ export function ProvidersView({
             <Button
               onClick={() => setImportDialogOpen(true)}
               variant="secondary"
-              size="md"
+              size="sm"
             >
               <Upload className="h-3.5 w-3.5" aria-hidden="true" />
               导入
@@ -323,7 +323,7 @@ export function ProvidersView({
             <Button
               onClick={() => void refreshProviders()}
               variant="secondary"
-              size="md"
+              size="sm"
               disabled={providersRefreshing}
             >
               {providersRefreshing ? "刷新中…" : "刷新"}
@@ -334,7 +334,7 @@ export function ProvidersView({
                 openCreateDialog(activeCli);
               }}
               variant="secondary"
-              size="md"
+              size="sm"
             >
               添加
             </Button>
@@ -372,7 +372,7 @@ export function ProvidersView({
                   items={filteredProviders.map((provider) => provider.id)}
                   strategy={verticalListSortingStrategy}
                 >
-                  <div className="space-y-2.5">
+                  <div className="divide-y divide-line-subtle border-y border-line-subtle">
                     {filteredProviders.map((provider) => {
                       const joined = routeProviderIdSet.has(provider.id);
                       return (
@@ -446,7 +446,7 @@ export function ProvidersView({
           {providers.length > 0 ? (
             <aside
               aria-label="供应商调用顺序"
-              className="flex flex-col rounded-2xl border border-line-subtle bg-surface-panel p-3.5 shadow-card lg:min-h-0"
+              className="flex flex-col border-t border-line-subtle pt-3 lg:min-h-0 lg:border-l lg:border-t-0 lg:pl-4 lg:pt-0"
             >
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
@@ -455,7 +455,7 @@ export function ProvidersView({
                     {selectedRouteLabel} 按照从上到下依次调用
                   </div>
                 </div>
-                <span className="shrink-0 rounded border border-line-subtle bg-surface-inset px-2 py-0.5 font-mono text-[11px] tabular-nums text-muted-foreground">
+                <span className="shrink-0 font-mono text-[11px] tabular-nums text-muted-foreground">
                   {callableRouteCount}/{routeRows.length}
                 </span>
               </div>
@@ -524,7 +524,7 @@ export function ProvidersView({
                     加载调用顺序…
                   </div>
                 ) : routeRows.length === 0 ? (
-                  <div className="rounded-lg border border-dashed border-line bg-surface-inset/40 px-3 py-4 text-xs text-muted-foreground">
+                  <div className="rounded-md border border-dashed border-line-subtle px-3 py-4 text-xs text-muted-foreground">
                     当前方案没有供应商，请从左侧资源池加入。
                   </div>
                 ) : (
@@ -722,7 +722,7 @@ export function ProvidersView({
         className="max-w-lg"
       >
         <div className="space-y-3">
-          <label className="flex items-start gap-2 rounded-lg border border-line-subtle bg-surface-inset/60 p-3">
+          <label className="flex items-start gap-2 rounded-md border border-line-subtle bg-surface-inset/40 p-3">
             <input
               type="checkbox"
               aria-label="同时删除该 Provider 的用量统计和请求日志"
