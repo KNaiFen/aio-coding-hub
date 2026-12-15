@@ -506,35 +506,48 @@ export const RealtimeTraceCards = memo(function RealtimeTraceCards({
               </div>
 
               {/* Col 3: Provider / Route */}
-              <div className="flex min-w-0 flex-col gap-0.5" title={providerTitle}>
-                <div className="flex min-w-0 items-baseline gap-1.5">
-                  <span className="truncate text-xs font-medium text-foreground">
-                    {providerText}
+              {isInProgress ? (
+                <div
+                  className="flex min-w-0 flex-col gap-0.5"
+                  title={routeTooltipText ?? liveRouteText}
+                >
+                  <span className="truncate font-mono text-xs font-medium text-primary">
+                    {routeLabel ?? "等待分配"}
                   </span>
-                  {showCostMultiplier && !isFree ? (
-                    <span className="shrink-0 font-mono text-[11px] tabular-nums text-muted-foreground">
-                      {costMultiplierText}
+                  <span
+                    className="truncate font-mono text-[11px] text-muted-foreground"
+                    title={`${trace.method} ${trace.path}`}
+                  >
+                    {trace.method} {trace.path}
+                  </span>
+                </div>
+              ) : (
+                <div className="flex min-w-0 flex-col gap-0.5" title={providerTitle}>
+                  <div className="flex min-w-0 items-baseline gap-1.5">
+                    <span className="truncate text-xs font-medium text-foreground">
+                      {providerText}
+                    </span>
+                    {showCostMultiplier && !isFree ? (
+                      <span className="shrink-0 font-mono text-[11px] tabular-nums text-muted-foreground">
+                        {costMultiplierText}
+                      </span>
+                    ) : null}
+                  </div>
+                  {routeLabel && routeTooltipText ? (
+                    <span
+                      className={cn(
+                        "w-fit cursor-help whitespace-nowrap font-mono text-[11px] tabular-nums",
+                        hasFailover
+                          ? "border-b border-dotted border-amber-500/55 pb-[0.5px] font-medium text-amber-700 dark:text-amber-300"
+                          : "text-muted-foreground"
+                      )}
+                      title={routeTooltipText}
+                    >
+                      {routeLabel}
                     </span>
                   ) : null}
                 </div>
-                {isInProgress ? (
-                  <span className="truncate font-mono text-[11px] font-medium text-primary">
-                    {routeLabel ?? "等待分配"}
-                  </span>
-                ) : routeLabel && routeTooltipText ? (
-                  <span
-                    className={cn(
-                      "w-fit cursor-help whitespace-nowrap font-mono text-[11px] tabular-nums",
-                      hasFailover
-                        ? "border-b border-dotted border-amber-500/55 pb-[0.5px] font-medium text-amber-700 dark:text-amber-300"
-                        : "text-muted-foreground"
-                    )}
-                    title={routeTooltipText}
-                  >
-                    {routeLabel}
-                  </span>
-                ) : null}
-              </div>
+              )}
 
               {/* Col 4: Input / Output */}
               <div className="flex min-w-0 flex-col gap-0.5 font-mono tabular-nums">
