@@ -1,6 +1,7 @@
 // Usage:
 // - Small badge and typographic row primitives shared by the Home "request logs" list and "realtime traces" cards.
 import { Fragment, type ReactNode } from "react";
+import { isCliKey } from "../../constants/clis";
 import { Tooltip } from "../../ui/Tooltip";
 import { cn } from "../../utils/cn";
 import { CliBrandIcon } from "./CliBrandIcon";
@@ -97,10 +98,12 @@ export function LogModelLine({
         )}
         title={modelTitle}
       >
-        <CliBrandIcon
-          cliKey={cliKey}
-          className="h-3 w-3 shrink-0 self-center rounded-[3px] object-contain opacity-85"
-        />
+        {isCliKey(cliKey) ? (
+          <CliBrandIcon
+            cliKey={cliKey}
+            className="h-3 w-3 shrink-0 self-center rounded-[3px] object-contain opacity-85"
+          />
+        ) : null}
         <span className="shrink-0 font-normal text-muted-foreground">{cliLabel} /</span>
         <span
           className={cn(

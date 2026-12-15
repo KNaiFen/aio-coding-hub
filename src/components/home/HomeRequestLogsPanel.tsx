@@ -378,9 +378,9 @@ const RequestLogCard = memo(function RequestLogCard({
   }
 
   const routeHasFailover =
-    (routeMeta.hasRoute && routeMeta.transitionCount > 0) || log.has_failover;
+    (routeMeta.hasRoute && (routeMeta.transitionCount ?? 0) > 0) || log.has_failover;
   const routeHasRetryOrSkip =
-    routeMeta.hasRoute && (routeMeta.retryCount > 0 || routeMeta.skippedCount > 0);
+    routeMeta.hasRoute && ((routeMeta.retryCount ?? 0) > 0 || (routeMeta.skippedCount ?? 0) > 0);
   const routeToneClass = routeHasFailover
     ? "border-b border-dotted border-amber-500/55 pb-[0.5px] font-medium text-amber-700 dark:text-amber-300"
     : routeHasRetryOrSkip
