@@ -507,7 +507,7 @@ export function buildRequestLogAuditMeta(log: RequestLogAuditInput): RequestLogA
     tags.push(
       auditTag(
         "Warmup",
-        "bg-sky-500/10 text-sky-700 ring-1 ring-inset ring-sky-500/20 dark:bg-sky-500/15 dark:text-sky-200 dark:ring-sky-400/25",
+        "text-sky-700 dark:text-sky-300",
         "Anthropic warmup 命中后直接由网关拦截"
       )
     );
@@ -517,7 +517,7 @@ export function buildRequestLogAuditMeta(log: RequestLogAuditInput): RequestLogA
     tags.push(
       auditTag(
         "代理守卫",
-        "bg-orange-500/10 text-orange-700 ring-1 ring-inset ring-orange-500/20 dark:bg-orange-500/15 dark:text-orange-200 dark:ring-orange-400/25",
+        "text-orange-700 dark:text-orange-300",
         "CLI 代理守卫提前处理了这次请求"
       )
     );
@@ -527,7 +527,7 @@ export function buildRequestLogAuditMeta(log: RequestLogAuditInput): RequestLogA
     tags.push(
       auditTag(
         "客户端中断",
-        "bg-amber-500/10 text-amber-700 ring-1 ring-inset ring-amber-500/20 dark:bg-amber-500/15 dark:text-amber-200 dark:ring-amber-400/25",
+        "text-amber-700 dark:text-amber-300",
         "请求已被客户端主动中断"
       )
     );
@@ -537,7 +537,7 @@ export function buildRequestLogAuditMeta(log: RequestLogAuditInput): RequestLogA
     tags.push(
       auditTag(
         "全部不可用",
-        "bg-rose-500/10 text-rose-700 ring-1 ring-inset ring-rose-500/20 dark:bg-rose-500/15 dark:text-rose-200 dark:ring-rose-400/25",
+        "text-rose-700 dark:text-rose-300",
         "当前没有可用 Provider，通常是全部处于熔断、冷却或限流状态"
       )
     );
@@ -549,8 +549,8 @@ export function buildRequestLogAuditMeta(log: RequestLogAuditInput): RequestLogA
       auditTag(
         expectedAutoReview ? "自动审核映射" : "模型路由",
         expectedAutoReview
-          ? "bg-sky-500/10 text-sky-700 ring-1 ring-inset ring-sky-500/20 dark:bg-sky-500/15 dark:text-sky-200 dark:ring-sky-400/25"
-          : "bg-rose-500/10 text-rose-700 ring-1 ring-inset ring-rose-500/20 dark:bg-rose-500/15 dark:text-rose-200 dark:ring-rose-400/25",
+          ? "text-sky-700 dark:text-sky-300"
+          : "text-rose-700 dark:text-rose-300",
         resolveModelRouteTitle(modelRouteMapping)
       )
     );
@@ -560,7 +560,7 @@ export function buildRequestLogAuditMeta(log: RequestLogAuditInput): RequestLogA
     tags.push(
       auditTag(
         "AIO 受管路由",
-        "bg-sky-500/10 text-sky-700 ring-1 ring-inset ring-sky-500/20 dark:bg-sky-500/15 dark:text-sky-200 dark:ring-sky-400/25",
+        "text-sky-700 dark:text-sky-300",
         `${managedModelRoute.canonicalModel} -> ${managedModelRoute.requestedUpstreamModel} · Provider #${managedModelRoute.providerId}`
       )
     );
@@ -578,7 +578,7 @@ export function buildRequestLogAuditMeta(log: RequestLogAuditInput): RequestLogA
     tags.push(
       auditTag(
         "跨供应商路由",
-        "bg-teal-500/10 text-teal-700 ring-1 ring-inset ring-teal-500/20 dark:bg-teal-500/15 dark:text-teal-200 dark:ring-teal-400/25",
+        "text-teal-700 dark:text-teal-300",
         `${crossProviderRoute.sourceProviderName} / ${source} -> ${crossProviderRoute.targetProviderName} / ${target}`
       )
     );
@@ -588,7 +588,7 @@ export function buildRequestLogAuditMeta(log: RequestLogAuditInput): RequestLogA
     tags.push(
       auditTag(
         "不计统计",
-        "bg-surface-inset text-muted-foreground ring-1 ring-inset ring-line",
+        "text-muted-foreground",
         "这条记录保留在审计列表中，但不会进入 usage/cost/provider 聚合"
       )
     );
@@ -687,6 +687,7 @@ export type StatusBadge = {
   text: string;
   semanticText: string;
   tone: string;
+  dotClass: string;
   title?: string;
   isError: boolean;
   isClientAbort: boolean;
@@ -703,7 +704,8 @@ export function computeStatusBadge(input: {
     return {
       text: "进行中",
       semanticText: "请求进行中",
-      tone: "bg-state-selected/75 text-state-selected-foreground ring-1 ring-inset ring-state-selected-border",
+      tone: "font-semibold text-primary",
+      dotClass: "bg-primary animate-pulse",
       isError: false,
       isClientAbort: false,
       hasFailover: !!input.hasFailover,
@@ -736,20 +738,30 @@ export function computeStatusBadge(input: {
   }
 
   const tone = isClientAbort
-    ? "bg-amber-500/10 text-amber-700 ring-1 ring-inset ring-amber-500/20 dark:bg-amber-500/15 dark:text-amber-300 dark:ring-amber-400/25"
+    ? "text-muted-foreground"
     : isSuccessStatus
       ? hasFailover
-        ? "bg-emerald-500/10 text-emerald-700 ring-1 ring-inset ring-amber-500/30 dark:bg-emerald-500/15 dark:text-emerald-300 dark:ring-amber-400/35"
-        : "bg-emerald-500/10 text-emerald-700 ring-1 ring-inset ring-emerald-500/20 dark:bg-emerald-500/15 dark:text-emerald-300 dark:ring-emerald-400/25"
+        ? "font-medium text-amber-700 dark:text-amber-300"
+        : "font-medium text-foreground"
       : isError
-        ? "bg-rose-500/10 text-rose-700 ring-1 ring-inset ring-rose-500/20 dark:bg-rose-500/15 dark:text-rose-300 dark:ring-rose-400/25"
-        : "bg-surface-inset text-muted-foreground ring-1 ring-inset ring-line";
+        ? "font-medium text-rose-600 dark:text-rose-400"
+        : "text-muted-foreground";
+
+  const dotClass = isClientAbort
+    ? "bg-muted-foreground/70"
+    : isSuccessStatus
+      ? hasFailover
+        ? "bg-amber-600 dark:bg-amber-400"
+        : "bg-emerald-600 dark:bg-emerald-400"
+      : isError
+        ? "bg-rose-600 dark:bg-rose-400"
+        : "bg-muted-foreground/50";
 
   const title = input.errorCode
     ? `${semanticText} · ${getErrorCodeLabel(input.errorCode)} (${input.errorCode})`
     : semanticText;
 
-  return { text, semanticText, tone, title, isError, isClientAbort, hasFailover };
+  return { text, semanticText, tone, dotClass, title, isError, isClientAbort, hasFailover };
 }
 
 export function buildRequestRouteMeta(input: {

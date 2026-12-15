@@ -1,9 +1,8 @@
-// Usage: 用量页面 KPI 汇总卡片区域 — 5 张卡片。
+// Usage: 用量页面 KPI 统计栏 — 5 栏瑞士极细线分栏。
 
 import type { UsageSummary } from "../../services/usage/usage";
 import { computeCacheHitRate } from "../../utils/cacheRateMetrics";
 import { formatInteger, formatPercent, formatUsd, formatDurationMs } from "../../utils/formatters";
-import { StatCard, StatCardSkeleton } from "./StatCard";
 
 const SUMMARY_CARD_COUNT = 5;
 const SUMMARY_SKELETON_KEYS = Array.from({ length: SUMMARY_CARD_COUNT }, (_, i) => i);
@@ -31,15 +30,18 @@ type CardConfig = {
   key: string;
   title: string;
   value: string;
-  accent: Parameters<typeof StatCard>[0]["accent"];
   hint?: string;
 };
 
 function UsageSummaryCardsSkeleton() {
   return (
-    <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+    <div className="grid grid-cols-2 divide-y divide-line-subtle border-y border-line-subtle bg-background lg:grid-cols-5 lg:divide-x lg:divide-y-0">
       {SUMMARY_SKELETON_KEYS.map((key) => (
-        <StatCardSkeleton key={key} />
+        <div key={key} className="min-w-0 animate-pulse space-y-1.5 px-4 py-3">
+          <div className="h-3 w-16 rounded bg-surface-muted" />
+          <div className="h-6 w-24 rounded bg-surface-muted" />
+          <div className="h-3 w-28 rounded bg-surface-inset" />
+        </div>
       ))}
     </div>
   );
@@ -57,7 +59,6 @@ function buildCardConfigs({
       key: "requests_total",
       title: "总请求数",
       value: formatInteger(summary?.requests_total),
-      accent: "blue",
       hint: summary
         ? `成功 ${formatInteger(summary.requests_success)} / 失败 ${formatInteger(summary.requests_failed)}`
         : undefined,
@@ -66,14 +67,12 @@ function buildCardConfigs({
       key: "total_cost_usd",
       title: "总消耗金额",
       value: formatUsd(totalCostUsd),
-      accent: "orange",
       hint: leaderboardCount > 0 ? `${leaderboardCount} 个维度合计` : undefined,
     },
     {
       key: "io_total_tokens",
       title: "总 Token 数",
       value: formatInteger(summary?.io_total_tokens),
-      accent: "blue",
       hint: summary
         ? `输入 ${formatInteger(summary.input_tokens)} / 输出 ${formatInteger(summary.output_tokens)}`
         : undefined,
@@ -82,14 +81,12 @@ function buildCardConfigs({
       key: "cache_hit_rate",
       title: "缓存命中率",
       value: cacheStats ? formatPercent(cacheStats.hitRate, 1) : "—",
-      accent: "purple",
       hint: cacheStats ? `总缓存 Token ${formatInteger(cacheStats.total)}` : undefined,
     },
     {
       key: "avg_duration_ms",
       title: "平均延迟",
       value: formatDurationMs(summary?.avg_duration_ms),
-      accent: "slate",
       hint:
         summary?.avg_ttfb_ms != null ? `首字 ${formatDurationMs(summary.avg_ttfb_ms)}` : undefined,
     },
@@ -107,15 +104,19 @@ export function UsageSummaryCards({
   const cards = buildCardConfigs({ summary, totalCostUsd, leaderboardCount });
 
   return (
-    <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+    <div className="grid grid-cols-2 divide-y divide-line-subtle border-y border-line-subtle bg-background lg:grid-cols-5 lg:divide-x lg:divide-y-0">
       {cards.map((card) => (
-        <StatCard
-          key={card.key}
-          title={card.title}
-          value={card.value}
-          accent={card.accent}
-          hint={card.hint}
-        />
+        <div key={card.key} className="min-w-0 space-y-1 px-4 py-3">
+          <div className="truncate text-xs font-medium text-muted-foreground">{card.title}</div>
+          <div className="font-mono text-2xl font-semibold leading-[1.1] tracking-tight tabular-nums text-foreground [overflow-wrap:anywhere]">
+            {card.value}
+          </div>
+          {card.hint ? (
+            <div className="font-mono text-[11px] tabular-nums text-muted-foreground [overflow-wrap:anywhere]">
+              {card.hint}
+            </div>
+          ) : null}
+        </div>
       ))}
     </div>
   );

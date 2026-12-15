@@ -1,7 +1,6 @@
 import type { AppAboutInfo } from "../../services/app/appAbout";
 import type { DbDiskUsage } from "../../services/app/dataManagement";
 import { Button } from "../../ui/Button";
-import { Card } from "../../ui/Card";
 import { SettingsRow } from "../../ui/SettingsRow";
 import { formatBytes } from "../../utils/formatters";
 
@@ -37,8 +36,8 @@ export function SettingsDataManagementCard({
   exportingConfig: boolean;
 }) {
   return (
-    <Card>
-      <div className="mb-3 flex items-center justify-between gap-2 border-b border-line-subtle pb-3">
+    <section className="border-b border-line-subtle pb-5">
+      <div className="mb-2 flex items-center justify-between gap-2 border-b border-line-subtle pb-2.5">
         <div className="text-sm font-semibold text-foreground">数据管理</div>
         <Button
           onClick={() => void openAppDataDir()}
@@ -114,7 +113,7 @@ export function SettingsDataManagementCard({
             <div className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
               导出供应商、网关策略和路由等配置
             </div>
-            <div className="mt-2 inline-flex max-w-full self-start items-center justify-start whitespace-nowrap rounded-full border border-amber-500/20 bg-amber-500/10 px-2.5 py-0.5 text-left text-[11px] text-amber-700 dark:text-amber-400">
+            <div className="mt-1.5 text-[11px] text-amber-700 dark:text-amber-400">
               包含 API Key 等敏感信息，请妥善保管
             </div>
           </div>
@@ -136,6 +135,6 @@ export function SettingsDataManagementCard({
           </Button>
         </SettingsRow>
       </div>
-    </Card>
+    </section>
   );
 }

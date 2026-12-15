@@ -106,13 +106,13 @@ export default {
           "selected-border": "hsl(var(--state-selected-border))",
         },
         brand: {
-          DEFAULT: "#275DE3",
+          DEFAULT: "#0066E6",
           secondary: "#0EA5E9",
         },
-        success: { DEFAULT: "#34D399" },
-        warning: { DEFAULT: "#FB923C" },
-        danger: { DEFAULT: "#F87171" },
-        info: { DEFAULT: "#0EA5E9" },
+        success: { DEFAULT: "#49B086" },
+        warning: { DEFAULT: "#E3A44B" },
+        danger: { DEFAULT: "#E66E7C" },
+        info: { DEFAULT: "#4E9AF8" },
         chart: {
           1: "hsl(var(--chart-1))",
           2: "hsl(var(--chart-2))",

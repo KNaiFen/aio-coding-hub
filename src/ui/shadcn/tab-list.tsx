@@ -1,7 +1,7 @@
 import { cn } from "@/ui/shadcn/utils";
 
 export type TabListSize = "sm" | "md";
-export type TabListVariant = "default" | "compact";
+export type TabListVariant = "default" | "compact" | "underline";
 
 export type TabListItem<T extends string> = {
   key: T;
@@ -67,6 +67,7 @@ export function TabList<T extends string>({
   }
 
   const isCompact = variant === "compact";
+  const isUnderline = variant === "underline";
 
   return (
     <div
@@ -75,12 +76,14 @@ export function TabList<T extends string>({
       tabIndex={-1}
       onKeyDown={handleKeyDown}
       className={cn(
-        isCompact
-          ? [
-              "grid gap-0.5 overflow-hidden rounded-lg border border-line-subtle bg-surface-inset p-0.5",
-              items.length === 5 && "grid-cols-5",
-            ]
-          : "inline-flex items-center overflow-hidden rounded-lg border border-line-subtle bg-surface-inset p-0.5",
+        isUnderline
+          ? "inline-flex items-center gap-4 border-b border-line-subtle"
+          : isCompact
+            ? [
+                "grid gap-0.5 overflow-hidden rounded-lg border border-line-subtle bg-surface-inset p-0.5",
+                items.length === 5 && "grid-cols-5",
+              ]
+            : "inline-flex items-center overflow-hidden rounded-lg border border-line-subtle bg-surface-inset p-0.5",
         className
       )}
       style={
@@ -103,21 +106,29 @@ export function TabList<T extends string>({
             disabled={item.disabled}
             className={cn(
               "inline-flex h-auto items-center justify-center transition-colors",
-              isCompact
+              isUnderline
                 ? [
-                    "w-full justify-center rounded-md border border-transparent px-2.5 py-1 text-xs",
+                    "relative whitespace-nowrap rounded-sm border-0 bg-transparent",
+                    size === "sm" ? "px-0.5 py-1.5 text-xs" : "px-0.5 py-2 text-sm",
                     active
-                      ? "border-line-subtle bg-surface-panel font-semibold text-foreground shadow-elevated"
-                      : "font-medium text-muted-foreground hover:bg-state-hover/60 hover:text-foreground",
+                      ? "cursor-default font-semibold text-foreground after:pointer-events-none after:absolute after:inset-x-0 after:-bottom-px after:h-[2px] after:bg-primary"
+                      : "cursor-pointer font-medium text-muted-foreground hover:text-foreground",
                   ]
-                : [
-                    `gap-1.5 rounded-md border ${size === "sm" ? "px-2.5 py-1 text-xs" : "px-3 py-1.5 text-sm"}`,
-                    active
-                      ? "cursor-default border-line-subtle bg-surface-panel font-medium text-foreground shadow-elevated"
-                      : "cursor-pointer border-transparent font-medium text-muted-foreground hover:text-foreground",
-                  ],
+                : isCompact
+                  ? [
+                      "w-full justify-center rounded-md border border-transparent px-2.5 py-1 text-xs",
+                      active
+                        ? "border-line-subtle bg-surface-panel font-semibold text-foreground"
+                        : "font-medium text-muted-foreground hover:bg-state-hover/60 hover:text-foreground",
+                    ]
+                  : [
+                      `gap-1.5 rounded-md border ${size === "sm" ? "px-2.5 py-1 text-xs" : "px-3 py-1.5 text-sm"}`,
+                      active
+                        ? "cursor-default border-line-subtle bg-surface-panel font-medium text-foreground"
+                        : "cursor-pointer border-transparent font-medium text-muted-foreground hover:text-foreground",
+                    ],
               "disabled:cursor-not-allowed disabled:opacity-50",
-              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:ring-offset-1 focus-visible:ring-offset-background",
+              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/35 focus-visible:ring-offset-1 focus-visible:ring-offset-background",
               buttonClassName
             )}
           >

@@ -8,6 +8,7 @@ import { useTraceStore, type TraceSession } from "../../services/gateway/traceSt
 import type { ProviderLimitUsageRow } from "../../services/providers/providerLimitUsage";
 import type { UsageHourlyRow } from "../../services/usage/usage";
 import { Button } from "../../ui/Button";
+import { cn } from "../../utils/cn";
 import { formatCountdownSeconds } from "../../utils/formatters";
 import { CIRCUIT_ROW_STATUS, type OpenCircuitRow } from "../ProviderCircuitBadge";
 import { CliBrandIcon } from "./CliBrandIcon";
@@ -48,7 +49,7 @@ function CircuitAlert({
   return (
     <section
       aria-label="熔断告警"
-      className="shrink-0 space-y-1 rounded-xl border border-rose-500/30 bg-rose-500/[0.06] px-3 py-2"
+      className="shrink-0 space-y-1 border-y border-rose-500/25 bg-rose-500/[0.04] px-3 py-1.5"
     >
       {(expanded ? rows : rows.slice(0, 2)).map((row) => {
         const status = CIRCUIT_ROW_STATUS[row.displayState];
@@ -219,18 +220,26 @@ export function HomeOverviewPanel({
   };
 
   return (
-    <div className="grid h-full min-h-0 gap-3.5 overflow-y-auto pr-1 scrollbar-overlay xl:grid-cols-12 xl:grid-rows-[minmax(0,1fr)] xl:overflow-hidden xl:pr-0">
-      <div className="scrollbar-overlay flex min-w-0 flex-col gap-2.5 xl:col-span-5 xl:min-h-0 xl:overflow-y-auto xl:pr-1">
-        {displayedCircuits.length > 0 ? (
-          <CircuitAlert
-            rows={displayedCircuits}
-            previewActive={circuitPreviewActive}
-            resettingProviderIds={resettingCircuitProviderIds}
-            onResetProvider={onResetCircuitProvider}
-          />
-        ) : null}
-        <HomeOverviewKpis stats={stats} />
-        <HomeOverviewUsageDetails stats={stats} />
+    <div className="flex h-full min-h-0 flex-col gap-3 overflow-y-auto scrollbar-overlay pr-1">
+      {displayedCircuits.length > 0 ? (
+        <CircuitAlert
+          rows={displayedCircuits}
+          previewActive={circuitPreviewActive}
+          resettingProviderIds={resettingCircuitProviderIds}
+          onResetProvider={onResetCircuitProvider}
+        />
+      ) : null}
+
+      <HomeOverviewKpis stats={stats} />
+
+      <div
+        className={cn(
+          "grid shrink-0 border-b border-line-subtle",
+          displayOptions.usage
+            ? "grid-cols-1 divide-y divide-line-subtle lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] lg:divide-x lg:divide-y-0"
+            : "grid-cols-1"
+        )}
+      >
         {displayOptions.usage ? (
           <HomeUsageSection
             devPreviewEnabled={devPreviewEnabled}
@@ -239,44 +248,49 @@ export function HomeOverviewPanel({
             usageHeatmapLoading={usageHeatmapLoading}
           />
         ) : null}
-        <HomeOverviewPlatforms rows={stats.platformRows} />
-        <HomeRuntimeStatusBar
-          sessions={{
-            activeSessions: displayedActiveSessions,
-            activeSessionsLoading,
-            activeSessionsAvailable,
-          }}
-          providerLimit={{
-            rows: displayedProviderLimitRows,
-            loading: providerLimitLoading,
-            available: providerLimitAvailable,
-            refreshing: providerLimitRefreshing,
-            onRefresh: onRefreshProviderLimit,
-          }}
-          oauthQuota={{
-            rows: displayedOAuthQuotaRows,
-            hasProviders: devPreviewEnabled || oauthQuotaVisible,
-            hasRefreshed: devPreviewEnabled || oauthQuotaHasRefreshed,
-            refreshing: !devPreviewEnabled && oauthQuotaRefreshing,
-            onRefresh: () => {
-              if (!devPreviewEnabled) void onRefreshOAuthQuota();
-            },
-            onRefreshRow: (providerId) => {
-              if (!devPreviewEnabled) void onRefreshOAuthQuotaRow(providerId);
-            },
-            onResetRow: (providerId) => {
-              if (!devPreviewEnabled) return onResetOAuthQuotaRow?.(providerId);
-            },
-          }}
-        />
+        <div className="flex min-w-0 flex-col divide-y divide-line-subtle">
+          <HomeOverviewPlatforms rows={stats.platformRows} />
+          <HomeOverviewUsageDetails stats={stats} />
+        </div>
       </div>
-      <div className="min-h-[520px] min-w-0 xl:col-span-7 xl:min-h-0">
+
+      <div className="flex min-h-[380px] flex-1 flex-col">
         {traces ? (
           <HomeRequestLogsPanel {...requestLogsProps} traces={traces} />
         ) : (
           <LiveOverviewRequestLogs {...requestLogsProps} />
         )}
       </div>
+
+      <HomeRuntimeStatusBar
+        sessions={{
+          activeSessions: displayedActiveSessions,
+          activeSessionsLoading,
+          activeSessionsAvailable,
+        }}
+        providerLimit={{
+          rows: displayedProviderLimitRows,
+          loading: providerLimitLoading,
+          available: providerLimitAvailable,
+          refreshing: providerLimitRefreshing,
+          onRefresh: onRefreshProviderLimit,
+        }}
+        oauthQuota={{
+          rows: displayedOAuthQuotaRows,
+          hasProviders: devPreviewEnabled || oauthQuotaVisible,
+          hasRefreshed: devPreviewEnabled || oauthQuotaHasRefreshed,
+          refreshing: !devPreviewEnabled && oauthQuotaRefreshing,
+          onRefresh: () => {
+            if (!devPreviewEnabled) void onRefreshOAuthQuota();
+          },
+          onRefreshRow: (providerId) => {
+            if (!devPreviewEnabled) void onRefreshOAuthQuotaRow(providerId);
+          },
+          onResetRow: (providerId) => {
+            if (!devPreviewEnabled) return onResetOAuthQuotaRow?.(providerId);
+          },
+        }}
+      />
     </div>
   );
 }

@@ -4,27 +4,27 @@
 
 /** Brand colors */
 export const BRAND = {
-  accent: "#275DE3",
+  accent: "#0066E6",
   accentSecondary: "#0EA5E9",
 } as const;
 
 /** Semantic status colors */
 export const STATUS = {
-  success: "#34D399",
-  warning: "#FB923C",
-  danger: "#F87171",
-  info: "#0EA5E9",
+  success: "#49B086",
+  warning: "#E3A44B",
+  danger: "#E66E7C",
+  info: "#4E9AF8",
 } as const;
 
 /** Extended palette for multi-series charts */
 export const CHART_PALETTE = [
   BRAND.accent,
-  BRAND.accentSecondary,
   STATUS.success,
   STATUS.warning,
   STATUS.danger,
+  "#8B5CF6",
+  BRAND.accentSecondary,
   STATUS.info,
-  "#9333EA",
   "#059669",
   "#EA580C",
   "#B91C1C",

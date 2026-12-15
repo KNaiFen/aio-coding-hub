@@ -8,7 +8,6 @@ import {
 } from "../../services/observer";
 import { writeDesktopClipboardText } from "../../services/desktop/clipboard";
 import { Button } from "../../ui/Button";
-import { Card } from "../../ui/Card";
 import { Input } from "../../ui/Input";
 import { Switch } from "../../ui/Switch";
 import { SettingsRow } from "../../ui/SettingsRow";
@@ -104,28 +103,27 @@ export function ObserverLanSettings() {
     }
   }
   return (
-    <Card>
-      <section aria-label="局域网观察">
-        <div className="mb-3 flex items-center justify-between border-b border-line-subtle pb-3">
-          <h2 className="text-sm font-semibold text-foreground">局域网观察</h2>
+    <section aria-label="局域网观察" className="border-b border-line-subtle pb-5">
+      <div className="mb-2 flex items-center justify-between border-b border-line-subtle pb-2.5">
+        <h2 className="text-sm font-semibold text-foreground">局域网观察</h2>
+        <span
+          className={cn(
+            "inline-flex items-center gap-1.5 font-mono text-xs font-medium",
+            status?.running
+              ? "text-emerald-700 dark:text-emerald-400"
+              : "text-muted-foreground"
+          )}
+        >
           <span
+            aria-hidden="true"
             className={cn(
-              "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium",
-              status?.running
-                ? "border-emerald-500/20 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"
-                : "border-line-subtle bg-surface-inset text-muted-foreground"
+              "h-[5px] w-[5px] rounded-full",
+              status?.running ? "bg-emerald-500" : "bg-line-strong"
             )}
-          >
-            <span
-              aria-hidden="true"
-              className={cn(
-                "h-1.5 w-1.5 rounded-full",
-                status?.running ? "bg-emerald-500" : "bg-line-strong"
-              )}
-            />
-            {status?.running ? "运行中" : "未运行"}
-          </span>
-        </div>
+          />
+          {status?.running ? "运行中" : "未运行"}
+        </span>
+      </div>
         <div className="divide-y divide-line-subtle">
           <SettingsRow label="允许局域网观察">
             <Switch
@@ -223,7 +221,6 @@ export function ObserverLanSettings() {
             {error ?? status?.error}
           </p>
         ) : null}
-      </section>
-    </Card>
+    </section>
   );
 }

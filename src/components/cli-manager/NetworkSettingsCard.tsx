@@ -8,7 +8,6 @@ import {
   validateGatewayCustomListenAddress,
 } from "../../services/settings/settingsValidation";
 import { useGatewayMeta } from "../../hooks/useGatewayMeta";
-import { Card } from "../../ui/Card";
 import { Button } from "../../ui/Button";
 import { Input } from "../../ui/Input";
 import { Select } from "../../ui/Select";
@@ -213,17 +212,17 @@ export function NetworkSettingsCard({
   }
 
   return (
-    <Card className="relative overflow-hidden md:col-span-2">
+    <section className="relative border-b border-line-subtle pb-5 md:col-span-2">
       <div className="relative z-10">
-        <div className="mb-3 border-b border-line-subtle pb-3">
+        <div className="mb-2 border-b border-line-subtle pb-2.5">
           <h2 className="flex items-center gap-2 text-sm font-semibold text-foreground">
-            <Network className="h-4 w-4 text-primary" />
+            <Network className="h-4 w-4 text-muted-foreground" />
             网络设置
           </h2>
         </div>
 
         {!available ? (
-          <div className="rounded-lg border border-line-subtle bg-surface-inset p-4 text-sm font-medium text-muted-foreground">
+          <div className="border-y border-line-subtle py-4 text-sm font-medium text-muted-foreground">
             数据不可用
           </div>
         ) : (
@@ -271,7 +270,7 @@ export function NetworkSettingsCard({
             <SettingsRow label="当前监听地址">
               <div
                 className={cn(
-                  "break-all rounded-md border border-line-subtle bg-surface-inset px-3 py-1.5 font-mono text-xs tabular-nums text-foreground",
+                  "break-all font-mono text-xs tabular-nums text-foreground",
                   !gateway?.running ? "opacity-80" : null
                 )}
               >
@@ -302,7 +301,7 @@ export function NetworkSettingsCard({
 
             {listenMode === "lan" ? (
               <div className="pt-3">
-                <div className="flex items-start gap-2.5 rounded-lg border border-amber-500/25 bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-300">
+                <div className="flex items-start gap-2.5 rounded-md border border-amber-500/25 bg-amber-500/[0.06] p-3 text-xs text-amber-800 dark:text-amber-300">
                   <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
                   <div>
                     <div className="font-medium">安全提示</div>
@@ -317,6 +316,6 @@ export function NetworkSettingsCard({
           </div>
         )}
       </div>
-    </Card>
+    </section>
   );
 }

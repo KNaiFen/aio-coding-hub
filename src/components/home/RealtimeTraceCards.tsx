@@ -2,11 +2,10 @@
 // - Render in Home page "概览 / 使用记录" area to show up-to-date in-flight traces.
 // - Accepts projected realtime cards; visibility is decided by requestActivityProjection.
 
-import { memo, useMemo } from "react";
+import { memo, useMemo, type ReactNode } from "react";
 import { cliShortLabel } from "../../constants/clis";
 import { GatewayErrorCodes } from "../../constants/gatewayErrorCodes";
 import { useNowMs } from "../../hooks/useNowMs";
-import type { CliKey } from "../../services/providers/providers";
 import type { ProjectedRealtimeCard } from "../../services/gateway/requestActivityProjection";
 import { REALTIME_TRACE_EXIT_START_MS } from "../../services/gateway/requestActivityProjection";
 import {
@@ -30,14 +29,20 @@ import {
   formatUsd,
   sanitizeTtfbMs,
 } from "../../utils/formatters";
-import { Clock, Server, CheckCircle2, XCircle } from "lucide-react";
 import {
   computeStatusBadge,
   resolveRequestLogModelDisplayMeta,
   resolveCacheCreationDisplay,
 } from "./requestLogPresentation";
-import { FreeBadge, SessionReuseBadge } from "./LogBadges";
-import { CliBrandIcon } from "./CliBrandIcon";
+import {
+  FreeBadge,
+  LogDotMetaList,
+  LogKvMetric,
+  LogModelLine,
+  LogStatusInline,
+  SessionReuseBadge,
+  type LogMetaItem,
+} from "./LogBadges";
 import { getErrorCodeLabel } from "./requestLogErrorLabels";
 
 export type RealtimeTraceCardsProps = {
@@ -66,12 +71,12 @@ export function CodexContextCompactionBadge({
   const badge = (
     <span
       className={cn(
-        "inline-flex shrink-0 cursor-help items-center whitespace-nowrap rounded border px-1.5 py-0.5 text-[10.5px] font-medium leading-4",
+        "inline-flex shrink-0 cursor-help items-center whitespace-nowrap text-[11px] font-medium leading-4",
         marker.mode === "local"
-          ? "border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:border-emerald-400/25 dark:bg-emerald-500/15 dark:text-emerald-300"
+          ? "text-emerald-700 dark:text-emerald-300"
           : marker.mode === "remote"
-            ? "border-cyan-500/25 bg-cyan-500/10 text-cyan-700 dark:border-cyan-400/25 dark:bg-cyan-500/15 dark:text-cyan-300"
-            : "border-line-subtle bg-surface-inset text-muted-foreground"
+            ? "text-cyan-700 dark:text-cyan-300"
+            : "text-muted-foreground"
       )}
       title={showCustomTooltip ? undefined : tooltip}
     >
@@ -104,7 +109,7 @@ export function UpstreamErrorResponseRuleBadge({
   const tooltip = formatUpstreamErrorResponseRuleTooltip(marker);
   const badge = (
     <span
-      className="inline-flex max-w-44 shrink-0 cursor-help items-center rounded border border-amber-500/25 bg-amber-500/10 px-1.5 py-0.5 text-[10.5px] font-medium leading-4 text-amber-700 dark:border-amber-400/25 dark:bg-amber-500/15 dark:text-amber-300"
+      className="inline-flex max-w-44 shrink-0 cursor-help items-center text-[11px] font-medium leading-4 text-amber-700 dark:text-amber-300"
       title={showCustomTooltip ? undefined : tooltip}
     >
       <span className="truncate">响应规则 · {marker.ruleName}</span>
@@ -128,14 +133,6 @@ export function UpstreamErrorResponseRuleBadge({
  * to avoid staggered collapse animations that feel chaotic.
  */
 const BATCH_EXIT_WINDOW_MS = 500;
-const LIVE_METRIC_CARD_BASE =
-  "h-full min-w-0 rounded-lg border px-2.5 py-1.5 transition-colors duration-150";
-const LIVE_METRIC_CARD_SURFACE = "border-line-subtle bg-surface-inset";
-const LIVE_METRIC_LABEL =
-  "leading-3 text-[10px] font-medium tracking-wide text-muted-foreground";
-const LIVE_METRIC_VALUE =
-  "mt-1 truncate leading-none text-xs font-semibold font-mono tabular-nums tracking-tight text-foreground";
-const LIVE_METRIC_STAGE_VALUE = "mt-1 truncate text-xs font-semibold leading-none text-primary";
 
 export const RealtimeTraceCards = memo(function RealtimeTraceCards({
   cards,
@@ -378,304 +375,299 @@ export const RealtimeTraceCards = memo(function RealtimeTraceCards({
           routeSummary !== "—"
             ? routeSummary
             : latestAttempt?.provider_name?.trim() || providerText || "等待 provider";
+        const metaItems: LogMetaItem[] = [];
+        const pushMeta = (key: string, node: ReactNode) => metaItems.push({ key, node });
+        if (modelDisplayMeta.isConfiguredRoute) {
+          pushMeta(
+            "configured-route",
+            <span
+              className="cursor-help font-medium text-teal-700 dark:text-teal-300"
+              title={modelDisplayMeta.title}
+            >
+              模型路由
+            </span>
+          );
+        }
+        if (trace.cli_key.trim().toLowerCase() === "codex" && resolveCodexContextCompactionMarker(specialSettingsJson)) {
+          pushMeta(
+            "compaction",
+            <CodexContextCompactionBadge
+              cliKey={trace.cli_key}
+              specialSettingsJson={specialSettingsJson}
+              showCustomTooltip={showCustomTooltip}
+            />
+          );
+        }
+        if (resolveUpstreamErrorResponseRuleMarker(specialSettingsJson)) {
+          pushMeta(
+            "resp-rule",
+            <UpstreamErrorResponseRuleBadge
+              specialSettingsJson={specialSettingsJson}
+              showCustomTooltip={showCustomTooltip}
+            />
+          );
+        }
+        if (hasSessionReuse) {
+          pushMeta("session-reuse", <SessionReuseBadge showCustomTooltip={showCustomTooltip} />);
+        }
+        if (summaryErrorCode) {
+          pushMeta(
+            "error-code",
+            <span className="font-medium text-amber-700 dark:text-amber-300">
+              {getErrorCodeLabel(summaryErrorCode)}
+            </span>
+          );
+        }
+        if (isInProgress) {
+          pushMeta(
+            "live-stage",
+            <div className="inline-flex min-w-0 flex-col gap-1">
+              <span className="sr-only">当前阶段</span>
+              <span
+                className="truncate font-medium text-primary"
+                title={liveStageText ?? undefined}
+              >
+                {liveStageText}
+              </span>
+              {uploadPercent != null ? (
+                <div
+                  role="progressbar"
+                  aria-label="请求体上传进度"
+                  aria-valuenow={uploadPercent}
+                  className="h-1 w-24 overflow-hidden rounded-full bg-line-subtle"
+                >
+                  <div className="h-full bg-primary" style={{ width: `${uploadPercent}%` }} />
+                </div>
+              ) : null}
+            </div>
+          );
+          pushMeta(
+            "live-attempts",
+            <span className="inline-flex items-baseline gap-0.5 font-mono tabular-nums text-muted-foreground">
+              <span className="sr-only">尝试次数</span>
+              <span aria-hidden="true">尝试</span>
+              <span>{formatInteger(attemptCount)}</span>
+            </span>
+          );
+          pushMeta(
+            "live-route",
+            <span className="inline-flex min-w-0 items-baseline gap-1">
+              <span className="sr-only">当前链路</span>
+              <span
+                className="truncate text-foreground/85"
+                title={routeTooltipText ?? liveRouteText}
+              >
+                {liveRouteText}
+              </span>
+            </span>
+          );
+        }
+
         return (
           <div
             key={trace.trace_id}
             className={cn(
-              "transform overflow-hidden transition-all ease-out motion-reduce:transition-none motion-reduce:transform-none",
+              "transition-all ease-out motion-reduce:transition-none",
               isExiting
-                ? "max-h-0 opacity-0 scale-y-95 !mt-0 !mb-0 duration-400 ease-in"
-                : "max-h-[220px] opacity-100 scale-y-100 duration-300 ease-out my-1.5 mx-2"
+                ? "max-h-0 overflow-hidden opacity-0 duration-400 ease-in"
+                : "opacity-100 duration-300 ease-out"
             )}
           >
             <div
               className={cn(
-                "group/item relative rounded-lg border transition-colors duration-150",
+                "aio-log-grid border-b border-line-subtle py-2.5 transition-colors duration-100",
                 isInProgress
-                  ? "border-primary/35 bg-surface-panel shadow-card hover:border-primary/50"
-                  : "border-line-subtle bg-surface-panel/75 hover:border-line hover:bg-state-hover/35"
+                  ? "border-l-2 border-l-primary bg-primary/[0.06]"
+                  : "bg-background hover:bg-state-hover/60"
               )}
             >
+              {/* Col 1: Status */}
+              <div className="min-w-0">
+                <LogStatusInline
+                  text={statusBadge.text}
+                  tone={statusBadge.tone}
+                  dotClass={statusBadge.dotClass}
+                  title={statusBadge.title}
+                />
+              </div>
+
+              {/* Col 2: CLI / Model + Diagnostics & Live Telemetry */}
+              <div className="flex min-w-0 flex-col gap-0.5">
+                <LogModelLine
+                  cliKey={trace.cli_key}
+                  cliLabel={cliLabel}
+                  modelText={modelText}
+                  modelTitle={modelTitle}
+                  isSevereRouteMismatch={isSevereRouteMismatch}
+                  isExpectedAutoReviewRoute={modelDisplayMeta.isExpectedAutoReviewRoute}
+                  suffix={isFree ? <FreeBadge /> : undefined}
+                />
+                <LogDotMetaList items={metaItems} />
+              </div>
+
+              {/* Col 3: Provider / Route */}
               {isInProgress ? (
                 <div
-                  aria-hidden="true"
-                  className="absolute bottom-2 left-0 top-2 w-[2.5px] rounded-full bg-primary"
-                />
-              ) : null}
-              <div className="px-3 py-2.5">
-                <div className="mb-1.5 flex min-w-0 items-center gap-1.5">
-                  <span
-                    className={cn(
-                      "inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-[10.5px] font-medium leading-4",
-                      statusBadge.tone
-                    )}
-                    title={statusBadge.title}
-                  >
-                    {isInProgress ? (
-                      <span
-                        aria-hidden="true"
-                        className="h-1.5 w-1.5 shrink-0 rounded-full bg-current animate-pulse"
-                      />
-                    ) : statusBadge.isError ? (
-                      <XCircle className="h-3 w-3 shrink-0" />
-                    ) : (
-                      <CheckCircle2 className="h-3 w-3 shrink-0" />
-                    )}
-                    <span className="flex-1 text-center truncate">{statusBadge.text}</span>
+                  className="flex min-w-0 flex-col gap-0.5"
+                  title={routeTooltipText ?? liveRouteText}
+                >
+                  <span className="truncate font-mono text-xs font-medium text-primary">
+                    {routeLabel ?? "等待分配"}
                   </span>
-
                   <span
-                    className={cn(
-                      "inline-flex min-w-0 items-center gap-1 rounded border px-1.5 py-0.5 text-[10.5px] font-medium leading-4",
-                      isSevereRouteMismatch
-                        ? "border-rose-500/25 bg-rose-500/10 text-rose-700 dark:border-rose-400/25 dark:bg-rose-500/15 dark:text-rose-200"
-                        : modelDisplayMeta.isExpectedAutoReviewRoute
-                          ? "border-sky-500/25 bg-sky-500/10 text-sky-700 dark:border-sky-400/25 dark:bg-sky-500/15 dark:text-sky-200"
-                          : "border-line-subtle bg-surface-inset text-muted-foreground"
-                    )}
-                    title={modelTitle}
+                    className="truncate font-mono text-[11px] text-muted-foreground"
+                    title={`${trace.method} ${trace.path}`}
                   >
-                    <CliBrandIcon
-                      cliKey={trace.cli_key as CliKey}
-                      className="h-2.5 w-2.5 shrink-0 rounded-[3px] object-contain opacity-85"
-                    />
-                    <span className="shrink-0">{cliLabel} /</span>
+                    {trace.method} {trace.path}
+                  </span>
+                </div>
+              ) : (
+                <div className="flex min-w-0 flex-col gap-0.5" title={providerTitle}>
+                  <div className="flex min-w-0 items-baseline gap-1.5">
+                    <span className="truncate text-xs font-medium text-foreground">
+                      {providerText}
+                    </span>
+                    {showCostMultiplier && !isFree ? (
+                      <span className="shrink-0 font-mono text-[11px] tabular-nums text-muted-foreground">
+                        {costMultiplierText}
+                      </span>
+                    ) : null}
+                  </div>
+                  {routeLabel && routeTooltipText ? (
                     <span
                       className={cn(
-                        "truncate",
-                        isSevereRouteMismatch && "font-semibold text-rose-600 dark:text-rose-300",
-                        modelDisplayMeta.isExpectedAutoReviewRoute &&
-                          "font-semibold text-sky-700 dark:text-sky-200"
+                        "w-fit cursor-help whitespace-nowrap font-mono text-[11px] tabular-nums",
+                        hasFailover
+                          ? "border-b border-dotted border-amber-500/55 pb-[0.5px] font-medium text-amber-700 dark:text-amber-300"
+                          : "text-muted-foreground"
                       )}
+                      title={routeTooltipText}
                     >
-                      {modelText}
-                    </span>
-                  </span>
-
-                  {modelDisplayMeta.isConfiguredRoute ? (
-                    <span
-                      className="inline-flex shrink-0 cursor-help items-center whitespace-nowrap rounded border border-teal-500/25 bg-teal-500/10 px-1.5 py-0.5 text-[10.5px] font-medium leading-4 text-teal-700 dark:border-teal-400/25 dark:bg-teal-500/15 dark:text-teal-300"
-                      title={modelDisplayMeta.title}
-                    >
-                      模型路由
+                      {routeLabel}
                     </span>
                   ) : null}
+                </div>
+              )}
 
-                  <CodexContextCompactionBadge
-                    cliKey={trace.cli_key}
-                    specialSettingsJson={specialSettingsJson}
-                    showCustomTooltip={showCustomTooltip}
-                  />
+              {/* Col 4: Input / Output */}
+              <div className="flex min-w-0 flex-col gap-0.5 font-mono tabular-nums">
+                <LogKvMetric
+                  srLabel="未缓存输入"
+                  visibleLabel="入"
+                  value={isInProgress ? "—" : formatInteger(displayInputTokens)}
+                  title="Input Tokens"
+                  zeroOrEmpty={isInProgress || displayInputTokens == null || displayInputTokens === 0}
+                />
+                <LogKvMetric
+                  srLabel="输出"
+                  visibleLabel="出"
+                  value={isInProgress ? "—" : formatInteger(displayOutputTokens)}
+                  title="Output Tokens"
+                  sub
+                  zeroOrEmpty={isInProgress || displayOutputTokens == null || displayOutputTokens === 0}
+                />
+              </div>
 
-                  <UpstreamErrorResponseRuleBadge
-                    specialSettingsJson={specialSettingsJson}
-                    showCustomTooltip={showCustomTooltip}
-                  />
-
-                  {isFree && <FreeBadge />}
-
-                  {summaryErrorCode && (
-                    <span className="shrink-0 rounded border border-amber-500/25 bg-amber-500/10 px-1.5 py-0.5 text-[10.5px] font-medium leading-4 text-amber-700 dark:border-amber-400/25 dark:bg-amber-500/15 dark:text-amber-300">
-                      {getErrorCodeLabel(summaryErrorCode)}
-                    </span>
-                  )}
-
-                  {!isInProgress ? (
-                    <span className="ml-auto flex w-[150px] shrink-0 items-center justify-end gap-1.5 text-xs text-muted-foreground whitespace-nowrap">
-                      {hasSessionReuse && (
-                        <SessionReuseBadge showCustomTooltip={showCustomTooltip} />
-                      )}
-                      <span className="flex items-center gap-1 w-[64px] justify-end shrink-0 font-mono tabular-nums select-none">
-                        <Clock className="h-3 w-3 shrink-0" />
-                        <span>{formatUnixSeconds(Math.floor(trace.first_seen_ms / 1000))}</span>
+              {/* Col 5: Cache Read / Write */}
+              <div className="flex min-w-0 flex-col gap-0.5 font-mono tabular-nums">
+                <LogKvMetric
+                  srLabel="缓存读取"
+                  visibleLabel="读"
+                  value={
+                    isInProgress
+                      ? "—"
+                      : displayCacheReadTokens != null
+                        ? formatInteger(displayCacheReadTokens)
+                        : "—"
+                  }
+                  title="Cache Read"
+                  zeroOrEmpty={
+                    isInProgress || displayCacheReadTokens == null || displayCacheReadTokens === 0
+                  }
+                />
+                <LogKvMetric
+                  srLabel="缓存写入"
+                  visibleLabel="写"
+                  value={isInProgress ? "—" : cacheWrite ? formatInteger(cacheWrite.tokens) : "—"}
+                  suffix={
+                    !isInProgress && cacheWrite?.ttl && cacheWrite.tokens > 0 ? (
+                      <span className="font-mono text-[10px] text-muted-foreground/75">
+                        ({cacheWrite.ttl})
                       </span>
+                    ) : undefined
+                  }
+                  title="Cache Write"
+                  sub
+                  zeroOrEmpty={isInProgress || !cacheWrite || cacheWrite.tokens === 0}
+                />
+              </div>
+
+              {/* Col 6: TTFB / Duration */}
+              <div className="flex min-w-0 flex-col gap-0.5 font-mono tabular-nums">
+                <LogKvMetric
+                  visibleLabel="首字"
+                  value={!isInProgress && ttfbMs != null ? formatDurationMs(ttfbMs) : "—"}
+                  title="TTFB"
+                  zeroOrEmpty={isInProgress || ttfbMs == null}
+                />
+                <LogKvMetric
+                  visibleLabel="耗时"
+                  value={formatDurationMs(runningMs)}
+                  title="Duration"
+                  sub
+                  zeroOrEmpty={false}
+                  valueClassName={isInProgress ? "font-semibold text-primary" : undefined}
+                />
+              </div>
+
+              {/* Col 7: Cost / Rate */}
+              <div className="flex min-w-0 flex-col gap-0.5 text-right font-mono tabular-nums">
+                <div
+                  className="flex items-baseline justify-end whitespace-nowrap"
+                  title={isInProgress ? undefined : "Cost"}
+                >
+                  <span className="sr-only">花费</span>
+                  <span
+                    className={cn(
+                      "text-xs",
+                      isInProgress || displayCostText === "—"
+                        ? "text-muted-foreground"
+                        : "font-semibold text-foreground"
+                    )}
+                  >
+                    {isInProgress ? "—" : displayCostText}
+                  </span>
+                </div>
+                <div
+                  className="flex items-baseline justify-end whitespace-nowrap"
+                  title={
+                    !isInProgress && displayOutputTokensPerSecond != null
+                      ? formatTokensPerSecond(displayOutputTokensPerSecond)
+                      : undefined
+                  }
+                >
+                  <span className="sr-only">速率</span>
+                  {!isInProgress && displayOutputTokensPerSecond != null ? (
+                    <span className="text-[11px] text-muted-foreground">
+                      {formatTokensPerSecondShort(displayOutputTokensPerSecond)}
                     </span>
                   ) : (
-                    <span className="ml-auto flex shrink-0 items-center gap-1.5 whitespace-nowrap">
-                      {hasSessionReuse && (
-                        <SessionReuseBadge showCustomTooltip={showCustomTooltip} />
-                      )}
-                      <span className="flex items-center gap-1 w-[64px] justify-end shrink-0 text-xs font-mono font-semibold tabular-nums text-muted-foreground select-none">
-                        <Clock className="h-3 w-3 shrink-0 text-primary" />
-                        <span>{formatDurationMs(runningMs)}</span>
-                      </span>
-                    </span>
+                    <span className="text-[11px] text-muted-foreground/60">—</span>
                   )}
                 </div>
-
-                {isInProgress ? (
-                  <div className="grid grid-cols-1 gap-2 text-[11px] sm:grid-cols-12">
-                    <div
-                      className={cn(
-                        LIVE_METRIC_CARD_BASE,
-                        LIVE_METRIC_CARD_SURFACE,
-                        "sm:col-span-3 border-primary/25"
-                      )}
-                    >
-                      <div className={LIVE_METRIC_LABEL}>当前阶段</div>
-                      <div className={LIVE_METRIC_STAGE_VALUE} title={liveStageText ?? undefined}>
-                        {liveStageText}
-                      </div>
-                      {uploadPercent != null ? (
-                        <div
-                          role="progressbar"
-                          aria-label="请求体上传进度"
-                          aria-valuenow={uploadPercent}
-                          className="mt-1.5 h-1 overflow-hidden rounded-full bg-line-subtle"
-                        >
-                          <div className="h-full bg-primary" style={{ width: `${uploadPercent}%` }} />
-                        </div>
-                      ) : null}
-                    </div>
-                    <div
-                      className={cn(
-                        LIVE_METRIC_CARD_BASE,
-                        LIVE_METRIC_CARD_SURFACE,
-                        "sm:col-span-2"
-                      )}
-                    >
-                      <div className={LIVE_METRIC_LABEL}>尝试次数</div>
-                      <div className={cn(LIVE_METRIC_VALUE, "font-mono tabular-nums")}>
-                        {formatInteger(attemptCount)}
-                      </div>
-                    </div>
-                    <div
-                      className={cn(
-                        LIVE_METRIC_CARD_BASE,
-                        LIVE_METRIC_CARD_SURFACE,
-                        "sm:col-span-7"
-                      )}
-                    >
-                      <div className={LIVE_METRIC_LABEL}>当前链路</div>
-                      <div
-                        className={cn(LIVE_METRIC_VALUE, "font-medium")}
-                        title={routeTooltipText ?? liveRouteText}
-                      >
-                        {liveRouteText}
-                      </div>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="flex items-start gap-3 text-[11px]">
-                    <div
-                      className="flex w-[110px] shrink-0 flex-col gap-y-0.5"
-                      title={providerTitle}
-                    >
-                      <div className="flex items-center gap-1 h-4">
-                        <Server className="h-3 w-3 text-muted-foreground/75 shrink-0" />
-                        <span className="truncate font-semibold text-foreground/90">
-                          {providerText}
-                        </span>
-                      </div>
-                      <div className="flex items-center h-4">
-                        <div className="flex min-w-0 w-full items-center gap-1">
-                          {routeLabel && routeTooltipText ? (
-                            <span
-                              className="cursor-help text-[11px] font-mono tabular-nums text-muted-foreground"
-                              title={routeTooltipText}
-                            >
-                              {routeLabel}
-                            </span>
-                          ) : null}
-                          {showCostMultiplier ? (
-                            <span className="inline-flex shrink-0 items-center font-mono text-[11px] font-medium tabular-nums text-muted-foreground">
-                              {costMultiplierText}
-                            </span>
-                          ) : null}
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="grid flex-1 grid-cols-4 gap-x-3 gap-y-0.5 text-muted-foreground">
-                      <div className="flex items-center gap-1 h-4" title="Input Tokens">
-                        <span className="text-[10.5px] font-medium text-muted-foreground/80 shrink-0">
-                          未缓存输入
-                        </span>
-                        <span className="font-mono tabular-nums text-foreground font-semibold truncate">
-                          {formatInteger(displayInputTokens)}
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-1 h-4" title="Cache Write">
-                        <span className="text-[10.5px] font-medium text-muted-foreground/80 shrink-0">
-                          缓存写入
-                        </span>
-                        <span className="font-mono tabular-nums text-foreground font-semibold truncate">
-                          {cacheWrite ? formatInteger(cacheWrite.tokens) : "—"}
-                        </span>
-                        {cacheWrite?.ttl && cacheWrite.tokens > 0 ? (
-                          <span className="font-mono text-muted-foreground/70 text-[10px]">
-                            ({cacheWrite.ttl})
-                          </span>
-                        ) : null}
-                      </div>
-                      <div className="flex items-center gap-1 h-4" title="TTFB">
-                        <span className="text-[10.5px] font-medium text-muted-foreground/80 shrink-0">
-                          首字
-                        </span>
-                        <span className="font-mono tabular-nums text-foreground font-semibold truncate">
-                          {ttfbMs != null ? formatDurationMs(ttfbMs) : "—"}
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-1 h-4" title="Cost">
-                        <span className="text-[10.5px] font-medium text-muted-foreground/80 shrink-0">
-                          花费
-                        </span>
-                        <span className="font-mono tabular-nums text-foreground font-semibold truncate">
-                          {displayCostText}
-                        </span>
-                      </div>
-
-                      <div className="flex items-center gap-1 h-4" title="Output Tokens">
-                        <span className="text-[10.5px] font-medium text-muted-foreground/80 shrink-0">
-                          输出
-                        </span>
-                        <span className="font-mono tabular-nums text-foreground font-semibold truncate">
-                          {formatInteger(displayOutputTokens)}
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-1 h-4" title="Cache Read">
-                        <span className="text-[10.5px] font-medium text-muted-foreground/80 shrink-0">
-                          缓存读取
-                        </span>
-                        {displayCacheReadTokens != null ? (
-                          <span className="font-mono tabular-nums text-foreground font-semibold truncate">
-                            {formatInteger(displayCacheReadTokens)}
-                          </span>
-                        ) : (
-                          <span className="font-mono text-muted-foreground/40">—</span>
-                        )}
-                      </div>
-                      <div className="flex items-center gap-1 h-4" title="Duration">
-                        <span className="text-[10.5px] font-medium text-muted-foreground/80 shrink-0">
-                          耗时
-                        </span>
-                        <span className="font-mono tabular-nums text-secondary-foreground font-medium truncate">
-                          {formatDurationMs(runningMs)}
-                        </span>
-                      </div>
-                      <div
-                        className="flex items-center gap-1 h-4"
-                        title={
-                          displayOutputTokensPerSecond != null
-                            ? formatTokensPerSecond(displayOutputTokensPerSecond)
-                            : undefined
-                        }
-                      >
-                        <span className="text-[10.5px] font-medium text-muted-foreground/80 shrink-0">
-                          速率
-                        </span>
-                        {displayOutputTokensPerSecond != null ? (
-                          <span className="font-mono tabular-nums text-foreground font-semibold truncate">
-                            {formatTokensPerSecondShort(displayOutputTokensPerSecond)}
-                          </span>
-                        ) : (
-                          <span className="font-mono text-muted-foreground/40">—</span>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                )}
               </div>
+
+              {/* Col 8: Time */}
+              <span
+                className={cn(
+                  "whitespace-nowrap text-right font-mono text-[11px] tabular-nums",
+                  isInProgress ? "font-semibold text-primary" : "text-muted-foreground"
+                )}
+              >
+                {isInProgress
+                  ? "实时"
+                  : formatUnixSeconds(Math.floor(trace.first_seen_ms / 1000))}
+              </span>
             </div>
           </div>
         );

@@ -14,7 +14,7 @@ export function SettingsRow({ label, subtitle, children, className, variant }: S
   return (
     <div
       className={cn(
-        "flex flex-col gap-2 py-3 sm:flex-row sm:items-start sm:justify-between",
+        "flex flex-col gap-2 py-2.5 sm:flex-row sm:items-start sm:justify-between",
         className
       )}
     >

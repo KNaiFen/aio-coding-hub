@@ -1,6 +1,5 @@
 import type { AppAboutInfo } from "../../services/app/appAbout";
 import { Button } from "../../ui/Button";
-import { Card } from "../../ui/Card";
 
 type SettingsAboutCardProps = {
   about: AppAboutInfo | null;
@@ -10,8 +9,8 @@ type SettingsAboutCardProps = {
 
 export function SettingsAboutCard({ about, checkingUpdate, checkUpdate }: SettingsAboutCardProps) {
   return (
-    <Card>
-      <div className="mb-3 border-b border-line-subtle pb-3 text-sm font-semibold text-foreground">
+    <section className="border-b border-line-subtle pb-5">
+      <div className="mb-2.5 border-b border-line-subtle pb-2 text-sm font-semibold text-foreground">
         关于应用
       </div>
       {about ? (
@@ -61,6 +60,6 @@ export function SettingsAboutCard({ about, checkingUpdate, checkUpdate }: Settin
       ) : (
         <div className="text-sm text-muted-foreground">加载中…</div>
       )}
-    </Card>
+    </section>
   );
 }

@@ -1,6 +1,7 @@
 // Usage: 用量页面筛选器组件 — CLI + 时间窗 + 自定义日期。
 
 import { Button } from "../../ui/Button";
+import { cn } from "../../utils/cn";
 import { cliFilterItemsWith, type CliFilterKey } from "../../constants/clis";
 import { PERIOD_ITEMS } from "../../constants/periods";
 import type { UsagePeriod } from "../../services/usage/usage";
@@ -39,21 +40,30 @@ function FilterButtonGroup<T extends string>({
   loading: boolean;
 }) {
   return (
-    <fieldset className="flex items-center gap-1 border-0 p-0">
+    <fieldset className="inline-flex flex-wrap items-center gap-3 border-0 p-0">
       <legend className="sr-only">{ariaLabel}</legend>
-      {items.map((item) => (
-        <Button
-          key={item.key}
-          size="sm"
-          variant={value === item.key ? "primary" : "secondary"}
-          aria-pressed={value === item.key}
-          onClick={() => onChange(item.key)}
-          disabled={loading}
-          className="whitespace-nowrap"
-        >
-          {item.label}
-        </Button>
-      ))}
+      {items.map((item) => {
+        const active = value === item.key;
+        return (
+          <button
+            key={item.key}
+            type="button"
+            aria-pressed={active}
+            onClick={() => onChange(item.key)}
+            disabled={loading}
+            className={cn(
+              "relative inline-flex h-auto items-center justify-center whitespace-nowrap rounded-sm border-0 bg-transparent px-0.5 py-1.5 text-xs transition-colors",
+              active
+                ? "cursor-default font-semibold text-foreground after:pointer-events-none after:absolute after:inset-x-0 after:-bottom-px after:h-[2px] after:bg-primary"
+                : "cursor-pointer font-medium text-muted-foreground hover:text-foreground",
+              "disabled:cursor-not-allowed disabled:opacity-50",
+              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/35 focus-visible:ring-offset-1 focus-visible:ring-offset-background"
+            )}
+          >
+            {item.label}
+          </button>
+        );
+      })}
     </fieldset>
   );
 }
@@ -102,7 +112,7 @@ function CustomDateRangeForm({
         清空
       </Button>
       {customApplied ? (
-        <span className="rounded-md border border-line-subtle bg-surface-inset px-2 py-0.5 font-mono text-[11px] tabular-nums text-muted-foreground">
+        <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
           {customApplied.startDate} → {customApplied.endDate}
         </span>
       ) : null}

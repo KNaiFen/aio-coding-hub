@@ -1,7 +1,6 @@
 import type { AppAboutInfo } from "../../services/app/appAbout";
 import type { ModelPricesSyncReport } from "../../services/usage/modelPrices";
 import { Button } from "../../ui/Button";
-import { Card } from "../../ui/Card";
 import { SettingsRow } from "../../ui/SettingsRow";
 
 type AvailableStatus = "checking" | "available" | "unavailable";
@@ -46,8 +45,8 @@ export function SettingsDataSyncCard({
   syncModelPrices: (force: boolean) => Promise<void>;
 }) {
   return (
-    <Card>
-      <div className="mb-3 border-b border-line-subtle pb-3 text-sm font-semibold text-foreground">
+    <section className="pb-2">
+      <div className="mb-2 border-b border-line-subtle pb-2.5 text-sm font-semibold text-foreground">
         数据与同步
       </div>
       <div className="divide-y divide-line-subtle">
@@ -128,6 +127,6 @@ export function SettingsDataSyncCard({
           </div>
         </SettingsRow>
       </div>
-    </Card>
+    </section>
   );
 }

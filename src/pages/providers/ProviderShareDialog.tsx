@@ -62,7 +62,7 @@ export function ProviderShareDialog({ open, provider, onOpenChange }: ProviderSh
       className="max-w-xl"
     >
       <div className="space-y-4">
-        <div className="flex items-start gap-3 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-amber-950 dark:border-amber-400/30 dark:bg-amber-500/15 dark:text-amber-100">
+        <div className="flex items-start gap-3 rounded-md border border-amber-500/25 bg-amber-500/[0.06] p-3 text-amber-950 dark:border-amber-400/25 dark:bg-amber-500/10 dark:text-amber-100">
           <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden="true" />
           <div className="min-w-0 text-sm leading-6">
             分享内容包含完整 API Key、OAuth Token 和 Client
@@ -71,7 +71,7 @@ export function ProviderShareDialog({ open, provider, onOpenChange }: ProviderSh
         </div>
 
         {provider?.source_provider_id != null ? (
-          <div className="rounded-lg border border-line-subtle bg-surface-inset px-3 py-2 text-sm text-muted-foreground">
+          <div className="rounded-md border border-line-subtle bg-surface-inset px-3 py-2 text-sm text-muted-foreground">
             该转译供应商引用了另一个供应商，无法作为独立配置分享。
           </div>
         ) : null}

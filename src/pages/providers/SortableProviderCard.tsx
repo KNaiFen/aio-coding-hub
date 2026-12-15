@@ -41,7 +41,6 @@ import { ProviderAccountUsageInline } from "../../components/providers/ProviderA
 import { ProviderAvailabilityStrip } from "../../components/providers/ProviderAvailabilityStrip";
 import { openDesktopUrl } from "../../services/desktop/opener";
 import { Button } from "../../ui/Button";
-import { Card } from "../../ui/Card";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { useNowUnix } from "../../hooks/useNowUnix";
 import { cn } from "../../utils/cn";
@@ -87,9 +86,9 @@ function handleProviderNoteUrlClick(event: ReactMouseEvent<HTMLAnchorElement>, u
 
 function providerTagClassName(tag: string) {
   if (tag === FREE_TAG) {
-    return "shrink-0 rounded border border-emerald-500/25 bg-emerald-100/90 px-1.5 py-0.5 text-[10.5px] font-medium leading-4 text-emerald-700 dark:border-emerald-400/25 dark:bg-emerald-500/15 dark:text-emerald-300";
+    return "shrink-0 rounded-sm bg-emerald-100/75 px-1.5 py-0.5 font-mono text-[10.5px] font-medium leading-4 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300";
   }
-  return "shrink-0 rounded border border-line-subtle bg-surface-inset px-1.5 py-0.5 text-[10.5px] font-medium leading-4 text-muted-foreground";
+  return "shrink-0 rounded-sm bg-surface-muted px-1.5 py-0.5 font-mono text-[10.5px] font-medium leading-4 text-muted-foreground";
 }
 
 function ProviderNote({ note }: { note: string }) {
@@ -219,7 +218,7 @@ const ProviderCard = memo(function ProviderCard({
   const isOAuth =
     provider.auth_mode === "oauth" && !isBridge && provider.source_provider_id == null;
   const oauthPolicyBadgeClass =
-    "shrink-0 rounded border border-line-subtle bg-surface-inset px-1.5 py-0.5 font-mono text-[10.5px] font-medium leading-4 text-muted-foreground";
+    "shrink-0 font-mono text-[11px] font-normal tabular-nums leading-4 text-muted-foreground";
   const [apiKeyDetailsVisible, setApiKeyDetailsVisible] = useState(false);
   const [limitsRefreshing, setLimitsRefreshing] = useState(false);
   const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
@@ -249,22 +248,23 @@ const ProviderCard = memo(function ProviderCard({
           label: `熔断${unavailableCountdown ? ` ${unavailableCountdown}` : ""}`,
           title:
             unavailableUntil != null ? `熔断至 ${formatUnixSeconds(unavailableUntil)}` : "熔断",
-          className:
-            "border border-rose-500/25 bg-rose-500/10 text-rose-700 dark:border-rose-400/25 dark:bg-rose-500/15 dark:text-rose-300",
+          dotClass: "bg-rose-500",
+          className: "text-rose-600 dark:text-rose-400",
         }
       : displayState === "cooldown"
         ? {
             label: `冷却中${unavailableCountdown ? ` ${unavailableCountdown}` : ""}`,
             title:
               unavailableUntil != null ? `冷却至 ${formatUnixSeconds(unavailableUntil)}` : "冷却中",
-            className: "border border-line-subtle bg-surface-inset text-muted-foreground",
+            dotClass: "bg-muted-foreground",
+            className: "text-muted-foreground",
           }
         : displayState === "half_open"
           ? {
               label: "试探恢复中",
               title: "试探恢复中（半开试探，成功后自动恢复）",
-              className:
-                "border border-amber-500/25 bg-amber-500/10 text-amber-700 dark:border-amber-400/25 dark:bg-amber-500/15 dark:text-amber-300",
+              dotClass: "bg-amber-500",
+              className: "text-amber-700 dark:text-amber-300",
             }
           : null;
   const bridgeSourceName =
@@ -323,10 +323,9 @@ const ProviderCard = memo(function ProviderCard({
 
   return (
     <>
-      <Card
-        padding="sm"
+      <div
         className={cn(
-          "flex flex-col gap-2.5 rounded-xl transition-colors duration-150 sm:flex-row sm:flex-wrap sm:items-stretch sm:justify-between",
+          "flex flex-col gap-2.5 bg-background px-2.5 py-3 transition-colors duration-150 hover:bg-state-hover/35 sm:flex-row sm:flex-wrap sm:items-stretch sm:justify-between",
           className
         )}
         {...cardProps}
@@ -335,7 +334,7 @@ const ProviderCard = memo(function ProviderCard({
           {dragHandleProps ? (
             <button
               type="button"
-              className="mt-0.5 inline-flex h-7 w-7 shrink-0 cursor-grab items-center justify-center rounded-md border border-line-subtle bg-surface-inset text-muted-foreground transition-colors hover:bg-state-hover hover:text-foreground active:cursor-grabbing"
+              className="mt-0.5 inline-flex h-7 w-7 shrink-0 cursor-grab items-center justify-center rounded text-muted-foreground transition-colors hover:bg-state-hover hover:text-foreground active:cursor-grabbing"
               title="拖拽排序"
               aria-label={`拖拽调整 ${provider.name} 顺序`}
               {...dragHandleProps}
@@ -345,22 +344,26 @@ const ProviderCard = memo(function ProviderCard({
           ) : null}
           <div className="min-w-0 flex-1">
             <div className="flex min-w-0 items-center gap-2">
-              <div className="truncate text-[15px] font-semibold tracking-tight text-foreground">
+              <div className="truncate text-[14px] font-semibold tracking-tight text-foreground">
                 {provider.name}
               </div>
               {circuitBadge ? (
                 <span
                   className={cn(
-                    "shrink-0 rounded px-1.5 py-0.5 font-mono text-[10.5px] font-medium tabular-nums leading-4",
+                    "inline-flex shrink-0 items-center gap-1.5 font-mono text-[11px] font-medium tabular-nums leading-4",
                     circuitBadge.className
                   )}
                   title={circuitBadge.title}
                 >
+                  <span
+                    aria-hidden="true"
+                    className={cn("h-[5px] w-[5px] shrink-0 rounded-full", circuitBadge.dotClass)}
+                  />
                   {circuitBadge.label}
                 </span>
               ) : null}
             </div>
-            <div className="mt-1 flex min-w-0 flex-wrap items-center gap-1.5">
+            <div className="mt-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
               {isOAuth ? (
                 <>
                   <button
@@ -377,10 +380,10 @@ const ProviderCard = memo(function ProviderCard({
                     }}
                     disabled={limitsRefreshing}
                     className={cn(
-                      "inline-flex min-w-[60px] shrink-0 cursor-pointer items-center justify-center gap-1 rounded border px-1.5 py-0.5 font-mono text-[10.5px] font-medium leading-4 transition-colors",
+                      "inline-flex shrink-0 cursor-pointer items-center gap-1 rounded px-1 py-0.5 font-mono text-[11px] font-medium leading-4 transition-colors hover:bg-state-hover",
                       provider.oauth_last_error
-                        ? "border-rose-500/25 bg-rose-500/10 text-rose-700 hover:bg-rose-500/15 dark:border-rose-400/25 dark:bg-rose-500/15 dark:text-rose-300"
-                        : "border-emerald-500/25 bg-emerald-500/10 text-emerald-700 hover:bg-emerald-500/15 dark:border-emerald-400/25 dark:bg-emerald-500/15 dark:text-emerald-300"
+                        ? "text-rose-600 dark:text-rose-400"
+                        : "text-emerald-700 dark:text-emerald-400"
                     )}
                     title={
                       provider.oauth_last_error
@@ -409,7 +412,7 @@ const ProviderCard = memo(function ProviderCard({
                 </>
               ) : isBridge ? (
                 <span
-                  className="inline-flex min-w-[60px] shrink-0 items-center justify-center rounded border border-violet-500/25 bg-violet-500/10 px-1.5 py-0.5 font-mono text-[10.5px] font-medium leading-4 text-violet-700 dark:border-violet-400/25 dark:bg-violet-500/15 dark:text-violet-300"
+                  className="inline-flex shrink-0 items-center rounded-sm bg-surface-muted px-1.5 py-0.5 font-mono text-[11px] font-medium leading-4 text-secondary-foreground"
                   title={bridgeTitle}
                 >
                   {bridgeBadgeLabel}
@@ -422,19 +425,19 @@ const ProviderCard = memo(function ProviderCard({
                       e.stopPropagation();
                       setApiKeyDetailsVisible((current) => !current);
                     }}
-                    className="inline-flex min-w-[60px] shrink-0 cursor-pointer items-center justify-center rounded border border-sky-500/25 bg-sky-500/10 px-1.5 py-0.5 font-mono text-[10.5px] font-medium leading-4 text-sky-700 transition-colors hover:bg-sky-500/15 dark:border-sky-400/25 dark:bg-sky-500/15 dark:text-sky-300"
+                    className="inline-flex shrink-0 cursor-pointer items-center rounded px-1 py-0.5 font-mono text-[11px] font-medium leading-4 text-foreground/85 transition-colors hover:bg-state-hover"
                     title="API Key 认证"
                   >
                     API Key
                   </button>
-                  <span className="shrink-0 rounded border border-cyan-500/25 bg-cyan-500/10 px-1.5 py-0.5 font-mono text-[10.5px] font-medium leading-4 text-cyan-700 dark:border-cyan-400/25 dark:bg-cyan-500/15 dark:text-cyan-300">
+                  <span className="shrink-0 font-mono text-[11px] font-normal leading-4 text-muted-foreground">
                     {provider.base_url_mode === "ping" ? "Ping" : "顺序"}
                   </span>
                 </>
               )}
               {isBridge && provider.cost_multiplier !== 0 && (
                 <span
-                  className="shrink-0 rounded border border-amber-500/25 bg-amber-500/10 px-1.5 py-0.5 font-mono text-[10.5px] font-medium tabular-nums leading-4 text-amber-700 dark:border-amber-400/25 dark:bg-amber-500/15 dark:text-amber-300"
+                  className="shrink-0 font-mono text-[11px] font-medium tabular-nums leading-4 text-secondary-foreground"
                   title={`价格倍率: x${provider.cost_multiplier.toFixed(2)}`}
                 >
                   x{provider.cost_multiplier.toFixed(2)}
@@ -442,7 +445,7 @@ const ProviderCard = memo(function ProviderCard({
               )}
               {provider.cli_key === "claude" && hasClaudeModels ? (
                 <span
-                  className="shrink-0 rounded border border-sky-500/25 bg-sky-500/10 px-1.5 py-0.5 font-mono text-[10.5px] font-medium tabular-nums leading-4 text-sky-700 dark:border-sky-400/25 dark:bg-sky-500/15 dark:text-sky-300"
+                  className="shrink-0 font-mono text-[11px] tabular-nums leading-4 text-muted-foreground"
                   title={[
                     `已配置 Claude 模型映射（${claudeModelsCount}/5）`,
                     ...claudeModelMappings,
@@ -453,7 +456,7 @@ const ProviderCard = memo(function ProviderCard({
               ) : null}
               {hasLimits ? (
                 <span
-                  className="shrink-0 rounded border border-amber-500/25 bg-amber-500/10 px-1.5 py-0.5 font-mono text-[10.5px] font-medium leading-4 text-amber-700 dark:border-amber-400/25 dark:bg-amber-500/15 dark:text-amber-300"
+                  className="shrink-0 font-mono text-[11px] leading-4 text-muted-foreground"
                   title={limitChips.join("\n")}
                 >
                   限额
@@ -503,7 +506,7 @@ const ProviderCard = memo(function ProviderCard({
               ) : isBridge ? (
                 <>
                   <span
-                    className="cursor-default truncate font-mono text-xs text-violet-600 dark:text-violet-300"
+                    className="cursor-default truncate font-mono text-xs text-secondary-foreground"
                     title={`来源: ${bridgeSourceName}`}
                   >
                     来源: {bridgeSourceName}
@@ -674,7 +677,7 @@ const ProviderCard = memo(function ProviderCard({
           ) : null}
         </div>
         <ProviderAvailabilityStrip timeline={availability} providerName={provider.name} />
-      </Card>
+      </div>
       <ConfirmDialog
         open={resetConfirmOpen}
         title="确认重置 Codex 额度"
@@ -714,8 +717,8 @@ export const SortableProviderCard = memo(function SortableProviderCard(
       <ProviderCard
         {...props}
         className={cn(
-          highlighted && "ring-2 ring-ring/60",
-          isDragging && "z-10 shadow-panel ring-2 ring-ring/30"
+          highlighted && "bg-state-selected/45 ring-1 ring-inset ring-ring/50",
+          isDragging && "z-10 rounded-md border border-line bg-surface-panel shadow-panel ring-1 ring-ring/30"
         )}
         dragHandleProps={dragHandleProps}
       />

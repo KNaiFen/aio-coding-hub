@@ -504,18 +504,16 @@ describe("components/home/RealtimeTraceCards", () => {
     expect(screen.getByText("等待首个尝试")).toBeInTheDocument();
     expect(screen.getByText("尝试次数")).toBeInTheDocument();
     expect(screen.getByText("当前链路")).toBeInTheDocument();
-    const liveMetricCards = ["当前阶段", "尝试次数", "当前链路"].map((label) => {
-      const card = screen.getByText(label).parentElement;
-      expect(card).not.toBeNull();
-      return card as HTMLElement;
+    const [stageItem, attemptItem, routeItem] = ["当前阶段", "尝试次数", "当前链路"].map((label) => {
+      const item = screen.getByText(label).parentElement;
+      expect(item).not.toBeNull();
+      return item as HTMLElement;
     });
-    expect(liveMetricCards[0].parentElement).toHaveClass("grid-cols-1", "sm:grid-cols-12");
-    expect(liveMetricCards[0]).toHaveClass("sm:col-span-3");
-    expect(liveMetricCards[1]).toHaveClass("sm:col-span-2");
-    expect(liveMetricCards[2]).toHaveClass("sm:col-span-7");
-    for (const card of liveMetricCards) {
-      expect(card).toHaveClass("rounded-lg", "px-2.5", "py-1.5");
-    }
+    expect(within(stageItem).getByText("等待首个尝试")).toBeInTheDocument();
+    expect(within(attemptItem).getByText("0")).toBeInTheDocument();
+    expect(within(routeItem).getByText("未知")).toBeInTheDocument();
+    expect(stageItem.parentElement).toBe(attemptItem.parentElement);
+    expect(attemptItem.parentElement).toBe(routeItem.parentElement);
     expect(screen.getAllByText("未知").length).toBeGreaterThan(0); // model/provider fallback
     expect(screen.getByTitle("Codex / gpt-5-codex-unknown")).toBeInTheDocument();
     expect(screen.getAllByText("P3").length).toBeGreaterThan(0);

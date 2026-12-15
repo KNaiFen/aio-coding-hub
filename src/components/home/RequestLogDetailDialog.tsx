@@ -160,6 +160,7 @@ export function RequestLogDetailDialog({
             items={DETAIL_TABS}
             value={activeTab}
             onChange={setActiveTab}
+            variant="underline"
           />
 
           {activeTab === "summary" && (

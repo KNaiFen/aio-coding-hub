@@ -30,7 +30,7 @@ export function ProvidersPage() {
   }));
 
   return (
-    <div className="flex h-full flex-col gap-4 overflow-hidden">
+    <div className="flex h-full flex-col gap-3 overflow-hidden">
       <PageHeader
         title="供应商"
         actions={
@@ -39,6 +39,8 @@ export function ProvidersPage() {
             items={viewTabs}
             value={effectiveCli}
             onChange={setActiveCli}
+            variant="underline"
+            className="border-b-0"
           />
         }
       />

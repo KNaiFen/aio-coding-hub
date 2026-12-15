@@ -24,13 +24,13 @@ import type {
   RequestLogStatusFilter,
 } from "../services/gateway/requestLogs";
 import { Button } from "../ui/Button";
-import { Card } from "../ui/Card";
 import { Input } from "../ui/Input";
 import { PageHeader } from "../ui/PageHeader";
 import { Popover } from "../ui/Popover";
 import { Select } from "../ui/Select";
 import { Switch } from "../ui/Switch";
 import { TabList, type TabListItem } from "../ui/TabList";
+import { cn } from "../utils/cn";
 
 export const LOGS_PAGE_SIZE_STORAGE_KEY = "aio-logs-page-size";
 export const LOGS_PAGE_SIZE_OPTIONS = [50, 100, 200] as const;
@@ -843,11 +843,11 @@ export function LogsPage() {
       <PageHeader
         title="代理记录"
         actions={
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-3">
             <span role="status" className="font-mono text-xs tabular-nums text-muted-foreground">
               {logsSummaryText}
             </span>
-            <div className="flex h-8 items-center gap-2 rounded-lg border border-line-subtle bg-surface-panel px-2.5 text-xs text-muted-foreground shadow-elevated">
+            <div className="flex h-7 items-center gap-1.5 text-xs text-muted-foreground">
               <span>自动刷新</span>
               <Switch
                 aria-label="自动刷新"
@@ -860,8 +860,14 @@ export function LogsPage() {
               />
             </div>
             <Button
-              variant="secondary"
-              size="md"
+              variant="ghost"
+              size="sm"
+              className={cn(
+                "h-7 gap-1 px-2 text-xs",
+                filtersVisible
+                  ? "font-medium text-foreground"
+                  : "text-muted-foreground hover:text-foreground"
+              )}
               aria-controls="logs-filters"
               aria-expanded={filtersVisible}
               onClick={() => {
@@ -871,20 +877,21 @@ export function LogsPage() {
             >
               {filtersVisible ? "筛选" : "展开筛选"}
               {activeFilterCount > 0 ? (
-                <span className="rounded bg-surface-inset px-1.5 font-mono text-[11px] tabular-nums">
+                <span className="font-mono text-[11px] tabular-nums text-primary">
                   {activeFilterCount}
                 </span>
               ) : null}
             </Button>
             <Button
-              variant="secondary"
-              size="md"
+              variant="ghost"
+              size="sm"
+              className="h-7 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground"
               onClick={resetFilters}
               disabled={activeFilterCount === 0}
             >
               清空筛选
               {activeFilterCount > 0 ? (
-                <span className="rounded bg-surface-inset px-1.5 py-0.5 font-mono text-[11px] tabular-nums text-foreground">
+                <span className="font-mono text-[11px] tabular-nums text-foreground">
                   {activeFilterCount}
                 </span>
               ) : null}
@@ -895,8 +902,8 @@ export function LogsPage() {
 
       {filtersVisible ? (
         <div id="logs-filters" ref={filtersRef} className="shrink-0">
-          <Card padding="sm" className="flex flex-col gap-2 overflow-visible py-2">
-            <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-col gap-2 border-b border-line-subtle pb-2.5">
+            <div className="flex flex-wrap items-center gap-3">
               <TabList
                 ariaLabel="CLI 过滤"
                 items={LOG_CLI_FILTER_ITEMS.map((item) => ({
@@ -906,8 +913,12 @@ export function LogsPage() {
                 value={cliKey}
                 onChange={(nextCliKey) => dispatch({ type: "setCliKey", cliKey: nextCliKey })}
                 size="sm"
-                buttonClassName="h-6 shrink-0 whitespace-nowrap px-2 py-0"
+                variant="underline"
+                className="border-b-0"
+                buttonClassName="shrink-0 whitespace-nowrap py-1"
               />
+
+              <div aria-hidden="true" className="hidden h-3.5 w-px bg-line-subtle sm:block" />
 
               <TabList
                 ariaLabel="错误范围过滤"
@@ -920,12 +931,19 @@ export function LogsPage() {
                   dispatch({ type: "setErrorScope", errorScope: nextErrorScope })
                 }
                 size="sm"
-                buttonClassName="h-6 shrink-0 whitespace-nowrap px-2 py-0"
+                variant="underline"
+                className="border-b-0"
+                buttonClassName="shrink-0 whitespace-nowrap py-1"
               />
+
+              <div aria-hidden="true" className="hidden h-3.5 w-px bg-line-subtle sm:block" />
 
               <Popover
                 disabled={requestLogsAvailable === false}
-                className="h-7 items-center gap-1.5 rounded-md border border-line bg-surface-inset px-2 text-xs font-medium text-foreground transition-colors hover:bg-state-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
+                className={cn(
+                  "h-7 items-center gap-1.5 rounded px-2 text-xs font-medium transition-colors hover:bg-state-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30",
+                  hasAppliedTimeRange ? "font-semibold text-foreground" : "text-muted-foreground"
+                )}
                 trigger={
                   <>
                     <CalendarClock className="h-3.5 w-3.5 text-muted-foreground" />
@@ -1028,16 +1046,21 @@ export function LogsPage() {
                 </div>
               </Popover>
               <Button
-                variant="secondary"
+                variant="ghost"
                 size="sm"
-                className="h-7 px-2"
+                className={cn(
+                  "h-7 gap-1 px-2 text-xs",
+                  advancedFiltersOpen || advancedFilterCount > 0
+                    ? "font-semibold text-foreground"
+                    : "text-muted-foreground hover:text-foreground"
+                )}
                 aria-expanded={advancedFiltersOpen}
                 aria-controls="logs-advanced-filters"
                 onClick={() => setAdvancedFiltersOpen(!advancedFiltersOpen)}
               >
                 高级筛选
                 {advancedFilterCount > 0 ? (
-                  <span className="rounded bg-surface-inset px-1.5 font-mono text-[11px] tabular-nums">
+                  <span className="font-mono text-[11px] tabular-nums text-primary">
                     {advancedFilterCount}
                   </span>
                 ) : null}
@@ -1100,22 +1123,37 @@ export function LogsPage() {
                   aria-label="观测快捷筛选"
                   className="flex flex-wrap items-center gap-1.5"
                 >
-                  {OBSERVATION_FILTERS.map(({ key, label }) => (
-                    <Button
-                      key={key}
-                      variant={observationFilters[key] ? "primary" : "secondary"}
-                      size="sm"
-                      aria-pressed={observationFilters[key]}
-                      onClick={() => dispatch({ type: "toggleObservationFilter", key })}
-                      disabled={requestLogsAvailable === false}
-                    >
-                      {label}
-                    </Button>
-                  ))}
+                  {OBSERVATION_FILTERS.map(({ key, label }) => {
+                    const active = observationFilters[key];
+                    return (
+                      <Button
+                        key={key}
+                        variant="ghost"
+                        size="sm"
+                        aria-pressed={active}
+                        onClick={() => dispatch({ type: "toggleObservationFilter", key })}
+                        disabled={requestLogsAvailable === false}
+                        className={cn(
+                          "h-7 gap-1.5 px-2 text-xs",
+                          active
+                            ? "bg-surface-raised font-semibold text-foreground"
+                            : "text-muted-foreground hover:text-foreground"
+                        )}
+                      >
+                        {active ? (
+                          <span
+                            aria-hidden="true"
+                            className="h-1.5 w-1.5 shrink-0 rounded-full bg-primary"
+                          />
+                        ) : null}
+                        {label}
+                      </Button>
+                    );
+                  })}
                 </div>
               </div>
             ) : null}
-          </Card>
+          </div>
         </div>
       ) : null}
 
@@ -1148,10 +1186,7 @@ export function LogsPage() {
         onSelectLogId={setSelectedLogId}
       />
 
-      <Card
-        padding="none"
-        className="flex shrink-0 flex-wrap items-center justify-between gap-3 px-3.5 py-2"
-      >
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-line-subtle pt-2">
         <div className="flex flex-wrap items-center gap-3">
           <span className="font-mono text-xs tabular-nums text-muted-foreground">
             本页 {displayedPresentation.requestLogs.length} 条
@@ -1168,7 +1203,7 @@ export function LogsPage() {
                   dispatch({ type: "setPageSize", pageSize: nextPageSize });
                 }
               }}
-              className="h-8 w-20 rounded-md pl-2.5 pr-7 text-xs"
+              className="h-7 w-20 rounded-md pl-2.5 pr-7 text-xs"
               mono
               disabled={requestLogsAvailable === false}
             >
@@ -1182,10 +1217,11 @@ export function LogsPage() {
           </label>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1">
           <Button
-            variant="secondary"
+            variant="ghost"
             size="icon"
+            className="h-7 w-7"
             aria-label="刷新并重建分页"
             title="刷新并重建分页"
             onClick={refreshSnapshotManually}
@@ -1194,8 +1230,9 @@ export function LogsPage() {
             <RefreshCw className="h-3.5 w-3.5" />
           </Button>
           <Button
-            variant="secondary"
+            variant="ghost"
             size="icon"
+            className="h-7 w-7"
             aria-label="上一页"
             title="上一页"
             onClick={() => goToPage(displayedPage - 1)}
@@ -1221,7 +1258,7 @@ export function LogsPage() {
                 if (event.key === "Enter") goToPage(pageInputTarget);
               }}
               mono
-              className="h-8 w-16 px-2 text-center text-xs tabular-nums"
+              className="h-7 w-16 px-2 text-center text-xs tabular-nums"
               disabled={requestLogsPageFetching || requestLogsAvailable === false}
             />
             <datalist id="request-log-page-options">
@@ -1232,8 +1269,9 @@ export function LogsPage() {
             <span>/ {totalPageCount} 页</span>
           </label>
           <Button
-            variant="secondary"
-            size="md"
+            variant="ghost"
+            size="sm"
+            className="h-7 px-2 text-xs"
             onClick={() => goToPage(pageInputTarget)}
             disabled={
               pageInputTarget == null || requestLogsPageFetching || requestLogsAvailable === false
@@ -1242,8 +1280,9 @@ export function LogsPage() {
             跳转
           </Button>
           <Button
-            variant="secondary"
+            variant="ghost"
             size="icon"
+            className="h-7 w-7"
             aria-label="下一页"
             title="下一页"
             onClick={() => goToPage(displayedPage + 1)}
@@ -1256,7 +1295,7 @@ export function LogsPage() {
             <ChevronRight className="h-4 w-4" />
           </Button>
         </div>
-      </Card>
+      </div>
 
       <RequestLogDetailDialog selectedLogId={selectedLogId} onSelectLogId={setSelectedLogId} />
     </div>

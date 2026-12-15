@@ -183,9 +183,9 @@ export function TitleBar({
           type={onGatewayStatusClick ? "button" : undefined}
           onClick={onGatewayStatusClick}
           className={cn(
-            "inline-flex h-6 items-center gap-1.5 rounded-full border border-line-subtle bg-surface-panel/85 px-2.5 text-[11px]",
+            "inline-flex h-6 items-center gap-1.5 rounded-md px-2 text-[11px]",
             onGatewayStatusClick &&
-              "cursor-pointer transition-colors hover:border-line hover:bg-state-hover/70 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
+              "cursor-pointer transition-colors hover:bg-state-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
           )}
           aria-label={gatewayAriaLabel}
           title={gatewayTitle}
@@ -195,11 +195,11 @@ export function TitleBar({
             className={cn(
               "h-1.5 w-1.5 shrink-0 rounded-full",
               isGatewayRunning
-                ? "bg-emerald-500 shadow-status-dot-sm shadow-emerald-500/70"
+                ? "bg-[#16875B] dark:bg-[#49B086]"
                 : isGatewayStopped
-                  ? "bg-rose-500 shadow-status-dot-sm shadow-rose-500/70"
+                  ? "bg-[#CC2E46] dark:bg-[#E66E7C]"
                   : gatewayAvailable === "checking"
-                    ? "bg-amber-400 shadow-status-dot-sm shadow-amber-400/70"
+                    ? "bg-[#B86B00] dark:bg-[#E3A44B]"
                     : "bg-muted-foreground/50"
             )}
           />
@@ -212,34 +212,29 @@ export function TitleBar({
           </span>
         </GatewayStatus>
 
-        <div
-          className="inline-flex h-6 items-center gap-0.5 rounded-md border border-line-subtle bg-surface-inset p-0.5"
-          aria-label="主题切换"
-        >
+        <span className="h-3 w-px bg-line-subtle" aria-hidden="true" />
+
+        <div className="inline-flex h-6 items-center gap-0.5" aria-label="主题切换">
           {THEME_OPTIONS.map((option) => {
             const isActive = theme === option.value;
-            const activeColorClass =
-              option.value === "light"
-                ? "bg-surface-panel text-theme-option-light shadow-elevated border border-line-subtle"
-                : option.value === "dark"
-                  ? "bg-surface-panel text-theme-option-dark shadow-elevated border border-line-subtle"
-                  : "bg-surface-panel text-theme-option-system shadow-elevated border border-line-subtle";
 
             return (
               <button
                 key={option.value}
                 type="button"
                 className={cn(
-                  "inline-flex h-[18px] w-[22px] items-center justify-center rounded-[4px] border border-transparent transition-colors",
+                  "inline-flex h-6 w-6 items-center justify-center rounded-md transition-colors",
                   "focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring/40",
-                  isActive ? activeColorClass : "text-muted-foreground hover:text-foreground"
+                  isActive
+                    ? "bg-surface-raised text-foreground"
+                    : "text-muted-foreground hover:bg-state-hover hover:text-foreground"
                 )}
                 aria-pressed={isActive}
                 aria-label={`切换到 ${option.label} 主题`}
                 title={`切换到 ${option.label} 主题`}
                 onClick={() => setTheme(option.value)}
               >
-                <option.icon className="h-3 w-3 shrink-0" aria-hidden="true" />
+                <option.icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
               </button>
             );
           })}
@@ -256,7 +251,7 @@ export function TitleBar({
             "inline-flex items-center justify-center transition-colors",
             "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30",
             hasUpdate
-              ? "h-6 gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 text-[10px] font-bold tracking-wide text-emerald-600 hover:bg-emerald-500/15 dark:text-emerald-400"
+              ? "h-6 gap-1 rounded-md border border-[#16875B]/25 bg-[#16875B]/10 px-1.5 text-[10px] font-semibold tracking-wide text-[#16875B] hover:bg-[#16875B]/15 dark:border-[#49B086]/30 dark:bg-[#49B086]/10 dark:text-[#49B086] dark:hover:bg-[#49B086]/15"
               : "h-6 w-6 rounded-md text-muted-foreground hover:bg-state-hover hover:text-foreground"
           )}
         >

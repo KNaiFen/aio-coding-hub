@@ -30,11 +30,11 @@ export function LimitCard({
   currentWindow,
 }: LimitCardProps) {
   return (
-    <div className="group relative rounded-xl border border-line-subtle bg-surface-panel p-3.5 shadow-card transition-colors hover:border-line">
+    <div className="group relative rounded-lg border border-line-subtle bg-surface-panel p-3.5 transition-colors hover:border-line">
       <div className="flex items-start gap-3">
         <div
           className={cn(
-            "flex h-9 w-9 shrink-0 items-center justify-center rounded-lg",
+            "flex h-8 w-8 shrink-0 items-center justify-center rounded-md",
             iconBgClass
           )}
         >

@@ -7,7 +7,6 @@ import {
   validateCx2ccOptionalField,
 } from "../../../services/settings/settingsValidation";
 import { cn } from "../../../utils/cn";
-import { Card } from "../../../ui/Card";
 import { Input } from "../../../ui/Input";
 import { RadioGroup } from "../../../ui/RadioGroup";
 import { Switch } from "../../../ui/Switch";
@@ -193,9 +192,9 @@ export function CliManagerCx2ccTab({
   }
 
   return (
-    <div className="space-y-4">
-      <Card className="overflow-hidden">
-        <h3 className="mb-3 flex items-center gap-2 border-b border-line-subtle pb-3 text-sm font-semibold text-foreground">
+    <div className="space-y-6 pb-4">
+      <section className="border-b border-line-subtle pb-5">
+        <h3 className="mb-2 flex items-center gap-2 border-b border-line-subtle pb-2.5 text-sm font-semibold text-foreground">
           <Settings className="h-4 w-4 text-muted-foreground" />
           模型 Fallback 映射
         </h3>
@@ -275,10 +274,10 @@ export function CliManagerCx2ccTab({
             />
           </SettingItem>
         </div>
-      </Card>
+      </section>
 
-      <Card className="overflow-hidden">
-        <h3 className="mb-3 flex items-center gap-2 border-b border-line-subtle pb-3 text-sm font-semibold text-foreground">
+      <section className="border-b border-line-subtle pb-5">
+        <h3 className="mb-2 flex items-center gap-2 border-b border-line-subtle pb-2.5 text-sm font-semibold text-foreground">
           <Settings className="h-4 w-4 text-muted-foreground" />
           上游请求注入
         </h3>
@@ -333,10 +332,10 @@ export function CliManagerCx2ccTab({
             />
           </SettingItem>
         </div>
-      </Card>
+      </section>
 
-      <Card className="overflow-hidden">
-        <h3 className="mb-3 flex items-center gap-2 border-b border-line-subtle pb-3 text-sm font-semibold text-foreground">
+      <section className="pb-2">
+        <h3 className="mb-2 flex items-center gap-2 border-b border-line-subtle pb-2.5 text-sm font-semibold text-foreground">
           <Settings className="h-4 w-4 text-muted-foreground" />
           转换行为开关
         </h3>
@@ -389,7 +388,7 @@ export function CliManagerCx2ccTab({
             />
           </SettingItem>
         </div>
-      </Card>
+      </section>
     </div>
   );
 }

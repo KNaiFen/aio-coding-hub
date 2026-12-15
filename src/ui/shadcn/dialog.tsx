@@ -36,7 +36,7 @@ export function DialogContent({
             [
               "pointer-events-auto w-full overflow-hidden border border-line bg-surface-panel shadow-dialog",
               "flex max-h-[calc(100vh-2rem)] flex-col outline-none",
-              "rounded-2xl",
+              "rounded-md",
               "max-w-lg",
             ].join(" "),
             className

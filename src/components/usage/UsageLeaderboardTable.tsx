@@ -15,7 +15,7 @@ import { CostBar } from "./CostBar";
 import { TABLE_COLUMNS } from "./UsageTableColumns";
 
 const TH_CLASS =
-  "border-b border-line-subtle bg-surface-inset/75 px-3 py-2 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground backdrop-blur-sm";
+  "border-b border-line-subtle bg-background px-3 py-2 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground";
 const TD_CLASS = "px-3 py-2.5";
 const MONO_TD = `${TD_CLASS} text-right font-mono text-xs tabular-nums text-secondary-foreground`;
 
@@ -152,7 +152,7 @@ function UsageLeaderboardSummaryRow({
       : "—";
 
   return (
-    <tr className="border-t border-line bg-surface-inset/75 align-top">
+    <tr className="border-t border-line bg-surface-inset/45 align-top">
       <td className={`${TD_CLASS} font-mono text-sm font-semibold text-muted-foreground`}>Σ</td>
       <td className={TD_CLASS}>
         <div className="font-semibold text-foreground">总计</div>
