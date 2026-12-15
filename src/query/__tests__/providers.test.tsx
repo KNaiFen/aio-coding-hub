@@ -2,16 +2,19 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { QueryClient } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
 import type {
+  OAuthLimitsResult,
   ProviderAccountUsageResult,
   ProviderOAuthStatusResult,
   ProviderRouteRow,
   ProviderSummary,
+  ProviderUpsertInput,
 } from "../../services/providers/providers";
 import type { ProviderModelCatalog } from "../../services/providers/providerModels";
 import type { SortModeProviderRow } from "../../services/providers/sortModes";
 import {
   defaultRouteProviderSetSessionReusePriority,
   providerOAuthFetchLimits,
+  providerOAuthGetCachedLimits,
   providerOAuthResetCodexQuota,
   providerOAuthStatus,
   providerAccountUsageFetch,
@@ -32,8 +35,8 @@ import {
 } from "../../services/providers/providerLimitUsage";
 import {
   fetchProviderOAuthStatus,
+  normalizeProviderOAuthLimitsResult,
   providerAccountUsageQueryOptions,
-  readProviderOAuthLimitsCache,
   readProviderAccountUsageCache,
   refreshProviderAccountUsage,
   refreshProviderOAuthLimits,
@@ -66,6 +69,7 @@ import {
 import { sortModeProvidersQueryKey, sortModeProvidersQueryPrefix } from "../sortModes";
 import { createQueryWrapper, createTestQueryClient } from "../../test/utils/reactQuery";
 import { setTauriRuntime } from "../../test/utils/tauriRuntime";
+import { EMPTY_OAUTH_LIMITS_FIXTURE } from "../../test/fixtures/oauthLimits";
 
 vi.mock("../../services/providers/providers", async () => {
   const actual = await vi.importActual<typeof import("../../services/providers/providers")>(
@@ -73,6 +77,7 @@ vi.mock("../../services/providers/providers", async () => {
   );
   return {
     ...actual,
+    providerOAuthGetCachedLimits: vi.fn().mockResolvedValue(null),
     providersList: vi.fn(),
     providerOAuthStatus: vi.fn(),
     providerAccountUsageFetch: vi.fn(),
@@ -150,10 +155,13 @@ function makeProvider(
     bridge_type: partial.bridge_type ?? null,
     availability_test_model: partial.availability_test_model ?? null,
     availability_probe_enabled: partial.availability_probe_enabled ?? false,
+    custom_headers: partial.custom_headers ?? [],
     availability_probe_interval_minutes: partial.availability_probe_interval_minutes ?? 10,
     stream_idle_timeout_seconds: partial.stream_idle_timeout_seconds ?? null,
     upstream_retry_policy_override: partial.upstream_retry_policy_override ?? null,
     model_routing_policy_override: partial.model_routing_policy_override ?? null,
+    oauth_min_remaining_percent: partial.oauth_min_remaining_percent ?? null,
+    oauth_use_credits: partial.oauth_use_credits ?? false,
     model_mapping: partial.model_mapping ?? { default_model: null, exact: {} },
     extension_values: partial.extension_values ?? [],
     api_key_configured: partial.api_key_configured ?? false,
@@ -404,10 +412,11 @@ describe("query/providers", () => {
     );
   });
 
-  it("normalizes OAuth limits providerId before cache reads, refreshes, and query calls", async () => {
+  it("queries local OAuth limits and calls upstream only on manual refresh", async () => {
     setTauriRuntime();
 
     const limits = {
+      ...EMPTY_OAUTH_LIMITS_FIXTURE,
       limit_short_label: "5h",
       limit_5h_text: "100 requests",
       limit_weekly_text: null,
@@ -415,30 +424,62 @@ describe("query/providers", () => {
       limit_weekly_reset_at: null,
       reset_credit_available_count: null,
     };
-    vi.mocked(providerOAuthFetchLimits).mockResolvedValue(limits);
-
+    vi.mocked(providerOAuthGetCachedLimits).mockResolvedValueOnce(limits);
     const client = createTestQueryClient();
-    client.setQueryData(oauthLimitsKeys.detail(11), limits);
-
-    expect(readProviderOAuthLimitsCache(client, 11)).toEqual(limits);
-    expect(() => readProviderOAuthLimitsCache(client, 0)).toThrow("SEC_INVALID_INPUT");
-
-    await expect(refreshProviderOAuthLimits(client, 11)).resolves.toEqual(limits);
-    await expect(refreshProviderOAuthLimits(client, 0)).rejects.toThrow("SEC_INVALID_INPUT");
-    expect(gatewayCircuitResetProvider).not.toHaveBeenCalled();
-
     const wrapper = createQueryWrapper(client);
     const { result } = renderHook(() => useOAuthLimitsQuery(11, true), { wrapper });
 
     await waitFor(() => {
       expect(result.current.data).toEqual(limits);
     });
-
-    expect(providerOAuthFetchLimits).toHaveBeenCalledWith(11);
+    expect(providerOAuthGetCachedLimits).toHaveBeenCalledWith(11);
+    expect(providerOAuthFetchLimits).not.toHaveBeenCalled();
     expect(client.getQueryData(oauthLimitsKeys.detail(11))).toEqual(limits);
+
+    vi.mocked(providerOAuthFetchLimits).mockResolvedValueOnce(limits);
+    await expect(refreshProviderOAuthLimits(client, 11)).resolves.toEqual(limits);
+    await expect(refreshProviderOAuthLimits(client, 0)).rejects.toThrow("SEC_INVALID_INPUT");
+    expect(gatewayCircuitResetProvider).not.toHaveBeenCalled();
+    expect(providerOAuthFetchLimits).toHaveBeenCalledWith(11);
     expect(() => renderHook(() => useOAuthLimitsQuery(0, false), { wrapper })).toThrow(
       "SEC_INVALID_INPUT"
     );
+  });
+
+  it("fills newly added quota fields on a legacy snapshot", () => {
+    const snapshot = normalizeProviderOAuthLimitsResult({
+      limit_5h_text: "20%",
+      quota_estimates: {},
+    });
+    expect(snapshot).toEqual({ ...EMPTY_OAUTH_LIMITS_FIXTURE, limit_5h_text: "20%" });
+  });
+
+  it("discards older local and remote quota reads after a new refresh commits", async () => {
+    const olderLocal = deferred<OAuthLimitsResult>();
+    const olderRefresh = deferred<OAuthLimitsResult>();
+    const old = { ...EMPTY_OAUTH_LIMITS_FIXTURE, limit_5h_text: "5%" };
+    const latest = { ...EMPTY_OAUTH_LIMITS_FIXTURE, limit_5h_text: "90%" };
+    vi.mocked(providerOAuthGetCachedLimits).mockReturnValueOnce(olderLocal.promise);
+    vi.mocked(providerOAuthFetchLimits)
+      .mockReturnValueOnce(olderRefresh.promise)
+      .mockResolvedValueOnce(latest);
+
+    const client = createTestQueryClient();
+    const { result } = renderHook(() => useOAuthLimitsQuery(11, true), {
+      wrapper: createQueryWrapper(client),
+    });
+    await waitFor(() => expect(providerOAuthGetCachedLimits).toHaveBeenCalledWith(11));
+
+    const slow = refreshProviderOAuthLimits(client, 11);
+    await act(async () => {
+      await refreshProviderOAuthLimits(client, 11);
+      olderLocal.resolve(old);
+      olderRefresh.resolve(old);
+      await slow;
+    });
+
+    await waitFor(() => expect(result.current.data).toEqual(latest));
+    expect(client.getQueryData(oauthLimitsKeys.detail(11))).toEqual(latest);
   });
 
   it("shares account usage query options and forces a fresh manual IPC request", async () => {
@@ -875,6 +916,7 @@ describe("query/providers", () => {
     setTauriRuntime();
 
     const availableLimits = {
+      ...EMPTY_OAUTH_LIMITS_FIXTURE,
       limit_short_label: "5h",
       limit_5h_text: "12%",
       limit_weekly_text: null,
@@ -895,6 +937,7 @@ describe("query/providers", () => {
 
     vi.mocked(gatewayCircuitResetProvider).mockClear();
     vi.mocked(providerOAuthFetchLimits).mockResolvedValueOnce({
+      ...EMPTY_OAUTH_LIMITS_FIXTURE,
       limit_short_label: "5h",
       limit_5h_text: "0%",
       limit_weekly_text: null,
@@ -914,6 +957,7 @@ describe("query/providers", () => {
     setTauriRuntime();
 
     const limits = {
+      ...EMPTY_OAUTH_LIMITS_FIXTURE,
       limit_short_label: "5h",
       limit_5h_text: "24%",
       limit_weekly_text: null,
@@ -938,6 +982,7 @@ describe("query/providers", () => {
     setTauriRuntime();
 
     const oldTargetLimits = {
+      ...EMPTY_OAUTH_LIMITS_FIXTURE,
       limit_short_label: "5h",
       limit_5h_text: "0%",
       limit_weekly_text: "10%",
@@ -946,6 +991,7 @@ describe("query/providers", () => {
       reset_credit_available_count: 1,
     };
     const otherLimits = {
+      ...EMPTY_OAUTH_LIMITS_FIXTURE,
       limit_short_label: "5h",
       limit_5h_text: "80%",
       limit_weekly_text: "90%",
@@ -954,6 +1000,7 @@ describe("query/providers", () => {
       reset_credit_available_count: 5,
     };
     const refreshedLimits = {
+      ...EMPTY_OAUTH_LIMITS_FIXTURE,
       limit_short_label: "5h",
       limit_5h_text: "100%",
       limit_weekly_text: "100%",
@@ -984,17 +1031,29 @@ describe("query/providers", () => {
     expect(client.getQueryData(oauthLimitsKeys.detail(22))).toEqual(otherLimits);
   });
 
-  it("resetProviderOAuthCodexQuota preserves cached limits on partial success", async () => {
+  it("clears the old quota and estimate when reset succeeds and refresh fails", async () => {
     setTauriRuntime();
     vi.mocked(gatewayCircuitResetProvider).mockClear();
 
     const oldLimits = {
+      ...EMPTY_OAUTH_LIMITS_FIXTURE,
       limit_short_label: "5h",
       limit_5h_text: "0%",
       limit_weekly_text: "10%",
       limit_5h_reset_at: null,
       limit_weekly_reset_at: null,
       reset_credit_available_count: 1,
+      quota_estimates: {
+        short: {
+          status: "estimated",
+          used_percent: 100,
+          remaining_percent: 0,
+          window_end: 1_700_000_000,
+          sample_count: 4,
+          unpriced_count: 0,
+        },
+        weekly: null,
+      },
     };
     vi.mocked(providerOAuthResetCodexQuota).mockResolvedValueOnce({
       success: true,
@@ -1005,16 +1064,20 @@ describe("query/providers", () => {
     });
 
     const client = createTestQueryClient();
+    const invalidate = vi.spyOn(client, "invalidateQueries");
     client.setQueryData(oauthLimitsKeys.detail(11), oldLimits);
 
-    await expect(resetProviderOAuthCodexQuota(client, 11)).resolves.toMatchObject({
+    await expect(
+      resetProviderOAuthCodexQuota(client, 11, { resetCircuitAfterRefresh: true })
+    ).resolves.toMatchObject({
       success: true,
       refreshed_limits: null,
       refresh_error: "usage refresh failed",
     });
 
-    expect(client.getQueryData(oauthLimitsKeys.detail(11))).toEqual(oldLimits);
-    expect(gatewayCircuitResetProvider).not.toHaveBeenCalled();
+    expect(client.getQueryData(oauthLimitsKeys.detail(11))).toBeNull();
+    expect(gatewayCircuitResetProvider).toHaveBeenCalledWith(11);
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: gatewayKeys.circuits() });
   });
 
   it("useProviderSetEnabledMutation updates cached providers list", async () => {
@@ -1129,6 +1192,49 @@ describe("query/providers", () => {
     expect(invalidateSpy).toHaveBeenCalledWith({
       queryKey: gatewayKeys.circuitStatus("claude"),
     });
+  });
+
+  it("rereads local quotas on policy changes and evicts them when leaving OAuth", async () => {
+    const provider = makeProvider({ id: 11, cli_key: "codex", name: "A", auth_mode: "oauth" });
+    const updated = { ...provider, oauth_min_remaining_percent: 12, oauth_use_credits: true };
+    const apiKeyProvider = makeProvider({ ...provider, auth_mode: "api_key" });
+    const client = createTestQueryClient();
+    const queryKey = oauthLimitsKeys.detail(provider.id);
+    const old = { ...EMPTY_OAUTH_LIMITS_FIXTURE, limit_5h_text: "5%" };
+    const current = { ...EMPTY_OAUTH_LIMITS_FIXTURE, limit_5h_text: "90%" };
+    client.setQueryData(providersKeys.list("codex"), [provider]);
+    client.setQueryData(queryKey, old);
+    vi.mocked(providerUpsert)
+      .mockResolvedValueOnce(updated)
+      .mockResolvedValueOnce(apiKeyProvider);
+    vi.mocked(providerOAuthGetCachedLimits).mockResolvedValueOnce(current);
+    const wrapper = createQueryWrapper(client);
+    const limits = renderHook(() => useOAuthLimitsQuery(provider.id, true), { wrapper });
+    const mutation = renderHook(() => useProviderUpsertMutation(), { wrapper });
+    const input: ProviderUpsertInput = {
+      providerId: provider.id,
+      cliKey: "codex",
+      name: provider.name,
+      baseUrls: [],
+      baseUrlMode: "order",
+      enabled: true,
+      costMultiplier: 1,
+    };
+
+    await act(async () => {
+      await mutation.result.current.mutateAsync({
+        input: { ...input, authMode: "oauth", oauthMinRemainingPercent: 12, oauthUseCredits: true },
+      });
+    });
+    await waitFor(() => expect(limits.result.current.data).toEqual(current));
+    expect(providerOAuthGetCachedLimits).toHaveBeenCalledTimes(1);
+    expect(providerOAuthFetchLimits).not.toHaveBeenCalled();
+    limits.unmount();
+
+    await act(async () => {
+      await mutation.result.current.mutateAsync({ input: { ...input, authMode: "api_key" } });
+    });
+    expect(client.getQueryState(queryKey)).toBeUndefined();
   });
 
   it("refreshes fresh limit usage after saving a changed daily schedule", async () => {
@@ -1898,12 +2004,15 @@ describe("query/providers", () => {
     ).toEqual(catalogB);
   });
 
-  it("useProviderDeleteMutation forwards usage stats cleanup choice", async () => {
+  it("removes deleted quotas and invalidates other snapshots on usage cleanup", async () => {
     setTauriRuntime();
 
     vi.mocked(providerDelete).mockResolvedValue(true);
 
     const client = createTestQueryClient();
+    const invalidate = vi.spyOn(client, "invalidateQueries");
+    client.setQueryData(oauthLimitsKeys.detail(1), EMPTY_OAUTH_LIMITS_FIXTURE);
+    client.setQueryData(oauthLimitsKeys.detail(2), EMPTY_OAUTH_LIMITS_FIXTURE);
     const wrapper = createQueryWrapper(client);
 
     const { result } = renderHook(() => useProviderDeleteMutation(), { wrapper });
@@ -1916,6 +2025,10 @@ describe("query/providers", () => {
     });
 
     expect(providerDelete).toHaveBeenCalledWith(1, { clearUsageStats: true });
+    expect(client.getQueryState(oauthLimitsKeys.detail(1))).toBeUndefined();
+    expect(client.getQueryState(oauthLimitsKeys.detail(2))?.isInvalidated).toBe(true);
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: oauthLimitsKeys.all });
+    expect(providerOAuthFetchLimits).not.toHaveBeenCalled();
   });
 
   it("useProviderDeleteMutation is a no-op when service returns false", async () => {
@@ -2203,7 +2316,12 @@ describe("query/providers", () => {
     });
   });
 
-  it("useProviderTestAvailabilityMutation calls service with provider id", async () => {
+  it.each([
+    { overrides: {}, isolated: false },
+    { overrides: { model: " ", prompt: null }, isolated: false },
+    { overrides: { model: "custom-model" }, isolated: true },
+    { overrides: { prompt: "custom-prompt" }, isolated: true },
+  ])("only invalidates regular probe caches for $overrides", async ({ overrides, isolated }) => {
     setTauriRuntime();
 
     vi.mocked(providerTestAvailability).mockResolvedValue({
@@ -2219,12 +2337,22 @@ describe("query/providers", () => {
 
     const client = createTestQueryClient();
     const wrapper = createQueryWrapper(client);
+    const invalidate = vi.spyOn(client, "invalidateQueries");
 
     const { result } = renderHook(() => useProviderTestAvailabilityMutation(), { wrapper });
     await act(async () => {
-      await result.current.mutateAsync({ providerId: 8 });
+      const mutation = result.current.mutateAsync({ providerId: 8, ...overrides });
+      await expect(mutation).resolves.toMatchObject({
+        provider_id: 8,
+      });
     });
 
-    expect(providerTestAvailability).toHaveBeenCalledWith(8);
+    expect(providerTestAvailability).toHaveBeenLastCalledWith(8, overrides);
+    if (isolated) {
+      expect(invalidate).not.toHaveBeenCalled();
+    } else {
+      expect(invalidate).toHaveBeenCalledWith({ queryKey: gatewayKeys.circuits() });
+      expect(invalidate).toHaveBeenCalledWith({ queryKey: providerAvailabilityKeys.all });
+    }
   });
 });

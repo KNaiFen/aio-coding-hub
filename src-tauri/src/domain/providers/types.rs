@@ -87,6 +87,11 @@ fn take_first_chars(value: &str, max_chars: usize) -> String {
 
 #[derive(Clone)]
 pub struct ProviderUpsertParams {
+    pub oauth_min_remaining_percent: Option<f64>,
+    pub oauth_min_remaining_percent_specified: bool,
+    pub oauth_use_credits: Option<bool>,
+    /// Keep the stored list on update when omitted; an empty list clears it.
+    pub custom_headers: Option<Vec<super::ProviderCustomHeader>>,
     pub provider_id: Option<i64>,
     pub cli_key: String,
     pub name: String,
@@ -293,6 +298,9 @@ pub struct ProviderExtensionValuesInput {
 
 #[derive(Debug, Clone, Serialize, specta::Type)]
 pub struct ProviderSummary {
+    pub oauth_min_remaining_percent: Option<f64>,
+    pub oauth_use_credits: bool,
+    pub custom_headers: Vec<super::ProviderCustomHeader>,
     pub id: i64,
     pub provider_uuid: String,
     pub cli_key: String,
@@ -363,6 +371,9 @@ pub const MAX_SESSION_REUSE_PRIORITY: i64 = 1000;
 
 #[derive(Debug, Clone)]
 pub(crate) struct ProviderForGateway {
+    pub oauth_min_remaining_percent: Option<f64>,
+    pub oauth_use_credits: bool,
+    pub custom_headers: Vec<super::ProviderCustomHeader>,
     pub id: i64,
     pub provider_uuid: String,
     pub session_reuse_priority: i64,
@@ -393,6 +404,7 @@ pub(crate) struct ProviderForGateway {
 
 #[derive(Debug, Clone)]
 pub(crate) struct ProviderTransportContext {
+    pub custom_headers: Vec<super::ProviderCustomHeader>,
     pub provider_id: i64,
     pub base_urls: Vec<String>,
     pub api_key_plaintext: String,
@@ -411,7 +423,7 @@ pub(crate) struct GatewayProvidersSelection {
 pub(crate) struct GatewayProviderIdentity {
     pub id: i64,
     pub name: String,
-    pub auth_mode: String,
+    pub oauth_candidate: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -434,6 +446,7 @@ impl ProviderForGateway {
 
     pub(crate) fn transport_context(&self) -> ProviderTransportContext {
         ProviderTransportContext {
+            custom_headers: self.custom_headers.clone(),
             provider_id: self.id,
             base_urls: self.base_urls.clone(),
             api_key_plaintext: self.api_key_plaintext.clone(),
@@ -453,6 +466,9 @@ impl ProviderForGateway {
 
 #[derive(Debug, Clone)]
 pub(super) struct DecodedProviderRow {
+    pub oauth_min_remaining_percent: Option<f64>,
+    pub oauth_use_credits: bool,
+    pub custom_headers: Vec<super::ProviderCustomHeader>,
     pub id: i64,
     pub name: String,
     pub base_urls: Vec<String>,

@@ -8,25 +8,17 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import {
-  Check,
-  ChevronDown,
-  ChevronRight,
-  Download,
-  FolderOpen,
-  X,
-} from "lucide-react";
+import { ChevronRight, Download } from "lucide-react";
 import { toast } from "sonner";
 import { usageLeaderboardCsvExport } from "../../services/usage/usage";
 import type {
   UsageDayDetailV1,
-  UsageFolderOptionV1,
   UsageLeaderboardRow,
   UsagePeriod,
   UsageSummary,
 } from "../../services/usage/usage";
 import { useCustomDateRange, type CustomDateRangeApplied } from "../../hooks/useCustomDateRange";
-import { useUsageDayDetailV1Query, useUsageFolderOptionsV1Query } from "../../query/usage";
+import { useUsageDayDetailV1Query } from "../../query/usage";
 import { saveDesktopFilePath } from "../../services/desktop/dialog";
 import {
   HOME_USAGE_DAY_START_HOUR_OPTIONS,
@@ -44,7 +36,6 @@ import {
 } from "../../services/home/homeUsageDayBoundary";
 import { Button } from "../../ui/Button";
 import { Card } from "../../ui/Card";
-import { Popover } from "../../ui/Popover";
 import { Select } from "../../ui/Select";
 import { Spinner } from "../../ui/Spinner";
 import { Switch } from "../../ui/Switch";
@@ -60,7 +51,7 @@ import {
 } from "../../utils/formatters";
 import { StatCard, StatCardSkeleton } from "../usage/StatCard";
 import { QueryErrorCard } from "../shared/QueryErrorCard";
-import { buildPreviewTokenDayDetail, PREVIEW_TOKEN_FOLDER_OPTIONS } from "./previewTokenData";
+import { buildPreviewTokenDayDetail } from "./previewTokenData";
 import { HomeTokenDayDetailPanel } from "./HomeTokenDayDetailPanel";
 import {
   TABLE_MONO_TD_CLASS,
@@ -119,7 +110,6 @@ type TokenCostQueryInput = {
   endTs: number | null;
   cliKey: null;
   providerId: null;
-  folderKeys?: string[] | null;
   dayStartHour?: number | null;
   excludeCx2CcGatewayBridge?: boolean | null;
 };
@@ -561,7 +551,7 @@ function TokenLeaderboardTable({
   loading: boolean;
   customPending: boolean;
   expandedDay: string | null;
-  dayDetail: UsageDayDetailV1 | null;
+  dayDetail: Pick<UsageDayDetailV1, "day" | "hours"> | null;
   dayDetailLoading: boolean;
   dayDetailErrorText: string | null;
   dayStartHour: number;
@@ -769,139 +759,6 @@ function CustomRangeForm({
   );
 }
 
-function FolderMultiSelect({
-  options,
-  selectedKeys,
-  loading,
-  disabled,
-  onToggleKey,
-  onClear,
-}: {
-  options: UsageFolderOptionV1[];
-  selectedKeys: string[];
-  loading: boolean;
-  disabled: boolean;
-  onToggleKey: (key: string) => void;
-  onClear: () => void;
-}) {
-  const selectedSet = useMemo(() => new Set(selectedKeys), [selectedKeys]);
-  const optionsByKey = useMemo(
-    () => new Map(options.map((option) => [option.key, option])),
-    [options]
-  );
-  const displayOptions = useMemo(() => {
-    const missingSelected: UsageFolderOptionV1[] = [];
-    for (const key of selectedKeys) {
-      if (optionsByKey.has(key)) continue;
-      missingSelected.push({
-        key,
-        name: key,
-        folder_path: null,
-        requests_total: 0,
-        total_tokens: 0,
-      });
-    }
-    return [...options, ...missingSelected];
-  }, [options, optionsByKey, selectedKeys]);
-  const selectedLabel =
-    selectedKeys.length === 0
-      ? "全部文件夹"
-      : selectedKeys.length === 1
-        ? (optionsByKey.get(selectedKeys[0])?.name ?? selectedKeys[0])
-        : `${selectedKeys.length} 个文件夹`;
-
-  const trigger = (
-    <span
-      className={cn(
-        "inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-surface-panel px-2.5 text-xs font-medium text-foreground shadow-elevated transition hover:bg-state-hover",
-        disabled && "cursor-not-allowed opacity-50"
-      )}
-    >
-      <FolderOpen className="h-3.5 w-3.5 text-muted-foreground" />
-      <span className="max-w-[150px] truncate">{selectedLabel}</span>
-      {loading ? <Spinner size="sm" /> : <ChevronDown className="h-3.5 w-3.5" />}
-    </span>
-  );
-
-  if (disabled) {
-    return (
-      <Button size="sm" variant="secondary" disabled className="whitespace-nowrap">
-        <FolderOpen className="h-3.5 w-3.5" />
-        全部文件夹
-      </Button>
-    );
-  }
-
-  return (
-    <Popover
-      align="end"
-      trigger={trigger}
-      contentClassName="w-80 p-0"
-      className="whitespace-nowrap"
-    >
-      <div className="border-b border-border px-3 py-2 dark:border-border">
-        <div className="flex items-center justify-between gap-2">
-          <div className="text-sm font-semibold text-foreground">文件夹</div>
-          <Button
-            size="sm"
-            variant="ghost"
-            onClick={onClear}
-            disabled={selectedKeys.length === 0}
-            aria-label="清空文件夹筛选"
-            className="h-7 px-2"
-          >
-            <X className="h-3.5 w-3.5" />
-            清空
-          </Button>
-        </div>
-      </div>
-      <div className="max-h-72 overflow-y-auto py-1">
-        {loading && displayOptions.length === 0 ? (
-          <div className="flex items-center justify-center gap-2 px-3 py-6 text-sm text-muted-foreground">
-            <Spinner size="sm" />
-            <span>加载文件夹中…</span>
-          </div>
-        ) : null}
-        {!loading && displayOptions.length === 0 ? (
-          <div className="px-3 py-6 text-center text-sm text-muted-foreground">
-            当前范围暂无文件夹。
-          </div>
-        ) : null}
-        {displayOptions.map((option) => {
-          const selected = selectedSet.has(option.key);
-          return (
-            <button
-              key={option.key}
-              type="button"
-              role="checkbox"
-              aria-checked={selected}
-              onClick={() => onToggleKey(option.key)}
-              className="flex w-full items-start gap-2 px-3 py-2 text-left transition hover:bg-secondary dark:hover:bg-secondary"
-            >
-              <span
-                className={cn(
-                  "mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded border border-border dark:border-border",
-                  selected && "border-sky-500 bg-sky-500 text-white"
-                )}
-              >
-                {selected ? <Check className="h-3 w-3" /> : null}
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-sm font-medium text-foreground">
-                  {option.name}
-                </span>
-                <span className="mt-0.5 block truncate font-mono text-[10px] text-muted-foreground">
-                  {option.folder_path ?? "未知文件夹"} · {formatTokenValue(option.total_tokens)}
-                </span>
-              </span>
-            </button>
-          );
-        })}
-      </div>
-    </Popover>
-  );
-}
-
 type HomeTokenCostPanelProps = {
   devPreviewEnabled?: boolean;
 };
@@ -910,7 +767,6 @@ type HomeTokenCostPanelState = {
   scope: TokenCostScope;
   range: TokenCostRange;
   expandedDay: string | null;
-  selectedFolderKeys: string[];
   excludeCx2CcGatewayBridge: boolean;
 };
 
@@ -919,8 +775,6 @@ type HomeTokenCostPanelAction =
   | { type: "setRange"; range: TokenCostRange }
   | { type: "toggleExpandedDay"; day: string }
   | { type: "clearExpandedDay" }
-  | { type: "toggleFolderKey"; key: string }
-  | { type: "clearFolderKeys" }
   | { type: "setExcludeCx2CcGatewayBridge"; exclude: boolean };
 
 function createInitialHomeTokenCostPanelState(): HomeTokenCostPanelState {
@@ -928,7 +782,6 @@ function createInitialHomeTokenCostPanelState(): HomeTokenCostPanelState {
     scope: "provider",
     range: "today",
     expandedDay: null,
-    selectedFolderKeys: [],
     excludeCx2CcGatewayBridge: true,
   };
 }
@@ -949,15 +802,6 @@ function homeTokenCostPanelReducer(
       };
     case "clearExpandedDay":
       return state.expandedDay == null ? state : { ...state, expandedDay: null };
-    case "toggleFolderKey":
-      return {
-        ...state,
-        selectedFolderKeys: state.selectedFolderKeys.includes(action.key)
-          ? state.selectedFolderKeys.filter((item) => item !== action.key)
-          : [...state.selectedFolderKeys, action.key],
-      };
-    case "clearFolderKeys":
-      return { ...state, selectedFolderKeys: [] };
     case "setExcludeCx2CcGatewayBridge":
       return { ...state, excludeCx2CcGatewayBridge: action.exclude };
   }
@@ -970,7 +814,7 @@ export function HomeTokenCostPanel({ devPreviewEnabled = false }: HomeTokenCostP
     useState<SortState<LeaderboardSortKey> | null>(null);
   const [exportingCsv, setExportingCsv] = useState(false);
   const exportingCsvRef = useRef(false);
-  const { scope, range, expandedDay, selectedFolderKeys, excludeCx2CcGatewayBridge } = state;
+  const { scope, range, expandedDay, excludeCx2CcGatewayBridge } = state;
   const dayStartHour = useSyncExternalStore(
     subscribeHomeUsageDayStartHour,
     readHomeUsageDayStartHourFromStorage,
@@ -998,17 +842,15 @@ export function HomeTokenCostPanel({ devPreviewEnabled = false }: HomeTokenCostP
     [customApplied, dayStartHour, range]
   );
   const customPending = range === "custom" && !customApplied;
-  const selectedFolderKeysForQuery = selectedFolderKeys.length > 0 ? selectedFolderKeys : null;
   const filteredQueryConfig = useMemo(
     () => ({
       ...queryConfig,
       input: {
         ...queryConfig.input,
-        folderKeys: selectedFolderKeysForQuery,
         excludeCx2CcGatewayBridge,
       },
     }),
-    [excludeCx2CcGatewayBridge, queryConfig, selectedFolderKeysForQuery]
+    [excludeCx2CcGatewayBridge, queryConfig]
   );
   const queryRefreshConfig = useMemo(
     () =>
@@ -1027,27 +869,6 @@ export function HomeTokenCostPanel({ devPreviewEnabled = false }: HomeTokenCostP
     devPreviewEnabled,
     queryRefreshConfig,
   });
-  const folderOptionsInput = useMemo(
-    () => ({
-      ...queryConfig.input,
-      excludeCx2CcGatewayBridge,
-    }),
-    [excludeCx2CcGatewayBridge, queryConfig.input]
-  );
-  const folderOptionsQuery = useUsageFolderOptionsV1Query(queryConfig.period, folderOptionsInput, {
-    enabled: !customPending,
-  });
-  const folderOptions =
-    model.previewActive && !customPending
-      ? PREVIEW_TOKEN_FOLDER_OPTIONS
-      : (folderOptionsQuery.data ?? []);
-  const folderOptionsLoading =
-    !model.previewActive &&
-    !customPending &&
-    (folderOptionsQuery.isLoading || folderOptionsQuery.isFetching);
-  const folderSelectDisabled =
-    customPending ||
-    (!folderOptionsLoading && folderOptions.length === 0 && selectedFolderKeys.length === 0);
   const displaySummary = customPending ? null : model.summary;
   const displayRows = customPending ? EMPTY_LEADERBOARD_ROWS : model.rows;
   const displayTotalCostUsd = customPending ? null : model.totalCostUsd;
@@ -1067,8 +888,6 @@ export function HomeTokenCostPanel({ devPreviewEnabled = false }: HomeTokenCostP
       day: expandedVisibleDay ?? "",
       cliKey: filteredQueryConfig.input.cliKey,
       providerId: filteredQueryConfig.input.providerId,
-      folderLimit: 8,
-      folderKeys: selectedFolderKeysForQuery,
       dayStartHour,
       excludeCx2CcGatewayBridge,
     }),
@@ -1078,7 +897,6 @@ export function HomeTokenCostPanel({ devPreviewEnabled = false }: HomeTokenCostP
       expandedVisibleDay,
       filteredQueryConfig.input.cliKey,
       filteredQueryConfig.input.providerId,
-      selectedFolderKeysForQuery,
     ]
   );
   const dayDetailQueryEnabled = Boolean(expandedVisibleDay) && !model.previewActive;
@@ -1088,13 +906,9 @@ export function HomeTokenCostPanel({ devPreviewEnabled = false }: HomeTokenCostP
   const previewDayDetail = useMemo(
     () =>
       expandedVisibleDay && model.previewActive
-        ? buildPreviewTokenDayDetail(
-            expandedVisibleDay,
-            queryConfig.previewFactor,
-            selectedFolderKeysForQuery
-          )
+        ? buildPreviewTokenDayDetail(expandedVisibleDay, queryConfig.previewFactor)
         : null,
-    [expandedVisibleDay, model.previewActive, queryConfig.previewFactor, selectedFolderKeysForQuery]
+    [expandedVisibleDay, model.previewActive, queryConfig.previewFactor]
   );
   const fetchedDayDetail =
     dayDetailQuery.data?.day === expandedVisibleDay ? dayDetailQuery.data : null;
@@ -1115,12 +929,6 @@ export function HomeTokenCostPanel({ devPreviewEnabled = false }: HomeTokenCostP
     },
     [customPending]
   );
-  const handleToggleFolderKey = useCallback((key: string) => {
-    dispatch({ type: "toggleFolderKey", key });
-  }, []);
-  const handleClearFolderKeys = useCallback(() => {
-    dispatch({ type: "clearFolderKeys" });
-  }, []);
   const handleDayStartHourChange = useCallback((dayStartHour: number) => {
     writeHomeUsageDayStartHourToStorage(dayStartHour);
     dispatch({ type: "clearExpandedDay" });
@@ -1183,14 +991,6 @@ export function HomeTokenCostPanel({ devPreviewEnabled = false }: HomeTokenCostP
             aria-label="用量筛选设置"
             className="flex flex-wrap items-center gap-1.5"
           >
-            <FolderMultiSelect
-              options={folderOptions}
-              selectedKeys={selectedFolderKeys}
-              loading={folderOptionsLoading}
-              disabled={folderSelectDisabled}
-              onToggleKey={handleToggleFolderKey}
-              onClear={handleClearFolderKeys}
-            />
             <div className="flex h-8 items-center gap-1.5 rounded-lg border border-line-subtle bg-surface-panel px-2.5 text-xs text-muted-foreground shadow-elevated">
               <span className="whitespace-nowrap">转接去重</span>
               <Switch

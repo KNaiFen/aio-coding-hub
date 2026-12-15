@@ -7,6 +7,9 @@ export type InputProps = React.ComponentPropsWithRef<"input"> & {
 export function Input({ className, mono, ref, ...props }: InputProps) {
   return (
     <input
+      autoCapitalize="off"
+      autoCorrect="off"
+      spellCheck={false}
       ref={ref}
       className={cn(
         "h-9 w-full rounded-md border border-line bg-surface-inset px-2.5 text-sm text-foreground outline-none transition-colors",

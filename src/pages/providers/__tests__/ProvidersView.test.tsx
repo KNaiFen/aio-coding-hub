@@ -17,7 +17,11 @@ import { useProvidersViewDataModel } from "../hooks/useProvidersViewDataModel";
 import { createTestQueryClient } from "../../../test/utils/reactQuery";
 import { createDeferred } from "../../../test/utils/deferred";
 import { logToConsole } from "../../../services/consoleLog";
-import { providerDuplicate, type CliKey } from "../../../services/providers/providers";
+import {
+  providerDuplicate,
+  type CliKey,
+  type ProviderSummary,
+} from "../../../services/providers/providers";
 import {
   useGatewayCircuitResetCliMutation,
   useGatewayCircuitResetProviderMutation,
@@ -92,6 +96,7 @@ vi.mock("../../../services/providers/providers", async () => {
   );
   return {
     ...actual,
+    providerOAuthGetCachedLimits: vi.fn().mockResolvedValue(null),
     providerDuplicate: vi.fn(),
   };
 });
@@ -125,6 +130,7 @@ vi.mock("../ProviderEditorDialog", () => ({
         onClick={() =>
           onModelFetchFailedAfterSave?.({
             id: 77,
+            custom_headers: [],
             provider_uuid: "77777777-7777-4777-8777-777777777777",
             cli_key: cliKey ?? provider?.cli_key ?? "codex",
             name: "Saved Provider",
@@ -148,7 +154,9 @@ vi.mock("../ProviderImportDialog", () => ({
     open ? (
       <button
         type="button"
-        onClick={() => onImported({ id: 99, cli_key: "codex", name: "Imported", enabled: false })}
+        onClick={() =>
+          onImported({ id: 99, cli_key: "codex", name: "Imported", enabled: false, custom_headers: [] })
+        }
       >
         complete-provider-import
       </button>
@@ -219,12 +227,83 @@ function dragProviderPool(event: any) {
   dndContextDragHandlers[0]?.(event);
 }
 
+function renderAlphaProviders() {
+  const provider: ProviderSummary = {
+    id: 1,
+    provider_uuid: "11111111-1111-4111-8111-111111111111",
+    cli_key: "claude",
+    name: "Alpha 1",
+    tags: ["core"],
+    enabled: true,
+    base_urls: ["https://example.test"],
+    base_url_mode: "order",
+    priority: 0,
+    cost_multiplier: 1,
+    claude_models: {},
+    model_mapping: { default_model: null, exact: {} },
+    availability_test_model: null,
+    availability_probe_enabled: false,
+    availability_probe_interval_minutes: 10,
+    limit_5h_usd: null,
+    limit_daily_usd: null,
+    daily_reset_mode: "fixed",
+    daily_reset_time: "00:00:00",
+    limit_weekly_usd: null,
+    limit_monthly_usd: null,
+    limit_total_usd: null,
+    note: "",
+    created_at: 0,
+    updated_at: 0,
+    auth_mode: "api_key",
+    oauth_provider_type: null,
+    oauth_email: null,
+    oauth_expires_at: null,
+    oauth_last_error: null,
+    source_provider_id: null,
+    bridge_type: null,
+    stream_idle_timeout_seconds: null,
+    extension_values: [],
+    upstream_retry_policy_override: null,
+    model_routing_policy_override: null,
+    oauth_min_remaining_percent: null,
+    oauth_use_credits: false,
+    api_key_configured: true,
+    newapi_account_user_id: null,
+    newapi_account_access_token_configured: false,
+    custom_headers: [],
+  };
+  vi.mocked(useProvidersListQuery).mockReturnValue({
+    data: [
+      provider,
+      {
+        ...provider,
+        id: 2,
+        provider_uuid: "22222222-2222-4222-8222-222222222222",
+        name: "Alpha 2",
+        tags: ["other"],
+      },
+    ],
+    isFetching: false,
+  } as ReturnType<typeof useProvidersListQuery>);
+  vi.mocked(useDefaultRouteProvidersQuery).mockReturnValue({
+    data: [{ provider_id: 1, session_reuse_priority: 0 }],
+    isFetching: false,
+  } as ReturnType<typeof useDefaultRouteProvidersQuery>);
+  vi.mocked(useGatewayCircuitStatusQuery).mockReturnValue({
+    data: [],
+    isFetching: false,
+    refetch: vi.fn(),
+  } as unknown as ReturnType<typeof useGatewayCircuitStatusQuery>);
+  return renderWithQuery(<ProvidersView activeCli="claude" setActiveCli={vi.fn()} />);
+}
+
 beforeEach(() => {
   dndContextDragHandlers = [];
   vi.mocked(providerDuplicate).mockResolvedValue({
     id: 999,
     cli_key: "claude",
     name: "P1 副本",
+    custom_headers: [],
   } as any);
   vi.mocked(useProviderTestAvailabilityMutation).mockReturnValue({
     mutateAsync: vi.fn().mockResolvedValue({ ok: true, latency_ms: 100, status: 200, error: null }),
@@ -288,6 +367,79 @@ afterEach(() => {
 });
 
 describe("pages/providers/ProvidersView", () => {
+  it.each([
+    { visible: true, search: "Alpha", tag: "core(1)" },
+    { visible: false, search: "Alpha 2", tag: "other(1)" },
+  ])(
+    "locates the provider once and clears filters only when hidden (visible=$visible)",
+    ({ visible, search, tag }) => {
+      const { container } = renderAlphaProviders();
+      const searchInput = screen.getByRole("textbox", { name: "搜索供应商名称" });
+      const scrollIntoView = vi.fn();
+      const original = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "scrollIntoView");
+      Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
+        configurable: true,
+        value: scrollIntoView,
+      });
+
+      try {
+        fireEvent.change(searchInput, { target: { value: search } });
+        fireEvent.click(screen.getByRole("button", { name: tag }));
+        expect(Boolean(container.querySelector('[data-provider-id="1"]'))).toBe(visible);
+
+        fireEvent.click(screen.getByRole("button", { name: "定位 Alpha 1 到供应商卡片" }));
+
+        expect(searchInput).toHaveValue(visible ? search : "");
+        expect(Boolean(container.querySelector('[data-provider-id="2"]'))).toBe(!visible);
+        expect(scrollIntoView).toHaveBeenCalledWith({ behavior: "smooth", block: "start" });
+        expect(scrollIntoView.mock.contexts[0]).toBe(container.querySelector('[data-provider-id="1"]'));
+
+        fireEvent.change(searchInput, { target: { value: "Alpha 1" } });
+        expect(scrollIntoView).toHaveBeenCalledTimes(1);
+      } finally {
+        if (original) Object.defineProperty(HTMLElement.prototype, "scrollIntoView", original);
+        else Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
+      }
+    }
+  );
+
+  it("opens the test dialog before probing, cancels cleanly and forwards explicit or blank overrides", async () => {
+    const mutateAsync = vi.fn().mockResolvedValue(null);
+    vi.mocked(useProviderTestAvailabilityMutation).mockReturnValue({
+      mutateAsync,
+    } as unknown as ReturnType<typeof useProviderTestAvailabilityMutation>);
+    const { container } = renderAlphaProviders();
+    const card = within(container.querySelector<HTMLElement>('[data-provider-id="1"]')!);
+    const test = card.getByRole("button", { name: "测试" });
+
+    fireEvent.click(test);
+    const dialog = () => within(screen.getByRole("dialog", { name: "测试供应商可用性" }));
+    expect(mutateAsync).not.toHaveBeenCalled();
+    fireEvent.change(dialog().getByLabelText("模型"), { target: { value: "discarded-model" } });
+    fireEvent.click(dialog().getByRole("button", { name: "取消" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(mutateAsync).not.toHaveBeenCalled();
+
+    fireEvent.click(test);
+    expect(dialog().getByLabelText("模型")).toHaveValue("");
+    fireEvent.change(dialog().getByLabelText("模型"), { target: { value: " custom-model " } });
+    fireEvent.change(dialog().getByLabelText("提示词"), { target: { value: " Say hello. " } });
+    await act(async () => {
+      fireEvent.click(dialog().getByRole("button", { name: "开始测试" }));
+    });
+    expect(mutateAsync).toHaveBeenNthCalledWith(1, {
+      providerId: 1,
+      model: "custom-model",
+      prompt: "Say hello.",
+    });
+
+    fireEvent.click(test);
+    await act(async () => {
+      fireEvent.click(dialog().getByRole("button", { name: "开始测试" }));
+    });
+    expect(mutateAsync).toHaveBeenNthCalledWith(2, { providerId: 1, model: null, prompt: null });
+  });
+
   it("switches a saved create flow to edit mode when model discovery fails", async () => {
     vi.mocked(useProvidersListQuery).mockReturnValue({
       data: [],
@@ -333,6 +485,7 @@ describe("pages/providers/ProvidersView", () => {
           base_url_mode: "order",
           cost_multiplier: 1,
           claude_models: {},
+          custom_headers: [],
           source_provider_id: null,
         },
       ],
@@ -380,6 +533,7 @@ describe("pages/providers/ProvidersView", () => {
           base_url_mode: "order",
           cost_multiplier: 1,
           claude_models: {},
+          custom_headers: [],
         },
       ],
       isFetching: false,
@@ -430,6 +584,7 @@ describe("pages/providers/ProvidersView", () => {
           base_url_mode: "order",
           cost_multiplier: 1,
           claude_models: {},
+          custom_headers: [],
         },
       ],
       isFetching: false,
@@ -479,6 +634,7 @@ describe("pages/providers/ProvidersView", () => {
               base_url_mode: "order",
               cost_multiplier: 1,
               claude_models: {},
+              custom_headers: [],
             },
           ],
           isFetching: false,
@@ -497,6 +653,7 @@ describe("pages/providers/ProvidersView", () => {
             base_url_mode: "order",
             cost_multiplier: 1,
             claude_models: { main_model: "claude-sonnet-4-5" },
+            custom_headers: [],
             source_provider_id: 7,
             bridge_type: "cx2cc",
           },
@@ -539,6 +696,7 @@ describe("pages/providers/ProvidersView", () => {
         base_url_mode: "order",
         cost_multiplier: 1,
         claude_models: { main_model: "claude-3" },
+        custom_headers: [],
       },
       {
         id: 2,
@@ -549,6 +707,7 @@ describe("pages/providers/ProvidersView", () => {
         base_url_mode: "order",
         cost_multiplier: 1,
         claude_models: {},
+        custom_headers: [],
       },
       {
         id: 3,
@@ -559,6 +718,7 @@ describe("pages/providers/ProvidersView", () => {
         base_url_mode: "order",
         cost_multiplier: 1,
         claude_models: {},
+        custom_headers: [],
       },
     ] as any[];
 
@@ -689,6 +849,7 @@ describe("pages/providers/ProvidersView", () => {
           base_url_mode: "order",
           cost_multiplier: 1,
           claude_models: {},
+          custom_headers: [],
         },
       ],
       isFetching: false,
@@ -743,6 +904,7 @@ describe("pages/providers/ProvidersView", () => {
         base_url_mode: "order",
         cost_multiplier: 1,
         claude_models: {},
+        custom_headers: [],
       },
       {
         id: 2,
@@ -753,6 +915,7 @@ describe("pages/providers/ProvidersView", () => {
         base_url_mode: "order",
         cost_multiplier: 1,
         claude_models: {},
+        custom_headers: [],
       },
       {
         id: 3,
@@ -763,6 +926,7 @@ describe("pages/providers/ProvidersView", () => {
         base_url_mode: "order",
         cost_multiplier: 1,
         claude_models: {},
+        custom_headers: [],
       },
     ] as any[];
 
@@ -824,6 +988,7 @@ describe("pages/providers/ProvidersView", () => {
         base_url_mode: "order",
         cost_multiplier: 1,
         claude_models: {},
+        custom_headers: [],
       },
       {
         id: 2,
@@ -834,6 +999,7 @@ describe("pages/providers/ProvidersView", () => {
         base_url_mode: "order",
         cost_multiplier: 1,
         claude_models: {},
+        custom_headers: [],
       },
       {
         id: 3,
@@ -844,6 +1010,7 @@ describe("pages/providers/ProvidersView", () => {
         base_url_mode: "order",
         cost_multiplier: 1,
         claude_models: {},
+        custom_headers: [],
       },
     ] as any[];
 
@@ -908,6 +1075,7 @@ describe("pages/providers/ProvidersView", () => {
               base_url_mode: "order",
               cost_multiplier: 1,
               claude_models: {},
+              custom_headers: [],
             },
           ],
           isFetching: false,
@@ -926,6 +1094,7 @@ describe("pages/providers/ProvidersView", () => {
               base_url_mode: "order",
               cost_multiplier: 1,
               claude_models: {},
+              custom_headers: [],
             },
           ],
           isFetching: false,
@@ -944,6 +1113,7 @@ describe("pages/providers/ProvidersView", () => {
               base_url_mode: "order",
               cost_multiplier: 1,
               claude_models: {},
+              custom_headers: [],
             },
           ],
           isFetching: false,
@@ -990,6 +1160,7 @@ describe("pages/providers/ProvidersView", () => {
         base_url_mode: "order",
         cost_multiplier: 1,
         claude_models: { main_model: "claude-3" },
+        custom_headers: [],
         limit_5h_usd: 5,
         limit_daily_usd: 10,
         daily_reset_mode: "fixed",
@@ -1010,6 +1181,7 @@ describe("pages/providers/ProvidersView", () => {
         base_url_mode: "order",
         cost_multiplier: 1,
         claude_models: {},
+        custom_headers: [],
         auth_mode: "api_key",
       },
     ] as any[];
@@ -1055,6 +1227,7 @@ describe("pages/providers/ProvidersView", () => {
         base_url_mode: "order",
         cost_multiplier: 1,
         claude_models: {},
+        custom_headers: [],
         auth_mode: "api_key",
       },
     ] as any[];
@@ -1098,6 +1271,7 @@ describe("pages/providers/ProvidersView", () => {
         base_url_mode: "order",
         cost_multiplier: 1,
         claude_models: {},
+        custom_headers: [],
         tags: ["prod"],
       },
       {
@@ -1109,6 +1283,7 @@ describe("pages/providers/ProvidersView", () => {
         base_url_mode: "ping",
         cost_multiplier: 1,
         claude_models: {},
+        custom_headers: [],
         tags: ["prod"],
       },
     ] as any[];
@@ -1167,6 +1342,7 @@ describe("pages/providers/ProvidersView", () => {
         base_url_mode: "order",
         cost_multiplier: 1,
         claude_models: {},
+        custom_headers: [],
       },
       {
         id: 2,
@@ -1177,6 +1353,7 @@ describe("pages/providers/ProvidersView", () => {
         base_url_mode: "order",
         cost_multiplier: 1,
         claude_models: {},
+        custom_headers: [],
       },
     ] as any[];
     const activeSet = vi.fn();
@@ -1249,6 +1426,7 @@ describe("pages/providers/ProvidersView", () => {
         base_url_mode: "order",
         cost_multiplier: 1,
         claude_models: {},
+        custom_headers: [],
       },
       {
         id: 2,
@@ -1259,6 +1437,7 @@ describe("pages/providers/ProvidersView", () => {
         base_url_mode: "order",
         cost_multiplier: 1,
         claude_models: {},
+        custom_headers: [],
       },
     ] as any[];
     let sortModesResult: any = { data: undefined, isLoading: true };
@@ -1378,6 +1557,7 @@ describe("pages/providers/ProvidersView", () => {
         base_url_mode: "order",
         cost_multiplier: 1,
         claude_models: {},
+        custom_headers: [],
       },
       {
         id: 2,
@@ -1388,6 +1568,7 @@ describe("pages/providers/ProvidersView", () => {
         base_url_mode: "order",
         cost_multiplier: 1,
         claude_models: {},
+        custom_headers: [],
       },
     ] as any[];
 
@@ -1465,6 +1646,7 @@ describe("pages/providers/ProvidersView", () => {
       base_url_mode: "order",
       cost_multiplier: 1,
       claude_models: {},
+      custom_headers: [],
     } as any;
 
     vi.mocked(useProvidersListQuery).mockReturnValue({
@@ -1528,6 +1710,7 @@ describe("pages/providers/ProvidersView", () => {
         base_url_mode: "order",
         cost_multiplier: 1,
         claude_models: {},
+        custom_headers: [],
         tags: [],
       },
     ] as any[];
@@ -1778,6 +1961,7 @@ describe("pages/providers/ProvidersView", () => {
         base_url_mode: "order",
         cost_multiplier: 1,
         claude_models: {},
+        custom_headers: [],
       },
     ] as any[];
 
@@ -1858,6 +2042,7 @@ describe("pages/providers/ProvidersView", () => {
         base_url_mode: "order",
         cost_multiplier: 1,
         claude_models: {},
+        custom_headers: [],
       },
     ] as any[];
 
@@ -1955,6 +2140,7 @@ describe("pages/providers/ProvidersView", () => {
         base_url_mode: "order",
         cost_multiplier: 1,
         claude_models: {},
+        custom_headers: [],
       },
       {
         id: 2,
@@ -1965,6 +2151,7 @@ describe("pages/providers/ProvidersView", () => {
         base_url_mode: "order",
         cost_multiplier: 1,
         claude_models: {},
+        custom_headers: [],
       },
     ] as any[];
 
@@ -2066,6 +2253,7 @@ describe("pages/providers/ProvidersView", () => {
         base_url_mode: "ping",
         cost_multiplier: 1,
         claude_models: {},
+        custom_headers: [],
       },
       {
         id: 2,
@@ -2076,6 +2264,7 @@ describe("pages/providers/ProvidersView", () => {
         base_url_mode: "order",
         cost_multiplier: 2,
         claude_models: {},
+        custom_headers: [],
       },
       {
         id: 3,
@@ -2086,6 +2275,7 @@ describe("pages/providers/ProvidersView", () => {
         base_url_mode: "order",
         cost_multiplier: 1,
         claude_models: {},
+        custom_headers: [],
       },
     ] as any[];
 
@@ -2211,6 +2401,7 @@ describe("pages/providers/ProvidersView", () => {
           ignored: "   ",
           non_string: 123,
         },
+        custom_headers: [],
       },
     ] as any[];
 
@@ -2264,6 +2455,7 @@ describe("pages/providers/ProvidersView", () => {
         base_url_mode: "order",
         cost_multiplier: 1,
         claude_models: {},
+        custom_headers: [],
       },
     ] as any[];
 
@@ -2319,6 +2511,7 @@ describe("pages/providers/ProvidersView", () => {
         base_url_mode: "order",
         cost_multiplier: 1,
         claude_models: {},
+        custom_headers: [],
       },
     ] as any[];
 
@@ -2358,6 +2551,7 @@ describe("pages/providers/ProvidersView", () => {
         base_url_mode: "order",
         cost_multiplier: 1,
         claude_models: {},
+        custom_headers: [],
       },
     ] as any[];
 
@@ -2394,6 +2588,7 @@ describe("pages/providers/ProvidersView", () => {
         base_url_mode: "order",
         cost_multiplier: 1,
         claude_models: {},
+        custom_headers: [],
       },
       {
         id: 2,
@@ -2404,6 +2599,7 @@ describe("pages/providers/ProvidersView", () => {
         base_url_mode: "order",
         cost_multiplier: 1,
         claude_models: {},
+        custom_headers: [],
       },
       {
         id: 3,
@@ -2414,6 +2610,7 @@ describe("pages/providers/ProvidersView", () => {
         base_url_mode: "order",
         cost_multiplier: 1,
         claude_models: {},
+        custom_headers: [],
       },
     ] as any[];
 
@@ -2532,6 +2729,7 @@ describe("pages/providers/ProvidersView", () => {
       base_url_mode: "order",
       cost_multiplier: 1,
       claude_models: {},
+      custom_headers: [],
     } as any;
 
     vi.mocked(useProvidersListQuery).mockReturnValue({
@@ -2617,6 +2815,7 @@ describe("pages/providers/ProvidersView", () => {
         base_url_mode: "order",
         cost_multiplier: 1,
         claude_models: {},
+        custom_headers: [],
       },
       {
         id: 2,
@@ -2627,6 +2826,7 @@ describe("pages/providers/ProvidersView", () => {
         base_url_mode: "order",
         cost_multiplier: 1,
         claude_models: {},
+        custom_headers: [],
       },
       {
         id: 3,
@@ -2637,6 +2837,7 @@ describe("pages/providers/ProvidersView", () => {
         base_url_mode: "order",
         cost_multiplier: 1,
         claude_models: {},
+        custom_headers: [],
       },
     ] as any[];
 
@@ -2738,6 +2939,7 @@ describe("pages/providers/ProvidersView", () => {
         base_url_mode: "order",
         cost_multiplier: 1,
         claude_models: {},
+        custom_headers: [],
       },
     ] as any[];
     const priorityMutation = {
@@ -2795,6 +2997,7 @@ describe("pages/providers/ProvidersView", () => {
         base_url_mode: "order",
         cost_multiplier: 1,
         claude_models: {},
+        custom_headers: [],
       },
       {
         id: 2,
@@ -2805,6 +3008,7 @@ describe("pages/providers/ProvidersView", () => {
         base_url_mode: "order",
         cost_multiplier: 1,
         claude_models: {},
+        custom_headers: [],
       },
     ] as any[];
 
@@ -2974,6 +3178,7 @@ describe("pages/providers/ProvidersView", () => {
         base_url_mode: "order",
         cost_multiplier: 1,
         claude_models: {},
+        custom_headers: [],
         tags: ["prod"],
       },
       {
@@ -2985,6 +3190,7 @@ describe("pages/providers/ProvidersView", () => {
         base_url_mode: "order",
         cost_multiplier: 1,
         claude_models: {},
+        custom_headers: [],
         tags: ["stage"],
       },
     ] as any[];
@@ -3184,6 +3390,7 @@ describe("pages/providers/ProvidersView", () => {
         base_url_mode: "order",
         cost_multiplier: 1,
         claude_models: {},
+        custom_headers: [],
       },
       {
         id: 2,
@@ -3194,6 +3401,7 @@ describe("pages/providers/ProvidersView", () => {
         base_url_mode: "order",
         cost_multiplier: 1,
         claude_models: {},
+        custom_headers: [],
       },
     ] as any[];
 

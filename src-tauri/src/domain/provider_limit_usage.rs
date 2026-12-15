@@ -839,6 +839,7 @@ pub(crate) mod tests {
         providers::upsert(
             db,
             ProviderUpsertParams {
+                custom_headers: None,
                 provider_id: None,
                 cli_key: "codex".to_string(),
                 name: name.to_string(),
@@ -873,6 +874,9 @@ pub(crate) mod tests {
                 upstream_retry_policy_override_specified: false,
                 model_routing_policy_override: None,
                 model_routing_policy_override_specified: false,
+                oauth_min_remaining_percent: None,
+                oauth_min_remaining_percent_specified: false,
+                oauth_use_credits: None,
             },
         )
         .expect("create provider")

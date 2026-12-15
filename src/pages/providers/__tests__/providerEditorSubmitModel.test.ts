@@ -17,6 +17,7 @@ function makeContext(
     baseUrlMode: "order",
     baseUrlRows: [{ id: "1", url: "https://example.com/v1", ping: { status: "idle" } }],
     tags: [],
+    customHeaders: [],
     claudeModels: {},
     modelMapping: { default_model: null, exact: {} },
     testModel: "",
@@ -83,6 +84,47 @@ describe("pages/providers/providerEditorSubmitModel", () => {
     expect(result.value.payload.baseUrls).toEqual([]);
     expect(result.value.payload.apiKey).toBeNull();
     expect(result.value.payload.authMode).toBe("oauth");
+    expect(result.value.payload.oauthMinRemainingPercent).toBeNull();
+    expect(result.value.payload.oauthUseCredits).toBe(false);
+  });
+
+  it("maps the quota policy by authentication mode and only allows Credits for Codex", () => {
+    const context = makeContext({ cliKey: "codex", authMode: "oauth" });
+    context.formValues.oauth_min_remaining_percent = "12.5";
+    context.formValues.oauth_use_credits = true;
+
+    expect(buildProviderEditorUpsertInput(context)).toMatchObject({
+      ok: true,
+      value: { payload: { oauthMinRemainingPercent: 12.5, oauthUseCredits: true } },
+    });
+    expect(buildProviderEditorUpsertInput({ ...context, cliKey: "gemini" })).toMatchObject({
+      ok: true,
+      value: { payload: { oauthMinRemainingPercent: 12.5, oauthUseCredits: false } },
+    });
+    expect(buildProviderEditorUpsertInput({ ...context, authMode: "api_key" })).toMatchObject({
+      ok: true,
+      value: { payload: { oauthMinRemainingPercent: null, oauthUseCredits: false } },
+    });
+    const bridge = buildProviderEditorUpsertInput({
+      ...context,
+      cliKey: "claude",
+      authMode: "cx2cc",
+      isCodexGatewaySource: true,
+    });
+    expect(bridge).toMatchObject({
+      ok: true,
+      value: { payload: { oauthMinRemainingPercent: null, oauthUseCredits: false } },
+    });
+  });
+
+  it.each(["invalid", "-1", "101"])("rejects an invalid quota threshold (%s)", (threshold) => {
+    const context = makeContext({ authMode: "oauth" });
+    context.formValues.oauth_min_remaining_percent = threshold;
+
+    expect(buildProviderEditorUpsertInput(context)).toEqual({
+      ok: false,
+      error: { kind: "message", message: "最低剩余额度阈值必须在 0 到 100 之间" },
+    });
   });
 
   it("forces cx2cc gateway sources to use zero cost and no source provider id", () => {
@@ -90,6 +132,7 @@ describe("pages/providers/providerEditorSubmitModel", () => {
       makeContext({
         authMode: "cx2cc",
         isCodexGatewaySource: true,
+        customHeaders: [{ name: "x-tenant", value: "synthetic-tenant" }],
         formValues: {
           ...DEFAULT_FORM_VALUES,
           name: "CX2CC Provider",
@@ -105,6 +148,21 @@ describe("pages/providers/providerEditorSubmitModel", () => {
     expect(result.value.payload.bridgeType).toBe("cx2cc");
     expect(result.value.payload.sourceProviderId).toBeNull();
     expect(result.value.payload.authMode).toBe("api_key");
+    expect(result.value.payload.custom_headers).toEqual([]);
+  });
+
+  it("normalizes direct-provider headers and clears them for a source-linked provider", () => {
+    const customHeaders = [{ name: " X-Tenant ", value: " synthetic-tenant " }];
+    const direct = buildProviderEditorUpsertInput(makeContext({ customHeaders }));
+    const linked = buildProviderEditorUpsertInput(
+      makeContext({ customHeaders, sourceProviderId: 9 })
+    );
+
+    expect(direct).toMatchObject({
+      ok: true,
+      value: { payload: { custom_headers: [{ name: "x-tenant", value: "synthetic-tenant" }] } },
+    });
+    expect(linked).toMatchObject({ ok: true, value: { payload: { custom_headers: [] } } });
   });
 
   it("passes codex availability test model through the payload", () => {

@@ -1,8 +1,9 @@
 import { render, screen, within } from "@testing-library/react";
-import { createElement } from "react";
+import { createElement, type ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { UsageTokensChart } from "../UsageTokensChart";
 import type { UsageHourlyRow } from "../../services/usage/usage";
+import { dayKeyFromLocalDate } from "../../utils/dateKeys";
 
 vi.mock("../charts/lazyRecharts", () => ({
   ResponsiveContainer: ({ children }: any) => (
@@ -10,8 +11,14 @@ vi.mock("../charts/lazyRecharts", () => ({
       {typeof children === "function" ? children({ width: 400, height: 300 }) : children}
     </div>
   ),
-  AreaChart: ({ children, data }: any) => (
-    <div data-testid="area-chart" data-points={data.length}>
+  AreaChart: ({
+    children,
+    data,
+  }: {
+    children: ReactNode;
+    data: { label: string; tokens: number }[];
+  }) => (
+    <div data-testid="area-chart" data-points={data.length} data-series={JSON.stringify(data)}>
       {children}
     </div>
   ),
@@ -107,5 +114,26 @@ describe("UsageTokensChart rendering", () => {
     expect(Number(yAxis.dataset.width)).toBeGreaterThan(45);
 
     vi.useRealTimers();
+  });
+
+  it("plots all 24 local hours, sums matching buckets, and excludes other dates", () => {
+    const today = dayKeyFromLocalDate(new Date());
+    const rows = [
+      makeHourlyRow({ day: today, hour: 6, total_tokens: 900 }),
+      makeHourlyRow({ day: today, hour: 6, total_tokens: 600 }),
+      makeHourlyRow({ day: "2000-01-01", hour: 6, total_tokens: 550 }),
+    ];
+    render(<UsageTokensChart rows={rows} mode="todayHourly" />);
+
+    const chart = screen.getByTestId("area-chart");
+    expect(chart).toHaveAttribute("data-points", "24");
+    const series: { label: string; tokens: number }[] = JSON.parse(chart.dataset.series!);
+    expect(series[0]).toEqual({ label: "00:00", tokens: 0 });
+    expect(series[6]).toEqual({ label: "06:00", tokens: 1500 });
+    expect(series[23]).toEqual({ label: "23:00", tokens: 0 });
+    expect(screen.getByTestId("x-axis")).toHaveAttribute(
+      "data-ticks",
+      "00:00|06:00|12:00|18:00|23:00"
+    );
   });
 });

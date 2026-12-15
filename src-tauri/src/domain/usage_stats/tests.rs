@@ -1,12 +1,8 @@
 use super::cache_rate_trend_v1::{
     provider_cache_rate_trend_v1_with_conn, ProviderCacheRateTrendQuery,
 };
-use super::day_detail::{day_detail_v1_with_conn, UsageDayResolvedFolder};
-use super::folder_options::folder_options_v1_with_conn;
-use super::leaderboard_v2::{
-    leaderboard_v2_folder_filtered_with_conn, leaderboard_v2_with_conn,
-    leaderboard_v2_with_conn_day_start, FolderFilteredLeaderboardParams,
-};
+use super::day_detail::day_detail_v1_with_conn;
+use super::leaderboard_v2::{leaderboard_v2_with_conn, leaderboard_v2_with_conn_day_start};
 use super::metrics_trend_v1::{provider_metric_trend_v1_with_conn, ProviderMetricTrendQuery};
 use super::summary::{summary_query, summary_v2_with_conn};
 use super::trend_common::{
@@ -646,7 +642,6 @@ fn usage_params_accept_generated_and_legacy_cx2cc_filter_keys() {
         "endTs": null,
         "cliKey": null,
         "providerId": null,
-        "folderKeys": null,
         "dayStartHour": 5,
         "excludeCx2CcGatewayBridge": true
     }))
@@ -660,7 +655,6 @@ fn usage_params_accept_generated_and_legacy_cx2cc_filter_keys() {
         "endTs": null,
         "cliKey": null,
         "providerId": null,
-        "folderKeys": null,
         "excludeCx2ccGatewayBridge": true
     }))
     .expect("deserialize legacy usage query params");
@@ -670,8 +664,6 @@ fn usage_params_accept_generated_and_legacy_cx2cc_filter_keys() {
         "day": "2026-04-22",
         "cliKey": null,
         "providerId": null,
-        "folderLimit": 8,
-        "folderKeys": null,
         "dayStartHour": 5,
         "excludeCx2CcGatewayBridge": true
     }))
@@ -683,8 +675,6 @@ fn usage_params_accept_generated_and_legacy_cx2cc_filter_keys() {
         "day": "2026-04-22",
         "cliKey": null,
         "providerId": null,
-        "folderLimit": 8,
-        "folderKeys": null,
         "excludeCx2ccGatewayBridge": true
     }))
     .expect("deserialize legacy usage day detail params");
@@ -694,36 +684,8 @@ fn usage_params_accept_generated_and_legacy_cx2cc_filter_keys() {
     );
 }
 
-fn fixture_folder_lookup(keys: &[UsageSessionLookupKey]) -> Vec<UsageResolvedFolder> {
-    let requested: std::collections::HashSet<String> = keys
-        .iter()
-        .map(|key| format!("{}:{}", key.cli_key, key.session_id))
-        .collect();
-    let fixtures = [
-        ("codex", "codex-alpha-1", "alpha", "/work/alpha"),
-        ("codex", "codex-alpha-2", "alpha", "/work/alpha"),
-        ("claude", "claude-alpha-1", "alpha", "/work/alpha"),
-        ("codex", "codex-beta-1", "beta", "/work/beta"),
-    ];
-
-    fixtures
-        .into_iter()
-        .filter(|(cli_key, session_id, _, _)| {
-            requested.contains(&format!("{cli_key}:{session_id}"))
-        })
-        .map(
-            |(cli_key, session_id, folder_name, folder_path)| UsageResolvedFolder {
-                cli_key: cli_key.to_string(),
-                session_id: session_id.to_string(),
-                folder_name: folder_name.to_string(),
-                folder_path: folder_path.to_string(),
-            },
-        )
-        .collect()
-}
-
 #[test]
-fn cost_aggregates_above_sqlite_integer_ceiling_across_leaderboard_and_folder_paths() {
+fn cost_aggregates_above_sqlite_integer_ceiling() {
     let conn = setup_conn();
     let start_ts = 1_000;
     for created_at in [1_001, 1_002] {
@@ -759,25 +721,6 @@ fn cost_aggregates_above_sqlite_integer_ceiling_across_leaderboard_and_folder_pa
     assert_eq!(rows.len(), 1);
     assert_cost(rows[0].cost_usd);
 
-    let folder_rows = leaderboard_v2_folder_filtered_with_conn(
-        &conn,
-        FolderFilteredLeaderboardParams {
-            scope: UsageScopeV2::Provider,
-            start_ts: Some(start_ts),
-            end_ts: Some(2_000),
-            cli_key: None,
-            provider_id: None,
-            folder_keys: &["/work/alpha".to_string()],
-            limit: Some(50),
-            exclude_cx2cc_gateway_bridge: false,
-            day_start_hour: 0,
-        },
-        fixture_folder_lookup,
-    )
-    .expect("folder-filtered provider leaderboard");
-    assert_eq!(folder_rows.len(), 1);
-    assert_cost(folder_rows[0].cost_usd);
-
     let summary = summary_v2_with_conn(
         &conn,
         &UsageQueryParams {
@@ -786,13 +729,11 @@ fn cost_aggregates_above_sqlite_integer_ceiling_across_leaderboard_and_folder_pa
             end_ts: Some(2_000),
             cli_key: None,
             provider_id: None,
-            folder_keys: Some(vec!["/work/alpha".to_string()]),
             day_start_hour: None,
             exclude_cx2cc_gateway_bridge: None,
         },
-        fixture_folder_lookup,
     )
-    .expect("folder-filtered summary");
+    .expect("summary");
     assert_eq!(summary.requests_total, 2);
     assert_eq!(summary.cost_covered_success, 2);
 }
@@ -930,11 +871,9 @@ fn cx2cc_gateway_bridge_filter_covers_overview_and_home_usage_queries() {
             end_ts: Some(start_ts + 86_400),
             cli_key: None,
             provider_id: None,
-            folder_keys: None,
             day_start_hour: None,
             exclude_cx2cc_gateway_bridge: Some(true),
         },
-        fixture_folder_lookup,
     )
     .expect("filtered summary v2");
     assert_eq!(summary_v2_filtered.requests_total, 2);
@@ -948,37 +887,13 @@ fn cx2cc_gateway_bridge_filter_covers_overview_and_home_usage_queries() {
             end_ts: Some(start_ts + 86_400),
             cli_key: None,
             provider_id: None,
-            folder_keys: None,
             day_start_hour: None,
             exclude_cx2cc_gateway_bridge: Some(false),
         },
-        fixture_folder_lookup,
     )
     .expect("unfiltered summary v2");
     assert_eq!(summary_v2_unfiltered.requests_total, 3);
     assert_eq!(summary_v2_unfiltered.total_tokens, 6_600);
-
-    let folder_options = folder_options_v1_with_conn(
-        &conn,
-        &UsageQueryParams {
-            period: "custom".to_string(),
-            start_ts: Some(start_ts),
-            end_ts: Some(start_ts + 86_400),
-            cli_key: None,
-            provider_id: None,
-            folder_keys: None,
-            day_start_hour: None,
-            exclude_cx2cc_gateway_bridge: Some(true),
-        },
-        fixture_folder_lookup,
-    )
-    .expect("filtered folder options");
-    let alpha = folder_options
-        .iter()
-        .find(|row| row.key == "/work/alpha")
-        .expect("alpha folder option");
-    assert_eq!(alpha.requests_total, 2);
-    assert_eq!(alpha.total_tokens, 5_500);
 
     let detail = day_detail_v1_with_conn(
         &conn,
@@ -986,12 +901,9 @@ fn cx2cc_gateway_bridge_filter_covers_overview_and_home_usage_queries() {
             day: day.to_string(),
             cli_key: None,
             provider_id: None,
-            folder_limit: None,
-            folder_keys: Some(vec!["/work/alpha".to_string()]),
             day_start_hour: None,
             exclude_cx2cc_gateway_bridge: Some(true),
         },
-        fixture_folder_lookup,
     )
     .expect("filtered day detail");
     assert_eq!(
@@ -1002,9 +914,10 @@ fn cx2cc_gateway_bridge_filter_covers_overview_and_home_usage_queries() {
             .sum::<i64>(),
         2
     );
-    assert_eq!(detail.folders.len(), 1);
-    assert_eq!(detail.folders[0].key, "/work/alpha");
-    assert_eq!(detail.folders[0].total_tokens, 5_500);
+    assert_eq!(
+        detail.hours.iter().map(|row| row.total_tokens).sum::<i64>(),
+        5_500
+    );
 
     drop(conn);
 
@@ -3211,40 +3124,15 @@ fn v2_day_leaderboard_respects_usage_day_start_hour() {
     assert_eq!(natural_rows[1].key, day_one);
     assert_eq!(natural_rows[1].requests_total, 1);
 
-    let folder_rows = leaderboard_v2_folder_filtered_with_conn(
-        &conn,
-        FolderFilteredLeaderboardParams {
-            scope: UsageScopeV2::Day,
-            start_ts: Some(usage_day_one_start),
-            end_ts: Some(query_end),
-            cli_key: None,
-            provider_id: None,
-            folder_keys: &["/work/alpha".to_string()],
-            limit: Some(50),
-            exclude_cx2cc_gateway_bridge: false,
-            day_start_hour,
-        },
-        fixture_folder_lookup,
-    )
-    .expect("folder filtered usage day leaderboard");
-    assert_eq!(folder_rows.len(), 2);
-    assert_eq!(folder_rows[0].key, day_two);
-    assert_eq!(folder_rows[0].requests_total, 1);
-    assert_eq!(folder_rows[1].key, day_one);
-    assert_eq!(folder_rows[1].requests_total, 2);
-
     let day_one_detail = day_detail_v1_with_conn(
         &conn,
         &UsageDayDetailParams {
             day: day_one.to_string(),
             cli_key: None,
             provider_id: None,
-            folder_limit: None,
-            folder_keys: Some(vec!["/work/alpha".to_string()]),
             day_start_hour: Some(day_start_hour),
             exclude_cx2cc_gateway_bridge: None,
         },
-        fixture_folder_lookup,
     )
     .expect("usage day detail");
     assert_eq!(
@@ -3257,9 +3145,8 @@ fn v2_day_leaderboard_respects_usage_day_start_hour() {
     );
     assert_eq!(day_one_detail.hours[2].requests_total, 1);
     assert_eq!(day_one_detail.hours[9].requests_total, 1);
-    assert_eq!(day_one_detail.folders.len(), 1);
-    assert_eq!(day_one_detail.folders[0].key, "/work/alpha");
-    assert_eq!(day_one_detail.folders[0].requests_total, 2);
+    assert_eq!(day_one_detail.hours[2].total_tokens, 210);
+    assert_eq!(day_one_detail.hours[9].total_tokens, 110);
 }
 
 #[test]
@@ -3337,12 +3224,9 @@ fn day_detail_v1_filters_by_local_day_and_returns_hour_buckets() {
             day: day.to_string(),
             cli_key: None,
             provider_id: None,
-            folder_limit: None,
-            folder_keys: None,
             day_start_hour: None,
             exclude_cx2cc_gateway_bridge: None,
         },
-        |_| Vec::new(),
     )
     .expect("day detail");
 
@@ -3357,10 +3241,18 @@ fn day_detail_v1_filters_by_local_day_and_returns_hour_buckets() {
     assert_eq!(detail.hours[5].requests_total, 1);
     assert_eq!(detail.hours[5].total_tokens, 90);
     assert_eq!(detail.hours[23].hour, 23);
-    assert_eq!(detail.folders.len(), 1);
-    assert_eq!(detail.folders[0].name, "未知文件夹");
-    assert_eq!(detail.folders[0].requests_total, 3);
-    assert_eq!(detail.folders[0].total_tokens, 310);
+    assert_eq!(
+        detail
+            .hours
+            .iter()
+            .map(|row| row.requests_total)
+            .sum::<i64>(),
+        3
+    );
+    assert_eq!(
+        detail.hours.iter().map(|row| row.total_tokens).sum::<i64>(),
+        310
+    );
 
     let provider_filtered = day_detail_v1_with_conn(
         &conn,
@@ -3368,18 +3260,14 @@ fn day_detail_v1_filters_by_local_day_and_returns_hour_buckets() {
             day: day.to_string(),
             cli_key: None,
             provider_id: Some(456),
-            folder_limit: None,
-            folder_keys: None,
             day_start_hour: None,
             exclude_cx2cc_gateway_bridge: None,
         },
-        |_| Vec::new(),
     )
     .expect("provider filtered day detail");
     assert_eq!(provider_filtered.hours[2].requests_total, 0);
     assert_eq!(provider_filtered.hours[5].requests_total, 1);
     assert_eq!(provider_filtered.hours[5].total_tokens, 90);
-    assert_eq!(provider_filtered.folders[0].requests_total, 1);
 
     let cli_filtered = day_detail_v1_with_conn(
         &conn,
@@ -3387,450 +3275,13 @@ fn day_detail_v1_filters_by_local_day_and_returns_hour_buckets() {
             day: day.to_string(),
             cli_key: Some("claude".to_string()),
             provider_id: None,
-            folder_limit: None,
-            folder_keys: None,
             day_start_hour: None,
             exclude_cx2cc_gateway_bridge: None,
         },
-        |_| Vec::new(),
     )
     .expect("cli filtered day detail");
     assert_eq!(cli_filtered.hours[2].requests_total, 1);
     assert_eq!(cli_filtered.hours[2].total_tokens, 70);
+    assert_eq!(cli_filtered.hours[2].io_total_tokens, 60);
     assert_eq!(cli_filtered.hours[5].requests_total, 0);
-    assert_eq!(cli_filtered.folders[0].input_tokens, 50);
-}
-
-#[test]
-fn day_detail_v1_groups_resolved_folders_and_unknown_sessions() {
-    let conn = setup_conn();
-    let day = "2026-04-17";
-    let start_ts = local_day_start_ts(&conn, day);
-
-    insert_usage_log(
-        &conn,
-        TestUsageLog {
-            cli_key: "codex",
-            input_tokens: Some(120),
-            output_tokens: Some(30),
-            cache_read_input_tokens: Some(20),
-            cache_creation_input_tokens: Some(10),
-            session_id: Some("codex-s1"),
-            created_at: start_ts + 3600,
-            ..base_usage_log(start_ts)
-        },
-    );
-    insert_usage_log(
-        &conn,
-        TestUsageLog {
-            cli_key: "codex",
-            input_tokens: Some(80),
-            output_tokens: Some(20),
-            session_id: Some("codex-s2"),
-            created_at: start_ts + 2 * 3600,
-            ..base_usage_log(start_ts)
-        },
-    );
-    insert_usage_log(
-        &conn,
-        TestUsageLog {
-            cli_key: "claude",
-            status: Some(500),
-            input_tokens: Some(60),
-            output_tokens: Some(10),
-            session_id: Some("claude-s3"),
-            created_at: start_ts + 3 * 3600,
-            ..base_usage_log(start_ts)
-        },
-    );
-    insert_usage_log(
-        &conn,
-        TestUsageLog {
-            cli_key: "codex",
-            input_tokens: Some(40),
-            output_tokens: Some(5),
-            session_id: Some("missing-folder"),
-            created_at: start_ts + 4 * 3600,
-            ..base_usage_log(start_ts)
-        },
-    );
-    insert_usage_log(
-        &conn,
-        TestUsageLog {
-            cli_key: "gemini",
-            input_tokens: Some(50),
-            output_tokens: Some(5),
-            cache_read_input_tokens: Some(10),
-            session_id: Some("gemini-s1"),
-            created_at: start_ts + 5 * 3600,
-            ..base_usage_log(start_ts)
-        },
-    );
-    insert_usage_log(
-        &conn,
-        TestUsageLog {
-            cli_key: "claude",
-            input_tokens: Some(30),
-            output_tokens: Some(5),
-            session_id: None,
-            created_at: start_ts + 6 * 3600,
-            ..base_usage_log(start_ts)
-        },
-    );
-
-    let detail = day_detail_v1_with_conn(
-        &conn,
-        &UsageDayDetailParams {
-            day: day.to_string(),
-            cli_key: None,
-            provider_id: None,
-            folder_limit: None,
-            folder_keys: None,
-            day_start_hour: None,
-            exclude_cx2cc_gateway_bridge: None,
-        },
-        |keys| {
-            let mut pairs: Vec<String> = keys
-                .iter()
-                .map(|key| format!("{}:{}", key.cli_key, key.session_id))
-                .collect();
-            pairs.sort();
-            assert_eq!(
-                pairs,
-                vec![
-                    "claude:claude-s3".to_string(),
-                    "codex:codex-s1".to_string(),
-                    "codex:codex-s2".to_string(),
-                    "codex:missing-folder".to_string(),
-                ]
-            );
-
-            vec![
-                UsageDayResolvedFolder {
-                    cli_key: "codex".to_string(),
-                    session_id: "codex-s1".to_string(),
-                    folder_name: "alpha".to_string(),
-                    folder_path: "/work/alpha".to_string(),
-                },
-                UsageDayResolvedFolder {
-                    cli_key: "codex".to_string(),
-                    session_id: "codex-s2".to_string(),
-                    folder_name: "alpha".to_string(),
-                    folder_path: "/work/alpha".to_string(),
-                },
-                UsageDayResolvedFolder {
-                    cli_key: "claude".to_string(),
-                    session_id: "claude-s3".to_string(),
-                    folder_name: "beta".to_string(),
-                    folder_path: "/work/beta".to_string(),
-                },
-            ]
-        },
-    )
-    .expect("day detail");
-
-    let by_key: std::collections::HashMap<String, UsageDayFolderRow> = detail
-        .folders
-        .into_iter()
-        .map(|row| (row.key.clone(), row))
-        .collect();
-
-    let alpha = by_key.get("/work/alpha").expect("alpha folder row");
-    assert_eq!(alpha.name, "alpha");
-    assert_eq!(alpha.folder_path.as_deref(), Some("/work/alpha"));
-    assert_eq!(alpha.requests_total, 2);
-    assert_eq!(alpha.requests_success, 2);
-    assert_eq!(alpha.total_tokens, 250);
-    assert_eq!(alpha.io_total_tokens, 220);
-
-    let beta = by_key.get("/work/beta").expect("beta folder row");
-    assert_eq!(beta.name, "beta");
-    assert_eq!(beta.requests_total, 1);
-    assert_eq!(beta.requests_success, 0);
-    assert_eq!(beta.requests_failed, 1);
-    assert_eq!(beta.total_tokens, 70);
-
-    let unknown = by_key.get("__unknown__").expect("unknown folder row");
-    assert_eq!(unknown.name, "未知文件夹");
-    assert_eq!(unknown.folder_path, None);
-    assert_eq!(unknown.requests_total, 3);
-    assert_eq!(unknown.total_tokens, 135);
-}
-
-#[test]
-fn folder_options_v1_groups_resolved_folders_and_keeps_unknown_selectable() {
-    let conn = setup_conn();
-    let day = "2026-04-18";
-    let start_ts = local_day_start_ts(&conn, day);
-
-    insert_usage_log(
-        &conn,
-        TestUsageLog {
-            cli_key: "codex",
-            input_tokens: Some(100),
-            output_tokens: Some(20),
-            session_id: Some("codex-alpha-1"),
-            created_at: start_ts + 60,
-            ..base_usage_log(start_ts)
-        },
-    );
-    insert_usage_log(
-        &conn,
-        TestUsageLog {
-            cli_key: "codex",
-            input_tokens: Some(40),
-            output_tokens: Some(10),
-            session_id: Some("codex-alpha-2"),
-            created_at: start_ts + 120,
-            ..base_usage_log(start_ts)
-        },
-    );
-    insert_usage_log(
-        &conn,
-        TestUsageLog {
-            cli_key: "gemini",
-            input_tokens: Some(30),
-            output_tokens: Some(5),
-            session_id: Some("gemini-unknown"),
-            created_at: start_ts + 180,
-            ..base_usage_log(start_ts)
-        },
-    );
-    insert_usage_log(
-        &conn,
-        TestUsageLog {
-            cli_key: "codex",
-            input_tokens: Some(20),
-            output_tokens: Some(5),
-            session_id: Some("missing-folder"),
-            created_at: start_ts + 240,
-            ..base_usage_log(start_ts)
-        },
-    );
-
-    let options = folder_options_v1_with_conn(
-        &conn,
-        &UsageQueryParams {
-            period: "custom".to_string(),
-            start_ts: Some(start_ts),
-            end_ts: Some(start_ts + 86_400),
-            cli_key: None,
-            provider_id: None,
-            folder_keys: Some(vec!["/work/alpha".to_string()]),
-            day_start_hour: None,
-            exclude_cx2cc_gateway_bridge: None,
-        },
-        fixture_folder_lookup,
-    )
-    .expect("folder options");
-
-    assert_eq!(options.len(), 2);
-    assert_eq!(options[0].key, "/work/alpha");
-    assert_eq!(options[0].name, "alpha");
-    assert_eq!(options[0].folder_path.as_deref(), Some("/work/alpha"));
-    assert_eq!(options[0].requests_total, 2);
-    assert_eq!(options[0].total_tokens, 170);
-    assert_eq!(options[1].key, "__unknown__");
-    assert_eq!(options[1].name, "未知文件夹");
-    assert_eq!(options[1].folder_path, None);
-    assert_eq!(options[1].requests_total, 2);
-    assert_eq!(options[1].total_tokens, 60);
-}
-
-#[test]
-fn folder_keys_filter_summary_leaderboard_and_day_detail() {
-    let conn = setup_conn();
-    let day = "2026-04-19";
-    let start_ts = local_day_start_ts(&conn, day);
-
-    insert_usage_log(
-        &conn,
-        TestUsageLog {
-            cli_key: "codex",
-            provider_id: 123,
-            requested_model: "gpt-alpha",
-            input_tokens: Some(100),
-            output_tokens: Some(300),
-            final_upstream_attempt_duration_ms: Some(800),
-            cost_usd_femto: Some(0),
-            session_id: Some("codex-alpha-1"),
-            created_at: start_ts + 2 * 3600,
-            ..base_usage_log(start_ts)
-        },
-    );
-    insert_usage_log(
-        &conn,
-        TestUsageLog {
-            cli_key: "codex",
-            provider_id: 123,
-            requested_model: "gpt-alpha",
-            input_tokens: Some(50),
-            output_tokens: Some(100),
-            duration_ms: 200,
-            ttfb_ms: Some(50),
-            final_upstream_attempt_duration_ms: Some(200),
-            session_id: Some("codex-alpha-1"),
-            created_at: start_ts + 2 * 3600 + 60,
-            ..base_usage_log(start_ts)
-        },
-    );
-    insert_usage_log(
-        &conn,
-        TestUsageLog {
-            cli_key: "codex",
-            provider_id: 456,
-            requested_model: "gpt-beta",
-            input_tokens: Some(70),
-            output_tokens: Some(10),
-            session_id: Some("codex-beta-1"),
-            created_at: start_ts + 5 * 3600,
-            ..base_usage_log(start_ts)
-        },
-    );
-    insert_usage_log(
-        &conn,
-        TestUsageLog {
-            cli_key: "gemini",
-            provider_id: 456,
-            requested_model: "gemini-unknown",
-            input_tokens: Some(30),
-            output_tokens: Some(5),
-            session_id: Some("gemini-unknown"),
-            created_at: start_ts + 7 * 3600,
-            ..base_usage_log(start_ts)
-        },
-    );
-
-    let alpha_params = UsageQueryParams {
-        period: "custom".to_string(),
-        start_ts: Some(start_ts),
-        end_ts: Some(start_ts + 86_400),
-        cli_key: None,
-        provider_id: None,
-        folder_keys: Some(vec!["/work/alpha".to_string()]),
-        day_start_hour: None,
-        exclude_cx2cc_gateway_bridge: None,
-    };
-    let unfiltered_summary = summary_v2_with_conn(
-        &conn,
-        &UsageQueryParams {
-            folder_keys: None,
-            ..alpha_params.clone()
-        },
-        fixture_folder_lookup,
-    )
-    .expect("unfiltered summary");
-    assert_eq!(unfiltered_summary.cost_covered_success, 1);
-
-    let alpha_summary =
-        summary_v2_with_conn(&conn, &alpha_params, fixture_folder_lookup).expect("summary");
-    assert_eq!(alpha_summary.requests_total, 2);
-    assert_eq!(alpha_summary.cost_covered_success, 1);
-    assert_eq!(alpha_summary.total_tokens, 550);
-    assert_eq!(alpha_summary.io_total_tokens, 550);
-    assert_eq!(alpha_summary.avg_output_tokens_per_second, Some(437.5));
-
-    let alpha_day_rows = leaderboard_v2_folder_filtered_with_conn(
-        &conn,
-        FolderFilteredLeaderboardParams {
-            scope: UsageScopeV2::Day,
-            start_ts: Some(start_ts),
-            end_ts: Some(start_ts + 86_400),
-            cli_key: None,
-            provider_id: None,
-            folder_keys: &["/work/alpha".to_string()],
-            limit: Some(50),
-            exclude_cx2cc_gateway_bridge: false,
-            day_start_hour: 0,
-        },
-        fixture_folder_lookup,
-    )
-    .expect("day leaderboard");
-    assert_eq!(alpha_day_rows.len(), 1);
-    assert_eq!(alpha_day_rows[0].key, day);
-    assert_eq!(alpha_day_rows[0].total_tokens, 550);
-    assert_eq!(alpha_day_rows[0].avg_output_tokens_per_second, Some(437.5));
-    assert_eq!(
-        alpha_day_rows[0].first_request_created_at_ms,
-        Some((start_ts + 2 * 3600) * 1000)
-    );
-    assert_eq!(
-        alpha_day_rows[0].last_request_created_at_ms,
-        Some((start_ts + 2 * 3600 + 60) * 1000)
-    );
-
-    let alpha_model_rows = leaderboard_v2_folder_filtered_with_conn(
-        &conn,
-        FolderFilteredLeaderboardParams {
-            scope: UsageScopeV2::Model,
-            start_ts: Some(start_ts),
-            end_ts: Some(start_ts + 86_400),
-            cli_key: None,
-            provider_id: None,
-            folder_keys: &["/work/alpha".to_string()],
-            limit: Some(50),
-            exclude_cx2cc_gateway_bridge: false,
-            day_start_hour: 0,
-        },
-        fixture_folder_lookup,
-    )
-    .expect("model leaderboard");
-    assert_eq!(alpha_model_rows.len(), 1);
-    assert_eq!(alpha_model_rows[0].key, "gpt-alpha");
-    assert_eq!(
-        alpha_model_rows[0].avg_output_tokens_per_second,
-        Some(437.5)
-    );
-    assert_eq!(alpha_model_rows[0].first_request_created_at_ms, None);
-    assert_eq!(alpha_model_rows[0].last_request_created_at_ms, None);
-
-    let unknown_summary = summary_v2_with_conn(
-        &conn,
-        &UsageQueryParams {
-            folder_keys: Some(vec!["__unknown__".to_string()]),
-            exclude_cx2cc_gateway_bridge: None,
-            ..alpha_params.clone()
-        },
-        fixture_folder_lookup,
-    )
-    .expect("unknown summary");
-    assert_eq!(unknown_summary.requests_total, 1);
-    assert_eq!(unknown_summary.total_tokens, 35);
-
-    let provider_filtered = summary_v2_with_conn(
-        &conn,
-        &UsageQueryParams {
-            provider_id: Some(456),
-            folder_keys: Some(vec!["/work/beta".to_string()]),
-            exclude_cx2cc_gateway_bridge: None,
-            ..alpha_params
-        },
-        fixture_folder_lookup,
-    )
-    .expect("provider plus folder summary");
-    assert_eq!(provider_filtered.requests_total, 1);
-    assert_eq!(provider_filtered.total_tokens, 80);
-
-    let detail = day_detail_v1_with_conn(
-        &conn,
-        &UsageDayDetailParams {
-            day: day.to_string(),
-            cli_key: None,
-            provider_id: None,
-            folder_limit: None,
-            folder_keys: Some(vec!["/work/alpha".to_string()]),
-            day_start_hour: None,
-            exclude_cx2cc_gateway_bridge: None,
-        },
-        fixture_folder_lookup,
-    )
-    .expect("day detail");
-    assert_eq!(detail.hours.len(), 24);
-    assert_eq!(detail.hours[2].requests_total, 2);
-    assert_eq!(detail.hours[2].total_tokens, 550);
-    assert_eq!(detail.hours[5].requests_total, 0);
-    assert_eq!(detail.folders.len(), 1);
-    assert_eq!(detail.folders[0].key, "/work/alpha");
-    assert_eq!(detail.folders[0].total_tokens, 550);
-    assert_eq!(detail.folders[0].avg_output_tokens_per_second, Some(437.5));
 }

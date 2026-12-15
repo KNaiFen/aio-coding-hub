@@ -57,6 +57,8 @@ const SAFE_METADATA_KEYS = new Set([
 ]);
 
 const DIAGNOSTIC_URL_RE = /\bhttps?:\/\/[^\s<>"']+/gi;
+const CUSTOM_HEADERS_ASSIGNMENT_RE =
+  /\bcustom_?headers["']?\s*[:=](?!\s*"\[REDACTED\]"(?=[\s,}\]]|$))/i;
 const AUTHORIZATION_RE =
   /\b((?:proxy[-_])?authorization)(\s*[:=]\s*)(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\s,;}\]]+(?:\s+[^\s,;}\]]+)?)/gi;
 const BEARER_RE = /\b(bearer\s+)[^\s,;"']+/gi;
@@ -95,6 +97,7 @@ export function isSensitiveDiagnosticKey(key: string): boolean {
     compact === "usercode" ||
     compact === "codeverifier" ||
     compact === "nonce" ||
+    compact === "customheaders" ||
     compact === "customscript" ||
     compact === "customallowedorigins" ||
     compact === "baseurl" ||
@@ -130,6 +133,8 @@ export function redactDiagnosticText(
   value: string,
   maxChars = DEFAULT_OPTIONS.maxStringChars
 ): string {
+  // A free-form message can contain a serialized list with an unknown delimiter.
+  if (CUSTOM_HEADERS_ASSIGNMENT_RE.test(value)) return truncateText(REDACTED, maxChars);
   let redacted = value.replace(DIAGNOSTIC_URL_RE, (rawUrl) => {
     const sanitized = normalizeUrl(rawUrl);
     if (!sanitized) return REDACTED;
@@ -290,6 +295,10 @@ function redactValue(
   const output: Record<string, unknown> = {};
   const keys = Object.keys(value);
   for (const itemKey of keys.slice(0, options.maxObjectKeys)) {
+    if (normalizedKey(itemKey) === "customheaders") {
+      output[itemKey] = REDACTED;
+      continue;
+    }
     let item: unknown;
     try {
       item = (value as Record<string, unknown>)[itemKey];

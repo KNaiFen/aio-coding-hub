@@ -12,7 +12,11 @@ vi.mock("../../../services/providers/providers", async () => {
   const actual = await vi.importActual<typeof import("../../../services/providers/providers")>(
     "../../../services/providers/providers"
   );
-  return { ...actual, providerAccountUsageFetch: vi.fn() };
+  return {
+    ...actual,
+    providerAccountUsageFetch: vi.fn(),
+    providerOAuthGetCachedLimits: vi.fn().mockResolvedValue(null),
+  };
 });
 
 function makeProvider(id: number): ProviderSummary {
@@ -47,6 +51,7 @@ function makeProvider(id: number): ProviderSummary {
     bridge_type: null,
     availability_test_model: null,
     availability_probe_enabled: false,
+    custom_headers: [],
     availability_probe_interval_minutes: 10,
     api_key_configured: true,
     extension_values: [
@@ -63,6 +68,8 @@ function makeProvider(id: number): ProviderSummary {
     stream_idle_timeout_seconds: null,
     upstream_retry_policy_override: null,
     model_routing_policy_override: null,
+    oauth_min_remaining_percent: null,
+    oauth_use_credits: false,
   };
 }
 

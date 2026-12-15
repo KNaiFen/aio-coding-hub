@@ -2,8 +2,10 @@ import { describe, expect, it, vi } from "vitest";
 import { DEFAULT_UPSTREAM_RETRY_POLICY } from "../../gateway/upstreamRetryPolicy";
 import {
   baseUrlPingMs,
+  hasInsufficientOAuthQuota,
   MAX_PROVIDER_ORDER_IDS,
   type ProviderSummary,
+  type ProviderUpsertInput,
   defaultRouteProviderSetSessionReusePriority,
   providerCopyApiKeyToClipboard,
   providerDelete,
@@ -13,6 +15,7 @@ import {
   providerAccountUsageFetch,
   providerAccountUsageTestCustomScript,
   providerOAuthFetchLimits,
+  providerOAuthGetCachedLimits,
   providerOAuthPollDeviceFlow,
   providerOAuthRefresh,
   providerOAuthResetCodexQuota,
@@ -32,6 +35,7 @@ import {
 } from "../providers";
 import { commands } from "../../../generated/bindings";
 import { logToConsole } from "../../consoleLog";
+import { EMPTY_OAUTH_LIMITS_FIXTURE } from "../../../test/fixtures/oauthLimits";
 
 vi.mock("../../../generated/bindings", async () => {
   const actual = await vi.importActual<typeof import("../../../generated/bindings")>(
@@ -60,6 +64,7 @@ vi.mock("../../../generated/bindings", async () => {
       providerAccountUsageFetch: vi.fn(),
       providerAccountUsageTestCustomScript: vi.fn(),
       providerOauthFetchLimits: vi.fn(),
+      providerOauthGetCachedLimits: vi.fn(),
       providerOauthResetCodexQuota: vi.fn(),
       providerTestAvailability: vi.fn(),
       providerAvailabilityTimelinesGet: vi.fn(),
@@ -100,6 +105,8 @@ function createProviderSummary(overrides: Partial<ProviderSummary> = {}): Provid
     created_at: 0,
     updated_at: 0,
     auth_mode: "api_key",
+    oauth_min_remaining_percent: null,
+    oauth_use_credits: false,
     oauth_provider_type: null,
     oauth_email: null,
     oauth_expires_at: null,
@@ -108,6 +115,7 @@ function createProviderSummary(overrides: Partial<ProviderSummary> = {}): Provid
     bridge_type: null,
     availability_test_model: null,
     availability_probe_enabled: false,
+    custom_headers: [],
     availability_probe_interval_minutes: 10,
     stream_idle_timeout_seconds: null,
     extension_values: [],
@@ -122,6 +130,99 @@ function createProviderSummary(overrides: Partial<ProviderSummary> = {}): Provid
 }
 
 describe("services/providers/providers", () => {
+  it("keeps OAuth threshold omission distinct from clearing or setting it", async () => {
+    vi.mocked(commands.providerUpsert).mockResolvedValue({
+      status: "ok",
+      data: createProviderSummary({ cli_key: "codex", auth_mode: "oauth" }),
+    });
+    const input: ProviderUpsertInput = {
+      providerId: 1,
+      cliKey: "codex",
+      name: "OAuth Provider",
+      baseUrls: [],
+      baseUrlMode: "order",
+      authMode: "oauth",
+      enabled: true,
+      costMultiplier: 1,
+    };
+
+    await providerUpsert(input);
+    const omitted = vi.mocked(commands.providerUpsert).mock.lastCall?.[0];
+    expect(omitted).toHaveProperty("oauthUseCredits", null);
+    expect(omitted).not.toHaveProperty("oauthMinRemainingPercent");
+    expect(omitted).not.toHaveProperty("oauthMinRemainingPercentSpecified");
+
+    for (const threshold of [null, 0, 12.5, 100]) {
+      await providerUpsert({
+        ...input,
+        oauthMinRemainingPercent: threshold,
+        oauthUseCredits: threshold != null,
+      });
+      expect(commands.providerUpsert).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          oauthMinRemainingPercent: threshold,
+          oauthMinRemainingPercentSpecified: true,
+          oauthUseCredits: threshold != null,
+        })
+      );
+    }
+
+    const invocationCount = vi.mocked(commands.providerUpsert).mock.calls.length;
+    for (const threshold of [-1, 101, NaN, Infinity]) {
+      await expect(
+        providerUpsert({ ...input, oauthMinRemainingPercent: threshold })
+      ).rejects.toThrow("SEC_INVALID_INPUT");
+    }
+    expect(commands.providerUpsert).toHaveBeenCalledTimes(invocationCount);
+  });
+
+  it("gets a local OAuth snapshot without invoking the upstream command", async () => {
+    const limits = { ...EMPTY_OAUTH_LIMITS_FIXTURE, limit_5h_remaining_percent: 78 };
+    vi.mocked(commands.providerOauthGetCachedLimits)
+      .mockResolvedValueOnce({ status: "ok", data: limits })
+      .mockResolvedValueOnce({ status: "ok", data: null });
+
+    await expect(providerOAuthGetCachedLimits(50)).resolves.toEqual(limits);
+    await expect(providerOAuthGetCachedLimits(50)).resolves.toBeNull();
+    await expect(providerOAuthGetCachedLimits(0)).rejects.toThrow("SEC_INVALID_INPUT");
+    expect(commands.providerOauthGetCachedLimits).toHaveBeenCalledTimes(2);
+    expect(commands.providerOauthGetCachedLimits).toHaveBeenLastCalledWith(50);
+    expect(commands.providerOauthFetchLimits).not.toHaveBeenCalled();
+  });
+
+  it("applies strict thresholds and lets Credits bypass soft OAuth quota limits", () => {
+    const limits = {
+      ...EMPTY_OAUTH_LIMITS_FIXTURE,
+      limit_5h_remaining_percent: 15,
+      limit_5h_reset_at: 1200,
+      checked_at: 1000,
+    };
+    const credits = { has_credits: true, unlimited: false, balance: "12.5" };
+    const now = { nowUnix: 1100 };
+    expect(hasInsufficientOAuthQuota(limits, { ...now, minRemainingPercent: 15 })).toBe(false);
+    expect(hasInsufficientOAuthQuota(limits, { ...now, minRemainingPercent: 16 })).toBe(true);
+    expect(hasInsufficientOAuthQuota({ ...limits, limit_5h_remaining_percent: 0 }, now)).toBe(true);
+    const useCredits = { ...now, useCredits: true };
+    expect(
+      hasInsufficientOAuthQuota({ ...limits, credits, usage_limit_reached: true }, useCredits)
+    ).toBe(false);
+    expect(
+      hasInsufficientOAuthQuota({ ...limits, credits, hard_unavailable: true }, useCredits)
+    ).toBe(true);
+    expect(
+      hasInsufficientOAuthQuota({ ...limits, hard_unavailable: true }, { nowUnix: 1200 })
+    ).toBe(false);
+    for (const nowUnix of [999, 1300]) {
+      expect(
+        hasInsufficientOAuthQuota(
+          { ...limits, hard_unavailable: true, quota_recheck_at: 1800 },
+          { nowUnix }
+        )
+      ).toBe(false);
+    }
+    expect(hasInsufficientOAuthQuota({ limit_weekly_text: "0%" }, now)).toBe(true);
+  });
+
   it("validates and invokes default route session reuse priority updates", async () => {
     vi.mocked(commands.defaultRouteProviderSetSessionReusePriority).mockResolvedValueOnce({
       status: "ok",
@@ -206,6 +307,7 @@ describe("services/providers/providers", () => {
     };
     vi.mocked(commands.providerUpsert)
       .mockResolvedValueOnce(response)
+      .mockResolvedValueOnce(response)
       .mockResolvedValueOnce(response);
 
     const input = {
@@ -240,6 +342,7 @@ describe("services/providers/providers", () => {
         dailyResetMode: "fixed",
         availabilityProbeEnabled: false,
         availabilityProbeIntervalMinutes: 10,
+        customHeaders: null,
         upstreamRetryPolicyOverride: null,
       })
     );
@@ -252,9 +355,20 @@ describe("services/providers/providers", () => {
       "streamIdleTimeoutSeconds"
     );
 
-    await providerUpsert({ ...input, providerId: 1, streamIdleTimeoutSeconds: null });
+    await providerUpsert({
+      ...input,
+      providerId: 1,
+      streamIdleTimeoutSeconds: null,
+      custom_headers: [],
+    });
     expect(commands.providerUpsert).toHaveBeenLastCalledWith(
-      expect.objectContaining({ streamIdleTimeoutSeconds: 0 })
+      expect.objectContaining({ streamIdleTimeoutSeconds: 0, customHeaders: [] })
+    );
+
+    const headers = [{ name: "x-tenant", value: "synthetic-tenant" }];
+    await providerUpsert({ ...input, providerId: 1, custom_headers: headers });
+    expect(commands.providerUpsert).toHaveBeenLastCalledWith(
+      expect.objectContaining({ customHeaders: headers })
     );
   });
 
@@ -560,7 +674,32 @@ describe("services/providers/providers", () => {
     expect(commands.providerSetEnabled).toHaveBeenCalledWith(1, true);
     expect(commands.providerDelete).toHaveBeenCalledWith(1, false);
     expect(commands.providersReorder).toHaveBeenCalledWith("claude", [2, 1]);
-    expect(commands.providerTestAvailability).toHaveBeenCalledWith(5);
+    expect(commands.providerTestAvailability).toHaveBeenCalledWith(5, null, null);
+  });
+
+  it("passes trimmed availability overrides and sends null for blank fields", async () => {
+    vi.mocked(commands.providerTestAvailability).mockResolvedValue({
+      status: "ok",
+      data: {
+        ok: true,
+        provider_id: 5,
+        provider_name: "P1",
+        base_url: "https://example.test",
+        status: 200,
+        latency_ms: 42,
+        error: null,
+        response_preview: null,
+      },
+    });
+
+    await providerTestAvailability(5, { model: " test-model ", prompt: " test prompt " });
+    expect(commands.providerTestAvailability).toHaveBeenLastCalledWith(
+      5,
+      "test-model",
+      "test prompt"
+    );
+    await providerTestAvailability(5, { model: "  ", prompt: " " });
+    expect(commands.providerTestAvailability).toHaveBeenLastCalledWith(5, null, null);
   });
 
   it("passes the provider usage stats cleanup flag to IPC", async () => {
@@ -925,6 +1064,7 @@ describe("services/providers/providers", () => {
     vi.mocked(commands.providerOauthFetchLimits).mockResolvedValueOnce({
       status: "ok",
       data: {
+        ...EMPTY_OAUTH_LIMITS_FIXTURE,
         limit_short_label: "1h",
         limit_5h_text: "100 requests",
         limit_weekly_text: "1000 requests",
@@ -936,6 +1076,7 @@ describe("services/providers/providers", () => {
 
     const result = await providerOAuthFetchLimits(50);
     expect(result).toEqual({
+      ...EMPTY_OAUTH_LIMITS_FIXTURE,
       limit_short_label: "1h",
       limit_5h_text: "100 requests",
       limit_weekly_text: "1000 requests",
@@ -1030,6 +1171,7 @@ describe("services/providers/providers", () => {
         code: "ok",
         windows_reset: 2,
         refreshed_limits: {
+          ...EMPTY_OAUTH_LIMITS_FIXTURE,
           limit_short_label: "5h",
           limit_5h_text: "0%",
           limit_weekly_text: "50%",
@@ -1048,6 +1190,7 @@ describe("services/providers/providers", () => {
       code: "ok",
       windows_reset: 2,
       refreshed_limits: {
+        ...EMPTY_OAUTH_LIMITS_FIXTURE,
         limit_short_label: "5h",
         limit_5h_text: "0%",
         limit_weekly_text: "50%",

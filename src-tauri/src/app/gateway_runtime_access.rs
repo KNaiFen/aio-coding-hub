@@ -11,14 +11,6 @@ pub(crate) fn app_gateway_status<R: tauri::Runtime>(
     })
 }
 
-pub(crate) fn try_app_gateway_status<R: tauri::Runtime>(
-    app: &tauri::AppHandle<R>,
-) -> Option<gateway::GatewayStatus> {
-    super::gateway_state::try_with_app_running_gateway(app, |running| {
-        running.map(|runtime| runtime.status()).unwrap_or_default()
-    })
-}
-
 pub(crate) fn app_gateway_active_sessions<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     now_unix: i64,

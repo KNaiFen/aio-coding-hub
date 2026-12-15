@@ -47,11 +47,6 @@ impl EnvRestore {
         self.save_once(key);
         std::env::set_var(key, value.into());
     }
-
-    fn remove_var(&mut self, key: &'static str) {
-        self.save_once(key);
-        std::env::remove_var(key);
-    }
 }
 
 impl Drop for EnvRestore {
@@ -68,9 +63,7 @@ impl Drop for EnvRestore {
 pub struct TestApp {
     _env: EnvRestore,
     _lock: MutexGuard<'static, ()>,
-    _codex_running_override: CodexRunningOverrideGuard,
-    #[allow(dead_code)]
-    home: TempDir,
+    _home: TempDir,
     #[allow(dead_code)]
     app_dotdir_name: String,
     app: tauri::App<tauri::test::MockRuntime>,
@@ -96,22 +89,17 @@ impl TestApp {
         env.set_var(TEST_HOME_DIR_ENV, home.path().as_os_str().to_os_string());
 
         // Ensure app data stays within the isolated HOME.
-        env.set_var("AIO_CODING_HUB_DOTDIR_NAME", app_dotdir_name.clone());
-
-        // Default to ~/.codex for deterministic codex_paths behavior.
-        env.remove_var("CODEX_HOME");
+        env.set_var("AIO_CODING_HUB_DOTDIR_NAME", app_dotdir_name.as_str());
 
         // Flush the global settings cache so a fresh read hits the new temp dir.
         aio_coding_hub_lib::test_support::clear_settings_cache();
-        let codex_running_override = CodexRunningOverrideGuard::new(Some(false));
 
         let app = tauri::test::mock_app();
 
         Self {
             _lock: lock,
             _env: env,
-            _codex_running_override: codex_running_override,
-            home,
+            _home: home,
             app_dotdir_name,
             app,
         }
@@ -119,11 +107,6 @@ impl TestApp {
 
     pub fn handle(&self) -> tauri::AppHandle<tauri::test::MockRuntime> {
         self.app.handle().clone()
-    }
-
-    #[allow(dead_code)]
-    pub fn home_dir(&self) -> &std::path::Path {
-        self.home.path()
     }
 
     #[allow(dead_code)]
@@ -135,23 +118,6 @@ impl TestApp {
 impl Default for TestApp {
     fn default() -> Self {
         Self::new()
-    }
-}
-
-struct CodexRunningOverrideGuard;
-
-impl CodexRunningOverrideGuard {
-    fn new(running: Option<bool>) -> Self {
-        aio_coding_hub_lib::test_support::codex_provider_sync_set_running_override_for_tests(
-            running,
-        );
-        Self
-    }
-}
-
-impl Drop for CodexRunningOverrideGuard {
-    fn drop(&mut self) {
-        aio_coding_hub_lib::test_support::codex_provider_sync_set_running_override_for_tests(None);
     }
 }
 
@@ -191,101 +157,4 @@ pub fn json_u64(value: &serde_json::Value, key: &str) -> u64 {
 #[allow(dead_code)]
 pub fn json_array(value: serde_json::Value) -> Vec<serde_json::Value> {
     value.as_array().cloned().unwrap_or_default()
-}
-
-// ---------------------------------------------------------------------------
-// Skills test fixture: shared workspace + skill + SSOT setup
-// ---------------------------------------------------------------------------
-
-#[allow(dead_code)]
-pub struct SkillTestFixture {
-    pub workspace_id: i64,
-    pub skill_id: i64,
-    pub skill_key: String,
-    pub ssot_skill_dir: std::path::PathBuf,
-    pub cli_skills_root: std::path::PathBuf,
-    pub conn: rusqlite::Connection,
-}
-
-#[allow(dead_code)]
-impl SkillTestFixture {
-    /// Create a workspace (active) + skill row + SSOT dir for the given `cli_key`.
-    pub fn new(
-        app: &TestApp,
-        handle: &tauri::AppHandle<tauri::test::MockRuntime>,
-        cli_key: &str,
-        workspace_name: &str,
-    ) -> Self {
-        use rusqlite::params;
-
-        let created = aio_coding_hub_lib::test_support::workspace_create_json(
-            handle,
-            cli_key,
-            workspace_name,
-            false,
-        )
-        .expect("create workspace");
-        let workspace_id = json_i64(&created, "id");
-        assert!(workspace_id > 0);
-
-        let db_path = aio_coding_hub_lib::test_support::db_path(handle).expect("db path");
-        let conn = rusqlite::Connection::open(&db_path).expect("open db");
-        conn.execute(
-            r#"
-INSERT INTO workspace_active(cli_key, workspace_id, updated_at)
-VALUES (?1, ?2, ?3)
-ON CONFLICT(cli_key) DO UPDATE SET
-  workspace_id = excluded.workspace_id,
-  updated_at = excluded.updated_at
-"#,
-            params![cli_key, workspace_id, 1_i64],
-        )
-        .expect("set active workspace");
-
-        let skill_key = "context7".to_string();
-        conn.execute(
-            r#"
-INSERT INTO skills(
-  skill_key,
-  name,
-  normalized_name,
-  description,
-  source_git_url,
-  source_branch,
-  source_subdir,
-  created_at,
-  updated_at
-) VALUES (?1, ?2, ?3, '', ?4, 'main', ?5, 1, 1)
-"#,
-            params![
-                &skill_key,
-                "Context7",
-                "context7",
-                "https://example.com/repo.git",
-                "skills/context7"
-            ],
-        )
-        .expect("insert skill");
-        let skill_id = conn.last_insert_rowid();
-        assert!(skill_id > 0);
-
-        let app_data_dir =
-            aio_coding_hub_lib::test_support::app_data_dir(handle).expect("app_data_dir");
-        let ssot_skill_dir = app_data_dir.join("skills").join(&skill_key);
-        std::fs::create_dir_all(&ssot_skill_dir).expect("create ssot dir");
-        std::fs::write(ssot_skill_dir.join("SKILL.md"), "name: Context7\n")
-            .expect("write ssot skill");
-
-        let cli_dot_dir = format!(".{cli_key}");
-        let cli_skills_root = app.home_dir().join(&cli_dot_dir).join("skills");
-
-        Self {
-            workspace_id,
-            skill_id,
-            skill_key,
-            ssot_skill_dir,
-            cli_skills_root,
-            conn,
-        }
-    }
 }

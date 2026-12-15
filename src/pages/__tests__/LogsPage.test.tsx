@@ -3,6 +3,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import type { ReactElement } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import type { HomeRequestLogsPanelProps } from "../../components/home/HomeRequestLogsPanel";
 import { useRequestLogsPageFeed } from "../../hooks/useRequestLogsPageFeed";
 import { requestLogsKeys } from "../../query/keys";
 import { createRequestLogSummary } from "../../services/gateway/requestLogFixtures";
@@ -17,6 +18,7 @@ import { LOGS_PAGE_SIZE_STORAGE_KEY, LogsPage } from "../LogsPage";
 const traceStoreState = vi.hoisted(() => ({
   traces: [] as TraceSession[],
 }));
+const renderLogsPanel = vi.hoisted(() => vi.fn<(props: HomeRequestLogsPanelProps) => void>());
 
 const originalLocalStorage = window.localStorage;
 const originalLocalStorageDescriptor = Object.getOwnPropertyDescriptor(window, "localStorage");
@@ -43,60 +45,45 @@ const testLocalStorage: Storage = {
 };
 
 vi.mock("../../components/home/HomeRequestLogsPanel", () => ({
-  HomeRequestLogsPanel: ({
-    requestLogs,
-    activeRequests,
-    summaryTextOverride,
-    emptyStateTitle,
-    traces,
-    requestLogOrder,
-    onRefreshRequestLogs,
-    pendingNewRequestCount,
-    onRequestLogsTopChange,
-    onShowNewRequestLogs,
-    presentationResetKey,
-    activityClockNowMs,
-  }: {
-    requestLogs: Array<{ id: number }>;
-    activeRequests: Array<{ trace_id: string }>;
-    summaryTextOverride?: string;
-    emptyStateTitle?: string;
-    traces: TraceSession[];
-    requestLogOrder?: string;
-    onRefreshRequestLogs: () => void;
-    pendingNewRequestCount?: number;
-    onRequestLogsTopChange?: (atTop: boolean) => void;
-    onShowNewRequestLogs?: () => void;
-    presentationResetKey?: number;
-    activityClockNowMs?: number;
-  }) => (
-    <div data-testid="home-request-logs-panel">
-      <span data-testid="page-log-ids">{requestLogs.map((log) => log.id).join(",")}</span>
-      <span data-testid="active-count">{activeRequests.length}</span>
-      <span data-testid="active-ids">
-        {activeRequests.map((request) => request.trace_id).join(",")}
-      </span>
-      <span data-testid="summary">{summaryTextOverride ?? ""}</span>
-      <span data-testid="empty-title">{emptyStateTitle ?? ""}</span>
-      <span data-testid="trace-ids">{traces.map((trace) => trace.trace_id).join(",")}</span>
-      <span data-testid="request-log-order">{requestLogOrder ?? ""}</span>
-      <span data-testid="pending-new-request-count">{pendingNewRequestCount ?? 0}</span>
-      <span data-testid="presentation-reset-key">{presentationResetKey ?? 0}</span>
-      <span data-testid="activity-clock-now">{activityClockNowMs ?? ""}</span>
-      <button type="button" onClick={onRefreshRequestLogs}>
-        刷新当前页
-      </button>
-      <button type="button" onClick={() => onRequestLogsTopChange?.(false)}>
-        模拟离顶
-      </button>
-      <button type="button" onClick={() => onRequestLogsTopChange?.(true)}>
-        模拟回顶
-      </button>
-      <button type="button" onClick={onShowNewRequestLogs}>
-        显示新请求
-      </button>
-    </div>
-  ),
+  HomeRequestLogsPanel: (props: HomeRequestLogsPanelProps) => {
+    renderLogsPanel(props);
+    const {
+      requestLogs,
+      activeRequests = [],
+      emptyStateTitle,
+      traces,
+      requestLogOrder,
+      pendingNewRequestCount,
+      onRequestLogsTopChange,
+      onShowNewRequestLogs,
+      presentationResetKey,
+      activityClockNowMs,
+    } = props;
+    return (
+      <div data-testid="home-request-logs-panel">
+        <span data-testid="page-log-ids">{requestLogs.map((log) => log.id).join(",")}</span>
+        <span data-testid="active-count">{activeRequests.length}</span>
+        <span data-testid="active-ids">
+          {activeRequests.map((request) => request.trace_id).join(",")}
+        </span>
+        <span data-testid="empty-title">{emptyStateTitle ?? ""}</span>
+        <span data-testid="trace-ids">{traces.map((trace) => trace.trace_id).join(",")}</span>
+        <span data-testid="request-log-order">{requestLogOrder ?? ""}</span>
+        <span data-testid="pending-new-request-count">{pendingNewRequestCount ?? 0}</span>
+        <span data-testid="presentation-reset-key">{presentationResetKey ?? 0}</span>
+        <span data-testid="activity-clock-now">{activityClockNowMs ?? ""}</span>
+        <button type="button" onClick={() => onRequestLogsTopChange?.(false)}>
+          模拟离顶
+        </button>
+        <button type="button" onClick={() => onRequestLogsTopChange?.(true)}>
+          模拟回顶
+        </button>
+        <button type="button" onClick={onShowNewRequestLogs}>
+          显示新请求
+        </button>
+      </div>
+    );
+  },
 }));
 
 vi.mock("../../components/home/RequestLogDetailDialog", () => ({
@@ -204,6 +191,18 @@ function latestFeedOptions() {
   return calls[calls.length - 1]?.[0];
 }
 
+function openAdvancedFilters() {
+  fireEvent.click(screen.getByRole("button", { name: /高级筛选/ }));
+}
+
+function reportScroll(scrollTop: number, maxScrollTop: number) {
+  const panel = renderLogsPanel.mock.lastCall?.[0];
+  act(() => {
+    panel?.onRequestLogsTopChange?.(scrollTop <= 4);
+    panel?.onRequestLogsScrollMetrics?.({ scrollTop, maxScrollTop });
+  });
+}
+
 describe("pages/LogsPage", () => {
   beforeAll(() => {
     Object.defineProperty(window, "localStorage", {
@@ -242,6 +241,7 @@ describe("pages/LogsPage", () => {
   it("disables request-log filters when request logs are unavailable", () => {
     mockPageFeed({ requestLogsAvailable: false });
     renderWithProviders(<LogsPage />);
+    openAdvancedFilters();
 
     expect(screen.getByRole("switch")).toBeDisabled();
     expect(screen.getByPlaceholderText("例：499 / 524 / !200 / >=400")).toBeDisabled();
@@ -254,6 +254,7 @@ describe("pages/LogsPage", () => {
 
   it("shows status validation immediately and does not apply an invalid expression", () => {
     renderWithProviders(<LogsPage />);
+    openAdvancedFilters();
 
     fireEvent.change(screen.getByPlaceholderText("例：499 / 524 / !200 / >=400"), {
       target: { value: "nope" },
@@ -266,24 +267,37 @@ describe("pages/LogsPage", () => {
   it("debounces text filters and rebuilds the stable snapshot", () => {
     vi.useFakeTimers();
     renderWithProviders(<LogsPage />);
+    openAdvancedFilters();
     const initialRevision = latestFeedOptions()?.snapshotRevision;
 
     fireEvent.change(screen.getByPlaceholderText("例：/v1/messages"), {
       target: { value: "messages" },
     });
+    fireEvent.change(screen.getByLabelText("error_code"), {
+      target: { value: "GW_UPSTREAM_TIMEOUT" },
+    });
     act(() => vi.advanceTimersByTime(299));
     expect(latestFeedOptions()?.filters.methodPathContains).toBeNull();
+    expect(latestFeedOptions()?.filters.errorCodeContains).toBeNull();
 
     act(() => vi.advanceTimersByTime(1));
     expect(latestFeedOptions()?.filters.methodPathContains).toBe("messages");
+    expect(latestFeedOptions()?.filters.errorCodeContains).toBe("GW_UPSTREAM_TIMEOUT");
     expect(latestFeedOptions()?.snapshotId).toBeNull();
     expect(latestFeedOptions()?.page).toBe(1);
     expect(latestFeedOptions()?.snapshotRevision).toBe((initialRevision ?? 0) + 1);
+    openAdvancedFilters();
+    expect(screen.queryByLabelText("Path")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /高级筛选.*2/ })).toHaveAttribute(
+      "aria-expanded",
+      "false"
+    );
   });
 
   it("maps status expressions to the server DTO after the debounce", () => {
     vi.useFakeTimers();
     renderWithProviders(<LogsPage />);
+    openAdvancedFilters();
 
     fireEvent.change(screen.getByPlaceholderText("例：499 / 524 / !200 / >=400"), {
       target: { value: "!200" },
@@ -303,6 +317,8 @@ describe("pages/LogsPage", () => {
       }),
     ];
     renderWithProviders(<LogsPage />);
+    expect(screen.queryByLabelText("Status")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "含图片" })).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("tab", { name: "全部报错" }));
     expect(latestFeedOptions()?.filters.errorScope).toBe("all_errors");
@@ -362,6 +378,7 @@ describe("pages/LogsPage", () => {
       activeRequests: [activeRequest("active-live")],
     });
     renderWithProviders(<LogsPage />);
+    openAdvancedFilters();
 
     fireEvent.change(screen.getByPlaceholderText("例：499 / 524 / !200 / >=400"), {
       target: { value: "!200" },
@@ -397,14 +414,16 @@ describe("pages/LogsPage", () => {
     await waitFor(() => expect(latestFeedOptions()?.snapshotId).toBe("stable-snapshot"));
     expect(requestLogsSnapshotPageAll).toHaveBeenCalledTimes(1);
     expect(requestLogsSnapshotPageAll).toHaveBeenNthCalledWith(1, expect.any(Object), null, 1, 50);
-    expect(screen.getByTestId("summary")).toHaveTextContent("第 1 / 3 页 · 共 125 条");
+    expect(screen.getByRole("status")).toHaveTextContent("共 125 条");
+    expect(screen.getByRole("spinbutton", { name: "跳转页码" })).toHaveValue(1);
+    expect(screen.getByText("/ 3 页")).toBeInTheDocument();
 
     fireEvent.change(screen.getByRole("spinbutton", { name: "跳转页码" }), {
       target: { value: "3" },
     });
     fireEvent.click(screen.getByRole("button", { name: "跳转" }));
     await waitFor(() =>
-      expect(screen.getByTestId("summary")).toHaveTextContent("第 3 / 3 页 · 共 125 条")
+      expect(screen.getByRole("button", { name: "下一页" })).toBeDisabled()
     );
     expect(requestLogsSnapshotPageAll).toHaveBeenCalledTimes(2);
     expect(requestLogsSnapshotPageAll).toHaveBeenNthCalledWith(
@@ -458,13 +477,14 @@ describe("pages/LogsPage", () => {
     }));
     renderWithProviders(<LogsPage />);
     await waitFor(() => expect(latestFeedOptions()?.snapshotId).toBe("observation-1"));
+    openAdvancedFilters();
 
     const goToPageTwoAndFreeze = async () => {
       fireEvent.change(screen.getByRole("spinbutton", { name: "跳转页码" }), {
         target: { value: "2" },
       });
       fireEvent.click(screen.getByRole("button", { name: "跳转" }));
-      await waitFor(() => expect(screen.getByTestId("summary")).toHaveTextContent("第 2 / 3 页"));
+      await waitFor(() => expect(screen.getByRole("button", { name: "上一页" })).toBeEnabled());
       fireEvent.click(screen.getByRole("button", { name: "模拟离顶" }));
       expect(screen.getByTestId("activity-clock-now").textContent).not.toBe("");
     };
@@ -537,6 +557,7 @@ describe("pages/LogsPage", () => {
     ];
     mockPageFeed({ activeRequests: [activeRequest("active")] });
     renderWithProviders(<LogsPage />);
+    openAdvancedFilters();
     expect(screen.getByTestId("active-ids")).toHaveTextContent("active");
     fireEvent.click(screen.getByRole("button", { name: "慢首字 ≥3s" }));
     expect(screen.getByTestId("active-count")).toHaveTextContent("0");
@@ -572,7 +593,10 @@ describe("pages/LogsPage", () => {
     renderWithProviders(<LogsPage />);
 
     expect(screen.getByTestId("page-log-ids")).toHaveTextContent("9,7");
-    expect(screen.getByTestId("summary")).toHaveTextContent("第 1 / 3 页 · 共 5 条 · 本页 2 条");
+    expect(screen.getByRole("status")).toHaveTextContent("共 5 条");
+    expect(screen.getByText("本页 2 条")).toBeInTheDocument();
+    expect(screen.getByRole("spinbutton", { name: "跳转页码" })).toHaveValue(1);
+    expect(screen.getByText("/ 3 页")).toBeInTheDocument();
     expect(screen.getByTestId("request-log-order")).toHaveTextContent("source");
 
     fireEvent.change(screen.getByRole("spinbutton", { name: "跳转页码" }), {
@@ -620,17 +644,58 @@ describe("pages/LogsPage", () => {
     expect(screen.getByTestId("presentation-reset-key")).toHaveTextContent(
       String(initialPresentationResetKey + 3)
     );
-    fireEvent.click(screen.getByRole("button", { name: "刷新当前页" }));
-    expect(latestFeedOptions()?.snapshotRevision).toBe(initialRevision + 4);
-    expect(screen.getByTestId("presentation-reset-key")).toHaveTextContent(
-      String(initialPresentationResetKey + 4)
-    );
+    expect(renderLogsPanel.mock.lastCall?.[0].displayOptions?.header).toBe(false);
+    expect(screen.getAllByRole("button", { name: /刷新/ })).toHaveLength(1);
     act(() => { void latestFeedOptions()?.onRefreshSnapshot("live"); });
-    expect(latestFeedOptions()?.snapshotRevision).toBe(initialRevision + 5);
+    expect(latestFeedOptions()?.snapshotRevision).toBe(initialRevision + 4);
     expect(latestFeedOptions()?.preservePlaceholderPageData).toBe(true);
     expect(screen.getByTestId("presentation-reset-key")).toHaveTextContent(
-      String(initialPresentationResetKey + 4)
+      String(initialPresentationResetKey + 3)
     );
+  });
+
+  it("keeps the filter bar visible when a short list would lose its scroll range", () => {
+    renderWithProviders(<LogsPage />);
+    const filters = document.getElementById("logs-filters")!;
+    vi.spyOn(filters, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 500, 100));
+
+    reportScroll(48, 159);
+    expect(document.getElementById("logs-filters")).toBe(filters);
+    reportScroll(4, 159);
+    expect(document.getElementById("logs-filters")).toBe(filters);
+  });
+
+  it("collapses filters on long lists, pins them on request, and unfreezes at the top", () => {
+    renderWithProviders(<LogsPage />);
+    openAdvancedFilters();
+    const filters = document.getElementById("logs-filters")!;
+    vi.spyOn(filters, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 500, 100));
+    const panel = screen.getByTestId("home-request-logs-panel");
+
+    reportScroll(47, 200);
+    expect(screen.getByLabelText("Status")).toBeInTheDocument();
+    reportScroll(48, 200);
+    expect(screen.queryByRole("tablist", { name: "CLI 过滤" })).not.toBeInTheDocument();
+    expect(screen.getByTestId("activity-clock-now").textContent).not.toBe("");
+    expect(screen.getByTestId("home-request-logs-panel")).toBe(panel);
+
+    fireEvent.click(screen.getByRole("button", { name: "展开筛选" }));
+    reportScroll(70, 300);
+    expect(screen.getByRole("tablist", { name: "CLI 过滤" })).toBeInTheDocument();
+    expect(screen.queryByLabelText("Status")).not.toBeInTheDocument();
+    expect(screen.getByTestId("activity-clock-now").textContent).not.toBe("");
+    fireEvent.click(screen.getByRole("button", { name: "筛选" }));
+    expect(screen.queryByRole("tablist", { name: "CLI 过滤" })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "展开筛选" }));
+    reportScroll(4, 300);
+    expect(screen.getByTestId("activity-clock-now").textContent).toBe("");
+    expect(screen.getByRole("tablist", { name: "CLI 过滤" })).toBeInTheDocument();
+    reportScroll(48, 300);
+    expect(screen.getByRole("button", { name: "展开筛选" })).toBeInTheDocument();
+    reportScroll(0, 300);
+    expect(screen.getByRole("tablist", { name: "CLI 过滤" })).toBeInTheDocument();
+    expect(screen.getByTestId("home-request-logs-panel")).toBe(panel);
   });
 
   it("freezes the complete reading projection away from the top and reveals buffered requests", () => {
@@ -712,7 +777,7 @@ describe("pages/LogsPage", () => {
 
     expect(screen.getByTestId("page-log-ids").textContent?.split(",")).toHaveLength(50);
     expect(screen.getByTestId("active-count")).toHaveTextContent("2");
-    expect(screen.getByTestId("summary")).toHaveTextContent("本页 50 条");
+    expect(screen.getByText("本页 50 条")).toBeInTheDocument();
   });
 
   it("filters live traces with path, time, and stream-internal-error semantics", () => {

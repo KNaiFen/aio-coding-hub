@@ -43,20 +43,6 @@ pub(crate) fn gateway_status(app: tauri::AppHandle) -> gateway::GatewayStatus {
     app_gateway_status(&app)
 }
 
-async fn sync_pending_gateway_token_to_wsl(_app: &tauri::AppHandle) {
-    #[cfg(windows)]
-    if crate::gateway::access_token::pending_plaintext_for_internal_sync(_app).is_some() {
-        let error = crate::commands::wsl::wsl_auto_sync_core(_app)
-            .await
-            .err()
-            .map(|_| {
-                "WSL_GATEWAY_TOKEN_SYNC_FAILED: WSL clients could not be updated; review WSL settings"
-                    .to_string()
-            });
-        crate::gateway::access_token::record_wsl_sync_error(_app, error);
-    }
-}
-
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn gateway_bearer_token_reveal(
@@ -67,7 +53,6 @@ pub(crate) async fn gateway_bearer_token_reveal(
         return Ok(None);
     }
     gateway::access_token::ensure_for_settings(&app, &cfg).map_err(|error| error.to_string())?;
-    sync_pending_gateway_token_to_wsl(&app).await;
     gateway::access_token::reveal_pending(&app).map_err(|error| error.to_string())
 }
 
@@ -77,7 +62,6 @@ pub(crate) async fn gateway_bearer_token_rotate(
     app: tauri::AppHandle,
 ) -> Result<GatewayBearerTokenReveal, String> {
     gateway::access_token::rotate(&app).map_err(|error| error.to_string())?;
-    sync_pending_gateway_token_to_wsl(&app).await;
     gateway::access_token::reveal_pending(&app)
         .map_err(|error| error.to_string())?
         .ok_or_else(|| {
@@ -171,7 +155,7 @@ pub(crate) async fn gateway_start(
     preferred_port: Option<u16>,
 ) -> Result<gateway::GatewayStatus, String> {
     let db = ensure_db_ready(app.clone(), db_state.inner()).await?;
-    gateway_service::start_and_sync(app, db, preferred_port)
+    gateway_service::start(app, db, preferred_port)
         .await
         .map_err(Into::into)
 }
@@ -179,9 +163,7 @@ pub(crate) async fn gateway_start(
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn gateway_stop(app: tauri::AppHandle) -> Result<gateway::GatewayStatus, String> {
-    gateway_service::stop_and_restore(app)
-        .await
-        .map_err(Into::into)
+    gateway_service::stop(app).await.map_err(Into::into)
 }
 
 #[tauri::command]

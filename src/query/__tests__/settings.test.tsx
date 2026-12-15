@@ -6,7 +6,10 @@ import { settingsCircuitBreakerNoticeSet } from "../../services/settings/setting
 import { settingsCodexSessionIdCompletionSet } from "../../services/settings/settingsCodexSessionIdCompletion";
 import { settingsGatewayRectifierSet } from "../../services/settings/settingsGatewayRectifier";
 import { settingsSessionReuseSet } from "../../services/settings/settingsSessionReuse";
-import { createTestAppSettings } from "../../test/fixtures/settings";
+import {
+  createTestAppSettings,
+  createTestGatewayRectifierSettingsPatch,
+} from "../../test/fixtures/settings";
 import { createQueryWrapper, createTestQueryClient } from "../../test/utils/reactQuery";
 import { setTauriRuntime } from "../../test/utils/tauriRuntime";
 import { settingsKeys } from "../keys";
@@ -122,15 +125,15 @@ describe("query/settings", () => {
 
     const initial = createTestAppSettings({
       provider_cooldown_seconds: 30,
-      wsl_auto_config: false,
+      enable_codex_responses_overload_error_rewrite: false,
     });
     const firstUpdated = createTestAppSettings({
       provider_cooldown_seconds: 41,
-      wsl_auto_config: false,
+      enable_codex_responses_overload_error_rewrite: false,
     });
     const secondUpdated = createTestAppSettings({
       provider_cooldown_seconds: 41,
-      wsl_auto_config: true,
+      enable_codex_responses_overload_error_rewrite: true,
     });
     const gatewayStatus: GatewayStatus = {
       running: false,
@@ -142,8 +145,6 @@ describe("query/settings", () => {
       settings,
       runtime: {
         gateway_rebound: false,
-        cli_proxy_synced: false,
-        wsl_auto_sync_triggered: false,
         gateway_status: gatewayStatus,
       },
     });
@@ -161,7 +162,7 @@ describe("query/settings", () => {
     const { result } = renderHook(
       () => ({
         common: useSettingsPatchMutation(),
-        wsl: useSettingsPatchMutation(),
+        compatibility: useSettingsPatchMutation(),
       }),
       { wrapper }
     );
@@ -170,7 +171,7 @@ describe("query/settings", () => {
     let secondMutation!: Promise<unknown>;
     act(() => {
       firstMutation = result.current.common.mutateAsync({ provider_cooldown_seconds: 41 });
-      secondMutation = result.current.wsl.mutateAsync({ wsl_auto_config: true });
+      secondMutation = result.current.compatibility.mutateAsync({ enable_codex_responses_overload_error_rewrite: true });
     });
 
     await waitFor(() => expect(settingsSet).toHaveBeenCalledTimes(1));
@@ -183,9 +184,14 @@ describe("query/settings", () => {
     expect(vi.mocked(settingsSet).mock.calls[1]?.[0]).toEqual(
       expect.objectContaining({
         providerCooldownSeconds: 41,
-        wslAutoConfig: true,
+        enableCodexResponsesOverloadErrorRewrite: true,
       })
     );
+    for (const [payload] of vi.mocked(settingsSet).mock.calls) {
+      expect(payload).not.toHaveProperty("enableThinkingEffortConflictRectifier");
+      expect(payload).not.toHaveProperty("enableGeminiFunctionIdRectifier");
+      expect(payload).not.toHaveProperty("enableResponseInputRectifier");
+    }
     expect(client.getQueryData(settingsKeys.get())).toEqual(secondUpdated);
   });
 
@@ -195,11 +201,11 @@ describe("query/settings", () => {
 
     const initial = createTestAppSettings({
       provider_cooldown_seconds: 30,
-      wsl_auto_config: false,
+      enable_codex_responses_overload_error_rewrite: false,
     });
     const secondUpdated = createTestAppSettings({
       provider_cooldown_seconds: 30,
-      wsl_auto_config: true,
+      enable_codex_responses_overload_error_rewrite: true,
     });
     const gatewayStatus: GatewayStatus = {
       running: false,
@@ -217,8 +223,6 @@ describe("query/settings", () => {
         settings: secondUpdated,
         runtime: {
           gateway_rebound: false,
-          cli_proxy_synced: false,
-          wsl_auto_sync_triggered: false,
           gateway_status: gatewayStatus,
         },
       });
@@ -229,7 +233,7 @@ describe("query/settings", () => {
     const { result } = renderHook(
       () => ({
         common: useSettingsPatchMutation(),
-        wsl: useSettingsPatchMutation(),
+        compatibility: useSettingsPatchMutation(),
       }),
       { wrapper }
     );
@@ -239,7 +243,7 @@ describe("query/settings", () => {
     act(() => {
       firstMutation = result.current.common.mutateAsync({ provider_cooldown_seconds: 41 });
       void firstMutation.catch(() => undefined);
-      secondMutation = result.current.wsl.mutateAsync({ wsl_auto_config: true });
+      secondMutation = result.current.compatibility.mutateAsync({ enable_codex_responses_overload_error_rewrite: true });
     });
 
     await waitFor(() => expect(settingsSet).toHaveBeenCalledTimes(1));
@@ -253,7 +257,7 @@ describe("query/settings", () => {
     expect(vi.mocked(settingsSet).mock.calls[1]?.[0]).toEqual(
       expect.objectContaining({
         providerCooldownSeconds: 30,
-        wslAutoConfig: true,
+        enableCodexResponsesOverloadErrorRewrite: true,
       })
     );
     expect(client.getQueryData(settingsKeys.get())).toEqual(secondUpdated);
@@ -262,7 +266,7 @@ describe("query/settings", () => {
   it("useSettingsGatewayRectifierSetMutation updates cache", async () => {
     setTauriRuntime();
 
-    const updated = createTestAppSettings({ enable_response_fixer: false });
+    const updated = createTestAppSettings({ enable_response_input_rectifier: false });
     vi.mocked(settingsGatewayRectifierSet).mockResolvedValue(updated);
 
     const client = createTestQueryClient();
@@ -271,7 +275,9 @@ describe("query/settings", () => {
 
     const { result } = renderHook(() => useSettingsGatewayRectifierSetMutation(), { wrapper });
     await act(async () => {
-      await result.current.mutateAsync({ enable_response_fixer: false } as any);
+      await result.current.mutateAsync(
+        createTestGatewayRectifierSettingsPatch({ enable_response_input_rectifier: false })
+      );
     });
 
     expect(client.getQueryData(settingsKeys.get())).toEqual(updated);
@@ -290,7 +296,9 @@ describe("query/settings", () => {
 
     const { result } = renderHook(() => useSettingsGatewayRectifierSetMutation(), { wrapper });
     await act(async () => {
-      await result.current.mutateAsync({ enable_response_fixer: false } as any);
+      await result.current.mutateAsync(
+        createTestGatewayRectifierSettingsPatch({ enable_response_fixer: false })
+      );
     });
 
     expect(client.getQueryData(settingsKeys.get())).toEqual(initial);

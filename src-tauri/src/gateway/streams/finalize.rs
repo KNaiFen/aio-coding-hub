@@ -1,6 +1,6 @@
 //! Usage: Shared stream finalize helpers (cooldown/circuit/session).
 
-use crate::domain::provider_oauth_limits;
+use crate::domain::provider_oauth_limits::{self, QuotaFailure};
 
 use super::super::proxy::{provider_router, ErrorCategory, GatewayErrorCode};
 use super::super::util::now_unix_seconds;
@@ -35,19 +35,15 @@ pub(super) fn finalize_circuit_and_session<R: tauri::Runtime>(
     };
 
     let now_unix = now_unix_seconds() as i64;
-    let oauth_quota_exhausted =
-        ctx.auth_mode == "oauth" && ctx.fake_200_detected && ctx.fake_200_quota_exhausted;
-
-    if oauth_quota_exhausted {
-        if let Err(err) =
-            provider_oauth_limits::save_exhausted_snapshot(&ctx.db, ctx.provider_id, None)
-        {
-            tracing::warn!(
-                provider_id = ctx.provider_id,
-                "failed to save OAuth exhausted quota snapshot: {err}"
-            );
-        }
-    }
+    let oauth_quota_exhausted = ctx.telemetry.oauth_cost_source_provider_id().is_some()
+        && ctx.quota_failure == QuotaFailure::SubscriptionExhausted;
+    provider_oauth_limits::record_response_failure(
+        &ctx.app,
+        &ctx.db,
+        ctx.telemetry.oauth_quota_version(),
+        ctx.quota_failure,
+        None,
+    );
 
     if error_code.is_some()
         && effective_error_category != Some(ErrorCategory::ClientAbort.as_str())
@@ -67,7 +63,7 @@ pub(super) fn finalize_circuit_and_session<R: tauri::Runtime>(
         let _ = provider_router::record_success_and_emit_transition(
             provider_router::RecordCircuitArgs::from_stream_ctx(ctx, now_unix),
         );
-        if ctx.session_binding_allowed && ctx.enable_session_reuse && !ctx.managed_model_route {
+        if ctx.session_binding_allowed && ctx.enable_session_reuse {
             if let Some(session_id) = ctx.session_id.as_deref() {
                 ctx.session.bind_success(
                     &ctx.cli_key,
@@ -120,6 +116,7 @@ mod tests {
         StreamFinalizeCtx {
             telemetry: Default::default(),
             enable_debug_log: false,
+            has_custom_headers: false,
             app,
             db,
             log_tx,
@@ -155,7 +152,6 @@ mod tests {
             attempts_json: "[]".to_string(),
             requested_model: None,
             requested_upstream_model: None,
-            managed_model_route: false,
             created_at_ms: 1_700_000_000_000,
             created_at: 1_700_000_000,
             provider_cooldown_secs: 0,
@@ -165,7 +161,6 @@ mod tests {
             provider_id: 1,
             provider_name: "test-provider".to_string(),
             base_url: "https://upstream.example".to_string(),
-            auth_mode: "api_key".to_string(),
             upstream_route_tracker: Arc::new(Mutex::new(crate::usage::SseUsageTracker::new(
                 "codex",
             ))),
@@ -173,7 +168,8 @@ mod tests {
             observed_upstream_conflicting_model: Arc::new(Mutex::new(None)),
             observed_upstream_reasoning_effort: Arc::new(Mutex::new(None)),
             fake_200_detected: false,
-            fake_200_quota_exhausted: false,
+            first_output_deadline: None,
+            quota_failure: Default::default(),
             activity: Arc::new(Mutex::new(StreamActivityTracker::new(
                 "trace-stream-finalize",
                 "codex",

@@ -11,7 +11,6 @@ import {
 import { formatUnknownError } from "../../utils/errors";
 import {
   buildPreviewTokenSummary,
-  previewFolderSelectionFactor,
   scalePreviewTokenRows,
   PREVIEW_TOKEN_PROVIDER_ROWS,
   PREVIEW_TOKEN_MODEL_ROWS,
@@ -25,7 +24,6 @@ type TokenCostQueryInput = {
   endTs: number | null;
   cliKey: null;
   providerId: null;
-  folderKeys?: string[] | null;
   dayStartHour?: number | null;
   excludeCx2CcGatewayBridge?: boolean | null;
 };
@@ -93,18 +91,13 @@ export function useHomeTokenCostDataModel({
     [queryConfig.input]
   );
 
-  const previewFactor = useMemo(
-    () => queryConfig.previewFactor * previewFolderSelectionFactor(queryConfig.input.folderKeys),
-    [queryConfig.input.folderKeys, queryConfig.previewFactor]
-  );
-
   const previewRowsByScope = useMemo(
     () => ({
-      provider: scalePreviewTokenRows(PREVIEW_TOKEN_PROVIDER_ROWS, previewFactor),
-      model: scalePreviewTokenRows(PREVIEW_TOKEN_MODEL_ROWS, previewFactor),
-      day: scalePreviewTokenRows(PREVIEW_TOKEN_DAY_ROWS, previewFactor),
+      provider: scalePreviewTokenRows(PREVIEW_TOKEN_PROVIDER_ROWS, queryConfig.previewFactor),
+      model: scalePreviewTokenRows(PREVIEW_TOKEN_MODEL_ROWS, queryConfig.previewFactor),
+      day: scalePreviewTokenRows(PREVIEW_TOKEN_DAY_ROWS, queryConfig.previewFactor),
     }),
-    [previewFactor]
+    [queryConfig.previewFactor]
   );
   const previewSummary = useMemo(
     () => buildPreviewTokenSummary(previewRowsByScope.provider),

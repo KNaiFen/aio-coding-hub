@@ -20,7 +20,6 @@ vi.mock("../services/app/startup", () => ({
   appStartupStatusGet: vi.fn(),
   appStartupRetry: vi.fn(),
   listenAppStartupStatusEvents: vi.fn(),
-  startupSyncDefaultPromptsFromFilesOncePerSession: vi.fn().mockResolvedValue(undefined),
   startupSyncModelPricesOnce: vi.fn().mockResolvedValue(undefined),
 }));
 vi.mock("../app/AppRoutes", () => ({
@@ -30,10 +29,7 @@ vi.mock("../services/backgroundTasks", () => ({
   registerBackgroundTask: vi.fn(() => vi.fn()),
   startBackgroundTaskScheduler: vi.fn(),
   setBackgroundTaskSchedulerForeground: vi.fn(),
-  emitBackgroundTaskVisibilityTrigger: vi.fn(),
-}));
-vi.mock("../services/cli/cliProxy", () => ({
-  cliProxyStatusAll: vi.fn().mockResolvedValue([]),
+  runBackgroundTask: vi.fn(),
 }));
 vi.mock("../hooks/useUpdateMeta", async () => {
   const actual =
@@ -86,13 +82,9 @@ import {
 import { listenGatewayEvents } from "../services/gateway/gatewayEvents";
 import { listenNoticeEvents } from "../services/notification/noticeEvents";
 import { settingsGet } from "../services/settings/settings";
-import {
-  startupSyncDefaultPromptsFromFilesOncePerSession,
-  startupSyncModelPricesOnce,
-} from "../services/app/startup";
+import { startupSyncModelPricesOnce } from "../services/app/startup";
 import { listenTaskCompleteNotifyEvents } from "../services/notification/taskCompleteNotifyEvents";
 import { updateCheckNow } from "../hooks/useUpdateMeta";
-import { cliProxyStatusAll } from "../services/cli/cliProxy";
 import {
   applySettingsRuntimeSnapshot,
   resetSettingsRuntimeController,
@@ -145,7 +137,6 @@ describe("App bootstrap", () => {
     vi.mocked(useAppStartupStatusSynchronized).mockReturnValue(true);
     vi.mocked(registerBackgroundTask).mockImplementation(() => vi.fn());
     vi.mocked(startupSyncModelPricesOnce).mockResolvedValue(undefined);
-    vi.mocked(startupSyncDefaultPromptsFromFilesOncePerSession).mockResolvedValue(undefined);
     vi.mocked(resetSettingsRuntimeController).mockImplementation(() => {});
     vi.mocked(settingsGet).mockResolvedValue(
       createTestAppSettings({
@@ -165,18 +156,16 @@ describe("App bootstrap", () => {
       expect(listenNoticeEvents).toHaveBeenCalledTimes(1);
       expect(listenTaskCompleteNotifyEvents).toHaveBeenCalledTimes(1);
       expect(startupSyncModelPricesOnce).toHaveBeenCalledTimes(1);
-      expect(startupSyncDefaultPromptsFromFilesOncePerSession).toHaveBeenCalledTimes(1);
       expect(applySettingsRuntimeSnapshot).toHaveBeenCalledWith(
         expect.objectContaining({
           enable_cache_anomaly_monitor: true,
           enable_task_complete_notify: false,
         })
       );
-      expect(registerBackgroundTask).toHaveBeenCalledTimes(2);
+      expect(registerBackgroundTask).toHaveBeenCalledTimes(1);
       expect(startBackgroundTaskScheduler).toHaveBeenCalledTimes(1);
       expect(setBackgroundTaskSchedulerForeground).toHaveBeenCalledWith(true);
       expect(updateCheckNow).not.toHaveBeenCalled();
-      expect(cliProxyStatusAll).not.toHaveBeenCalled();
     });
   });
 
@@ -193,7 +182,6 @@ describe("App bootstrap", () => {
     expect(listenNoticeEvents).not.toHaveBeenCalled();
     expect(listenTaskCompleteNotifyEvents).not.toHaveBeenCalled();
     expect(startupSyncModelPricesOnce).not.toHaveBeenCalled();
-    expect(startupSyncDefaultPromptsFromFilesOncePerSession).not.toHaveBeenCalled();
     expect(registerBackgroundTask).not.toHaveBeenCalled();
     expect(startBackgroundTaskScheduler).not.toHaveBeenCalled();
   });
@@ -216,19 +204,17 @@ describe("App bootstrap", () => {
     const unlistenGateway = vi.fn();
     const unlistenNotice = vi.fn();
     const unlistenTaskComplete = vi.fn();
-    const unregisterCliProxy = vi.fn();
     const unregisterUpdate = vi.fn();
     vi.mocked(listenGatewayEvents).mockResolvedValue(unlistenGateway);
     vi.mocked(listenNoticeEvents).mockResolvedValue(unlistenNotice);
     vi.mocked(listenTaskCompleteNotifyEvents).mockResolvedValue(unlistenTaskComplete);
     vi.mocked(registerBackgroundTask)
-      .mockReturnValueOnce(unregisterCliProxy)
       .mockReturnValueOnce(unregisterUpdate)
       .mockImplementation(() => vi.fn());
 
     const app = await renderApp();
     await vi.waitFor(() => expect(listenGatewayEvents).toHaveBeenCalledTimes(1));
-    await vi.waitFor(() => expect(registerBackgroundTask).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(registerBackgroundTask).toHaveBeenCalledTimes(1));
 
     vi.mocked(useAppStartupStatus).mockReturnValue(MAINTENANCE_STATUS);
     app.rerenderApp();
@@ -238,7 +224,6 @@ describe("App bootstrap", () => {
       expect(unlistenGateway).toHaveBeenCalledTimes(1);
       expect(unlistenNotice).toHaveBeenCalledTimes(1);
       expect(unlistenTaskComplete).toHaveBeenCalledTimes(1);
-      expect(unregisterCliProxy).toHaveBeenCalledTimes(1);
       expect(unregisterUpdate).toHaveBeenCalledTimes(1);
     });
 
@@ -248,7 +233,7 @@ describe("App bootstrap", () => {
     await vi.waitFor(() => expect(listenGatewayEvents).toHaveBeenCalledTimes(2));
     expect(listenNoticeEvents).toHaveBeenCalledTimes(2);
     expect(listenTaskCompleteNotifyEvents).toHaveBeenCalledTimes(2);
-    expect(registerBackgroundTask).toHaveBeenCalledTimes(4);
+    expect(registerBackgroundTask).toHaveBeenCalledTimes(2);
     expect(listenAndSyncAppStartupStatusSnapshot).toHaveBeenCalledTimes(1);
   });
 });

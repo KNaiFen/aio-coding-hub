@@ -16,6 +16,7 @@ import type { ProviderEditorDialogFormInput } from "../../schemas/providerEditor
 import type { BaseUrlRow, ProviderBaseUrlMode } from "./types";
 import type { ProviderEditorInitialValues } from "./providerDuplicate";
 import type { UseFormReset, UseFormSetValue } from "react-hook-form";
+import type { CustomHeaderRow } from "./providerCustomHeaders";
 import {
   type CodexBridgeTarget,
   isZeroMultiplier,
@@ -54,6 +55,7 @@ export type EffectDeps = {
   setAvailabilityProbeEnabled: (v: boolean) => void;
   setAvailabilityProbeIntervalMinutes: (v: string) => void;
   setTags: React.Dispatch<React.SetStateAction<string[]>>;
+  setCustomHeaders: (rows: CustomHeaderRow[]) => void;
   setTagInput: (v: string) => void;
   setStreamIdleTimeoutSeconds: (v: string) => void;
   setUpstreamRetryPolicyOverrideEnabled: (v: boolean) => void;
@@ -111,6 +113,7 @@ export function useProviderEditorEffects(d: EffectDeps) {
     setAvailabilityProbeEnabled,
     setAvailabilityProbeIntervalMinutes,
     setTags,
+    setCustomHeaders,
     setTagInput,
     setStreamIdleTimeoutSeconds,
     setUpstreamRetryPolicyOverrideEnabled,
@@ -143,6 +146,7 @@ export function useProviderEditorEffects(d: EffectDeps) {
     if (!open) {
       cancelActiveOAuthLoginAttempt();
       setOauthStatus(null);
+      setCustomHeaders([]);
       return () => {
         oauthStatusRequestSeqRef.current += 1;
         cancelActiveOAuthLoginAttempt(false);
@@ -175,6 +179,9 @@ export function useProviderEditorEffects(d: EffectDeps) {
       setAvailabilityProbeEnabled(draft.availabilityProbeEnabled);
       setAvailabilityProbeIntervalMinutes(draft.availabilityProbeIntervalMinutes);
       setTags(draft.tags);
+      setCustomHeaders(
+        (snapshot?.custom_headers ?? []).map((header, index) => ({ ...header, id: index + 1 }))
+      );
       setTagInput("");
       setStreamIdleTimeoutSeconds(draft.streamIdleTimeoutSeconds);
       setUpstreamRetryPolicyOverrideEnabled(draft.upstreamRetryPolicyOverrideEnabled);
@@ -206,6 +213,7 @@ export function useProviderEditorEffects(d: EffectDeps) {
     setBaseUrlMode,
     setBaseUrlRows,
     setCodexBridgeTarget,
+    setCustomHeaders,
     setClaudeModels,
     setModelMapping,
     setTestModel,

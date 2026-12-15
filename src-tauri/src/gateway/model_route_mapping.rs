@@ -120,21 +120,16 @@ pub(in crate::gateway) fn build_model_route_mapping_setting(
 pub(in crate::gateway) fn build_model_route_mapping_setting_from_shared(
     input: SharedModelRouteSettingInput<'_>,
 ) -> Option<Value> {
-    let observation = classify_model_observation(
+    let actual_model = observed_model_for_comparison(
         input.requested_model,
         input.actual_model,
         input.conflicting_actual_model,
-    );
-    crate::gateway::managed_model_route::update_observation(
-        input.special_settings,
-        input.provider_id,
-        observation.kind,
     );
     let settings = input.special_settings.lock().ok()?.clone();
     let setting = build_model_route_mapping_setting(ModelRouteSettingInput {
         cli_key: input.cli_key,
         requested_model: input.requested_model,
-        actual_model: observation.actual_model.as_deref(),
+        actual_model: actual_model.as_deref(),
         actual_reasoning_effort: input.actual_reasoning_effort,
         special_settings: settings.as_slice(),
         provider_id: input.provider_id,
@@ -153,48 +148,20 @@ pub(in crate::gateway) fn build_model_route_mapping_setting_from_shared(
     setting
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct ModelObservation {
-    kind: &'static str,
-    actual_model: Option<String>,
-}
-
-fn classify_model_observation(
+fn observed_model_for_comparison(
     requested_model: Option<&str>,
     actual_model: Option<&str>,
     conflicting_actual_model: Option<&str>,
-) -> ModelObservation {
-    let Some(actual_model) = normalize_text(actual_model) else {
-        return ModelObservation {
-            kind: "unobserved",
-            actual_model: None,
-        };
-    };
-    let conflicting_actual_model = normalize_text(conflicting_actual_model)
-        .filter(|conflict| !same_route_part(&actual_model, conflict));
+) -> Option<String> {
+    let actual_model = normalize_text(actual_model)?;
     let requested_model = normalize_text(requested_model);
-
-    if let Some(conflict) = conflicting_actual_model {
-        let actual_for_comparison = requested_model
-            .as_deref()
-            .filter(|requested| !same_route_part(requested, &actual_model))
-            .map(|_| actual_model)
-            .unwrap_or(conflict);
-        return ModelObservation {
-            kind: "conflict",
-            actual_model: Some(actual_for_comparison),
-        };
-    }
-
-    let kind = match requested_model {
-        Some(requested) if same_route_part(&requested, &actual_model) => "matched",
-        Some(_) => "mismatch",
-        None => "unobserved",
-    };
-    ModelObservation {
-        kind,
-        actual_model: Some(actual_model),
-    }
+    let conflict = normalize_text(conflicting_actual_model).filter(|conflict| {
+        !same_route_part(&actual_model, conflict)
+            && requested_model
+                .as_deref()
+                .is_none_or(|requested| same_route_part(requested, &actual_model))
+    });
+    Some(conflict.unwrap_or(actual_model))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -519,32 +486,6 @@ mod tests {
     }
 
     #[test]
-    fn skips_managed_wire_model_when_selected_effort_is_matched_or_unobserved() {
-        for actual_reasoning_effort in [None, Some("high")] {
-            assert!(build_model_route_mapping_setting(ModelRouteSettingInput {
-                cli_key: "codex",
-                requested_model: Some("grok-4.5"),
-                actual_model: Some("grok-4.5"),
-                actual_reasoning_effort,
-                special_settings: &[
-                    json!({
-                        "type": "aio_managed_model_route",
-                        "canonicalModel": "aio/grok-4-5",
-                        "wireModel": "grok-4.5"
-                    }),
-                    json!({
-                        "type": "codex_reasoning_effort",
-                        "effort": "high"
-                    }),
-                ],
-                provider_id: 7,
-                provider_name: "xAI",
-            })
-            .is_none());
-        }
-    }
-
-    #[test]
     fn skips_non_codex_routes() {
         assert!(build_model_route_mapping_setting(ModelRouteSettingInput {
             cli_key: "claude",
@@ -673,11 +614,8 @@ mod tests {
             Some(200)
         );
         assert_eq!(
-            classify_model_observation(Some(&requested), Some(&requested), Some(&actual)),
-            ModelObservation {
-                kind: "conflict",
-                actual_model: Some(actual),
-            }
+            observed_model_for_comparison(Some(&requested), Some(&requested), Some(&actual)),
+            Some(actual)
         );
     }
 
@@ -717,29 +655,20 @@ mod tests {
     #[test]
     fn conflict_keeps_the_first_model_that_differs_from_wire() {
         assert_eq!(
-            classify_model_observation(Some("wire"), Some("wire"), Some("other")),
-            ModelObservation {
-                kind: "conflict",
-                actual_model: Some("other".to_string()),
-            }
+            observed_model_for_comparison(Some("wire"), Some("wire"), Some("other")),
+            Some("other".to_string())
         );
         assert_eq!(
-            classify_model_observation(Some("wire"), Some("other"), Some("wire")),
-            ModelObservation {
-                kind: "conflict",
-                actual_model: Some("other".to_string()),
-            }
+            observed_model_for_comparison(Some("wire"), Some("other"), Some("wire")),
+            Some("other".to_string())
         );
     }
 
     #[test]
     fn missing_model_is_unobserved() {
         assert_eq!(
-            classify_model_observation(Some("wire"), None, None),
-            ModelObservation {
-                kind: "unobserved",
-                actual_model: None,
-            }
+            observed_model_for_comparison(Some("wire"), None, None),
+            None
         );
     }
 

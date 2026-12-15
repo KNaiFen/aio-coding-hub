@@ -97,17 +97,6 @@ mod tests {
     }
 
     #[test]
-    fn listen_rebind_required_when_wsl_host_binding_changes_under_wsl_auto() {
-        let mut previous = default_settings();
-        previous.gateway_listen_mode = crate::settings::GatewayListenMode::WslAuto;
-        let mut next = previous.clone();
-        next.wsl_host_address_mode = crate::settings::WslHostAddressMode::Custom;
-        next.wsl_custom_host_address = "172.20.80.1".to_string();
-
-        assert!(listen_rebind_required(&previous, &next));
-    }
-
-    #[test]
     fn listen_rebind_not_required_for_non_listener_settings_only() {
         let previous = default_settings();
         let mut next = previous.clone();
@@ -342,6 +331,7 @@ mod tests {
         providers::upsert(
             db,
             providers::ProviderUpsertParams {
+                custom_headers: None,
                 provider_id: None,
                 cli_key: cli_key.to_string(),
                 name: name.to_string(),
@@ -376,6 +366,9 @@ mod tests {
                 upstream_retry_policy_override_specified: false,
                 model_routing_policy_override: None,
                 model_routing_policy_override_specified: false,
+                oauth_min_remaining_percent: None,
+                oauth_min_remaining_percent_specified: false,
+                oauth_use_credits: None,
             },
         )
         .expect("insert provider")

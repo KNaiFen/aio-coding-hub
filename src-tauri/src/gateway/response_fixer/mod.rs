@@ -24,7 +24,6 @@ const SPECIAL_SETTINGS_OBJECT_MAX_FIELDS: usize = 64;
 const SPECIAL_SETTINGS_ENTRY_MAX_BYTES: usize = 4 * 1024;
 const SPECIAL_SETTINGS_JSON_MAX_BYTES: usize = 64 * 1024;
 const CX2CC_COST_BASIS_TYPE: &str = "cx2cc_cost_basis";
-const AIO_MANAGED_MODEL_ROUTE_TYPE: &str = "aio_managed_model_route";
 const CONFIGURED_MODEL_ROUTE_TYPE: &str = "configured_model_route";
 const CROSS_PROVIDER_MODEL_ROUTE_TYPE: &str = "cross_provider_model_route";
 
@@ -129,23 +128,6 @@ pub(super) fn upsert_cx2cc_cost_basis(shared: &Arc<Mutex<Vec<Value>>>, setting: 
     }
 }
 
-pub(super) fn upsert_aio_managed_model_route(shared: &Arc<Mutex<Vec<Value>>>, setting: Value) {
-    if !is_aio_managed_model_route(&setting) {
-        push_special_setting(shared, setting);
-        return;
-    }
-
-    let setting = bound_special_setting(setting);
-    let mut guard = shared.lock_or_recover();
-    guard.retain(|value| !is_aio_managed_model_route(value));
-    guard.insert(0, setting);
-
-    if guard.len() > SPECIAL_SETTINGS_MAX_ENTRIES {
-        guard.truncate(SPECIAL_SETTINGS_MAX_ENTRIES);
-        mark_special_settings_truncated(&mut guard);
-    }
-}
-
 pub(super) fn upsert_configured_model_route(shared: &Arc<Mutex<Vec<Value>>>, setting: Value) {
     if !is_configured_model_route(&setting) {
         push_special_setting(shared, setting);
@@ -207,10 +189,6 @@ fn prioritize_configured_model_route(mut settings: Vec<Value>) -> Vec<Value> {
 
 fn is_cx2cc_cost_basis(value: &Value) -> bool {
     value.get("type").and_then(Value::as_str) == Some(CX2CC_COST_BASIS_TYPE)
-}
-
-fn is_aio_managed_model_route(value: &Value) -> bool {
-    value.get("type").and_then(Value::as_str) == Some(AIO_MANAGED_MODEL_ROUTE_TYPE)
 }
 
 fn is_configured_model_route(value: &Value) -> bool {

@@ -2,6 +2,9 @@ import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from "react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { useNavigate } from "react-router-dom";
+import { useGatewayMeta } from "../../../hooks/useGatewayMeta";
+import { normalizeCliPriorityOrder } from "../../../services/cli/cliPriorityOrder";
+import { copyText } from "../../../services/clipboard";
 import { CACHE_ANOMALY_MONITOR_GUIDE_COPY } from "../../../services/gateway/cacheAnomalyMonitorConfig";
 import {
   gatewayUpstreamProxyDetectIp,
@@ -20,8 +23,7 @@ import { Input } from "../../../ui/Input";
 import { SettingsRow } from "../../../ui/SettingsRow";
 import { Switch } from "../../../ui/Switch";
 import { NetworkSettingsCard } from "../NetworkSettingsCard";
-import { WslSettingsCard } from "../WslSettingsCard";
-import { Bell, ChevronDown, Shield, TrendingDown, Globe, Route, Shuffle } from "lucide-react";
+import { Bell, ChevronDown, Copy, Shield, TrendingDown, Globe, Route, Shuffle } from "lucide-react";
 import type { ModelRoutingPolicy, UpstreamRetryPolicy } from "../../../services/settings/settings";
 import {
   cloneUpstreamRetryPolicy,
@@ -36,7 +38,8 @@ import { ModelRoutingPolicyFields } from "../../gateway/ModelRoutingPolicyFields
 import { cn } from "../../../utils/cn";
 import { UpstreamErrorResponseRulesCard } from "../UpstreamErrorResponseRulesCard";
 
-export type CliManagerAvailability = "checking" | "available" | "unavailable";
+type GatewayPolicyAvailability = "checking" | "available" | "unavailable";
+const DEFAULT_CODEX_PROVIDER_TEST_MODEL = "gpt-5.4-mini";
 
 type ToggleSetting = {
   enabled: boolean;
@@ -59,8 +62,8 @@ type NumberSettingKey =
   | "circuit_breaker_failure_threshold"
   | "circuit_breaker_open_duration_minutes";
 
-export type CliManagerGeneralTabProps = {
-  availability: CliManagerAvailability;
+export type GatewayPolicyGeneralTabProps = {
+  availability: GatewayPolicyAvailability;
   settingsReadErrorMessage: string | null;
   settingsWriteBlocked: boolean;
   rectifier: {
@@ -109,7 +112,7 @@ export type CliManagerGeneralTabProps = {
   blurOnEnter: (e: ReactKeyboardEvent<HTMLInputElement>) => void;
 };
 
-export function CliManagerGeneralTab({
+export function GatewayPolicyGeneralTab({
   availability,
   settingsReadErrorMessage,
   settingsWriteBlocked,
@@ -121,11 +124,31 @@ export function CliManagerGeneralTab({
   circuitBreaker,
   policies: { upstreamRetryPolicy, setUpstreamRetryPolicy, modelRoutingPolicy, setModelRoutingPolicy },
   blurOnEnter,
-}: CliManagerGeneralTabProps) {
+}: GatewayPolicyGeneralTabProps) {
   const navigate = useNavigate();
+  const { gateway, gatewayAvailable } = useGatewayMeta();
+  const baseUrl = gateway?.running ? gateway.base_url?.replace(/\/+$/, "") : null;
+  const channels = normalizeCliPriorityOrder(appSettings?.cli_priority_order);
   const settingsDisabled = availability !== "available" || settingsWriteBlocked;
   const rectifierDisabled = rectifierSaving || settingsDisabled;
   const commonSettingsDisabled = commonSettingsSaving || settingsDisabled;
+  const savedProviderTestModel =
+    appSettings?.codex_provider_test_model?.trim() || DEFAULT_CODEX_PROVIDER_TEST_MODEL;
+  const [providerTestModel, setProviderTestModel] = useState(savedProviderTestModel);
+
+  useEffect(() => {
+    setProviderTestModel(savedProviderTestModel);
+  }, [savedProviderTestModel]);
+
+  async function saveProviderTestModel() {
+    if (commonSettingsDisabled) return;
+    const normalized = providerTestModel.trim() || DEFAULT_CODEX_PROVIDER_TEST_MODEL;
+    setProviderTestModel(normalized);
+    const updated = await onPersistCommonSettings({ codex_provider_test_model: normalized });
+    setProviderTestModel(
+      updated ? updated.codex_provider_test_model?.trim() || normalized : savedProviderTestModel
+    );
+  }
 
   function renderNumberSetting(
     setting: NumberSettingKey,
@@ -188,6 +211,55 @@ export function CliManagerGeneralTab({
 
   return (
     <div className="space-y-4">
+      <Card padding="sm" className="space-y-2">
+        <h2 className="text-sm font-semibold text-foreground">本地接入端点</h2>
+        {!baseUrl ? (
+          <p className="text-xs text-muted-foreground">
+            {gatewayAvailable === "checking"
+              ? "正在检查网关状态…"
+              : gatewayAvailable === "unavailable"
+                ? "网关状态不可用，暂无法查看接入地址"
+                : gateway?.running
+                  ? "网关暂未提供接入地址"
+                  : "网关未运行，启动后可查看并复制接入地址"}
+          </p>
+        ) : null}
+        <ul aria-label="网关接入地址" className="divide-y divide-line-subtle">
+          {[...channels, "v1"].map((channel) => {
+            const path = `/${channel}`;
+            const address = baseUrl ? `${baseUrl}${path}` : null;
+            return (
+              <li key={channel} className="flex items-center gap-2 py-1">
+                <div className="min-w-0 flex-1">
+                  <code className="break-all text-xs text-foreground">{address ?? path}</code>
+                  {channel === "v1" ? (
+                    <p className="text-xs text-muted-foreground">
+                      OpenAI 兼容入口（固定路由至 Codex）
+                    </p>
+                  ) : null}
+                </div>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  disabled={!address}
+                  aria-label={`复制 ${path} 接入地址`}
+                  onClick={() => {
+                    if (!address) return;
+                    void copyText(address).then(
+                      () => toast("接入地址已复制"),
+                      () => toast("复制接入地址失败")
+                    );
+                  }}
+                >
+                  <Copy className="h-4 w-4" aria-hidden="true" />
+                </Button>
+              </li>
+            );
+          })}
+        </ul>
+      </Card>
+
       <Card padding="none" className="overflow-hidden">
         <div className="border-b border-line-subtle px-5 py-4">
           <h2 className="text-sm font-semibold text-foreground">通用配置</h2>
@@ -256,8 +328,47 @@ export function CliManagerGeneralTab({
                   />
                 </SettingsRow>
                 <SettingsRow
+                  label="Thinking Effort 冲突整流器"
+                  subtitle="上游报告 Thinking 与推理强度冲突时，移除冲突的 effort 参数并重试。"
+                >
+                  <Switch
+                    aria-label="Thinking Effort 冲突整流器"
+                    checked={rectifier.enable_thinking_effort_conflict_rectifier}
+                    onCheckedChange={(checked) =>
+                      void onPersistRectifier({ enable_thinking_effort_conflict_rectifier: checked })
+                    }
+                    disabled={rectifierDisabled}
+                  />
+                </SettingsRow>
+                <SettingsRow
+                  label="Gemini Function ID 整流器"
+                  subtitle="上游拒绝 functionCall 或 functionResponse 的 ID 时，仅移除对应的 ID 并重试。"
+                >
+                  <Switch
+                    aria-label="Gemini Function ID 整流器"
+                    checked={rectifier.enable_gemini_function_id_rectifier}
+                    onCheckedChange={(checked) =>
+                      void onPersistRectifier({ enable_gemini_function_id_rectifier: checked })
+                    }
+                    disabled={rectifierDisabled}
+                  />
+                </SettingsRow>
+                <SettingsRow
+                  label="Responses Input 整流器"
+                  subtitle="为 Codex 与 Grok 规范化 /v1/responses 请求的 input 结构。"
+                >
+                  <Switch
+                    aria-label="Responses Input 整流器"
+                    checked={rectifier.enable_response_input_rectifier}
+                    onCheckedChange={(checked) =>
+                      void onPersistRectifier({ enable_response_input_rectifier: checked })
+                    }
+                    disabled={rectifierDisabled}
+                  />
+                </SettingsRow>
+                <SettingsRow
                   label="Billing Header 整流器"
-                  subtitle="自动移除 Claude 请求里的 billing header system 块。适合OAuth用户"
+                  subtitle="仅为使用第三方 API Key 的供应商移除 Claude 请求中的 billing header system 块；官方 Anthropic 和 OAuth 请求会保留该块。"
                 >
                   <Switch
                     checked={rectifier.enable_billing_header_rectifier}
@@ -326,7 +437,7 @@ export function CliManagerGeneralTab({
                 )}
                 <SettingsRow
                   label="Codex Session ID 补全"
-                  subtitle="当 Codex 请求仅提供 session_id 或 prompt_cache_key 之一时，自动补全另一侧；若两者均缺失，则生成并稳定复用会话标识。"
+                  subtitle="当 Codex 请求仅提供 session_id 或 prompt_cache_key 之一时，自动补全另一侧；若两者均缺失，则生成并稳定复用会话标识。独立搜索（alpha/search）不参与补全，其兼容处理始终生效。"
                 >
                   <Switch
                     checked={toggles.codexSessionIdCompletion.enabled}
@@ -442,21 +553,53 @@ export function CliManagerGeneralTab({
               <div className="rounded-xl border border-line-subtle bg-surface-panel p-4 shadow-card">
                 <h3 className="mb-3 flex items-center gap-2 border-b border-line-subtle pb-3 text-sm font-semibold text-foreground">
                   <Shield className="h-4 w-4 text-muted-foreground" />
-                  启动与恢复
+                  Codex 网关兼容与探活
                 </h3>
                 <div className="divide-y divide-line-subtle">
                   <SettingsRow
-                    label="启动时 CLI 代理自愈"
-                    subtitle="应用启动后仅修复异常退出导致的 CLI 代理残留状态，不会主动改写当前配置。建议保持开启。"
+                    label="转发 Codex 模型目录"
+                    subtitle="关闭后，Codex 的模型目录请求不再访问上游。客户端仍可使用缓存或内置目录。"
                   >
                     <Switch
-                      checked={appSettings.enable_cli_proxy_startup_recovery}
+                      aria-label="转发 Codex 模型目录"
+                      checked={appSettings.forward_codex_model_catalog}
                       onCheckedChange={(checked) =>
                         void onPersistCommonSettings({
-                          enable_cli_proxy_startup_recovery: checked,
+                          forward_codex_model_catalog: checked,
                         })
                       }
                       disabled={commonSettingsDisabled}
+                    />
+                  </SettingsRow>
+                  <SettingsRow
+                    label="Responses 过载错误自动重试"
+                    subtitle="转发原生 Codex Responses 流时，将 server_is_overloaded 与 slow_down 改写为 server_error，由客户端决定是否重试。"
+                  >
+                    <Switch
+                      aria-label="Responses 过载错误自动重试"
+                      checked={appSettings.enable_codex_responses_overload_error_rewrite}
+                      onCheckedChange={(checked) =>
+                        void onPersistCommonSettings({
+                          enable_codex_responses_overload_error_rewrite: checked,
+                        })
+                      }
+                      disabled={commonSettingsDisabled}
+                    />
+                  </SettingsRow>
+                  <SettingsRow
+                    label="Codex 默认探活模型"
+                    subtitle="供应商未单独指定探活模型时使用此值。"
+                  >
+                    <Input
+                      aria-label="Codex 默认探活模型"
+                      value={providerTestModel}
+                      placeholder={DEFAULT_CODEX_PROVIDER_TEST_MODEL}
+                      className="w-56 max-w-full"
+                      onChange={(e) => setProviderTestModel(e.currentTarget.value)}
+                      onBlur={() => void saveProviderTestModel()}
+                      onKeyDown={blurOnEnter}
+                      disabled={commonSettingsDisabled}
+                      mono
                     />
                   </SettingsRow>
                 </div>
@@ -471,11 +614,6 @@ export function CliManagerGeneralTab({
                   settings={appSettings}
                   onPersistSettings={onPersistCommonSettings}
                   {...gatewayToken}
-                />
-                <WslSettingsCard
-                  available={availability === "available"}
-                  saving={commonSettingsDisabled}
-                  settings={appSettings}
                 />
                 <UpstreamProxySettingsCard
                   available={availability === "available"}
@@ -514,7 +652,8 @@ export function CliManagerGeneralTab({
 
                 {renderNumberSetting("upstream_stream_idle_timeout_seconds", timeouts.streamIdle, {
                   label: "流式空闲超时（0=禁用，启用时最小60秒）",
-                  subtitle: "流式响应中两次数据之间的最大静默时间。",
+                  subtitle:
+                    "流式响应中两次数据之间的最大静默时间。原生（非桥接）Codex Responses SSE 还用此值限制首次有效输出的等待：每次上游尝试从收到响应头起计时，心跳和空状态事件不会延长等待。首次有效输出后解除这项期限。",
                   max: 3600,
                   minWhenEnabled: 60,
                   error: "上游流式空闲超时必须为 0（禁用）或 60-3600 秒",

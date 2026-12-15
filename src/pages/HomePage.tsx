@@ -1,20 +1,14 @@
-// Usage: Dashboard / overview page. Backend commands: `request_logs_*`, `request_attempt_logs_*`, `usage_*`, `gateway_*`, `providers_*`, `sort_modes_*`, `provider_limit_usage_*`.
+// Usage: Dashboard / overview page. Backend commands: `request_logs_*`, `request_attempt_logs_*`, `usage_*`, `gateway_*`, `providers_*`, `provider_limit_usage_*`.
 
-import { lazy, Suspense, useMemo, useReducer, useSyncExternalStore, type ReactNode } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { toast } from "sonner";
-import { CLIS } from "../constants/clis";
+import { lazy, Suspense, useReducer, type ReactNode } from "react";
 import {
   HomeOverviewPanel,
   type HomeOverviewPanelProps,
 } from "../components/home/HomeOverviewPanel";
-import type { HomeWorkspaceConfigItem } from "../components/home/homeWorkspaceConfigTypes";
 import { useDevPreviewData } from "../hooks/useDevPreviewData";
 import { useDocumentVisibility } from "../hooks/useDocumentVisibility";
 import { useGatewaySessionsListQuery } from "../query/gateway";
-import { mcpKeys, promptsKeys, skillsKeys, workspacesKeys } from "../query/keys";
 import { useSettingsQuery } from "../query/settings";
-import { useWorkspaceApplyMutation } from "../query/workspaces";
 import { Button } from "../ui/Button";
 import { Card } from "../ui/Card";
 import { Dialog } from "../ui/Dialog";
@@ -22,28 +16,11 @@ import { PageHeader } from "../ui/PageHeader";
 import { Spinner } from "../ui/Spinner";
 import { TabList } from "../ui/TabList";
 import { normalizeCliPriorityOrder } from "../services/cli/cliPriorityOrder";
-import {
-  readHomeWorkspaceConfigShowAllFromStorage,
-  subscribeHomeWorkspaceConfigShowAll,
-} from "../services/home/homeWorkspaceConfigDisplay";
-import {
-  readHomeOverviewVisibilityFromStorage,
-  subscribeHomeOverviewVisibility,
-  visibleHomeOverviewCliKeys,
-  visibleHomeOverviewTabs,
-} from "../services/home/homeOverviewVisibility";
-import { promptSetEnabled } from "../services/workspace/prompts";
-import { mcpServerSetEnabled } from "../services/workspace/mcp";
-import { skillSetEnabled } from "../services/workspace/skills";
-import { logToConsole } from "../services/consoleLog";
-import type { CliKey } from "../services/providers/providers";
-import { DEFAULT_HOME_USAGE_PERIOD } from "../utils/homeUsagePeriod";
-import { resolveHomeUsageWindowDays } from "../utils/homeUsagePeriod";
+import { DEFAULT_HOME_USAGE_PERIOD, resolveHomeUsageWindowDays } from "../utils/homeUsagePeriod";
 import { useHomeCircuitState } from "./home/hooks/useHomeCircuitState";
-import { useHomeSortMode } from "./home/hooks/useHomeSortMode";
 import { useHomeOverviewFeed } from "./home/hooks/useHomeOverviewFeed";
+import { useHomeOverviewStats } from "./home/hooks/useHomeOverviewStats";
 import { useHomeOAuthQuota } from "./home/hooks/useHomeOAuthQuota";
-import { useHomeWorkspaceConfigs } from "./home/hooks/useHomeWorkspaceConfigs";
 
 type HomeTabKey = "overview" | "tokenCost";
 
@@ -60,21 +37,15 @@ const HOME_TABS: HomeTabItem[] = [
 type HomeUiState = {
   tab: HomeTabKey;
   selectedLogId: number | null;
-  togglingWorkspaceConfigItemId: string | null;
-  switchingWorkspaceKey: string | null;
 };
 
 type HomeUiAction =
   | { type: "setTab"; tab: HomeTabKey }
-  | { type: "setSelectedLogId"; selectedLogId: number | null }
-  | { type: "setTogglingWorkspaceConfigItemId"; itemId: string | null }
-  | { type: "setSwitchingWorkspaceKey"; key: string | null };
+  | { type: "setSelectedLogId"; selectedLogId: number | null };
 
 const initialHomeUiState: HomeUiState = {
   tab: "overview",
   selectedLogId: null,
-  togglingWorkspaceConfigItemId: null,
-  switchingWorkspaceKey: null,
 };
 
 function homeUiReducer(state: HomeUiState, action: HomeUiAction): HomeUiState {
@@ -83,10 +54,6 @@ function homeUiReducer(state: HomeUiState, action: HomeUiAction): HomeUiState {
       return { ...state, tab: action.tab };
     case "setSelectedLogId":
       return { ...state, selectedLogId: action.selectedLogId };
-    case "setTogglingWorkspaceConfigItemId":
-      return { ...state, togglingWorkspaceConfigItemId: action.itemId };
-    case "setSwitchingWorkspaceKey":
-      return { ...state, switchingWorkspaceKey: action.key };
   }
 }
 
@@ -101,8 +68,6 @@ const LazyRequestLogDetailDialog = lazy(() =>
     default: m.RequestLogDetailDialog,
   }))
 );
-
-type PendingSortModeSwitch = ReturnType<typeof useHomeSortMode>["pendingSortModeSwitch"];
 
 function HomePageHeaderActions({
   devPreviewEnabled,
@@ -164,45 +129,6 @@ function HomePageTabContent({
   );
 }
 
-function SortModeConfirmDialog({
-  pendingSortModeSwitch,
-  onCancel,
-  onConfirm,
-}: {
-  pendingSortModeSwitch: PendingSortModeSwitch;
-  onCancel: () => void;
-  onConfirm: () => void;
-}) {
-  return (
-    <Dialog
-      open={pendingSortModeSwitch != null}
-      onOpenChange={(open) => {
-        if (!open) onCancel();
-      }}
-      title={
-        pendingSortModeSwitch
-          ? `确认切换 ${CLIS.find((cli) => cli.key === pendingSortModeSwitch.cliKey)?.name ?? pendingSortModeSwitch.cliKey} 模板？`
-          : "确认切换模板？"
-      }
-      description={
-        pendingSortModeSwitch
-          ? `目前还有 ${pendingSortModeSwitch.activeSessionCount} 个活跃 Session，切换模板可能导致会话中断，是否确认？`
-          : undefined
-      }
-      className="max-w-lg"
-    >
-      <div className="flex items-center justify-end gap-2">
-        <Button variant="secondary" size="md" onClick={onCancel}>
-          取消
-        </Button>
-        <Button variant="primary" size="md" onClick={onConfirm}>
-          确认切换
-        </Button>
-      </div>
-    </Dialog>
-  );
-}
-
 function RequestLogDetailDialogSlot({
   selectedLogId,
   onSelectLogId,
@@ -239,18 +165,12 @@ function RequestLogDetailDialogSlot({
 function HomePageFrame({
   headerActions,
   tabContent,
-  pendingSortModeSwitch,
   selectedLogId,
-  onCancelSortModeSwitch,
-  onConfirmSortModeSwitch,
   onSelectLogId,
 }: {
   headerActions: ReactNode;
   tabContent: ReactNode;
-  pendingSortModeSwitch: PendingSortModeSwitch;
   selectedLogId: number | null;
-  onCancelSortModeSwitch: () => void;
-  onConfirmSortModeSwitch: () => void;
   onSelectLogId: (id: number | null) => void;
 }) {
   return (
@@ -261,19 +181,12 @@ function HomePageFrame({
 
       <div className="flex-1 min-h-0">{tabContent}</div>
 
-      <SortModeConfirmDialog
-        pendingSortModeSwitch={pendingSortModeSwitch}
-        onCancel={onCancelSortModeSwitch}
-        onConfirm={onConfirmSortModeSwitch}
-      />
-
       <RequestLogDetailDialogSlot selectedLogId={selectedLogId} onSelectLogId={onSelectLogId} />
     </div>
   );
 }
 
 export function HomePage() {
-  const queryClient = useQueryClient();
   const showCustomTooltip = true;
   const foregroundActive = useDocumentVisibility();
   const settingsQuery = useSettingsQuery();
@@ -283,27 +196,9 @@ export function HomePage() {
   const cliPriorityOrder = normalizeCliPriorityOrder(settingsQuery.data?.cli_priority_order);
   const isDevMode = import.meta.env.DEV;
   const devPreview = useDevPreviewData();
-  const homeOverviewVisibility = useSyncExternalStore(
-    subscribeHomeOverviewVisibility,
-    readHomeOverviewVisibilityFromStorage,
-    readHomeOverviewVisibilityFromStorage
-  );
-  const visibleTabKeys = useMemo(
-    () => visibleHomeOverviewTabs(homeOverviewVisibility),
-    [homeOverviewVisibility]
-  );
-  const visibleCliKeys = useMemo(
-    () => visibleHomeOverviewCliKeys(homeOverviewVisibility),
-    [homeOverviewVisibility]
-  );
-  const showAllWorkspaceConfigItems = useSyncExternalStore(
-    subscribeHomeWorkspaceConfigShowAll,
-    readHomeWorkspaceConfigShowAllFromStorage,
-    () => false
-  );
   const [homeUiState, dispatchHomeUi] = useReducer(homeUiReducer, initialHomeUiState);
   const tab = homeUiState.tab;
-  const { selectedLogId, togglingWorkspaceConfigItemId, switchingWorkspaceKey } = homeUiState;
+  const { selectedLogId } = homeUiState;
   const setSelectedLogId = (selectedLogId: number | null) =>
     dispatchHomeUi({ type: "setSelectedLogId", selectedLogId });
   const overviewUsageSeriesEnabled = tab === "overview" && showHomeUsage;
@@ -346,128 +241,32 @@ export function HomePage() {
     homeUsageWindowDays,
     providerLimitEnabled: true,
   });
-  const sortMode = useHomeSortMode(activeSessions);
-  const workspaceConfigs = useHomeWorkspaceConfigs({
-    enabled: tab === "overview",
-    showAllItems: showAllWorkspaceConfigItems,
-  });
-  const workspaceApplyMutation = useWorkspaceApplyMutation();
-  const workspaceConfigToggleMutation = useMutation({
-    mutationFn: async (input: {
-      workspaceId: number;
-      item: HomeWorkspaceConfigItem;
-      enabled: boolean;
-    }) => {
-      if (input.item.type === "prompts") {
-        return promptSetEnabled(input.item.resourceId, input.enabled);
-      }
-      if (input.item.type === "mcp") {
-        return mcpServerSetEnabled({
-          workspaceId: input.workspaceId,
-          serverId: input.item.resourceId,
-          enabled: input.enabled,
-        });
-      }
-      return skillSetEnabled({
-        workspaceId: input.workspaceId,
-        skillId: input.item.resourceId,
-        enabled: input.enabled,
-      });
-    },
-    onSettled: async (_result, _error, input) => {
-      if (!input) return;
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: promptsKeys.summary(input.workspaceId) }),
-        queryClient.invalidateQueries({ queryKey: promptsKeys.list(input.workspaceId) }),
-        queryClient.invalidateQueries({ queryKey: mcpKeys.serversList(input.workspaceId) }),
-        queryClient.invalidateQueries({ queryKey: skillsKeys.installedList(input.workspaceId) }),
-      ]);
-      dispatchHomeUi({ type: "setTogglingWorkspaceConfigItemId", itemId: null });
-    },
+  const stats = useHomeOverviewStats({
+    overviewActive: tab === "overview",
+    foregroundActive,
+    requestLogs,
+    cliPriorityOrder,
+    devPreviewEnabled: devPreview.enabled,
   });
   const oauthQuota = useHomeOAuthQuota({
     cliPriorityOrder,
     requestLogs,
     enabled: tab === "overview",
   });
-  const { pendingSortModeSwitch } = sortMode;
-  const togglingWorkspaceConfigItemIds = useMemo(
-    () => new Set(togglingWorkspaceConfigItemId ? [togglingWorkspaceConfigItemId] : []),
-    [togglingWorkspaceConfigItemId]
-  );
-
-  function toggleWorkspaceConfigItem(
-    workspaceId: number,
-    item: HomeWorkspaceConfigItem,
-    enabled: boolean
-  ) {
-    if (workspaceConfigToggleMutation.isPending) return;
-    dispatchHomeUi({ type: "setTogglingWorkspaceConfigItemId", itemId: item.id });
-    workspaceConfigToggleMutation.mutate({ workspaceId, item, enabled });
-  }
-
-  async function switchWorkspace(cliKey: CliKey, workspaceId: number) {
-    if (switchingWorkspaceKey != null || workspaceApplyMutation.isPending) return;
-
-    const config = workspaceConfigs.find((row) => row.cliKey === cliKey);
-    if (config?.workspaceId === workspaceId) return;
-
-    const nextSwitchingWorkspaceKey = `${cliKey}:${workspaceId}`;
-    dispatchHomeUi({ type: "setSwitchingWorkspaceKey", key: nextSwitchingWorkspaceKey });
-
-    try {
-      const report = await workspaceApplyMutation.mutateAsync({ cliKey, workspaceId });
-      if (report) {
-        toast("已切换为当前工作区");
-      }
-    } catch (error) {
-      logToConsole("error", "首页切换工作区失败", {
-        cliKey,
-        workspaceId,
-        error: String(error),
-      });
-      toast(`切换失败：${String(error)}`);
-    } finally {
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: workspacesKeys.list(cliKey) }),
-        queryClient.invalidateQueries({ queryKey: promptsKeys.summary(workspaceId) }),
-        queryClient.invalidateQueries({ queryKey: promptsKeys.list(workspaceId) }),
-        queryClient.invalidateQueries({ queryKey: mcpKeys.serversList(workspaceId) }),
-        queryClient.invalidateQueries({ queryKey: skillsKeys.installedList(workspaceId) }),
-      ]);
-      dispatchHomeUi({ type: "setSwitchingWorkspaceKey", key: null });
-    }
-  }
 
   const overviewPanelProps: HomeOverviewPanelProps = {
     displayOptions: {
       customTooltip: showCustomTooltip,
       usage: showHomeUsage,
-      workspaceConfigQuickToggle: showAllWorkspaceConfigItems,
     },
     devPreviewEnabled: devPreview.enabled,
-    cliPriorityOrder,
-    visibleTabKeys,
-    visibleCliKeys,
+    stats,
     usageWindowDays: homeUsageWindowDays,
     usageHeatmapRows,
     usageHeatmapLoading,
-    sortModes: sortMode.sortModes,
-    sortModesLoading: sortMode.sortModesLoading,
-    sortModesAvailable: sortMode.sortModesAvailable,
-    activeModeByCli: sortMode.activeModeByCli,
-    activeModeToggling: sortMode.activeModeToggling,
-    onSetCliActiveMode: sortMode.requestCliActiveModeSwitch,
     activeSessions,
     activeSessionsLoading,
     activeSessionsAvailable,
-    workspaceConfigs,
-    togglingWorkspaceConfigItemIds,
-    switchingWorkspaceKey,
-    onSwitchWorkspace: (cliKey, workspaceId) => {
-      void switchWorkspace(cliKey, workspaceId);
-    },
-    onToggleWorkspaceConfigItemEnabled: toggleWorkspaceConfigItem,
     providerLimitRows,
     providerLimitLoading,
     providerLimitAvailable,
@@ -489,7 +288,10 @@ export function HomePage() {
     requestLogsLoading,
     requestLogsRefreshing,
     requestLogsAvailable,
-    onRefreshRequestLogs: refreshRequestLogs,
+    onRefreshRequestLogs: () => {
+      refreshRequestLogs();
+      stats.refreshStats();
+    },
     selectedLogId,
     onSelectLogId: setSelectedLogId,
   };
@@ -515,10 +317,7 @@ export function HomePage() {
     <HomePageFrame
       headerActions={headerActions}
       tabContent={tabContent}
-      pendingSortModeSwitch={pendingSortModeSwitch}
       selectedLogId={selectedLogId}
-      onCancelSortModeSwitch={() => sortMode.setPendingSortModeSwitch(null)}
-      onConfirmSortModeSwitch={sortMode.confirmPendingSortModeSwitch}
       onSelectLogId={setSelectedLogId}
     />
   );

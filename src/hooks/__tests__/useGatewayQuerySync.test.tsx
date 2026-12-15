@@ -5,11 +5,17 @@ import { gatewayEventNames } from "../../constants/gatewayEvents";
 import { useGatewayQuerySync } from "../useGatewayQuerySync";
 import { createTestQueryClient } from "../../test/utils/reactQuery";
 import { setTauriRuntime } from "../../test/utils/tauriRuntime";
-import { tauriListen, tauriUnlisten } from "../../test/mocks/tauri";
-import { gatewayKeys, providerLimitUsageKeys, usageKeys } from "../../query/keys";
+import { tauriInvoke, tauriListen, tauriUnlisten } from "../../test/mocks/tauri";
+import { gatewayKeys, oauthLimitsKeys, providerLimitUsageKeys, usageKeys } from "../../query/keys";
+import { useOAuthLimitsQuery } from "../../query/providers";
 
 function Harness() {
   useGatewayQuerySync();
+  return null;
+}
+
+function OAuthQuotaObserver({ providerId }: { providerId: number }) {
+  useOAuthLimitsQuery(providerId, true);
   return null;
 }
 
@@ -25,7 +31,11 @@ describe("hooks/useGatewayQuerySync", () => {
     });
 
     const client = createTestQueryClient();
+    client.setQueryDefaults(usageKeys.all, { gcTime: Infinity });
     const invalidateSpy = vi.spyOn(client, "invalidateQueries");
+    const normalUsage = usageKeys.hourlySeries(15);
+    const overviewUsage = [...usageKeys.homeOverview, "summaryV2", "daily"];
+    const overviewHistory = [...usageKeys.homeOverview, "leaderboardV2", "cli", "allTime"];
 
     const { unmount } = render(
       <QueryClientProvider client={client}>
@@ -36,10 +46,12 @@ describe("hooks/useGatewayQuerySync", () => {
     // wait for dynamic import("@tauri-apps/api/event") + listen registrations
     await vi.runAllTimersAsync();
     await Promise.resolve();
+    for (const key of [normalUsage, overviewUsage, overviewHistory]) client.setQueryData(key, []);
 
     expect(handlers.has(gatewayEventNames.circuit)).toBe(true);
     expect(handlers.has(gatewayEventNames.status)).toBe(true);
     expect(handlers.has(gatewayEventNames.requestSignal)).toBe(true);
+    expect(handlers.has("provider:oauth_limits_updated")).toBe(true);
     expect(handlers.has(gatewayEventNames.requestStart)).toBe(false);
     expect(handlers.has(gatewayEventNames.attempt)).toBe(false);
     expect(handlers.has(gatewayEventNames.request)).toBe(false);
@@ -73,7 +85,7 @@ describe("hooks/useGatewayQuerySync", () => {
       },
     });
     vi.advanceTimersByTime(1000);
-    expect(invalidateSpy).not.toHaveBeenCalledWith({ queryKey: usageKeys.all });
+    expect(client.getQueryState(normalUsage)?.isInvalidated).toBe(false);
 
     requestHandler({
       payload: {
@@ -96,12 +108,64 @@ describe("hooks/useGatewayQuerySync", () => {
       },
     });
     vi.advanceTimersByTime(1000);
-    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: usageKeys.all });
+    expect(client.getQueryState(normalUsage)?.isInvalidated).toBe(true);
+    expect(client.getQueryState(overviewUsage)?.isInvalidated).toBe(false);
+    expect(client.getQueryState(overviewHistory)?.isInvalidated).toBe(false);
     expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: providerLimitUsageKeys.all });
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: oauthLimitsKeys.all });
 
     unmount();
     expect(tauriUnlisten).toHaveBeenCalled();
 
+    vi.useRealTimers();
+  });
+
+  it("coalesces OAuth events into local reads for the affected provider IDs only", async () => {
+    vi.useFakeTimers();
+    setTauriRuntime();
+    const handlers = new Map<string, (event: { payload: unknown }) => void>();
+    vi.mocked(tauriListen).mockImplementation(async (event, handler) => {
+      handlers.set(event, (message) => handler({ ...message, event }));
+      return tauriUnlisten;
+    });
+    const client = createTestQueryClient();
+    client.setQueryData(oauthLimitsKeys.detail(11), null);
+    client.setQueryData(oauthLimitsKeys.detail(22), null);
+    const invalidate = vi.spyOn(client, "invalidateQueries");
+    render(
+      <QueryClientProvider client={client}>
+        <Harness />
+        <OAuthQuotaObserver providerId={11} />
+        <OAuthQuotaObserver providerId={22} />
+      </QueryClientProvider>
+    );
+    await vi.runAllTimersAsync();
+
+    const listener = handlers.get("provider:oauth_limits_updated");
+    const cachedLimitsCommand = "provider_oauth_get_cached_limits";
+    expect(listener).toBeDefined();
+    listener?.({ payload: { provider_ids: [11, 11, -2, 1.5, "22"] } });
+    listener?.({ payload: { provider_ids: [11] } });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(500);
+    });
+
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: oauthLimitsKeys.detail(11), exact: true });
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: gatewayKeys.circuits() });
+    expect(tauriInvoke).toHaveBeenCalledTimes(1);
+    expect(tauriInvoke).toHaveBeenCalledWith(cachedLimitsCommand, { providerId: 11 });
+
+    vi.mocked(tauriInvoke).mockClear();
+    handlers.get(gatewayEventNames.requestSignal)?.({
+      payload: { phase: "complete", trace_id: "quota-estimate", cli_key: "codex", ts: 1 },
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: oauthLimitsKeys.all });
+    expect(tauriInvoke).toHaveBeenCalledTimes(2);
+    expect(tauriInvoke).toHaveBeenCalledWith(cachedLimitsCommand, { providerId: 11 });
+    expect(tauriInvoke).toHaveBeenCalledWith(cachedLimitsCommand, { providerId: 22 });
     vi.useRealTimers();
   });
 
@@ -147,12 +211,18 @@ describe("hooks/useGatewayQuerySync", () => {
     });
     const client = createTestQueryClient();
     const invalidate = vi.spyOn(client, "invalidateQueries");
-    render(<QueryClientProvider client={client}><Harness /></QueryClientProvider>);
+    render(
+      <QueryClientProvider client={client}>
+        <Harness />
+      </QueryClientProvider>
+    );
     await vi.runAllTimersAsync();
 
     handlers.get(gatewayEventNames.circuit)?.({ payload: null });
     visibility.mockReturnValue("hidden");
-    act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+    act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
     for (const trace_id of ["one", "two"]) {
       handlers.get(gatewayEventNames.status)?.({ payload: null });
       handlers.get(gatewayEventNames.requestSignal)?.({
@@ -163,11 +233,19 @@ describe("hooks/useGatewayQuerySync", () => {
     expect(invalidate).not.toHaveBeenCalled();
 
     visibility.mockReturnValue("visible");
-    act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+    act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
     await vi.runAllTimersAsync();
-    expect(invalidate.mock.calls).toHaveLength(4);
-    for (const queryKey of [gatewayKeys.circuits(), gatewayKeys.status(), usageKeys.all, providerLimitUsageKeys.all]) {
-      expect(invalidate).toHaveBeenCalledWith({ queryKey });
+    expect(invalidate.mock.calls).toHaveLength(5);
+    for (const queryKey of [
+      gatewayKeys.circuits(),
+      gatewayKeys.status(),
+      usageKeys.all,
+      providerLimitUsageKeys.all,
+      oauthLimitsKeys.all,
+    ]) {
+      expect(invalidate).toHaveBeenCalledWith(expect.objectContaining({ queryKey }));
     }
     vi.useRealTimers();
   });

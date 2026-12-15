@@ -324,6 +324,7 @@ pub(super) fn emit_request_event_and_spawn_request_log<R: tauri::Runtime>(
     log_args.request_telemetry_json = ctx
         .telemetry
         .json(ctx.upstream_output_timing.first_output_ms());
+    log_args.oauth_cost_source_provider_id = ctx.telemetry.oauth_cost_source_provider_id();
 
     ctx.active_requests.finish(
         ctx.trace_id.as_str(),
@@ -386,6 +387,7 @@ mod tests {
         StreamFinalizeCtx {
             telemetry: Default::default(),
             enable_debug_log: false,
+            has_custom_headers: false,
             app,
             db,
             log_tx,
@@ -418,7 +420,6 @@ mod tests {
             attempts_json: "[]".to_string(),
             requested_model: None,
             requested_upstream_model: None,
-            managed_model_route: false,
             created_at_ms: 1_700_000_000_000,
             created_at: 1_700_000_000,
             provider_cooldown_secs: 0,
@@ -428,7 +429,6 @@ mod tests {
             provider_id: 1,
             provider_name: "test-provider".to_string(),
             base_url: "https://upstream.example".to_string(),
-            auth_mode: "api_key".to_string(),
             upstream_route_tracker: Arc::new(Mutex::new(crate::usage::SseUsageTracker::new(
                 "codex",
             ))),
@@ -436,7 +436,8 @@ mod tests {
             observed_upstream_conflicting_model: Arc::new(Mutex::new(None)),
             observed_upstream_reasoning_effort: Arc::new(Mutex::new(None)),
             fake_200_detected: false,
-            fake_200_quota_exhausted: false,
+            first_output_deadline: None,
+            quota_failure: Default::default(),
             activity: Arc::new(Mutex::new(StreamActivityTracker::new(
                 "trace-stream-end",
                 "codex",

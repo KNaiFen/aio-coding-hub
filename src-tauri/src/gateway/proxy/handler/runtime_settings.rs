@@ -13,6 +13,9 @@ pub(super) struct HandlerRuntimeSettings {
     pub(super) intercept_warmup: bool,
     pub(super) enable_thinking_signature_rectifier: bool,
     pub(super) enable_thinking_budget_rectifier: bool,
+    pub(super) enable_thinking_effort_conflict_rectifier: bool,
+    pub(super) enable_gemini_function_id_rectifier: bool,
+    pub(super) enable_response_input_rectifier: bool,
     pub(super) enable_billing_header_rectifier: bool,
     pub(super) enable_session_reuse: bool,
     pub(super) cx2cc_settings: crate::gateway::proxy::cx2cc::settings::Cx2ccSettings,
@@ -104,6 +107,12 @@ pub(super) fn handler_runtime_settings(
             .unwrap_or(false),
         enable_thinking_signature_rectifier,
         enable_thinking_budget_rectifier,
+        enable_thinking_effort_conflict_rectifier: settings_cfg
+            .is_none_or(|cfg| cfg.enable_thinking_effort_conflict_rectifier),
+        enable_gemini_function_id_rectifier: settings_cfg
+            .is_none_or(|cfg| cfg.enable_gemini_function_id_rectifier),
+        enable_response_input_rectifier: settings_cfg
+            .is_none_or(|cfg| cfg.enable_response_input_rectifier),
         enable_billing_header_rectifier,
         enable_session_reuse,
         cx2cc_settings,

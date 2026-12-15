@@ -19,16 +19,19 @@ import {
   providerAccountUsageFetch,
   providerAvailabilityTimelinesGet,
   providerOAuthFetchLimits,
+  providerOAuthGetCachedLimits,
   providerOAuthResetCodexQuota,
   providerSetEnabled,
   providersList,
   providersReorder,
   providerTestAvailability,
+  normalizeProviderAvailabilityOverrides,
   type CliKey,
   type OAuthLimitsResult,
   type ProviderAccountUsageResult,
   type ProviderOAuthResetCodexQuotaResult,
   type ProviderAvailabilityResult,
+  type ProviderAvailabilityOverrides,
   type ProviderAvailabilityTimeline,
   type ProviderRouteRow,
   type ProviderUpsertInput,
@@ -132,53 +135,135 @@ const EMPTY_OAUTH_LIMITS_RESULT: OAuthLimitsResult = {
   limit_short_label: null,
   limit_5h_text: null,
   limit_weekly_text: null,
+  limit_5h_remaining_percent: null,
+  limit_weekly_remaining_percent: null,
   limit_5h_reset_at: null,
   limit_weekly_reset_at: null,
+  limit_5h_duration_seconds: null,
+  limit_weekly_duration_seconds: null,
   reset_credit_available_count: null,
+  credits: null,
+  usage_limit_reached: false,
+  hard_unavailable: false,
+  quota_recheck_at: null,
+  checked_at: 0,
+  quota_estimates: { short: null, weekly: null },
 };
 
 export function normalizeProviderOAuthLimitsResult(
-  result: OAuthLimitsResult | null | undefined
+  result:
+    | (Partial<Omit<OAuthLimitsResult, "quota_estimates">> & {
+        quota_estimates?: Partial<OAuthLimitsResult["quota_estimates"]>;
+      })
+    | null
+    | undefined
 ): OAuthLimitsResult {
   if (!result) return EMPTY_OAUTH_LIMITS_RESULT;
-  return result;
+  return {
+    ...EMPTY_OAUTH_LIMITS_RESULT,
+    ...result,
+    quota_estimates: {
+      ...EMPTY_OAUTH_LIMITS_RESULT.quota_estimates,
+      ...result.quota_estimates,
+    },
+  };
 }
 
-export function readProviderOAuthLimitsCache(
-  queryClient: QueryClient,
-  providerId: number
-): OAuthLimitsResult | null {
+const oauthLimitsGenerations = new WeakMap<QueryClient, Map<number, number>>();
+
+function getOAuthLimitsGeneration(client: QueryClient, providerId: number) {
+  return oauthLimitsGenerations.get(client)?.get(providerId) ?? 0;
+}
+
+function advanceOAuthLimitsGeneration(client: QueryClient, providerId: number) {
+  let generations = oauthLimitsGenerations.get(client);
+  if (!generations) {
+    generations = new Map();
+    oauthLimitsGenerations.set(client, generations);
+  }
+  const generation = getOAuthLimitsGeneration(client, providerId) + 1;
+  generations.set(providerId, generation);
+  return generation;
+}
+
+export function advanceAllOAuthLimitsGenerations(client: QueryClient) {
+  oauthLimitsGenerations.get(client)?.forEach((generation, providerId, generations) => {
+    generations.set(providerId, generation + 1);
+  });
+}
+
+export function oauthLimitsQueryOptions(providerId: number) {
   const normalizedProviderId = validateProviderId(providerId);
-  const state = queryClient.getQueryState<OAuthLimitsResult>(
-    oauthLimitsKeys.detail(normalizedProviderId)
-  );
-  return state?.data ?? null;
+  return queryOptions({
+    queryKey: oauthLimitsKeys.detail(normalizedProviderId),
+    queryFn: async ({ client, signal }): Promise<OAuthLimitsResult | null> => {
+      // IPC cannot be aborted. A read that straddles a generation change must read again.
+      for (;;) {
+        const generation = getOAuthLimitsGeneration(client, normalizedProviderId);
+        const result = await providerOAuthGetCachedLimits(normalizedProviderId);
+        signal.throwIfAborted();
+        if (generation === getOAuthLimitsGeneration(client, normalizedProviderId)) {
+          return result == null ? null : normalizeProviderOAuthLimitsResult(result);
+        }
+      }
+    },
+    staleTime: Infinity,
+    retry: false,
+  });
+}
+
+function writeOAuthLimitsCache(
+  client: QueryClient,
+  providerId: number,
+  limits: OAuthLimitsResult | null
+) {
+  advanceOAuthLimitsGeneration(client, providerId);
+  const queryKey = oauthLimitsKeys.detail(providerId);
+  void client.cancelQueries({ queryKey, exact: true });
+  client.setQueryData(queryKey, limits);
+}
+
+export function clearProviderOAuthLimitsCache(client: QueryClient, providerId: number) {
+  writeOAuthLimitsCache(client, validateProviderId(providerId), null);
+}
+
+async function syncOAuthLimitsCircuit(
+  client: QueryClient,
+  providerId: number,
+  resetCircuit: boolean | undefined,
+  failureMessage: string
+) {
+  try {
+    if (resetCircuit) await gatewayCircuitResetProvider(providerId);
+  } catch (error) {
+    logToConsole("warn", failureMessage, {
+      provider_id: providerId,
+      error: formatUnknownError(error),
+    });
+  } finally {
+    void client.invalidateQueries({ queryKey: gatewayKeys.circuits() });
+  }
 }
 
 export async function refreshProviderOAuthLimits(
   queryClient: QueryClient,
   providerId: number,
   options?: { resetCircuitAfterRefresh?: boolean }
-): Promise<OAuthLimitsResult> {
+): Promise<OAuthLimitsResult | null> {
   const normalizedProviderId = validateProviderId(providerId);
-  const next = normalizeProviderOAuthLimitsResult(
-    await providerOAuthFetchLimits(normalizedProviderId)
-  );
-  queryClient.setQueryData(oauthLimitsKeys.detail(normalizedProviderId), next);
-  try {
-    if (options?.resetCircuitAfterRefresh) {
-      try {
-        await gatewayCircuitResetProvider(normalizedProviderId);
-      } catch (error) {
-        logToConsole("warn", "OAuth 配额刷新成功，但重置熔断器失败", {
-          provider_id: normalizedProviderId,
-          error: formatUnknownError(error),
-        });
-      }
-    }
-  } finally {
-    void queryClient.invalidateQueries({ queryKey: gatewayKeys.circuits() });
+  const generation = advanceOAuthLimitsGeneration(queryClient, normalizedProviderId);
+  const result = await providerOAuthFetchLimits(normalizedProviderId);
+  if (generation !== getOAuthLimitsGeneration(queryClient, normalizedProviderId)) {
+    return null;
   }
+  const next = result == null ? null : normalizeProviderOAuthLimitsResult(result);
+  writeOAuthLimitsCache(queryClient, normalizedProviderId, next);
+  await syncOAuthLimitsCircuit(
+    queryClient,
+    normalizedProviderId,
+    options?.resetCircuitAfterRefresh,
+    "OAuth 配额刷新成功，但重置熔断器失败"
+  );
   return next;
 }
 
@@ -228,26 +313,23 @@ export async function resetProviderOAuthCodexQuota(
   options?: { resetCircuitAfterRefresh?: boolean }
 ): Promise<ProviderOAuthResetCodexQuotaResult> {
   const normalizedProviderId = validateProviderId(providerId);
+  const generation = advanceOAuthLimitsGeneration(queryClient, normalizedProviderId);
   const result = await providerOAuthResetCodexQuota(normalizedProviderId);
-  const refreshedLimits = result.refreshed_limits;
-
-  if (refreshedLimits) {
-    const next = normalizeProviderOAuthLimitsResult(refreshedLimits);
-    queryClient.setQueryData(oauthLimitsKeys.detail(normalizedProviderId), next);
-    try {
-      if (options?.resetCircuitAfterRefresh) {
-        try {
-          await gatewayCircuitResetProvider(normalizedProviderId);
-        } catch (error) {
-          logToConsole("warn", "Codex 重置成功，但重置熔断器失败", {
-            provider_id: normalizedProviderId,
-            error: formatUnknownError(error),
-          });
-        }
-      }
-    } finally {
-      void queryClient.invalidateQueries({ queryKey: gatewayKeys.circuits() });
-    }
+  if (
+    result.success &&
+    generation === getOAuthLimitsGeneration(queryClient, normalizedProviderId)
+  ) {
+    writeOAuthLimitsCache(
+      queryClient,
+      normalizedProviderId,
+      result.refreshed_limits ? normalizeProviderOAuthLimitsResult(result.refreshed_limits) : null
+    );
+    await syncOAuthLimitsCircuit(
+      queryClient,
+      normalizedProviderId,
+      options?.resetCircuitAfterRefresh,
+      "Codex 重置成功，但重置熔断器失败"
+    );
   }
 
   return result;
@@ -313,6 +395,28 @@ export function useProviderUpsertMutation() {
       const previous = queryClient
         .getQueryData<ProviderSummary[] | null>(providersKeys.list(saved.cli_key))
         ?.find((row) => row.id === saved.id);
+      if (
+        !previous ||
+        previous.auth_mode !== saved.auth_mode ||
+        previous.oauth_min_remaining_percent !== saved.oauth_min_remaining_percent ||
+        previous.oauth_use_credits !== saved.oauth_use_credits ||
+        previous.provider_uuid !== saved.provider_uuid ||
+        previous.source_provider_id !== saved.source_provider_id ||
+        previous.bridge_type !== saved.bridge_type
+      ) {
+        const queryKey = oauthLimitsKeys.detail(saved.id);
+        advanceOAuthLimitsGeneration(queryClient, saved.id);
+        if (
+          saved.auth_mode === "oauth" &&
+          saved.source_provider_id == null &&
+          saved.bridge_type == null
+        ) {
+          void queryClient.cancelQueries({ queryKey, exact: true });
+          void queryClient.invalidateQueries({ queryKey, exact: true });
+        } else {
+          queryClient.removeQueries({ queryKey, exact: true });
+        }
+      }
       queryClient.setQueryData<ProviderSummary[] | null>(
         providersKeys.list(saved.cli_key),
         (prev) => {
@@ -355,6 +459,13 @@ export function useProviderDeleteMutation() {
       if (!ok) return;
       const cliKey = validateProviderCliKey(input.cliKey);
       const providerId = validateProviderId(input.providerId);
+      advanceOAuthLimitsGeneration(queryClient, providerId);
+      queryClient.removeQueries({ queryKey: oauthLimitsKeys.detail(providerId), exact: true });
+      if (input.clearUsageStats === true) {
+        advanceAllOAuthLimitsGenerations(queryClient);
+        void queryClient.cancelQueries({ queryKey: oauthLimitsKeys.all });
+        void queryClient.invalidateQueries({ queryKey: oauthLimitsKeys.all });
+      }
       const providersListKey = providersKeys.list(cliKey);
       const defaultRouteKey = providersKeys.defaultRoute(cliKey);
       const sortModeProvidersPrefix = sortModeProvidersQueryPrefix(cliKey);
@@ -612,19 +723,7 @@ export function useProviderDuplicateMutation() {
 }
 
 export function useOAuthLimitsQuery(providerId: number, enabled: boolean) {
-  const normalizedProviderId = validateProviderId(providerId);
-
-  return useQuery({
-    queryKey: oauthLimitsKeys.detail(normalizedProviderId),
-    queryFn: async (): Promise<OAuthLimitsResult> => {
-      return normalizeProviderOAuthLimitsResult(
-        await providerOAuthFetchLimits(normalizedProviderId)
-      );
-    },
-    enabled,
-    staleTime: 180_000,
-    refetchInterval: 180_000,
-  });
+  return useQuery({ ...oauthLimitsQueryOptions(providerId), enabled });
 }
 
 export function useProviderAccountUsageQuery(provider: ProviderSummary, enabled = true) {
@@ -680,11 +779,17 @@ export function useProviderAvailabilityTimelinesQuery(
 export function useProviderTestAvailabilityMutation() {
   const queryClient = useQueryClient();
 
-  return useMutation<ProviderAvailabilityResult | null, Error, { providerId: number }>({
-    mutationFn: (input) => providerTestAvailability(input.providerId),
-    onSuccess: (result) => {
-      if (!result) return;
+  return useMutation<
+    ProviderAvailabilityResult | null,
+    Error,
+    { providerId: number } & ProviderAvailabilityOverrides
+  >({
+    mutationFn: ({ providerId, ...overrides }) => providerTestAvailability(providerId, overrides),
+    onSuccess: (result, input) => {
+      const { model, prompt } = normalizeProviderAvailabilityOverrides(input);
+      if (!result || model != null || prompt != null) return;
       queryClient.invalidateQueries({ queryKey: gatewayKeys.circuits() });
+      queryClient.invalidateQueries({ queryKey: providerAvailabilityKeys.all });
     },
   });
 }

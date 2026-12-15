@@ -4,12 +4,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { dbDiskUsageGet, requestLogsClearAll } from "../../services/app/dataManagement";
 import { createQueryWrapper, createTestQueryClient } from "../../test/utils/reactQuery";
 import { setTauriRuntime } from "../../test/utils/tauriRuntime";
+import { EMPTY_OAUTH_LIMITS_FIXTURE } from "../../test/fixtures/oauthLimits";
+import { tauriInvoke } from "../../test/mocks/tauri";
 import {
   appAboutKeys,
-  codexManagedProfilesKeys,
   dataManagementKeys,
   gatewayKeys,
   modelPricesKeys,
+  oauthLimitsKeys,
   providerModelsKeys,
   providersKeys,
   requestLogsKeys,
@@ -73,7 +75,7 @@ describe("query/dataManagement", () => {
     });
   });
 
-  it("useRequestLogsClearAllMutation invalidates dbDiskUsage + requestLogs", async () => {
+  it("clears request details without invalidating quotas or refreshing upstream", async () => {
     setTauriRuntime();
 
     vi.mocked(requestLogsClearAll).mockResolvedValue({
@@ -81,6 +83,8 @@ describe("query/dataManagement", () => {
     });
 
     const client = createTestQueryClient();
+    const quotaKey = oauthLimitsKeys.detail(11);
+    client.setQueryData(quotaKey, EMPTY_OAUTH_LIMITS_FIXTURE);
     const invalidateSpy = vi.spyOn(client, "invalidateQueries");
     const wrapper = createQueryWrapper(client);
 
@@ -91,6 +95,9 @@ describe("query/dataManagement", () => {
 
     expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: dataManagementKeys.dbDiskUsage() });
     expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: requestLogsKeys.all });
+    expect(client.getQueryData(quotaKey)).toEqual(EMPTY_OAUTH_LIMITS_FIXTURE);
+    expect(client.getQueryState(quotaKey)?.isInvalidated).toBe(false);
+    expect(tauriInvoke).not.toHaveBeenCalled();
   });
 
   it("resetAppDataQueryCaches removes reset-owned caches without invalidating", async () => {
@@ -107,7 +114,6 @@ describe("query/dataManagement", () => {
     client.setQueryData(providersKeys.list("codex"), [{ id: 1 }]);
     const providerUuid = "11111111-1111-4111-8111-111111111111";
     client.setQueryData(providerModelsKeys.catalog(1, providerUuid), { providerId: 1 });
-    client.setQueryData(codexManagedProfilesKeys.list(), [{ providerId: 1 }]);
     client.setQueryData(requestLogsKeys.listAll(null), [{ id: 1 }]);
     const requestLogsPageKey = requestLogsKeys.pageAll(
       {
@@ -138,7 +144,6 @@ describe("query/dataManagement", () => {
     expect(client.getQueryData(gatewayKeys.sessions())).toBeUndefined();
     expect(client.getQueryData(providersKeys.list("codex"))).toBeUndefined();
     expect(client.getQueryData(providerModelsKeys.catalog(1, providerUuid))).toBeUndefined();
-    expect(client.getQueryData(codexManagedProfilesKeys.list())).toBeUndefined();
     expect(client.getQueryData(requestLogsKeys.listAll(null))).toBeUndefined();
     expect(client.getQueryData(requestLogsPageKey)).toBeUndefined();
     expect(client.getQueryData(usageKeys.summary("today", { cliKey: null }))).toBeUndefined();

@@ -45,6 +45,34 @@ fn settings_read_defaults() {
 }
 
 #[test]
+fn settings_normalizes_legacy_wsl_auto_and_ignores_removed_fields() {
+    let app = support::TestApp::new();
+    let handle = app.handle();
+    let path = aio_coding_hub_lib::test_support::app_data_dir(&handle)
+        .expect("app data dir")
+        .join("settings.json");
+    std::fs::write(
+        &path,
+        r#"{"gateway_listen_mode":"wsl_auto","wsl_auto_config":true,"codex_home_mode":"obsolete"}"#,
+    )
+    .unwrap();
+
+    let settings = aio_coding_hub_lib::test_support::settings_get_json(&handle).unwrap();
+    assert_eq!(settings["gateway_listen_mode"], "localhost");
+    let persisted: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    assert_eq!(persisted["gateway_listen_mode"], "localhost");
+    assert!(persisted.get("wsl_auto_config").is_none());
+    assert!(persisted.get("codex_home_mode").is_none());
+
+    let mut update = settings_command_update_json(37123);
+    update["gatewayListenMode"] = serde_json::json!("invalid");
+    let error = aio_coding_hub_lib::test_support::settings_set_via_command_json(&handle, update)
+        .expect_err("unknown listen mode must be rejected");
+    assert!(error.to_string().contains("unknown variant"));
+}
+
+#[test]
 fn settings_migrates_legacy_permanent_request_log_retention() {
     let app = support::TestApp::new();
     let handle = app.handle();
@@ -680,24 +708,6 @@ fn settings_set_via_command_rejects_invalid_custom_listen_address() {
     let err_text = err.to_string();
     assert!(
         err_text.contains("custom listen address must be host or host:port"),
-        "unexpected error: {err_text}"
-    );
-}
-
-#[test]
-fn settings_set_via_command_rejects_invalid_wsl_custom_host_address() {
-    let app = support::TestApp::new();
-    let handle = app.handle();
-
-    let mut update = settings_command_update_json(38000);
-    update["wslHostAddressMode"] = serde_json::json!("custom");
-    update["wslCustomHostAddress"] = serde_json::json!("127.0.0.1:37123");
-
-    let err = aio_coding_hub_lib::test_support::settings_set_via_command_json(&handle, update)
-        .expect_err("invalid WSL custom host address should fail");
-    let err_text = err.to_string();
-    assert!(
-        err_text.contains("custom host address"),
         "unexpected error: {err_text}"
     );
 }

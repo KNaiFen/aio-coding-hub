@@ -171,13 +171,12 @@ pub(crate) async fn start_flow(
                 endpoints.client_secret.as_deref(),
                 token_expires_at,
                 email.as_deref(),
-            )?;
-            crate::domain::provider_oauth_limits::clear_snapshot(&db, provider_id)?;
-            Ok(())
+            )
         })
     })
     .await
     .map_err(Into::<String>::into)?;
+    crate::domain::provider_oauth_limits::emit_updated(&app_handle, vec![provider_id]);
 
     crate::gateway::events::emit_gateway_log(
         &app_handle,

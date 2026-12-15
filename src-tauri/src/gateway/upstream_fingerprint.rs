@@ -92,8 +92,8 @@ fn sanitized_headers_component(headers: &HeaderMap) -> String {
         .iter()
         .map(|(name, value)| {
             let name = name.as_str();
-            if is_sensitive_header(name) {
-                return format!("{name}=[redacted]");
+            if value.is_sensitive() || is_sensitive_header(name) {
+                return format!("{name}=[REDACTED]");
             }
             if is_identity_header(name) {
                 let value = value.to_str().unwrap_or("<non-utf8>");
@@ -187,10 +187,10 @@ mod tests {
         assert!(fingerprint
             .debug
             .contains("query=a=[value_len:1]&b=[value_len:1]"));
-        assert!(fingerprint.debug.contains("authorization=[redacted]"));
-        assert!(fingerprint.debug.contains("x-api-key=[redacted]"));
-        assert!(fingerprint.debug.contains("cookie=[redacted]"));
-        assert!(fingerprint.debug.contains("chatgpt-account-id=[redacted]"));
+        assert!(fingerprint.debug.contains("authorization=[REDACTED]"));
+        assert!(fingerprint.debug.contains("x-api-key=[REDACTED]"));
+        assert!(fingerprint.debug.contains("cookie=[REDACTED]"));
+        assert!(fingerprint.debug.contains("chatgpt-account-id=[REDACTED]"));
         assert!(fingerprint.debug.contains(&format!(
             "user-agent={}",
             upstream_identity::CODEX_CLI_USER_AGENT

@@ -5,7 +5,10 @@
 
 import { CalendarClock, ChevronLeft, ChevronRight, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
-import { HomeRequestLogsPanel } from "../components/home/HomeRequestLogsPanel";
+import {
+  HomeRequestLogsPanel,
+  type RequestLogsScrollMetrics,
+} from "../components/home/HomeRequestLogsPanel";
 import { RequestLogDetailDialog } from "../components/home/RequestLogDetailDialog";
 import { isTruncatedStopReason } from "../components/home/requestTelemetryPresentation";
 import { cliFilterItemsWith, type CliFilterKey } from "../constants/clis";
@@ -34,6 +37,8 @@ export const LOGS_PAGE_SIZE_OPTIONS = [50, 100, 200] as const;
 const LOGS_PAGE_DEFAULT_SIZE = 50;
 const TEXT_FILTER_DEBOUNCE_MS = 300;
 const AUTO_REFRESH_INTERVAL_MS = 2000;
+const FILTERS_AUTO_COLLAPSE_PX = 48;
+const FILTERS_GAP_PX = 12;
 const LOG_CLI_FILTER_ITEMS = cliFilterItemsWith("logs");
 const LOG_ERROR_SCOPE_ITEMS: Array<TabListItem<RequestLogErrorScope>> = [
   { key: "all", label: "全部" },
@@ -469,6 +474,11 @@ export function LogsPage() {
   const { traces } = useTraceStore();
   const showCustomTooltip = true;
   const [state, dispatch] = useReducer(logsPageReducer, undefined, createInitialLogsPageState);
+  const [advancedFiltersOpen, setAdvancedFiltersOpen] = useState(false);
+  const [filtersMode, setFiltersMode] = useState<"auto" | "collapsed" | "pinned">("auto");
+  const filtersVisible = filtersMode !== "collapsed";
+  const filtersRef = useRef<HTMLDivElement>(null);
+  const reclaimedHeight = useRef(0);
   const {
     cliKey,
     statusFilter,
@@ -661,14 +671,14 @@ export function LogsPage() {
   const hasAppliedTimeRange = appliedTimeFromMs != null || appliedTimeToMs != null;
   const observationFilterCount = Object.values(observationFilters).filter(Boolean).length;
   const hasObservationFilters = observationFilterCount > 0;
-  const activeFilterCount = [
-    cliKey !== "all",
+  const advancedFilterCount = [
     appliedStatusFilter.trim().length > 0,
     appliedErrorCodeFilter.trim().length > 0,
     appliedPathFilter.trim().length > 0,
-    errorScope !== "all",
-    hasAppliedTimeRange,
   ].filter(Boolean).length + observationFilterCount;
+  const activeFilterCount =
+    advancedFilterCount +
+    [cliKey !== "all", errorScope !== "all", hasAppliedTimeRange].filter(Boolean).length;
   const filteredActiveRequests = useMemo(() => {
     const errorNeedle = appliedErrorCodeFilter.trim().toLowerCase();
     const pathNeedle = appliedPathFilter.trim().toLowerCase();
@@ -771,6 +781,24 @@ export function LogsPage() {
     });
   }, []);
 
+  const handleRequestLogsScrollMetrics = useCallback(
+    ({ scrollTop, maxScrollTop }: RequestLogsScrollMetrics) => {
+      if (scrollTop <= 4) {
+        setFiltersMode("auto");
+        return;
+      }
+      if (filtersMode !== "auto" || scrollTop < FILTERS_AUTO_COLLAPSE_PX) return;
+
+      const filters = filtersRef.current;
+      if (filters) reclaimedHeight.current = filters.getBoundingClientRect().height + FILTERS_GAP_PX;
+      if (maxScrollTop - reclaimedHeight.current >= FILTERS_AUTO_COLLAPSE_PX) {
+        setFiltersMode("collapsed");
+        setAdvancedFiltersOpen(false);
+      }
+    },
+    [filtersMode]
+  );
+
   const handleShowNewRequestLogs = useCallback(() => {
     setFrozenPresentation(null);
     dispatch({
@@ -794,12 +822,12 @@ export function LogsPage() {
   );
   const logsSummaryText =
     requestLogsAvailable === false
-      ? undefined
-      : requestLogs.length === 0 && requestLogsLoading
+      ? "数据不可用"
+      : requestLogsLoading
         ? "加载中…"
         : requestLogsRefreshing
-          ? `更新中… · 第 ${displayedPage} / ${totalPageCount} 页 · 共 ${totalLogCount} 条`
-          : `第 ${displayedPage} / ${totalPageCount} 页 · 共 ${totalLogCount} 条 · 本页 ${displayedPresentation.requestLogs.length} 条`;
+          ? `更新中… · 共 ${totalLogCount} 条`
+          : `共 ${totalLogCount} 条`;
 
   function goToPage(target: number | null) {
     if (target == null || !availableSnapshotId) return;
@@ -811,14 +839,18 @@ export function LogsPage() {
   }
 
   return (
-    <div className="flex h-full flex-col gap-4 overflow-hidden">
+    <div className="flex h-full flex-col gap-3 overflow-hidden">
       <PageHeader
         title="代理记录"
         actions={
           <div className="flex flex-wrap items-center gap-2">
+            <span role="status" className="font-mono text-xs tabular-nums text-muted-foreground">
+              {logsSummaryText}
+            </span>
             <div className="flex h-8 items-center gap-2 rounded-lg border border-line-subtle bg-surface-panel px-2.5 text-xs text-muted-foreground shadow-elevated">
               <span>自动刷新</span>
               <Switch
+                aria-label="自动刷新"
                 checked={autoRefresh}
                 onCheckedChange={(nextAutoRefresh) =>
                   dispatch({ type: "setAutoRefresh", autoRefresh: nextAutoRefresh })
@@ -827,6 +859,23 @@ export function LogsPage() {
                 disabled={requestLogsAvailable === false}
               />
             </div>
+            <Button
+              variant="secondary"
+              size="md"
+              aria-controls="logs-filters"
+              aria-expanded={filtersVisible}
+              onClick={() => {
+                setFiltersMode(filtersVisible ? "collapsed" : "pinned");
+                if (filtersVisible) setAdvancedFiltersOpen(false);
+              }}
+            >
+              {filtersVisible ? "筛选" : "展开筛选"}
+              {activeFilterCount > 0 ? (
+                <span className="rounded bg-surface-inset px-1.5 font-mono text-[11px] tabular-nums">
+                  {activeFilterCount}
+                </span>
+              ) : null}
+            </Button>
             <Button
               variant="secondary"
               size="md"
@@ -844,229 +893,231 @@ export function LogsPage() {
         }
       />
 
-      <Card padding="sm" className="flex shrink-0 flex-col gap-2.5 overflow-visible">
-        <div className="grid items-end gap-2.5 md:grid-cols-2 xl:grid-cols-[1.35fr_1fr_1fr]">
-          <div className="space-y-1">
-            <div className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-              CLI
-            </div>
-            <TabList
-              ariaLabel="CLI 过滤"
-              items={LOG_CLI_FILTER_ITEMS.map((item) => ({
-                ...item,
-                disabled: requestLogsAvailable === false,
-              }))}
-              value={cliKey}
-              onChange={(nextCliKey) => dispatch({ type: "setCliKey", cliKey: nextCliKey })}
-              size="sm"
-              className="w-full"
-              buttonClassName="h-[26px] shrink-0 px-2.5 py-0 whitespace-nowrap"
-            />
-          </div>
+      {filtersVisible ? (
+        <div id="logs-filters" ref={filtersRef} className="shrink-0">
+          <Card padding="sm" className="flex flex-col gap-2 overflow-visible py-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <TabList
+                ariaLabel="CLI 过滤"
+                items={LOG_CLI_FILTER_ITEMS.map((item) => ({
+                  ...item,
+                  disabled: requestLogsAvailable === false,
+                }))}
+                value={cliKey}
+                onChange={(nextCliKey) => dispatch({ type: "setCliKey", cliKey: nextCliKey })}
+                size="sm"
+                buttonClassName="h-6 shrink-0 whitespace-nowrap px-2 py-0"
+              />
 
-          <div className="space-y-1">
-            <div className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-              错误范围
-            </div>
-            <TabList
-              ariaLabel="错误范围过滤"
-              items={LOG_ERROR_SCOPE_ITEMS.map((item) => ({
-                ...item,
-                disabled: requestLogsAvailable === false,
-              }))}
-              value={errorScope}
-              onChange={(nextErrorScope) =>
-                dispatch({ type: "setErrorScope", errorScope: nextErrorScope })
-              }
-              size="sm"
-              className="w-full"
-              buttonClassName="h-[26px] shrink-0 px-2.5 py-0 whitespace-nowrap"
-            />
-          </div>
+              <TabList
+                ariaLabel="错误范围过滤"
+                items={LOG_ERROR_SCOPE_ITEMS.map((item) => ({
+                  ...item,
+                  disabled: requestLogsAvailable === false,
+                }))}
+                value={errorScope}
+                onChange={(nextErrorScope) =>
+                  dispatch({ type: "setErrorScope", errorScope: nextErrorScope })
+                }
+                size="sm"
+                buttonClassName="h-6 shrink-0 whitespace-nowrap px-2 py-0"
+              />
 
-          <div className="space-y-1">
-            <div className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-              时间
-            </div>
-            <Popover
-              disabled={requestLogsAvailable === false}
-              className="h-8 w-full items-center justify-between rounded-md border border-line bg-surface-inset px-2.5 text-xs font-medium text-foreground transition-colors hover:bg-state-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
-              trigger={
-                <>
-                  <span className="inline-flex items-center gap-2">
+              <Popover
+                disabled={requestLogsAvailable === false}
+                className="h-7 items-center gap-1.5 rounded-md border border-line bg-surface-inset px-2 text-xs font-medium text-foreground transition-colors hover:bg-state-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
+                trigger={
+                  <>
                     <CalendarClock className="h-3.5 w-3.5 text-muted-foreground" />
                     <span>{hasAppliedTimeRange ? "已设置范围" : "全部时间"}</span>
-                  </span>
-                  <span className="font-mono text-[11px] text-muted-foreground">分钟</span>
-                </>
-              }
-              align="start"
-              contentClassName="w-[min(22rem,calc(100vw-2rem))] p-4"
-            >
-              <div className="flex flex-col gap-3">
-                <div className="grid grid-cols-3 gap-1.5">
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    onClick={() =>
-                      dispatch({ type: "setQuickTimeRange", range: quickTimeRange("lastHour") })
-                    }
-                  >
-                    1小时内
-                  </Button>
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    onClick={() =>
-                      dispatch({ type: "setQuickTimeRange", range: quickTimeRange("today") })
-                    }
-                  >
-                    今天
-                  </Button>
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    onClick={() =>
-                      dispatch({ type: "setQuickTimeRange", range: quickTimeRange("yesterday") })
-                    }
-                  >
-                    昨天
-                  </Button>
-                </div>
-
-                <label className="space-y-1 text-xs font-medium text-muted-foreground">
-                  <span>开始</span>
-                  <Input
-                    aria-label="开始时间"
-                    aria-invalid={!timeRangeValid}
-                    aria-describedby={!timeRangeValid ? "logs-time-range-error" : undefined}
-                    type="datetime-local"
-                    step={60}
-                    mono
-                    className="h-8 text-xs"
-                    value={timeFromDraft}
-                    onChange={(event) =>
-                      dispatch({ type: "setTimeFromDraft", value: event.target.value })
-                    }
-                  />
-                </label>
-                <label className="space-y-1 text-xs font-medium text-muted-foreground">
-                  <span>结束</span>
-                  <Input
-                    aria-label="结束时间"
-                    aria-invalid={!timeRangeValid}
-                    aria-describedby={!timeRangeValid ? "logs-time-range-error" : undefined}
-                    type="datetime-local"
-                    step={60}
-                    mono
-                    className="h-8 text-xs"
-                    value={timeToDraft}
-                    onChange={(event) =>
-                      dispatch({ type: "setTimeToDraft", value: event.target.value })
-                    }
-                  />
-                </label>
-                {!timeRangeValid ? (
-                  <div
-                    id="logs-time-range-error"
-                    role="alert"
-                    className="text-xs text-rose-600 dark:text-rose-400"
-                  >
-                    结束时间必须晚于开始时间
+                  </>
+                }
+                align="start"
+                contentClassName="w-[min(22rem,calc(100vw-2rem))] p-4"
+              >
+                <div className="flex flex-col gap-3">
+                  <div className="grid grid-cols-3 gap-1.5">
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() =>
+                        dispatch({ type: "setQuickTimeRange", range: quickTimeRange("lastHour") })
+                      }
+                    >
+                      1小时内
+                    </Button>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() =>
+                        dispatch({ type: "setQuickTimeRange", range: quickTimeRange("today") })
+                      }
+                    >
+                      今天
+                    </Button>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() =>
+                        dispatch({ type: "setQuickTimeRange", range: quickTimeRange("yesterday") })
+                      }
+                    >
+                      昨天
+                    </Button>
                   </div>
-                ) : null}
-                <div className="flex items-center justify-between gap-2 pt-1">
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => dispatch({ type: "clearTimeRange" })}
-                    disabled={!timeFromDraft && !timeToDraft && !hasAppliedTimeRange}
-                  >
-                    清除
-                  </Button>
-                  <Button
-                    variant="primary"
-                    size="sm"
-                    onClick={() => dispatch({ type: "applyTimeRange", range: timeDraft })}
-                    disabled={!timeRangeValid}
-                  >
-                    应用
-                  </Button>
-                </div>
-              </div>
-            </Popover>
-          </div>
-        </div>
 
-        <div className="grid items-start gap-2.5 md:grid-cols-3">
-          <div className="space-y-1">
-            <div className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-              Status
+                  <label className="space-y-1 text-xs font-medium text-muted-foreground">
+                    <span>开始</span>
+                    <Input
+                      aria-label="开始时间"
+                      aria-invalid={!timeRangeValid}
+                      aria-describedby={!timeRangeValid ? "logs-time-range-error" : undefined}
+                      type="datetime-local"
+                      step={60}
+                      mono
+                      className="h-8 text-xs"
+                      value={timeFromDraft}
+                      onChange={(event) =>
+                        dispatch({ type: "setTimeFromDraft", value: event.target.value })
+                      }
+                    />
+                  </label>
+                  <label className="space-y-1 text-xs font-medium text-muted-foreground">
+                    <span>结束</span>
+                    <Input
+                      aria-label="结束时间"
+                      aria-invalid={!timeRangeValid}
+                      aria-describedby={!timeRangeValid ? "logs-time-range-error" : undefined}
+                      type="datetime-local"
+                      step={60}
+                      mono
+                      className="h-8 text-xs"
+                      value={timeToDraft}
+                      onChange={(event) =>
+                        dispatch({ type: "setTimeToDraft", value: event.target.value })
+                      }
+                    />
+                  </label>
+                  {!timeRangeValid ? (
+                    <div
+                      id="logs-time-range-error"
+                      role="alert"
+                      className="text-xs text-rose-600 dark:text-rose-400"
+                    >
+                      结束时间必须晚于开始时间
+                    </div>
+                  ) : null}
+                  <div className="flex items-center justify-between gap-2 pt-1">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => dispatch({ type: "clearTimeRange" })}
+                      disabled={!timeFromDraft && !timeToDraft && !hasAppliedTimeRange}
+                    >
+                      清除
+                    </Button>
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      onClick={() => dispatch({ type: "applyTimeRange", range: timeDraft })}
+                      disabled={!timeRangeValid}
+                    >
+                      应用
+                    </Button>
+                  </div>
+                </div>
+              </Popover>
+              <Button
+                variant="secondary"
+                size="sm"
+                className="h-7 px-2"
+                aria-expanded={advancedFiltersOpen}
+                aria-controls="logs-advanced-filters"
+                onClick={() => setAdvancedFiltersOpen(!advancedFiltersOpen)}
+              >
+                高级筛选
+                {advancedFilterCount > 0 ? (
+                  <span className="rounded bg-surface-inset px-1.5 font-mono text-[11px] tabular-nums">
+                    {advancedFilterCount}
+                  </span>
+                ) : null}
+              </Button>
             </div>
-            <Input
-              value={statusFilter}
-              onChange={(event) =>
-                dispatch({ type: "setStatusFilter", statusFilter: event.target.value })
-              }
-              placeholder="例：499 / 524 / !200 / >=400"
-              mono
-              className="h-8 text-xs"
-              disabled={requestLogsAvailable === false}
-            />
-            {!statusFilterValid ? (
-              <div className="text-[11px] leading-4 text-rose-600 dark:text-rose-400">
-                表达式不合法：支持 499 / !200 / &gt;=400 / &lt;=399
+
+            {advancedFiltersOpen ? (
+              <div id="logs-advanced-filters" className="space-y-2 border-t border-line-subtle pt-2">
+                <div className="grid items-start gap-2.5 md:grid-cols-3">
+                  <div className="space-y-1">
+                    <Input
+                      aria-label="Status"
+                      aria-invalid={!statusFilterValid}
+                      aria-describedby={!statusFilterValid ? "logs-status-filter-error" : undefined}
+                      value={statusFilter}
+                      onChange={(event) =>
+                        dispatch({ type: "setStatusFilter", statusFilter: event.target.value })
+                      }
+                      placeholder="例：499 / 524 / !200 / >=400"
+                      mono
+                      className="h-8 text-xs"
+                      disabled={requestLogsAvailable === false}
+                    />
+                    {!statusFilterValid ? (
+                      <div
+                        id="logs-status-filter-error"
+                        className="text-[11px] leading-4 text-rose-600 dark:text-rose-400"
+                      >
+                        表达式不合法：支持 499 / !200 / &gt;=400 / &lt;=399
+                      </div>
+                    ) : null}
+                  </div>
+
+                  <Input
+                    aria-label="error_code"
+                    value={errorCodeFilter}
+                    onChange={(event) =>
+                      dispatch({ type: "setErrorCodeFilter", errorCodeFilter: event.target.value })
+                    }
+                    placeholder={`例：${GatewayErrorCodes.UPSTREAM_TIMEOUT}`}
+                    mono
+                    className="h-8 text-xs"
+                    disabled={requestLogsAvailable === false}
+                  />
+
+                  <Input
+                    aria-label="Path"
+                    value={pathFilter}
+                    onChange={(event) =>
+                      dispatch({ type: "setPathFilter", pathFilter: event.target.value })
+                    }
+                    placeholder="例：/v1/messages"
+                    mono
+                    className="h-8 text-xs"
+                    disabled={requestLogsAvailable === false}
+                  />
+                </div>
+                <div
+                  role="group"
+                  aria-label="观测快捷筛选"
+                  className="flex flex-wrap items-center gap-1.5"
+                >
+                  {OBSERVATION_FILTERS.map(({ key, label }) => (
+                    <Button
+                      key={key}
+                      variant={observationFilters[key] ? "primary" : "secondary"}
+                      size="sm"
+                      aria-pressed={observationFilters[key]}
+                      onClick={() => dispatch({ type: "toggleObservationFilter", key })}
+                      disabled={requestLogsAvailable === false}
+                    >
+                      {label}
+                    </Button>
+                  ))}
+                </div>
               </div>
             ) : null}
-          </div>
-
-          <div className="space-y-1">
-            <div className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-              error_code
-            </div>
-            <Input
-              value={errorCodeFilter}
-              onChange={(event) =>
-                dispatch({ type: "setErrorCodeFilter", errorCodeFilter: event.target.value })
-              }
-              placeholder={`例：${GatewayErrorCodes.UPSTREAM_TIMEOUT}`}
-              mono
-              className="h-8 text-xs"
-              disabled={requestLogsAvailable === false}
-            />
-          </div>
-
-          <div className="space-y-1">
-            <div className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-              Path
-            </div>
-            <Input
-              value={pathFilter}
-              onChange={(event) =>
-                dispatch({ type: "setPathFilter", pathFilter: event.target.value })
-              }
-              placeholder="例：/v1/messages"
-              mono
-              className="h-8 text-xs"
-              disabled={requestLogsAvailable === false}
-            />
-          </div>
+          </Card>
         </div>
-        <div role="group" aria-label="观测快捷筛选" className="flex flex-wrap items-center gap-1.5">
-          {OBSERVATION_FILTERS.map(({ key, label }) => (
-            <Button
-              key={key}
-              variant={observationFilters[key] ? "primary" : "secondary"}
-              size="sm"
-              aria-pressed={observationFilters[key]}
-              onClick={() => dispatch({ type: "toggleObservationFilter", key })}
-              disabled={requestLogsAvailable === false}
-            >
-              {label}
-            </Button>
-          ))}
-        </div>
-      </Card>
+      ) : null}
 
       <HomeRequestLogsPanel
         richMetricsRow
@@ -1074,9 +1125,8 @@ export function LogsPage() {
           customTooltip: showCustomTooltip,
           openLogsPageButton: false,
           compactModeToggle: false,
+          header: false,
         }}
-        title="代理记录列表"
-        summaryTextOverride={logsSummaryText}
         compactModeOverride={false}
         emptyStateTitle={activeFilterCount > 0 ? "没有符合筛选条件的代理记录" : "当前没有代理记录"}
         traces={displayedPresentation.traces}
@@ -1090,6 +1140,7 @@ export function LogsPage() {
         onRefreshRequestLogs={refreshSnapshotManually}
         pendingNewRequestCount={pendingNewRequestCount}
         onRequestLogsTopChange={handleRequestLogsTopChange}
+        onRequestLogsScrollMetrics={handleRequestLogsScrollMetrics}
         onShowNewRequestLogs={handleShowNewRequestLogs}
         presentationResetKey={presentationResetKey}
         activityClockNowMs={activeFrozenPresentation?.frozenAtMs}
@@ -1103,7 +1154,7 @@ export function LogsPage() {
       >
         <div className="flex flex-wrap items-center gap-3">
           <span className="font-mono text-xs tabular-nums text-muted-foreground">
-            共 {totalLogCount} 条 · 本页 {displayedPresentation.requestLogs.length} 条
+            本页 {displayedPresentation.requestLogs.length} 条
           </span>
           <div className="hidden h-4 w-px bg-line-subtle sm:block" />
           <label className="flex items-center gap-1.5 text-xs text-muted-foreground">

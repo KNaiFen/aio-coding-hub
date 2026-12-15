@@ -1,20 +1,5 @@
 import type { CliKey } from "../services/providers/providers";
 import type { UsagePeriod, UsageRange, UsageScope } from "../services/usage/usage";
-import type { CliSessionsSource } from "../services/cli/cliSessions";
-
-function normalizeKeyParts(values: readonly string[]): string[] {
-  const unique: string[] = [];
-  const seen = new Set<string>();
-  for (const raw of values) {
-    const value = raw.trim();
-    if (!value) continue;
-    if (seen.has(value)) continue;
-    seen.add(value);
-    unique.push(value);
-  }
-  unique.sort((a, b) => a.localeCompare(b));
-  return unique;
-}
 
 const oauthLimitsAllKey = ["oauthLimits"] as const;
 export const oauthLimitsKeys = {
@@ -59,12 +44,6 @@ export const providerModelsKeys = {
     [...providerModelsAllKey, "catalog", providerId] as const,
   catalog: (providerId: number | null, providerUuid: string | null) =>
     [...providerModelsAllKey, "catalog", providerId, providerUuid] as const,
-};
-
-const codexManagedProfilesAllKey = ["codexManagedProfiles"] as const;
-export const codexManagedProfilesKeys = {
-  all: codexManagedProfilesAllKey,
-  list: () => [...codexManagedProfilesAllKey, "list"] as const,
 };
 
 const gatewayAllKey = ["gateway"] as const;
@@ -183,8 +162,10 @@ export const sortModesKeys = {
 };
 
 const usageAllKey = ["usage"] as const;
+const homeOverviewUsageKey = [...usageAllKey, "homeOverview"] as const;
 export const usageKeys = {
   all: usageAllKey,
+  homeOverview: homeOverviewUsageKey,
   availabilityTimelineV1: (input: {
     lookbackMs: number | null;
     startMs: number | null;
@@ -211,20 +192,19 @@ export const usageKeys = {
       endTs: number | null;
       cliKey: CliKey | null;
       providerId: number | null;
-      folderKeys?: readonly string[] | null;
       dayStartHour?: number | null;
       excludeCx2CcGatewayBridge?: boolean | null;
-    }
+    },
+    cacheScope?: "homeOverview"
   ) =>
     [
-      ...usageAllKey,
+      ...(cacheScope === "homeOverview" ? homeOverviewUsageKey : usageAllKey),
       "summaryV2",
       period,
       input.startTs,
       input.endTs,
       input.cliKey,
       input.providerId,
-      normalizeKeyParts(input.folderKeys ?? []),
       input.dayStartHour ?? null,
       input.excludeCx2CcGatewayBridge ?? null,
     ] as const,
@@ -237,13 +217,13 @@ export const usageKeys = {
       cliKey: CliKey | null;
       providerId: number | null;
       limit: number | null;
-      folderKeys?: readonly string[] | null;
       dayStartHour?: number | null;
       excludeCx2CcGatewayBridge?: boolean | null;
-    }
+    },
+    cacheScope?: "homeOverview"
   ) =>
     [
-      ...usageAllKey,
+      ...(cacheScope === "homeOverview" ? homeOverviewUsageKey : usageAllKey),
       "leaderboardV2",
       scope,
       period,
@@ -252,7 +232,6 @@ export const usageKeys = {
       input.cliKey,
       input.providerId,
       input.limit,
-      normalizeKeyParts(input.folderKeys ?? []),
       input.dayStartHour ?? null,
       input.excludeCx2CcGatewayBridge ?? null,
     ] as const,
@@ -260,8 +239,6 @@ export const usageKeys = {
     day: string;
     cliKey: CliKey | null;
     providerId: number | null;
-    folderLimit: number | null;
-    folderKeys?: readonly string[] | null;
     dayStartHour?: number | null;
     excludeCx2CcGatewayBridge?: boolean | null;
   }) =>
@@ -271,34 +248,10 @@ export const usageKeys = {
       input.day,
       input.cliKey,
       input.providerId,
-      input.folderLimit,
-      normalizeKeyParts(input.folderKeys ?? []),
       input.dayStartHour ?? null,
       input.excludeCx2CcGatewayBridge ?? null,
     ] as const,
   dayDetailV1Disabled: () => [...usageAllKey, "dayDetailV1", "disabled"] as const,
-  folderOptionsV1: (
-    period: UsagePeriod,
-    input: {
-      startTs: number | null;
-      endTs: number | null;
-      cliKey: CliKey | null;
-      providerId: number | null;
-      dayStartHour?: number | null;
-      excludeCx2CcGatewayBridge?: boolean | null;
-    }
-  ) =>
-    [
-      ...usageAllKey,
-      "folderOptionsV1",
-      period,
-      input.startTs,
-      input.endTs,
-      input.cliKey,
-      input.providerId,
-      input.dayStartHour ?? null,
-      input.excludeCx2CcGatewayBridge ?? null,
-    ] as const,
   providerCacheRateTrendV1: (
     period: UsagePeriod,
     input: {
@@ -345,69 +298,10 @@ export const usageKeys = {
     ] as const,
 };
 
-const workspacesAllKey = ["workspaces"] as const;
-export const workspacesKeys = {
-  all: workspacesAllKey,
-  lists: () => [...workspacesAllKey, "list"] as const,
-  list: (cliKey: CliKey) => [...workspacesAllKey, "list", cliKey] as const,
-  preview: (workspaceId: number | null) => [...workspacesAllKey, "preview", workspaceId] as const,
-};
-
-const promptsAllKey = ["prompts"] as const;
-export const promptsKeys = {
-  all: promptsAllKey,
-  lists: () => [...promptsAllKey, "list"] as const,
-  list: (workspaceId: number | null) => [...promptsAllKey, "list", workspaceId] as const,
-  summary: (workspaceId: number | null) => [...promptsAllKey, "summary", workspaceId] as const,
-};
-
-const mcpAllKey = ["mcp"] as const;
-export const mcpKeys = {
-  all: mcpAllKey,
-  serversList: (workspaceId: number | null) => [...mcpAllKey, "servers", workspaceId] as const,
-};
-
-const skillsAllKey = ["skills"] as const;
-export const skillsKeys = {
-  all: skillsAllKey,
-  reposList: () => [...skillsAllKey, "repos"] as const,
-  discoverAvailable: (refresh: boolean) => [...skillsAllKey, "discoverAvailable", refresh] as const,
-  installedList: (workspaceId: number | null) =>
-    [...skillsAllKey, "installed", workspaceId] as const,
-  localList: (workspaceId: number | null) => [...skillsAllKey, "local", workspaceId] as const,
-};
-
 const settingsAllKey = ["settings"] as const;
 export const settingsKeys = {
   all: settingsAllKey,
   get: () => [...settingsAllKey, "get"] as const,
-};
-
-const cliManagerAllKey = ["cliManager"] as const;
-const codexModelCatalogAllKey = [...cliManagerAllKey, "codex", "modelCatalog"] as const;
-export const cliManagerKeys = {
-  all: cliManagerAllKey,
-  claudeInfo: () => [...cliManagerAllKey, "claude", "info"] as const,
-  claudeSettings: () => [...cliManagerAllKey, "claude", "settings"] as const,
-  claudeHooks: () => [...cliManagerAllKey, "claude", "hooks"] as const,
-  codexInfo: () => [...cliManagerAllKey, "codex", "info"] as const,
-  codexConfig: () => [...cliManagerAllKey, "codex", "config"] as const,
-  codexConfigToml: () => [...cliManagerAllKey, "codex", "configToml"] as const,
-  codexModelCatalog: (snapshot?: {
-    configPath?: string | null;
-    executablePath?: string | null;
-    cliVersion?: string | null;
-  }) =>
-    [
-      ...codexModelCatalogAllKey,
-      snapshot?.configPath ?? null,
-      snapshot?.executablePath ?? null,
-      snapshot?.cliVersion ?? null,
-    ] as const,
-  geminiInfo: () => [...cliManagerAllKey, "gemini", "info"] as const,
-  geminiConfig: () => [...cliManagerAllKey, "gemini", "config"] as const,
-  grokInfo: () => [...cliManagerAllKey, "grok", "info"] as const,
-  grokConfig: () => [...cliManagerAllKey, "grok", "config"] as const,
 };
 
 const modelPricesAllKey = ["modelPrices"] as const;
@@ -427,13 +321,6 @@ export const dataManagementKeys = {
   dbDiskUsage: () => [...dataManagementAllKey, "dbDiskUsage"] as const,
 };
 
-const cliProxyAllKey = ["cliProxy"] as const;
-export const cliProxyKeys = {
-  all: cliProxyAllKey,
-  statusAll: () => [...cliProxyAllKey, "statusAll"] as const,
-  envConflicts: (cliKey: CliKey) => [...cliProxyAllKey, "envConflicts", cliKey] as const,
-};
-
 const appAboutAllKey = ["appAbout"] as const;
 export const appAboutKeys = {
   all: appAboutAllKey,
@@ -446,29 +333,8 @@ export const updaterKeys = {
   check: () => [...updaterAllKey, "check"] as const,
 };
 
-const wslAllKey = ["wsl"] as const;
-export const wslKeys = {
-  all: wslAllKey,
-  detection: () => [...wslAllKey, "detection"] as const,
-  hostAddress: () => [...wslAllKey, "hostAddress"] as const,
-  overview: () => [...wslAllKey, "overview"] as const,
-};
-
 const providerLimitUsageAllKey = ["providerLimitUsage"] as const;
 export const providerLimitUsageKeys = {
   all: providerLimitUsageAllKey,
   list: (cliKey: CliKey | null) => [...providerLimitUsageAllKey, "list", cliKey] as const,
-};
-
-const cliSessionsAllKey = ["cliSessions"] as const;
-export const cliSessionsKeys = {
-  all: cliSessionsAllKey,
-  projectsList: (source: CliSessionsSource, wslDistro?: string) =>
-    [...cliSessionsAllKey, "projects", source, wslDistro ?? null] as const,
-  sessionsList: (source: CliSessionsSource, projectId: string, wslDistro?: string) =>
-    [...cliSessionsAllKey, "sessions", source, projectId, wslDistro ?? null] as const,
-  folderLookup: (keys: string[], wslDistro?: string) =>
-    [...cliSessionsAllKey, "folderLookup", ...normalizeKeyParts(keys), wslDistro ?? null] as const,
-  messages: (source: CliSessionsSource, filePath: string, fromEnd = true, wslDistro?: string) =>
-    [...cliSessionsAllKey, "messages", source, filePath, fromEnd, wslDistro ?? null] as const,
 };

@@ -1,7 +1,7 @@
 //! Usage: Gateway listen-address port availability probes.
 
 use crate::shared::error::AppResult;
-use crate::{blocking, gateway, settings, wsl};
+use crate::{blocking, gateway, settings};
 
 pub(crate) async fn check_port_available<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,
@@ -18,9 +18,6 @@ pub(crate) async fn check_port_available<R: tauri::Runtime>(
             let host = match cfg.gateway_listen_mode {
                 settings::GatewayListenMode::Localhost => "127.0.0.1".to_string(),
                 settings::GatewayListenMode::Lan => "0.0.0.0".to_string(),
-                settings::GatewayListenMode::WslAuto => {
-                    wsl::host_ipv4_best_effort().unwrap_or_else(|| "127.0.0.1".to_string())
-                }
                 settings::GatewayListenMode::Custom => {
                     gateway::listen::parse_custom_listen_address(&cfg.gateway_custom_listen_address)
                         .map(|value| value.host)

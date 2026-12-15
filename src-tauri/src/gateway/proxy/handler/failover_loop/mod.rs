@@ -112,9 +112,8 @@ use crate::gateway::proxy::{
     failover::{retry_backoff_delay, select_provider_base_url_for_request, FailoverDecision},
     gemini_oauth,
     http_util::{
-        build_response, gunzip_bytes_prefix, has_gzip_content_encoding,
-        has_non_identity_content_encoding, is_event_stream,
-        maybe_gunzip_response_body_bytes_with_limit,
+        build_response, has_gzip_content_encoding, has_non_identity_content_encoding,
+        is_event_stream, maybe_gunzip_response_body_bytes_with_limit,
     },
     ErrorCategory, GatewayErrorCode,
 };
@@ -135,9 +134,10 @@ use crate::gateway::events::{
 };
 use crate::gateway::response_fixer;
 use crate::gateway::streams::{
-    spawn_upstream_body_timing_stream, spawn_upstream_output_timing_stream,
-    spawn_usage_sse_relay_body, FirstChunkStream, GunzipStream, TimingOnlyTeeStream,
-    UpstreamModelObserverStream, UpstreamOutputTiming, UsageBodyBufferTeeStream, UsageSseTeeStream,
+    has_codex_first_output, spawn_upstream_body_timing_stream, spawn_upstream_output_timing_stream,
+    spawn_usage_sse_relay_body, FirstChunkStream, FirstOutputDeadline, GunzipStream,
+    TimingOnlyTeeStream, UpstreamModelObserverStream, UpstreamOutputTiming,
+    UsageBodyBufferTeeStream, UsageSseTeeStream,
 };
 use crate::gateway::thinking_signature_rectifier;
 use crate::gateway::util::{
@@ -234,7 +234,7 @@ fn sync_codex_prepared_active_requested_model<R: tauri::Runtime>(
     prepared: &mut provider_iterator::PreparedProvider,
     active_requested_model: Option<&str>,
 ) {
-    if input.cli_key != "codex" || input.managed_model_route.is_some() {
+    if input.cli_key != "codex" {
         return;
     }
 
@@ -265,8 +265,10 @@ enum ProviderWorkItem {
     },
 }
 
-fn request_reasoning_effort<R: tauri::Runtime>(input: &RequestContext<R>) -> Option<String> {
-    input.special_settings.lock().ok().and_then(|settings| {
+pub(in crate::gateway::proxy) fn request_reasoning_effort(
+    special_settings: &std::sync::Mutex<Vec<serde_json::Value>>,
+) -> Option<String> {
+    special_settings.lock().ok().and_then(|settings| {
         settings.iter().rev().find_map(|setting| {
             (setting.get("type").and_then(serde_json::Value::as_str)
                 == Some("request_reasoning_effort"))
@@ -290,7 +292,6 @@ fn cross_temporary_work_item<R: tauri::Runtime>(
             path: &input.forwarded_path,
             requested_model: Some(source_model),
             source_reasoning_effort,
-            managed_model_route: input.managed_model_route.is_some(),
             effective_sort_mode_uuid: input.effective_sort_mode_uuid.as_deref(),
             policy: source.cross_provider_model_routing_policy.as_ref(),
         },
@@ -384,7 +385,6 @@ where
         route_generation: input.route_generation,
         enable_session_reuse: input.enable_session_reuse,
         requested_model: &input.requested_model,
-        managed_model_route: input.managed_model_route.as_ref(),
         cx2cc_settings: &input.cx2cc_settings,
         effective_sort_mode_id: input.effective_sort_mode_id,
         special_settings: &input.special_settings,
@@ -416,7 +416,7 @@ where
             || stream_flag_from_raw_body(&introspection_body);
 
     let baseline_providers = input.providers.clone();
-    let source_reasoning_effort = request_reasoning_effort(&input);
+    let source_reasoning_effort = request_reasoning_effort(&input.special_settings);
     let mut work_items: VecDeque<_> = (0..baseline_providers.len())
         .map(|provider_index| ProviderWorkItem::Baseline { provider_index })
         .collect();

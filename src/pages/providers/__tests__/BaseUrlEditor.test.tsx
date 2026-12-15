@@ -12,7 +12,11 @@ vi.mock("../../../services/providers/providers", async () => {
   const actual = await vi.importActual<typeof import("../../../services/providers/providers")>(
     "../../../services/providers/providers"
   );
-  return { ...actual, baseUrlPingMs: vi.fn() };
+  return {
+    ...actual,
+    baseUrlPingMs: vi.fn(),
+    providerOAuthGetCachedLimits: vi.fn().mockResolvedValue(null),
+  };
 });
 
 function TestWrapper({ initial }: { initial: BaseUrlRow[] }) {

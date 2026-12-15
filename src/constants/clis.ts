@@ -4,20 +4,7 @@ export const CLI_KEYS = ["claude", "codex", "gemini", "grok"] as const;
 
 export type CliKey = (typeof CLI_KEYS)[number];
 
-export type CliCapability =
-  | "gateway"
-  | "provider"
-  | "logs"
-  | "usage"
-  | "pricing"
-  | "cliProxy"
-  | "cliManager"
-  | "mcp"
-  | "skills"
-  | "prompts"
-  | "workspaces"
-  | "wsl"
-  | "managedUpdate";
+export type CliCapability = "gateway" | "provider" | "logs" | "usage" | "pricing";
 
 export type CliCapabilities = Record<CliCapability, boolean>;
 
@@ -28,82 +15,38 @@ export type CliItem = {
   capabilities: CliCapabilities;
 };
 
-const NO_CAPABILITIES: CliCapabilities = {
-  gateway: false,
-  provider: false,
-  logs: false,
-  usage: false,
-  pricing: false,
-  cliProxy: false,
-  cliManager: false,
-  mcp: false,
-  skills: false,
-  prompts: false,
-  workspaces: false,
-  wsl: false,
-  managedUpdate: false,
+const GATEWAY_CAPABILITIES: CliCapabilities = {
+  gateway: true,
+  provider: true,
+  logs: true,
+  usage: true,
+  pricing: true,
 };
-
-function capabilities(...enabled: CliCapability[]): CliCapabilities {
-  const result = { ...NO_CAPABILITIES };
-  for (const capability of enabled) result[capability] = true;
-  return result;
-}
-
-const LEGACY_CLI_CAPABILITIES = capabilities(
-  "gateway",
-  "provider",
-  "logs",
-  "usage",
-  "pricing",
-  "cliProxy",
-  "cliManager",
-  "mcp",
-  "skills",
-  "prompts",
-  "workspaces",
-  "wsl",
-  "managedUpdate"
-);
-
-const GROK_CAPABILITIES = capabilities(
-  "gateway",
-  "provider",
-  "logs",
-  "usage",
-  "pricing",
-  "cliProxy",
-  "cliManager",
-  "mcp",
-  "skills",
-  "prompts",
-  "workspaces"
-);
 
 export const CLI_REGISTRY: readonly CliItem[] = [
   {
     key: "claude",
     name: "Claude",
     desc: "Claude CLI",
-    capabilities: LEGACY_CLI_CAPABILITIES,
+    capabilities: GATEWAY_CAPABILITIES,
   },
   {
     key: "codex",
     name: "Codex",
     desc: "OpenAI Codex CLI",
-    capabilities: LEGACY_CLI_CAPABILITIES,
+    capabilities: GATEWAY_CAPABILITIES,
   },
   {
     key: "gemini",
     name: "Gemini",
     desc: "Google Gemini CLI",
-    capabilities: LEGACY_CLI_CAPABILITIES,
+    capabilities: GATEWAY_CAPABILITIES,
   },
   {
     key: "grok",
     name: "Grok",
     desc: "xAI Grok CLI",
-    capabilities: GROK_CAPABILITIES,
+    capabilities: GATEWAY_CAPABILITIES,
   },
 ];
 
@@ -177,19 +120,6 @@ export function cliLongLabel(cliKey: string) {
 export function cliFromKeyOrDefault(cliKey: unknown) {
   if (typeof cliKey !== "string") return CLIS[0];
   return CLIS.find((cli) => cli.key === cliKey) ?? CLIS[0];
-}
-
-type LegacyEnabledFlagCliKey = Extract<CliKey, "claude" | "codex" | "gemini">;
-type CliEnabledFlagKey = `enabled_${LegacyEnabledFlagCliKey}`;
-
-export type CliEnabledFlags = Record<CliEnabledFlagKey, boolean>;
-
-export function enabledFlagForCli<T extends CliEnabledFlags>(
-  row: T,
-  cliKey: LegacyEnabledFlagCliKey
-) {
-  const key = `enabled_${cliKey}` as CliEnabledFlagKey;
-  return row[key];
 }
 
 export function cliShortLabel(cliKey: string) {

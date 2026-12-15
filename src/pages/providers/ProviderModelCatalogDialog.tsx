@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
-  FilePlus2,
   Library,
   Plus,
   RefreshCw,
@@ -11,18 +10,12 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import {
-  useCodexManagedProfileCreateMutation,
-  useCodexManagedProfileDeleteMutation,
-  useCodexManagedProfilesQuery,
   useProviderModelCatalogQuery,
   useProviderModelCapabilitiesUpdateMutation,
   useProviderModelManualDeleteMutation,
   useProviderModelManualUpsertMutation,
   useProviderModelsRefreshMutation,
 } from "../../query/providerModels";
-import { useCliProxyStatusAllQuery } from "../../query/cliProxy";
-import type { CodexManagedProfile } from "../../services/providers/codexManagedProfiles";
-import { isCanonicalUuidV4 } from "../../services/providers/uuid";
 import {
   formatProviderModelFeatureError,
   formatProviderModelDiscoveryError,
@@ -34,7 +27,6 @@ import {
 } from "../../services/providers/providerModels";
 import type { ProviderSummary } from "../../services/providers/providers";
 import { Button } from "../../ui/Button";
-import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { Dialog } from "../../ui/Dialog";
 import { EmptyState } from "../../ui/EmptyState";
 import { Input } from "../../ui/Input";
@@ -49,33 +41,6 @@ type ProviderModelCatalogDialogProps = {
   provider: ProviderSummary | null;
   onOpenChange: (open: boolean) => void;
 };
-
-export function suggestCodexProfileName(remoteModelId: string) {
-  const normalized = remoteModelId
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9_-]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 64);
-  if (!normalized || !/^[a-z0-9]/.test(normalized)) return "model-profile";
-  return isCanonicalUuidV4(normalized) ? `profile-${normalized}`.slice(0, 64) : normalized;
-}
-
-function fileStatusLabel(status: CodexManagedProfile["fileStatus"]) {
-  if (status === "missing") return "文件缺失";
-  if (status === "modified") return "文件已修改";
-  return "已受管";
-}
-
-function fileStatusClassName(status: CodexManagedProfile["fileStatus"]) {
-  if (status === "missing") {
-    return "border border-amber-500/25 bg-amber-500/10 text-amber-700 dark:border-amber-400/25 dark:bg-amber-500/15 dark:text-amber-300";
-  }
-  if (status === "modified") {
-    return "border border-rose-500/25 bg-rose-500/10 text-rose-700 dark:border-rose-400/25 dark:bg-rose-500/15 dark:text-rose-300";
-  }
-  return "border border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:border-emerald-400/25 dark:bg-emerald-500/15 dark:text-emerald-300";
-}
 
 function formatContextWindow(contextWindow: number | null) {
   return contextWindow == null ? "未知上下文" : `上下文 ${contextWindow.toLocaleString()} tokens`;
@@ -98,19 +63,12 @@ export function ProviderModelCatalogDialog({
   const providerId = provider?.id ?? null;
   const providerUuid = provider?.provider_uuid ?? null;
   const catalogQuery = useProviderModelCatalogQuery(providerId, providerUuid, { enabled: open });
-  const profilesQuery = useCodexManagedProfilesQuery({ enabled: open });
-  const cliProxyStatusQuery = useCliProxyStatusAllQuery({ enabled: open });
   const refreshMutation = useProviderModelsRefreshMutation();
   const manualUpsertMutation = useProviderModelManualUpsertMutation();
   const manualDeleteMutation = useProviderModelManualDeleteMutation();
   const capabilitiesUpdateMutation = useProviderModelCapabilitiesUpdateMutation();
-  const profileCreateMutation = useCodexManagedProfileCreateMutation();
-  const profileDeleteMutation = useCodexManagedProfileDeleteMutation();
   const [search, setSearch] = useState("");
   const [manualModelId, setManualModelId] = useState("");
-  const [profileModel, setProfileModel] = useState<ProviderModel | null>(null);
-  const [profileName, setProfileName] = useState("");
-  const [deleteProfileTarget, setDeleteProfileTarget] = useState<CodexManagedProfile | null>(null);
   const [capabilityModel, setCapabilityModel] = useState<ProviderModel | null>(null);
   const [reasoningEnabled, setReasoningEnabled] = useState(false);
   const [selectedReasoningEfforts, setSelectedReasoningEfforts] = useState<
@@ -124,29 +82,10 @@ export function ProviderModelCatalogDialog({
     if (!open) return;
     setSearch("");
     setManualModelId("");
-    setProfileModel(null);
-    setProfileName("");
-    setDeleteProfileTarget(null);
     setCapabilityModel(null);
   }, [open, providerId, providerUuid]);
 
   const catalog = catalogQuery.data ?? null;
-  const providerProfiles = useMemo(
-    () =>
-      (profilesQuery.data ?? []).filter(
-        (profile) => profile.providerId === providerId && profile.providerUuid === providerUuid
-      ),
-    [profilesQuery.data, providerId, providerUuid]
-  );
-  const profilesByModel = useMemo(() => {
-    const next = new Map<string, CodexManagedProfile[]>();
-    for (const profile of providerProfiles) {
-      const profiles = next.get(profile.modelUuid) ?? [];
-      profiles.push(profile);
-      next.set(profile.modelUuid, profiles);
-    }
-    return next;
-  }, [providerProfiles]);
   const visibleModels = useMemo(() => {
     const normalizedSearch = search.trim().toLowerCase();
     const rows = catalog?.models ?? [];
@@ -160,18 +99,11 @@ export function ProviderModelCatalogDialog({
         return left.remoteModelId.localeCompare(right.remoteModelId);
       });
   }, [catalog?.models, search]);
-  const codexProxyStatus = (cliProxyStatusQuery.data ?? []).find(
-    (status) => status.cli_key === "codex"
-  );
-  const codexProxyReady =
-    codexProxyStatus?.enabled === true && codexProxyStatus.applied_to_current_gateway !== false;
 
   const busy =
     refreshMutation.isPending ||
     manualUpsertMutation.isPending ||
     manualDeleteMutation.isPending ||
-    profileCreateMutation.isPending ||
-    profileDeleteMutation.isPending ||
     capabilitiesUpdateMutation.isPending;
 
   const parsedContextWindow = useMemo(() => {
@@ -272,25 +204,6 @@ export function ProviderModelCatalogDialog({
     }
   }
 
-  async function createProfile() {
-    if (!profileModel || !profileName.trim() || providerId == null || providerUuid == null) return;
-    try {
-      const created = await profileCreateMutation.mutateAsync({
-        profileName,
-        modelUuid: profileModel.modelUuid,
-        providerId,
-        providerUuid,
-      });
-      setProfileModel(null);
-      setProfileName("");
-      toast(
-        `Profile ${created.profileName} 已创建；请新建或重启 Codex 会话，然后通过 /model 选择 ${created.canonicalModel}`
-      );
-    } catch (error) {
-      toast(`创建 Profile 失败：${formatProviderModelFeatureError(error)}`);
-    }
-  }
-
   async function saveCapabilities() {
     if (
       !capabilityModel ||
@@ -301,9 +214,6 @@ export function ProviderModelCatalogDialog({
     ) {
       return;
     }
-    const shouldPromptRestart =
-      profilesQuery.error != null ||
-      (profilesByModel.get(capabilityModel.modelUuid) ?? []).length > 0;
     try {
       await capabilitiesUpdateMutation.mutateAsync({
         providerId,
@@ -314,31 +224,9 @@ export function ProviderModelCatalogDialog({
         contextWindow: parsedContextWindow,
       });
       setCapabilityModel(null);
-      toast(
-        shouldPromptRestart ? "模型能力已保存；请新建或重启 Codex 会话后生效" : "模型能力已保存"
-      );
+      toast("模型能力已保存");
     } catch (error) {
       toast(`保存模型能力失败：${formatProviderModelFeatureError(error)}`);
-    }
-  }
-
-  async function deleteProfile() {
-    const target = deleteProfileTarget;
-    if (!target) return;
-    try {
-      const result = await profileDeleteMutation.mutateAsync({
-        profileUuid: target.profileUuid,
-        providerId: target.providerId,
-        providerUuid: target.providerUuid,
-      });
-      setDeleteProfileTarget(null);
-      toast(
-        result.externalFilePreserved
-          ? `Profile ${target.profileName} 已解除管理；外部修改的文件已保留`
-          : `Profile ${target.profileName} 已删除`
-      );
-    } catch (error) {
-      toast(`删除 Profile 失败：${formatProviderModelFeatureError(error)}`);
     }
   }
 
@@ -387,29 +275,6 @@ export function ProviderModelCatalogDialog({
             </div>
           ) : null}
 
-          {cliProxyStatusQuery.error ? (
-            <div className="flex items-start gap-2 border-l-2 border-amber-400 bg-amber-50/70 px-3 py-2 text-sm text-amber-800 dark:bg-amber-900/20 dark:text-amber-200">
-              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-              <span>暂时无法确认 Codex CLI 代理状态；创建 Profile 前请先确认代理已启用。</span>
-            </div>
-          ) : !codexProxyStatus?.enabled ? (
-            <div className="flex items-start gap-2 border-l-2 border-amber-400 bg-amber-50/70 px-3 py-2 text-sm text-amber-800 dark:bg-amber-900/20 dark:text-amber-200">
-              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-              <span>
-                请先在 CLI 代理中开启 Codex 代理，AIO 才能把 Profile 加入 Codex 的 /model 目录。
-              </span>
-            </div>
-          ) : codexProxyStatus.applied_to_current_gateway === false ? (
-            <div className="flex items-start gap-2 border-l-2 border-amber-400 bg-amber-50/70 px-3 py-2 text-sm text-amber-800 dark:bg-amber-900/20 dark:text-amber-200">
-              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-              <span>Codex 代理配置尚未应用到当前网关，请先同步代理或启动网关。</span>
-            </div>
-          ) : (
-            <div className="border-l-2 border-emerald-500 bg-emerald-50/70 px-3 py-2 text-sm text-emerald-800 dark:bg-emerald-900/20 dark:text-emerald-200">
-              创建 Profile 后，请新建或重启 Codex 会话，再通过 /model 选择对应的 aio/ 条目。
-            </div>
-          )}
-
           <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
             <label className="relative block min-w-0">
               <Search
@@ -450,7 +315,7 @@ export function ProviderModelCatalogDialog({
             </div>
           </div>
 
-          {catalogQuery.isLoading || profilesQuery.isLoading ? (
+          {catalogQuery.isLoading ? (
             <div className="flex min-h-48 items-center justify-center gap-2 text-sm text-muted-foreground">
               <Spinner size="sm" />
               加载模型目录…
@@ -472,24 +337,6 @@ export function ProviderModelCatalogDialog({
             </div>
           ) : (
             <div className="space-y-3">
-              {profilesQuery.error ? (
-                <div className="border-l-2 border-rose-500 bg-rose-50/70 px-3 py-3 text-sm text-rose-800 dark:bg-rose-900/20 dark:text-rose-200">
-                  <div className="font-medium">读取 Codex Profile 失败</div>
-                  <div className="mt-1 break-words">
-                    {formatProviderModelFeatureError(profilesQuery.error)}
-                  </div>
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    className="mt-3"
-                    onClick={() => void profilesQuery.refetch()}
-                    disabled={profilesQuery.isFetching}
-                  >
-                    {profilesQuery.isFetching ? "重试中…" : "重试 Profile"}
-                  </Button>
-                </div>
-              ) : null}
-
               {visibleModels.length === 0 ? (
                 <EmptyState
                   variant="dashed"
@@ -502,22 +349,9 @@ export function ProviderModelCatalogDialog({
                     <ModelRow
                       key={model.modelUuid}
                       model={model}
-                      profiles={profilesByModel.get(model.modelUuid) ?? []}
                       disabled={busy}
-                      profileCreationDisabledReason={
-                        !model.capabilitiesConfigured
-                          ? "请先配置模型能力"
-                          : !codexProxyReady || cliProxyStatusQuery.isLoading
-                            ? "请先启用并同步 Codex CLI 代理"
-                            : null
-                      }
                       onConfigureCapabilities={() => openCapabilityConfig(model)}
-                      onCreateProfile={() => {
-                        setProfileModel(model);
-                        setProfileName(suggestCodexProfileName(model.remoteModelId));
-                      }}
                       onDeleteManual={() => void deleteManualModel(model)}
-                      onDeleteProfile={setDeleteProfileTarget}
                     />
                   ))}
                 </div>
@@ -651,98 +485,20 @@ export function ProviderModelCatalogDialog({
         </div>
       </Dialog>
 
-      <Dialog
-        open={profileModel != null}
-        onOpenChange={(nextOpen) => {
-          if (!nextOpen && profileCreateMutation.isPending) return;
-          if (!nextOpen) setProfileModel(null);
-        }}
-        title="创建 Codex Profile"
-        description={profileModel ? `模型：${profileModel.remoteModelId}` : undefined}
-        className="max-w-lg"
-      >
-        <div className="space-y-4">
-          <Input
-            value={profileName}
-            onChange={(event) => setProfileName(event.currentTarget.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter") void createProfile();
-            }}
-            placeholder="Profile 名称"
-            aria-label="Profile 名称"
-            maxLength={64}
-            autoFocus
-            disabled={profileCreateMutation.isPending}
-          />
-          {profileName.trim() ? (
-            <div className="text-sm text-muted-foreground">
-              Codex /model 标识：
-              <span className="ml-1 break-all font-mono text-foreground">
-                aio/{profileName.trim().toLowerCase()}
-              </span>
-            </div>
-          ) : null}
-          <div className="flex justify-end gap-2">
-            <Button
-              variant="secondary"
-              onClick={() => setProfileModel(null)}
-              disabled={profileCreateMutation.isPending}
-            >
-              取消
-            </Button>
-            <Button
-              variant="primary"
-              onClick={() => void createProfile()}
-              disabled={!profileName.trim() || profileCreateMutation.isPending}
-            >
-              <FilePlus2 className="h-4 w-4" aria-hidden="true" />
-              {profileCreateMutation.isPending ? "创建中…" : "创建"}
-            </Button>
-          </div>
-        </div>
-      </Dialog>
-
-      <ConfirmDialog
-        open={deleteProfileTarget != null}
-        title="删除 Codex Profile"
-        description={
-          deleteProfileTarget
-            ? deleteProfileTarget.fileStatus === "modified"
-              ? `将解除受管 Profile：${deleteProfileTarget.profileName}。文件已被外部修改，将保留原文件。`
-              : `将删除受管 Profile：${deleteProfileTarget.profileName}`
-            : undefined
-        }
-        onClose={() => {
-          if (!profileDeleteMutation.isPending) setDeleteProfileTarget(null);
-        }}
-        onConfirm={() => void deleteProfile()}
-        confirmLabel="删除"
-        confirmingLabel="删除中…"
-        confirming={profileDeleteMutation.isPending}
-        confirmVariant="danger"
-      />
     </>
   );
 }
 
 function ModelRow({
   model,
-  profiles,
   disabled,
-  profileCreationDisabledReason,
   onConfigureCapabilities,
-  onCreateProfile,
   onDeleteManual,
-  onDeleteProfile,
 }: {
   model: ProviderModel;
-  profiles: CodexManagedProfile[];
   disabled: boolean;
-  profileCreationDisabledReason: string | null;
   onConfigureCapabilities: () => void;
-  onCreateProfile: () => void;
   onDeleteManual: () => void;
-  onDeleteProfile: (profile: CodexManagedProfile) => void;
 }) {
   return (
     <div className="grid gap-3 py-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start">
@@ -770,38 +526,6 @@ function ModelRow({
         >
           {modelCapabilitySummary(model)}
         </div>
-        {profiles.length > 0 ? (
-          <div className="mt-2 flex flex-wrap gap-2">
-            {profiles.map((profile) => (
-              <span
-                key={profile.profileUuid}
-                className="inline-flex min-w-0 items-center gap-1.5 rounded-md border border-line-subtle bg-surface-inset/50 px-2 py-1 text-xs"
-              >
-                <span className="max-w-40 truncate font-mono font-medium" title={profile.canonicalModel}>
-                  {profile.canonicalModel}
-                </span>
-                <span
-                  className={cn(
-                    "rounded px-1.5 py-0.5 text-[10px] font-medium leading-4",
-                    fileStatusClassName(profile.fileStatus)
-                  )}
-                >
-                  {fileStatusLabel(profile.fileStatus)}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => onDeleteProfile(profile)}
-                  disabled={disabled}
-                  className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted-foreground transition hover:bg-state-hover hover:text-rose-600 disabled:opacity-50"
-                  title={`删除 Profile ${profile.profileName}`}
-                  aria-label={`删除 Profile ${profile.profileName}`}
-                >
-                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                </button>
-              </span>
-            ))}
-          </div>
-        ) : null}
       </div>
       <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
         <Button
@@ -814,16 +538,6 @@ function ModelRow({
           aria-label={`配置模型能力 ${model.remoteModelId}`}
         >
           <Settings2 className="h-4 w-4" aria-hidden="true" />
-        </Button>
-        <Button
-          variant="secondary"
-          size="sm"
-          onClick={onCreateProfile}
-          disabled={disabled || profileCreationDisabledReason != null}
-          title={profileCreationDisabledReason ?? "创建 Profile"}
-        >
-          <FilePlus2 className="h-4 w-4" aria-hidden="true" />
-          创建 Profile
         </Button>
         {model.source === "manual" ? (
           <Button

@@ -1,11 +1,13 @@
-use super::limits::{provider_oauth_limits_result_from_parts, ProviderOAuthLimitsResult};
+use super::limits::{
+    commit_observation, provider_oauth_limits_result_from_parts, ProviderOAuthLimitsResult,
+};
 use super::{
     codex_account_id, effective_oauth_access_token, oauth_details_can_refresh,
     refresh_oauth_details_for_limits,
 };
 use crate::app_state::{ensure_db_ready, DbInitState};
 use crate::blocking;
-use crate::domain::provider_oauth_limits::OAuthLimitSnapshotInput;
+use crate::domain::provider_oauth_limits as quota;
 use crate::shared::http_body::read_text_with_limit;
 use crate::shared::ipc_confirm::RiskyIpcConfirm;
 use rand::RngCore;
@@ -213,12 +215,12 @@ pub(super) async fn fetch_codex_usage_limits(
     ))
 }
 
-async fn consume_codex_reset_credit_and_refresh(
+async fn consume_codex_reset_credit(
     client: &reqwest::Client,
     endpoints: &CodexQuotaEndpoints,
     access_token: &str,
     chatgpt_account_id: &str,
-) -> Result<ProviderOAuthResetCodexQuotaResult, String> {
+) -> Result<CodexResetConsumeResponse, String> {
     let redeem_request_id = generate_redeem_request_id();
     let response = apply_codex_quota_headers(
         client.post(&endpoints.reset_url),
@@ -241,24 +243,25 @@ async fn consume_codex_reset_credit_and_refresh(
     let body = read_text_with_limit(response, CODEX_RESET_RESPONSE_BODY_LIMIT, "codex reset")
         .await
         .map_err(|e| format!("codex reset body read failed: {e}"))?;
-    let consumed = serde_json::from_str::<CodexResetConsumeResponse>(&body)
-        .map_err(|e| format!("codex reset parse failed: {e}"))?;
+    serde_json::from_str(&body).map_err(|e| format!("codex reset parse failed: {e}"))
+}
 
-    match fetch_codex_usage_limits(client, endpoints, access_token, chatgpt_account_id).await {
-        Ok(refreshed_limits) => Ok(ProviderOAuthResetCodexQuotaResult {
+impl CodexResetConsumeResponse {
+    fn with_refresh(
+        self,
+        refreshed: Result<ProviderOAuthLimitsResult, String>,
+    ) -> ProviderOAuthResetCodexQuotaResult {
+        let (refreshed_limits, refresh_error) = match refreshed {
+            Ok(limits) => (Some(limits), None),
+            Err(error) => (None, Some(error)),
+        };
+        ProviderOAuthResetCodexQuotaResult {
             success: true,
-            code: consumed.code,
-            windows_reset: consumed.windows_reset,
-            refreshed_limits: Some(refreshed_limits),
-            refresh_error: None,
-        }),
-        Err(refresh_error) => Ok(ProviderOAuthResetCodexQuotaResult {
-            success: true,
-            code: consumed.code,
-            windows_reset: consumed.windows_reset,
-            refreshed_limits: None,
-            refresh_error: Some(refresh_error),
-        }),
+            code: self.code,
+            windows_reset: self.windows_reset,
+            refreshed_limits,
+            refresh_error,
+        }
     }
 }
 
@@ -271,9 +274,9 @@ pub(crate) async fn reset_codex_quota(
     require_codex_reset_confirm(provider_id, confirm)?;
 
     let db = ensure_db_ready(app.clone(), db_state).await?;
-    let mut details = blocking::run("provider_oauth_reset_codex_quota_load", {
+    let (mut details, version) = blocking::run("provider_oauth_reset_codex_quota_load", {
         let db = db.clone();
-        move || crate::providers::get_oauth_details(&db, provider_id)
+        move || quota::read_details_and_version(&db, provider_id)
     })
     .await
     .map_err(Into::<String>::into)?;
@@ -302,38 +305,39 @@ pub(crate) async fn reset_codex_quota(
             .to_string()
     })?;
 
-    let result = consume_codex_reset_credit_and_refresh(
-        &client,
-        &CodexQuotaEndpoints::default(),
-        &access_token,
-        &account_id,
-    )
-    .await?;
-
-    if let Some(ref refreshed_limits) = result.refreshed_limits {
-        blocking::run("provider_oauth_reset_codex_quota_save_snapshot", {
+    let still_current = blocking::run("provider_oauth_verify_reset_account", {
+        let db = db.clone();
+        move || {
+            let conn = db.open_connection()?;
+            Ok::<_, crate::shared::error::AppError>(
+                quota::capture_version(&conn, provider_id)?
+                    .is_some_and(|current| current.same_account(version)),
+            )
+        }
+    })
+    .await
+    .map_err(Into::<String>::into)?;
+    if !still_current {
+        return Err("OAuth quota account changed before reset".into());
+    }
+    let endpoints = CodexQuotaEndpoints::default();
+    let consumed =
+        consume_codex_reset_credit(&client, &endpoints, &access_token, &account_id).await?;
+    let refreshed = async {
+        let version = blocking::run("provider_oauth_reset_quota_boundary", {
             let db = db.clone();
-            let refreshed_limits = refreshed_limits.clone();
-            move || {
-                crate::domain::provider_oauth_limits::save_snapshot(
-                    &db,
-                    OAuthLimitSnapshotInput {
-                        provider_id,
-                        limit_short_label: refreshed_limits.limit_short_label.as_deref(),
-                        limit_5h_text: refreshed_limits.limit_5h_text.as_deref(),
-                        limit_weekly_text: refreshed_limits.limit_weekly_text.as_deref(),
-                        limit_5h_reset_at: refreshed_limits.limit_5h_reset_at,
-                        limit_weekly_reset_at: refreshed_limits.limit_weekly_reset_at,
-                        reset_credit_available_count: refreshed_limits.reset_credit_available_count,
-                    },
-                )
-            }
+            move || quota::reset_account_quota(&db, version)
         })
         .await
-        .map_err(Into::<String>::into)?;
+        .map_err(Into::<String>::into)?
+        .ok_or("OAuth quota account changed during reset")?;
+        quota::emit_updated(&app, vec![provider_id]);
+        let result =
+            fetch_codex_usage_limits(&client, &endpoints, &access_token, &account_id).await?;
+        commit_observation(&app, &db, version, result).await
     }
-
-    Ok(result)
+    .await;
+    Ok(consumed.with_refresh(refreshed))
 }
 
 #[cfg(test)]
@@ -535,10 +539,12 @@ mod tests {
         let (endpoints, requests) = start_quota_server(StatusCode::INTERNAL_SERVER_ERROR).await;
         let client = reqwest::Client::new();
 
-        let result =
-            consume_codex_reset_credit_and_refresh(&client, &endpoints, "access-token", "acct_123")
-                .await
-                .expect("partial success result");
+        let consumed = consume_codex_reset_credit(&client, &endpoints, "access-token", "acct_123")
+            .await
+            .expect("consume reset credit");
+        let result = consumed.with_refresh(
+            fetch_codex_usage_limits(&client, &endpoints, "access-token", "acct_123").await,
+        );
 
         assert!(result.success);
         assert_eq!(result.code.as_deref(), Some("ok"));
@@ -568,10 +574,12 @@ mod tests {
         let (endpoints, _requests) = start_quota_server(StatusCode::OK).await;
         let client = reqwest::Client::new();
 
-        let result =
-            consume_codex_reset_credit_and_refresh(&client, &endpoints, "access-token", "acct_123")
-                .await
-                .expect("reset success");
+        let consumed = consume_codex_reset_credit(&client, &endpoints, "access-token", "acct_123")
+            .await
+            .expect("consume reset credit");
+        let result = consumed.with_refresh(
+            fetch_codex_usage_limits(&client, &endpoints, "access-token", "acct_123").await,
+        );
         let refreshed = result.refreshed_limits.expect("refreshed limits");
 
         assert!(result.success);

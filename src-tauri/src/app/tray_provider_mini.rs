@@ -4,8 +4,7 @@
 
 use crate::gateway::observation::is_model_inference_request;
 use crate::{
-    cli_proxy, gateway_runtime_access, provider_limit_usage, providers, request_logs, settings,
-    sort_modes,
+    gateway_runtime_access, provider_limit_usage, providers, request_logs, settings, sort_modes,
 };
 use serde::Serialize;
 use std::collections::HashMap;
@@ -94,24 +93,29 @@ fn choose_cli_key(
     active_cli_key: Option<&str>,
     recent_cli_key: Option<&str>,
     priority_order: &[String],
-    mut is_enabled: impl FnMut(&str) -> bool,
-) -> Option<(String, TrayProviderMiniSelectionSource)> {
+    mut has_route_provider: impl FnMut(&str) -> crate::shared::error::AppResult<bool>,
+) -> crate::shared::error::AppResult<Option<(String, TrayProviderMiniSelectionSource)>> {
     if let Some(cli_key) = active_cli_key {
-        return Some((
+        return Ok(Some((
             cli_key.to_string(),
             TrayProviderMiniSelectionSource::ActiveRequest,
-        ));
+        )));
     }
     if let Some(cli_key) = recent_cli_key {
-        return Some((
+        return Ok(Some((
             cli_key.to_string(),
             TrayProviderMiniSelectionSource::RecentRequest,
-        ));
+        )));
     }
-    priority_order
-        .iter()
-        .find(|cli_key| is_enabled(cli_key))
-        .map(|cli_key| (cli_key.clone(), TrayProviderMiniSelectionSource::EnabledCli))
+    for cli_key in priority_order {
+        if has_route_provider(cli_key)? {
+            return Ok(Some((
+                cli_key.clone(),
+                TrayProviderMiniSelectionSource::EnabledCli,
+            )));
+        }
+    }
+    Ok(None)
 }
 
 fn bounded_text(value: &str, max_chars: usize) -> String {
@@ -177,8 +181,11 @@ pub(crate) fn build_snapshot<R: tauri::Runtime>(
         active_cli_key,
         recent_cli_key,
         &app_settings.cli_priority_order,
-        |cli_key| cli_proxy::is_enabled(app, cli_key).unwrap_or(false),
-    );
+        |cli_key| {
+            providers::list_enabled_gateway_provider_identities_using_active_mode(db, cli_key)
+                .map(|providers| !providers.is_empty())
+        },
+    )?;
     let Some((cli_key, selection_source)) = selected else {
         return Ok(TrayProviderMiniSnapshot {
             generation,
@@ -204,21 +211,12 @@ pub(crate) fn build_snapshot<R: tauri::Runtime>(
         .into_iter()
         .map(|row| (row.provider_id, row.is_limit_reached()))
         .collect::<HashMap<_, _>>();
-    let oauth_provider_ids = selection
-        .providers
-        .iter()
-        .filter(|provider| provider.auth_mode == "oauth")
-        .map(|provider| provider.id)
-        .collect::<Vec<_>>();
-    let oauth_limited = crate::domain::provider_oauth_limits::list_display_snapshots(
-        db,
-        &oauth_provider_ids,
-        now_unix,
-    )
-    .unwrap_or_default()
-    .into_iter()
-    .map(|snapshot| (snapshot.provider_id, snapshot.limited))
-    .collect::<HashMap<_, _>>();
+    let oauth_limited =
+        crate::domain::provider_oauth_limits::list_display_snapshots(db, &provider_ids, now_unix)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|snapshot| (snapshot.provider_id, snapshot.limited))
+            .collect::<HashMap<_, _>>();
     let circuit_status =
         gateway_runtime_access::app_gateway_circuit_status_peek(app, &provider_ids, now_unix)
             .into_iter()
@@ -311,29 +309,33 @@ mod tests {
     }
 
     #[test]
-    fn cli_selection_prefers_active_then_recent_then_enabled_order() {
+    fn cli_selection_prefers_active_then_recent_then_first_nonempty_route() {
         let order = vec!["gemini".to_string(), "codex".to_string()];
 
         assert_eq!(
-            choose_cli_key(Some("claude"), Some("codex"), &order, |_| true),
+            choose_cli_key(Some("claude"), Some("codex"), &order, |_| Ok(true)).unwrap(),
             Some((
                 "claude".to_string(),
                 TrayProviderMiniSelectionSource::ActiveRequest
             ))
         );
         assert_eq!(
-            choose_cli_key(None, Some("codex"), &order, |_| true),
+            choose_cli_key(None, Some("codex"), &order, |_| Ok(true)).unwrap(),
             Some((
                 "codex".to_string(),
                 TrayProviderMiniSelectionSource::RecentRequest
             ))
         );
         assert_eq!(
-            choose_cli_key(None, None, &order, |cli_key| cli_key == "codex"),
+            choose_cli_key(None, None, &order, |cli_key| Ok(cli_key == "codex")).unwrap(),
             Some((
                 "codex".to_string(),
                 TrayProviderMiniSelectionSource::EnabledCli
             ))
+        );
+        assert_eq!(
+            choose_cli_key(None, None, &order, |_| Ok(false)).unwrap(),
+            None
         );
     }
 

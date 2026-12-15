@@ -1,10 +1,8 @@
 import { act, renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { backgroundTaskVisibilityTriggers } from "../../../../constants/backgroundTaskContracts";
 import { useWindowForeground } from "../../../../hooks/useWindowForeground";
 import { useProviderLimitUsageV1Query } from "../../../../query/providerLimitUsage";
 import { useUsageHourlySeriesQuery } from "../../../../query/usage";
-import { emitBackgroundTaskVisibilityTrigger } from "../../../../services/backgroundTasks";
 import { useRequestLogsFeed } from "../../../../hooks/useRequestLogsFeed";
 import { useHomeFreshnessOwner } from "../useHomeFreshnessOwner";
 import { useHomeOverviewFeed } from "../useHomeOverviewFeed";
@@ -27,10 +25,6 @@ vi.mock("../../../../query/providerLimitUsage", () => ({
 
 vi.mock("../../../../query/usage", () => ({
   useUsageHourlySeriesQuery: vi.fn(),
-}));
-
-vi.mock("../../../../services/backgroundTasks", () => ({
-  emitBackgroundTaskVisibilityTrigger: vi.fn(),
 }));
 
 describe("pages/home/hooks/useHomeOverviewFeed", () => {
@@ -62,7 +56,7 @@ describe("pages/home/hooks/useHomeOverviewFeed", () => {
     });
   });
 
-  it("uses overview activation only for visibility trigger, not a second manual refetch path", () => {
+  it("uses overview activation for queries without a second manual refetch path", () => {
     const usageRefetch = vi.fn().mockResolvedValue({ error: null });
     const providerRefetch = vi.fn().mockResolvedValue({ error: null });
     const requestLogsRefresh = vi.fn().mockResolvedValue({ error: null });
@@ -113,9 +107,6 @@ describe("pages/home/hooks/useHomeOverviewFeed", () => {
       homeUsageWindowDays: 7,
     });
 
-    expect(emitBackgroundTaskVisibilityTrigger).toHaveBeenCalledWith(
-      backgroundTaskVisibilityTriggers.homeOverviewVisible
-    );
     expect(usageRefetch).not.toHaveBeenCalled();
     expect(providerRefetch).not.toHaveBeenCalled();
     expect(requestLogsRefresh).not.toHaveBeenCalled();
@@ -159,15 +150,11 @@ describe("pages/home/hooks/useHomeOverviewFeed", () => {
       })
     );
 
-    vi.mocked(emitBackgroundTaskVisibilityTrigger).mockClear();
 
     act(() => {
       foregroundArgs?.onForeground();
     });
 
-    expect(emitBackgroundTaskVisibilityTrigger).toHaveBeenCalledWith(
-      backgroundTaskVisibilityTriggers.homeOverviewVisible
-    );
     expect(usageRefetch).toHaveBeenCalledTimes(1);
     expect(providerRefetch).toHaveBeenCalledTimes(1);
     expect(requestLogsRefresh).not.toHaveBeenCalled();

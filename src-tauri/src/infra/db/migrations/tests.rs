@@ -1,6 +1,112 @@
 use super::*;
 
 #[test]
+fn provider_custom_headers_ensure_keeps_v57_and_existing_values() {
+    let mut conn = Connection::open_in_memory().unwrap();
+    apply_migrations(&mut conn).unwrap();
+    assert_eq!(read_user_version(&conn).unwrap(), 57);
+    conn.execute(
+        "INSERT INTO providers(provider_uuid, cli_key, name, base_url, api_key_plaintext, created_at, updated_at)
+         VALUES (?1, 'claude', 'header fixture', 'https://example.invalid', 'test-key', 1, 1)",
+        [crate::shared::uuid::new_uuid_v4()],
+    )
+    .unwrap();
+    let headers = |conn: &Connection| {
+        conn.query_row("SELECT custom_headers_json FROM providers", [], |row| {
+            row.get::<_, String>(0)
+        })
+        .unwrap()
+    };
+    assert_eq!(headers(&conn), "[]");
+
+    conn.execute_batch("ALTER TABLE providers DROP COLUMN custom_headers_json;")
+        .unwrap();
+    apply_migrations(&mut conn).unwrap();
+    assert_eq!(headers(&conn), "[]");
+    assert_eq!(read_user_version(&conn).unwrap(), 57);
+
+    let saved = r#"[{"name":"x-tenant","value":"synthetic-tenant"}]"#;
+    conn.execute("UPDATE providers SET custom_headers_json = ?1", [saved])
+        .unwrap();
+    for _ in 0..2 {
+        ensure::apply_ensure_patches(&mut conn).unwrap();
+        assert_eq!(headers(&conn), saved);
+        assert_eq!(read_user_version(&conn).unwrap(), 57);
+    }
+}
+
+#[test]
+fn fresh_v57_schema_keeps_profiles_without_foreign_keys() {
+    let mut conn = Connection::open_in_memory().unwrap();
+    conn.pragma_update(None, "foreign_keys", true).unwrap();
+    apply_migrations(&mut conn).unwrap();
+
+    assert_eq!(read_user_version(&conn).unwrap(), 57);
+    assert_eq!(
+        conn.query_row(
+            "SELECT COUNT(*) FROM pragma_foreign_key_list('codex_managed_profiles')",
+            [],
+            |row| row.get::<_, i64>(0),
+        )
+        .unwrap(),
+        0,
+    );
+    assert_eq!(
+        conn.query_row(
+            "SELECT name FROM pragma_index_info('idx_codex_managed_profiles_model_uuid')",
+            [],
+            |row| row.get::<_, String>(0),
+        )
+        .unwrap(),
+        "model_uuid",
+    );
+}
+
+#[test]
+fn historical_managed_price_is_preserved_by_the_view_and_backfill() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = crate::db::init_for_tests(&dir.path().join("archived-managed-price.db")).unwrap();
+    let conn = db.open_connection().unwrap();
+    conn.execute_batch(
+        r#"
+INSERT INTO request_logs(
+  trace_id, cli_key, method, path, status, duration_ms, attempts_json, created_at,
+  created_at_ms, requested_model, special_settings_json
+) VALUES (
+  'archived-managed-price', 'codex', 'POST', '/v1/responses', 200, 20,
+  '[{"provider_id":7,"outcome":"success"}]', 10, 10000, 'aio/historical',
+  '[{"type":"aio_managed_model_route","applied":true,"providerId":7,"pricedModel":"historical-upstream"}]'
+);
+UPDATE usage_ledger_backfill_state
+SET status = 'incomplete',
+    target_request_log_id = (SELECT id FROM request_logs WHERE trace_id = 'archived-managed-price'),
+    last_request_log_id = 0,
+    completed_at = NULL
+WHERE id = 1;
+"#,
+    )
+    .unwrap();
+
+    let read_price = |conn: &Connection| {
+        conn.query_row(
+            "SELECT cost_basis_cli_key, cost_basis_model FROM usage_events
+             WHERE trace_id = 'archived-managed-price'",
+            [],
+            |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+        )
+        .unwrap()
+    };
+    let expected = ("codex".to_string(), "historical-upstream".to_string());
+    assert_eq!(read_price(&conn), expected);
+    drop(conn);
+
+    assert!(crate::usage_ledger::run_backfill(&db).unwrap().completed);
+    let conn = db.open_connection().unwrap();
+    assert!(crate::usage_ledger::is_backfill_complete(&conn).unwrap());
+    assert_eq!(read_price(&conn), expected);
+}
+
+#[test]
 fn migrate_v54_to_v55_adds_independent_constrained_resets_without_touching_history() {
     let mut conn = Connection::open_in_memory().unwrap();
     conn.execute_batch("PRAGMA foreign_keys=ON; CREATE TABLE providers(id INTEGER PRIMARY KEY); INSERT INTO providers VALUES(7); CREATE TABLE request_logs(id INTEGER PRIMARY KEY AUTOINCREMENT, cost INTEGER); INSERT INTO request_logs(cost) VALUES(123); PRAGMA user_version=54;").unwrap();
@@ -467,42 +573,17 @@ INSERT INTO providers(
 }
 
 #[test]
-fn ensure_plugin_tables_is_idempotent() {
+fn ensure_plugins_table_is_idempotent() {
     let mut conn = Connection::open_in_memory().expect("open in-memory sqlite");
     apply_migrations(&mut conn).expect("apply migrations once");
     apply_migrations(&mut conn).expect("apply migrations twice");
 
-    for table in [
-        "plugins",
-        "plugin_versions",
-        "plugin_configs",
-        "plugin_permissions",
-        "plugin_audit_logs",
-        "plugin_market_sources",
-        "plugin_runtime_failures",
-        "plugin_hook_execution_reports",
-    ] {
-        assert!(
-            test_has_table(&conn, table),
-            "missing plugin table after ensure patches: {table}"
-        );
-    }
-
+    assert!(test_has_table(&conn, "plugins"));
     assert!(test_has_column(&conn, "plugins", "plugin_id"));
     assert!(test_has_column(&conn, "plugins", "current_version"));
     assert!(test_has_column(&conn, "plugins", "status"));
     assert!(test_has_column(&conn, "plugins", "manifest_json"));
     assert!(test_has_column(&conn, "plugins", "last_error"));
-    assert!(test_has_column(&conn, "plugin_configs", "config_json"));
-    assert!(test_has_column(
-        &conn,
-        "plugin_permissions",
-        "permissions_json"
-    ));
-    assert!(test_has_index(
-        &conn,
-        "idx_plugin_hook_execution_reports_created_at"
-    ));
 }
 
 #[test]
@@ -557,6 +638,50 @@ CREATE TABLE request_attempt_logs (
 
     apply_migrations(&mut conn).expect("apply migrations twice");
     assert!(!test_has_table(&conn, "request_attempt_logs"));
+}
+
+#[test]
+fn ensure_v57_oauth_quota_columns_and_partial_index_are_idempotent() {
+    let mut conn = Connection::open_in_memory().unwrap();
+    apply_migrations(&mut conn).unwrap();
+    conn.execute_batch(
+        "DROP INDEX idx_usage_ledger_oauth_cost_source_created_ms;
+         ALTER TABLE usage_ledger DROP COLUMN oauth_cost_source_provider_id;
+         ALTER TABLE providers DROP COLUMN oauth_min_remaining_percent;
+         ALTER TABLE providers DROP COLUMN oauth_use_credits;
+         ALTER TABLE providers DROP COLUMN oauth_cost_start_at;
+         ALTER TABLE provider_oauth_limit_snapshots DROP COLUMN account_generation;
+         ALTER TABLE provider_oauth_limit_snapshots DROP COLUMN revision;
+         ALTER TABLE provider_oauth_limit_snapshots DROP COLUMN sample_at_ms;",
+    )
+    .unwrap();
+    for _ in 0..2 {
+        apply_migrations(&mut conn).unwrap();
+        let version: i64 = conn
+            .query_row("PRAGMA user_version", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(version, 57);
+        for (table, column) in [
+            ("providers", "oauth_min_remaining_percent"),
+            ("providers", "oauth_use_credits"),
+            ("providers", "oauth_cost_start_at"),
+            ("provider_oauth_limit_snapshots", "account_generation"),
+            ("provider_oauth_limit_snapshots", "revision"),
+            ("provider_oauth_limit_snapshots", "sample_at_ms"),
+            ("usage_ledger", "oauth_cost_source_provider_id"),
+        ] {
+            assert!(test_has_column(&conn, table, column));
+        }
+        let partial: i64 = conn
+            .query_row(
+                "SELECT partial FROM pragma_index_list('usage_ledger')
+             WHERE name = 'idx_usage_ledger_oauth_cost_source_created_ms'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(partial, 1);
+    }
 }
 
 #[test]
@@ -1183,7 +1308,7 @@ INSERT INTO providers(
 }
 
 #[test]
-fn strict_v29_patch_migrates_legacy_workspace_cluster_tables() {
+fn v29_upgrade_preserves_retired_domain_data() {
     let mut conn = Connection::open_in_memory().expect("open in-memory sqlite");
     conn.execute_batch("PRAGMA foreign_keys = ON;")
         .expect("enable foreign_keys");
@@ -1407,12 +1532,6 @@ INSERT INTO skills(
         .expect("read user_version");
     assert_eq!(user_version, LATEST_SCHEMA_VERSION);
 
-    assert!(test_has_column(&conn, "workspaces", "cli_key"));
-    assert!(test_has_column(&conn, "workspace_active", "workspace_id"));
-
-    assert!(test_has_column(&conn, "prompts", "workspace_id"));
-    assert!(!test_has_column(&conn, "prompts", "cli_key"));
-
     assert!(test_has_column(&conn, "providers", "limit_5h_usd"));
     assert!(test_has_column(&conn, "providers", "limit_daily_usd"));
     assert!(test_has_column(&conn, "providers", "daily_reset_mode"));
@@ -1420,69 +1539,20 @@ INSERT INTO skills(
     assert!(test_has_column(&conn, "providers", "limit_weekly_usd"));
     assert!(test_has_column(&conn, "providers", "limit_monthly_usd"));
     assert!(test_has_column(&conn, "providers", "limit_total_usd"));
-    assert!(test_has_column(&conn, "skills", "installed_content_hash"));
-
-    let claude_default_ws_id: i64 = conn
-        .query_row(
-            "SELECT id FROM workspaces WHERE cli_key = 'claude' AND name = '默认' ORDER BY id DESC LIMIT 1",
-            [],
-            |row| row.get(0),
-        )
-        .expect("read default claude workspace id");
-    let codex_default_ws_id: i64 = conn
-        .query_row(
-            "SELECT id FROM workspaces WHERE cli_key = 'codex' AND name = '默认' ORDER BY id DESC LIMIT 1",
-            [],
-            |row| row.get(0),
-        )
-        .expect("read default codex workspace id");
-
-    let p1_cli: String = conn
-        .query_row(
-            r#"
-SELECT w.cli_key
-FROM prompts p
-JOIN workspaces w ON w.id = p.workspace_id
-WHERE p.id = 1
-"#,
-            [],
-            |row| row.get(0),
-        )
-        .expect("read migrated prompt cli_key");
-    assert_eq!(p1_cli, "claude");
-
-    let p2_cli: String = conn
-        .query_row(
-            r#"
-SELECT w.cli_key
-FROM prompts p
-JOIN workspaces w ON w.id = p.workspace_id
-WHERE p.id = 2
-"#,
-            [],
-            |row| row.get(0),
-        )
-        .expect("read migrated prompt cli_key");
-    assert_eq!(p2_cli, "codex");
-
-    let claude_enabled_mcp: i64 = conn
-        .query_row(
-            "SELECT COUNT(1) FROM workspace_mcp_enabled WHERE workspace_id = ?1 AND server_id = 1",
-            [claude_default_ws_id],
-            |row| row.get(0),
-        )
-        .expect("count enabled mcp for claude");
-    assert_eq!(claude_enabled_mcp, 1);
-
-    let codex_enabled_mcp: i64 = conn
-        .query_row(
-            "SELECT COUNT(1) FROM workspace_mcp_enabled WHERE workspace_id = ?1 AND server_id = 2",
-            [codex_default_ws_id],
-            |row| row.get(0),
-        )
-        .expect("count enabled mcp for codex");
-    assert_eq!(codex_enabled_mcp, 1);
-
+    let prompts: Vec<(String, String)> = conn
+        .prepare("SELECT cli_key, content FROM prompts ORDER BY id")
+        .expect("read preserved prompts")
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+        .expect("query preserved prompts")
+        .collect::<rusqlite::Result<_>>()
+        .expect("decode preserved prompts");
+    assert_eq!(
+        prompts,
+        [
+            ("claude".to_string(), "hello".to_string()),
+            ("codex".to_string(), "world".to_string()),
+        ]
+    );
     let legacy_mcp_flags: (i64, i64, i64) = conn
         .query_row(
             "SELECT enabled_claude, enabled_codex, enabled_gemini FROM mcp_servers WHERE id = 1",
@@ -1490,16 +1560,7 @@ WHERE p.id = 2
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )
         .expect("read legacy mcp flags");
-    assert_eq!(legacy_mcp_flags, (0, 0, 0));
-
-    let enabled_skill: i64 = conn
-        .query_row(
-            "SELECT COUNT(1) FROM workspace_skill_enabled WHERE workspace_id = ?1 AND skill_id = 1",
-            [codex_default_ws_id],
-            |row| row.get(0),
-        )
-        .expect("count enabled skills");
-    assert_eq!(enabled_skill, 1);
+    assert_eq!(legacy_mcp_flags, (1, 0, 0));
 
     let legacy_skill_flags: (i64, i64, i64) = conn
         .query_row(
@@ -1508,7 +1569,7 @@ WHERE p.id = 2
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )
         .expect("read legacy skill flags");
-    assert_eq!(legacy_skill_flags, (0, 0, 0));
+    assert_eq!(legacy_skill_flags, (0, 1, 0));
 
     // Idempotent: second run should succeed without changing schema.
     apply_migrations(&mut conn).expect("apply migrations twice");
@@ -1599,6 +1660,7 @@ fn baseline_v25_creates_complete_schema_for_fresh_install() {
     assert!(tables.contains(&"skill_repos".to_string()));
     assert!(tables.contains(&"model_prices".to_string()));
     assert!(tables.contains(&"provider_pool_order".to_string()));
+    assert!(tables.contains(&"plugins".to_string()));
     assert!(tables.contains(&"provider_account_usage_credentials".to_string()));
     assert!(tables.contains(&"default_route_providers".to_string()));
     assert!(tables.contains(&"sort_modes".to_string()));
@@ -1607,14 +1669,7 @@ fn baseline_v25_creates_complete_schema_for_fresh_install() {
     assert!(tables.contains(&"claude_model_validation_runs".to_string()));
     assert!(tables.contains(&"image_gen_configs".to_string()));
     assert!(tables.contains(&"image_gen_tasks".to_string()));
-    assert!(tables.contains(&"plugin_hook_execution_reports".to_string()));
     assert!(tables.contains(&"schema_migrations".to_string()));
-
-    // Tables from ensure patches
-    assert!(tables.contains(&"workspaces".to_string()));
-    assert!(tables.contains(&"workspace_active".to_string()));
-    assert!(tables.contains(&"workspace_mcp_enabled".to_string()));
-    assert!(tables.contains(&"workspace_skill_enabled".to_string()));
 
     // Verify ensure patches ran (provider limit columns)
     assert!(test_has_column(&conn, "providers", "limit_5h_usd"));
@@ -1622,8 +1677,6 @@ fn baseline_v25_creates_complete_schema_for_fresh_install() {
     assert!(test_has_column(&conn, "providers", "source_provider_id"));
     assert!(test_has_column(&conn, "providers", "bridge_type"));
     assert!(test_has_column(&conn, "providers", "tags_json"));
-    assert!(test_has_column(&conn, "skills", "installed_commit"));
-    assert!(test_has_column(&conn, "skills", "installed_content_hash"));
 
     // Verify v25->v26 migration ran (claude_models_json)
     assert!(test_has_column(&conn, "providers", "claude_models_json"));
@@ -1652,69 +1705,8 @@ fn baseline_v25_creates_complete_schema_for_fresh_install() {
         "activity_details_json"
     ));
 
-    // Verify prompts was migrated to workspace_id
-    assert!(test_has_column(&conn, "prompts", "workspace_id"));
-    assert!(!test_has_column(&conn, "prompts", "cli_key"));
-
     // Idempotent: second run should succeed
     apply_migrations(&mut conn).expect("apply migrations twice");
-}
-
-#[test]
-fn ensure_patches_seed_grok_workspace_once_without_resetting_active_workspace() {
-    let mut conn = Connection::open_in_memory().expect("open in-memory sqlite");
-    conn.execute_batch("PRAGMA foreign_keys = ON;")
-        .expect("enable foreign_keys");
-
-    apply_migrations(&mut conn).expect("apply migrations on fresh db");
-
-    let default_id: i64 = conn
-        .query_row(
-            "SELECT id FROM workspaces WHERE cli_key = 'grok' AND name = '默认'",
-            [],
-            |row| row.get(0),
-        )
-        .expect("read Grok default workspace");
-    let initial_active_id: i64 = conn
-        .query_row(
-            "SELECT workspace_id FROM workspace_active WHERE cli_key = 'grok'",
-            [],
-            |row| row.get(0),
-        )
-        .expect("read Grok active workspace");
-    assert_eq!(initial_active_id, default_id);
-
-    conn.execute(
-        "INSERT INTO workspaces(cli_key, name, normalized_name, created_at, updated_at) VALUES ('grok', 'Custom', 'custom', 1, 1)",
-        [],
-    )
-    .expect("insert custom Grok workspace");
-    let custom_id = conn.last_insert_rowid();
-    conn.execute(
-        "UPDATE workspace_active SET workspace_id = ?1, updated_at = 2 WHERE cli_key = 'grok'",
-        [custom_id],
-    )
-    .expect("activate custom Grok workspace");
-
-    apply_migrations(&mut conn).expect("apply migrations twice");
-
-    let default_count: i64 = conn
-        .query_row(
-            "SELECT COUNT(1) FROM workspaces WHERE cli_key = 'grok' AND name = '默认'",
-            [],
-            |row| row.get(0),
-        )
-        .expect("count Grok default workspaces");
-    let active_id: i64 = conn
-        .query_row(
-            "SELECT workspace_id FROM workspace_active WHERE cli_key = 'grok'",
-            [],
-            |row| row.get(0),
-        )
-        .expect("read preserved Grok active workspace");
-
-    assert_eq!(default_count, 1);
-    assert_eq!(active_id, custom_id);
 }
 
 #[test]
@@ -2009,8 +2001,6 @@ PRAGMA user_version = 33;
     assert!(test_has_column(&conn, "providers", "limit_weekly_usd"));
     assert!(test_has_column(&conn, "providers", "limit_monthly_usd"));
     assert!(test_has_column(&conn, "providers", "limit_total_usd"));
-    assert!(test_has_column(&conn, "skills", "installed_content_hash"));
-    assert!(test_has_table(&conn, "plugin_hook_execution_reports"));
 
     let active_id: i64 = conn
         .query_row(
@@ -3913,7 +3903,7 @@ SELECT EXISTS(
 }
 
 #[test]
-fn recovery_journal_migrates_v49_and_v50_with_idempotent_claim_schema() {
+fn v49_and_v50_upgrade_legacy_recovery_schema_idempotently() {
     let mut conn = Connection::open_in_memory().expect("open recovery migration db");
     conn.pragma_update(None, "user_version", 49_i64)
         .expect("set v49 fixture");
@@ -4441,7 +4431,7 @@ INSERT INTO sort_mode_identities(mode_id, mode_uuid) VALUES (1, 'invalid');
 }
 
 #[test]
-fn fresh_schema_contains_recovery_journal_and_coordinator() {
+fn fresh_schema_preserves_legacy_recovery_tables() {
     let mut conn = Connection::open_in_memory().expect("open fresh migration db");
     apply_migrations(&mut conn).expect("create fresh schema");
 

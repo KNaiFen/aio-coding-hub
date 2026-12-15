@@ -7,11 +7,9 @@ const ROOT_DIR = path.dirname(fileURLToPath(import.meta.url));
 
 const DOM_TS_TEST_FILES = [
   "src/app/__tests__/appSession.test.ts",
-  "src/components/cli-manager/tabs/__tests__/useCodexModelMigration.test.ts",
   "src/hooks/__tests__/useAsyncListener.test.ts",
   "src/hooks/__tests__/useStartupTask.test.ts",
   "src/hooks/__tests__/useTheme.test.ts",
-  "src/pages/image-gen/__tests__/imageGenPersistence.test.ts",
   "src/pages/settings/__tests__/useSettingsPersistenceReadState.test.ts",
   "src/services/__tests__/clipboard.test.ts",
   "src/services/__tests__/consoleLog.test.ts",
@@ -20,10 +18,7 @@ const DOM_TS_TEST_FILES = [
   "src/services/gateway/__tests__/cacheAnomalyMonitor.test.ts",
   "src/services/gateway/__tests__/gatewayEvents.test.ts",
   "src/services/gateway/__tests__/traceStore.test.ts",
-  "src/services/home/__tests__/homeOverviewTabOrder.test.ts",
-  "src/services/home/__tests__/homeOverviewVisibility.test.ts",
   "src/services/home/__tests__/homeUsageDayBoundary.test.ts",
-  "src/services/home/__tests__/homeWorkspaceConfigDisplay.test.ts",
   "src/services/notification/__tests__/taskCompleteNotifyEvents.test.ts",
 ];
 

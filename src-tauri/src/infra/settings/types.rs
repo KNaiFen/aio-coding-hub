@@ -7,22 +7,28 @@ fn default_codex_provider_test_model() -> String {
     DEFAULT_CODEX_PROVIDER_TEST_MODEL.to_string()
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum GatewayListenMode {
     #[default]
     Localhost,
-    WslAuto,
     Lan,
     Custom,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type, Default)]
-#[serde(rename_all = "snake_case")]
-pub enum WslHostAddressMode {
-    #[default]
-    Auto,
-    Custom,
+impl<'de> Deserialize<'de> for GatewayListenMode {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let mode = String::deserialize(deserializer)?;
+        match mode.as_str() {
+            "localhost" | "wsl_auto" => Ok(Self::Localhost),
+            "lan" => Ok(Self::Lan),
+            "custom" => Ok(Self::Custom),
+            other => Err(serde::de::Error::unknown_variant(
+                other,
+                &["localhost", "lan", "custom"],
+            )),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type, Default)]
@@ -40,15 +46,6 @@ pub enum HomeUsagePeriod {
     #[serde(rename = "month")]
     #[specta(rename = "month")]
     Month,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type, Default)]
-#[serde(rename_all = "snake_case")]
-pub enum CodexHomeMode {
-    #[default]
-    UserHomeDefault,
-    FollowCodexHome,
-    Custom,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, specta::Type)]
@@ -348,20 +345,36 @@ where
         .collect())
 }
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, specta::Type, PartialEq, Eq)]
-#[serde(default)]
-pub struct WslTargetCli {
-    pub claude: bool,
-    pub codex: bool,
-    pub gemini: bool,
+pub(crate) const DEFAULT_GROK_MODEL: &str = "grok-4.5";
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "snake_case")]
+pub enum GrokApiBackend {
+    #[default]
+    Responses,
+    ChatCompletions,
 }
 
-impl Default for WslTargetCli {
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct GrokProxyPreferences {
+    pub model_id: String,
+    pub api_backend: GrokApiBackend,
+    #[serde(default)]
+    pub context_window: Option<u64>,
+    #[serde(default)]
+    pub telemetry: Option<bool>,
+    #[serde(default)]
+    pub supports_backend_search: Option<bool>,
+}
+
+impl Default for GrokProxyPreferences {
     fn default() -> Self {
         Self {
-            claude: true,
-            codex: true,
-            gemini: true,
+            model_id: DEFAULT_GROK_MODEL.to_string(),
+            api_backend: GrokApiBackend::Responses,
+            context_window: None,
+            telemetry: None,
+            supports_backend_search: None,
         }
     }
 }
@@ -377,43 +390,26 @@ pub struct AppSettings {
     pub show_home_usage: bool,
     #[serde(default)]
     pub home_usage_period: HomeUsagePeriod,
-    // Gateway listen mode (aligned with code-switch-r): localhost / wsl_auto / lan / custom.
+    // Gateway listen mode: localhost / lan / custom.
     pub gateway_listen_mode: GatewayListenMode,
     // Custom listen address input (host or host:port).
     pub gateway_custom_listen_address: String,
-    // WSL auto-config enable switch and target CLI selection.
-    pub wsl_auto_config: bool,
-    pub wsl_target_cli: WslTargetCli,
     #[serde(default = "default_cli_priority_order")]
     pub cli_priority_order: Vec<String>,
-    // WSL host address mode (auto-detect or custom) and custom address.
-    pub wsl_host_address_mode: WslHostAddressMode,
-    pub wsl_custom_host_address: String,
-    // Windows-side Codex config location mode.
-    pub codex_home_mode: CodexHomeMode,
-    // Optional Codex config directory override. Empty = default resolution.
-    pub codex_home_override: String,
-    // Codex CLI proxy OAuth compatible mode. When enabled, proxy takeover
     // manages config.toml only and leaves auth.json untouched.
-    pub codex_oauth_compatible_proxy_mode: bool,
     // Forward Codex model discovery requests to upstream providers.
     pub forward_codex_model_catalog: bool,
     #[serde(default = "default_codex_provider_test_model")]
     pub codex_provider_test_model: String,
-    pub grok_proxy_preferences: Option<crate::grok_config::GrokProxyPreferences>,
-    // Image generation storage directory override. None/empty = default
-    // `<app data dir>/image-gen`.
+    pub grok_proxy_preferences: Option<GrokProxyPreferences>,
+    // Legacy machine-local Image Gen paths, retained for settings compatibility.
     pub image_gen_storage_dir: Option<String>,
-    // Canonical roots retained for previously persisted Image Gen tasks. DB
-    // paths remain untrusted and must match one of these settings-owned roots.
     #[serde(default)]
     pub image_gen_storage_roots: Vec<String>,
     pub auto_start: bool,
     // Start with window hidden when auto-starting (silent startup).
     pub start_minimized: bool,
     pub tray_enabled: bool,
-    // Startup crash recovery for CLI proxy takeover (default enabled).
-    pub enable_cli_proxy_startup_recovery: bool,
     pub log_retention_days: u32,
     // Request-detail DB retention in days. Usage ledger aggregates are independent.
     pub request_log_retention_days: u32,
@@ -446,7 +442,10 @@ pub struct AppSettings {
     pub intercept_anthropic_warmup_requests: bool,
     pub enable_thinking_signature_rectifier: bool,
     pub enable_thinking_budget_rectifier: bool,
-    // Billing header rectifier: strip x-anthropic-billing-header from system prompt (default enabled).
+    pub enable_thinking_effort_conflict_rectifier: bool,
+    pub enable_gemini_function_id_rectifier: bool,
+    pub enable_response_input_rectifier: bool,
+    // Billing header rectifier: strip Claude billing blocks for third-party API-key providers.
     pub enable_billing_header_rectifier: bool,
     // Session routing reuse (default enabled). Disabling this bypasses all in-memory bindings.
     #[serde(default = "default_enable_session_reuse")]
@@ -501,14 +500,7 @@ impl Default for AppSettings {
             home_usage_period: HomeUsagePeriod::default(),
             gateway_listen_mode: GatewayListenMode::Localhost,
             gateway_custom_listen_address: String::new(),
-            wsl_auto_config: false,
-            wsl_target_cli: WslTargetCli::default(),
             cli_priority_order: default_cli_priority_order(),
-            wsl_host_address_mode: WslHostAddressMode::Auto,
-            wsl_custom_host_address: "127.0.0.1".to_string(),
-            codex_home_mode: CodexHomeMode::default(),
-            codex_home_override: String::new(),
-            codex_oauth_compatible_proxy_mode: DEFAULT_CODEX_OAUTH_COMPATIBLE_PROXY_MODE,
             forward_codex_model_catalog: DEFAULT_FORWARD_CODEX_MODEL_CATALOG,
             codex_provider_test_model: DEFAULT_CODEX_PROVIDER_TEST_MODEL.to_string(),
             grok_proxy_preferences: None,
@@ -517,7 +509,6 @@ impl Default for AppSettings {
             auto_start: false,
             start_minimized: false,
             tray_enabled: true,
-            enable_cli_proxy_startup_recovery: DEFAULT_ENABLE_CLI_PROXY_STARTUP_RECOVERY,
             log_retention_days: DEFAULT_LOG_RETENTION_DAYS,
             request_log_retention_days: DEFAULT_REQUEST_LOG_RETENTION_DAYS,
             provider_cooldown_seconds: DEFAULT_PROVIDER_COOLDOWN_SECONDS,
@@ -542,6 +533,10 @@ impl Default for AppSettings {
             intercept_anthropic_warmup_requests: DEFAULT_INTERCEPT_ANTHROPIC_WARMUP_REQUESTS,
             enable_thinking_signature_rectifier: DEFAULT_ENABLE_THINKING_SIGNATURE_RECTIFIER,
             enable_thinking_budget_rectifier: DEFAULT_ENABLE_THINKING_BUDGET_RECTIFIER,
+            enable_thinking_effort_conflict_rectifier:
+                DEFAULT_ENABLE_THINKING_EFFORT_CONFLICT_RECTIFIER,
+            enable_gemini_function_id_rectifier: DEFAULT_ENABLE_GEMINI_FUNCTION_ID_RECTIFIER,
+            enable_response_input_rectifier: DEFAULT_ENABLE_RESPONSE_INPUT_RECTIFIER,
             enable_billing_header_rectifier: DEFAULT_ENABLE_BILLING_HEADER_RECTIFIER,
             enable_session_reuse: DEFAULT_ENABLE_SESSION_REUSE,
             enable_codex_session_id_completion: DEFAULT_ENABLE_CODEX_SESSION_ID_COMPLETION,

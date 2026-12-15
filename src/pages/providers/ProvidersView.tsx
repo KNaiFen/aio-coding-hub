@@ -1,11 +1,11 @@
 // Usage: Rendered by ProvidersPage when `view === "providers"`.
 
 import { useEffect, useRef, useState } from "react";
-import { Search, Upload } from "lucide-react";
+import { LocateFixed, Search, Upload } from "lucide-react";
 import { DndContext, closestCenter } from "@dnd-kit/core";
 import { SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CLIS } from "../../constants/clis";
-import type { CliKey } from "../../services/providers/providers";
+import type { CliKey, ProviderSummary } from "../../services/providers/providers";
 import { Button } from "../../ui/Button";
 import { Dialog } from "../../ui/Dialog";
 import { EmptyState } from "../../ui/EmptyState";
@@ -16,6 +16,7 @@ import { Switch } from "../../ui/Switch";
 import { ProviderEditorDialog } from "./ProviderEditorDialog";
 import { ProviderImportDialog } from "./ProviderImportDialog";
 import { ProviderShareDialog } from "./ProviderShareDialog";
+import { ProviderTestDialog } from "./ProviderTestDialog";
 import { ProviderModelCatalogDialog } from "./ProviderModelCatalogDialog";
 import { SortableProviderCard } from "./SortableProviderCard";
 import { SortableProviderOrderItem } from "./SortableProviderOrderItem";
@@ -34,6 +35,8 @@ type PendingProvidersScrollRestore = {
   scrollTop: number;
   observedRefresh: boolean;
 };
+
+type ProviderCardTarget = { cliKey: CliKey; providerId: number };
 
 function getRouteRowEnabled(row: unknown) {
   if (!row || typeof row !== "object" || !("enabled" in row)) return true;
@@ -134,6 +137,9 @@ export function ProvidersView({
   const [clearUsageStatsOnDelete, setClearUsageStatsOnDelete] = useState(false);
   const [shareTarget, setShareTarget] = useState<(typeof providers)[number] | null>(null);
   const [importDialogOpen, setImportDialogOpen] = useState(false);
+  const [testTarget, setTestTarget] = useState<ProviderSummary | null>(null);
+  const [locateTarget, setLocateTarget] = useState<ProviderCardTarget | null>(null);
+  const [highlightedTarget, setHighlightedTarget] = useState<ProviderCardTarget | null>(null);
   const [modelCatalogTarget, setModelCatalogTarget] = useState<(typeof providers)[number] | null>(
     null
   );
@@ -164,6 +170,45 @@ export function ProvidersView({
     providersListElement.scrollTop = pendingRestore.scrollTop;
     pendingProvidersScrollRestoreRef.current = null;
   }, [activeCli, providersLoading, providers.length, filteredProviders.length]);
+
+  function locateProvider(provider: ProviderSummary) {
+    if (provider.cli_key !== activeCli) return;
+    if (!filteredProviders.some(({ id }) => id === provider.id)) {
+      setProviderSearch("");
+      setSelectedTags(new Set());
+    }
+    pendingProvidersScrollRestoreRef.current = null;
+    setLocateTarget({ cliKey: activeCli, providerId: provider.id });
+  }
+
+  useEffect(() => {
+    if (!locateTarget) return;
+    const { cliKey, providerId } = locateTarget;
+    if (cliKey !== activeCli || !providersById[providerId]) {
+      setLocateTarget(null);
+      return;
+    }
+    if (providersLoading) return;
+
+    const card = providersListScrollRef.current?.querySelector(`[data-provider-id="${providerId}"]`);
+    setLocateTarget(null);
+    if (card) {
+      card.scrollIntoView({ behavior: "smooth", block: "start" });
+      setHighlightedTarget(locateTarget);
+    }
+  }, [activeCli, locateTarget, providersById, providersLoading]);
+
+  useEffect(() => {
+    if (!highlightedTarget) return;
+    const timeout = globalThis.setTimeout(() => setHighlightedTarget(null), 1500);
+    return () => globalThis.clearTimeout(timeout);
+  }, [highlightedTarget]);
+
+  useEffect(() => {
+    if (testTarget && (testTarget.cli_key !== activeCli || !providersById[testTarget.id])) {
+      setTestTarget(null);
+    }
+  }, [activeCli, providersById, testTarget]);
 
   function captureProvidersListScrollPosition(cliKey: CliKey) {
     const providersListElement = providersListScrollRef.current;
@@ -334,6 +379,10 @@ export function ProvidersView({
                         <SortableProviderCard
                           key={provider.id}
                           provider={provider}
+                          highlighted={
+                            highlightedTarget?.cliKey === activeCli &&
+                            highlightedTarget.providerId === provider.id
+                          }
                           availability={availabilityByProviderId[provider.id] ?? null}
                           trailing={
                             joined ? (
@@ -375,7 +424,7 @@ export function ProvidersView({
                           }
                           onToggleEnabled={toggleProviderEnabled}
                           onResetCircuit={resetCircuit}
-                          onTestAvailability={testProviderAvailability}
+                          onTestAvailability={setTestTarget}
                           testAvailabilityLoading={Boolean(testingByProviderId[provider.id])}
                           onManageModels={
                             isCodexDirectProvider(provider) ? setModelCatalogTarget : undefined
@@ -507,6 +556,18 @@ export function ProvidersView({
                               disabled={routeSaving || provider?.enabled === false}
                               trailing={
                                 <div className="flex shrink-0 items-center gap-1.5">
+                                  {provider?.cli_key === activeCli ? (
+                                    <Button
+                                      variant="ghost"
+                                      size="icon"
+                                      className="h-7 w-7"
+                                      aria-label={`定位 ${providerLabel} 到供应商卡片`}
+                                      title="定位到供应商卡片"
+                                      onClick={() => locateProvider(provider)}
+                                    >
+                                      <LocateFixed className="h-3.5 w-3.5" aria-hidden="true" />
+                                    </Button>
+                                  ) : null}
                                   <SessionReusePriorityInput
                                     value={sessionReusePriority}
                                     providerLabel={providerLabel}
@@ -611,6 +672,18 @@ export function ProvidersView({
             captureProvidersListScrollPosition(cliKey);
           }}
           onModelFetchFailedAfterSave={setEditTarget}
+        />
+      ) : null}
+
+      {testTarget?.cli_key === activeCli && providersById[testTarget.id] ? (
+        <ProviderTestDialog
+          key={testTarget.id}
+          provider={testTarget}
+          onClose={() => setTestTarget(null)}
+          onConfirm={(overrides) => {
+            setTestTarget(null);
+            void testProviderAvailability(testTarget, overrides);
+          }}
         />
       ) : null}
 

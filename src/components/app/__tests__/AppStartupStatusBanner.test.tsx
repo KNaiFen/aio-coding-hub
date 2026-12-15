@@ -146,7 +146,7 @@ describe("components/app/AppStartupStatusBanner", () => {
   });
 
   it("logs and restores retry state when retry fails", async () => {
-    setFailedStatus({ failedStage: "finalizing_wsl", errorMessage: null });
+    setFailedStatus({ failedStage: "starting_gateway", errorMessage: null });
     vi.mocked(appStartupRetry).mockRejectedValue(new Error("retry boom"));
 
     render(<AppStartupStatusBanner />);
@@ -157,10 +157,10 @@ describe("components/app/AppStartupStatusBanner", () => {
       expect(logToConsole).toHaveBeenCalledWith(
         "error",
         "重试启动任务失败",
-        expect.objectContaining({ failed_stage: "finalizing_wsl", error: "Error: retry boom" })
+        expect.objectContaining({ failed_stage: "starting_gateway", error: "Error: retry boom" })
       )
     );
     expect(screen.getByRole("button", { name: "重试启动" })).toBeEnabled();
-    expect(screen.getByRole("alert")).toHaveTextContent("WSL 启动收尾失败：WSL 启动收尾失败");
+    expect(screen.getByRole("alert")).toHaveTextContent("网关启动失败：网关启动失败");
   });
 });

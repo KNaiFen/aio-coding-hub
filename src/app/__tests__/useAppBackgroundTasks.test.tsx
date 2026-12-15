@@ -10,9 +10,6 @@ vi.mock("../../services/app/updater", () => ({
   updaterCheck: vi.fn().mockResolvedValue(null),
   updaterDownloadAndInstall: vi.fn(),
 }));
-vi.mock("../../services/cli/cliProxy", () => ({
-  cliProxyStatusAll: vi.fn().mockResolvedValue([]),
-}));
 
 afterEach(() => {
   resetBackgroundTaskSchedulerForTests();

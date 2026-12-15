@@ -50,7 +50,7 @@ export function SettingsDialogs({
       >
         <div className="space-y-4">
           <div className="text-sm text-secondary-foreground">
-            说明：仅影响请求日志与明细，不会影响 Providers、Prompts、MCP 等配置。
+            说明：仅影响请求日志与明细，不会影响供应商、网关策略或路由配置。
           </div>
           <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line-subtle pt-3">
             <Button
@@ -118,7 +118,7 @@ export function SettingsDialogs({
             ⚠️ 导入文件中包含 API Key 等敏感信息，请确认文件来源可信。
           </div>
           <div className="rounded-lg border border-rose-500/25 bg-rose-500/10 p-3 text-xs text-rose-700 dark:text-rose-400">
-            ⚠️ 导入将覆盖当前所有配置（供应商、工作区、提示词、MCP 服务器等），此操作不可撤销。
+            ⚠️ 导入将覆盖当前配置，包括供应商、网关策略和路由配置。此操作不可撤销。
           </div>
           <div className="rounded-xl border border-line-subtle bg-surface-inset p-3 text-xs text-secondary-foreground">
             <div className="font-medium text-foreground">导入文件</div>

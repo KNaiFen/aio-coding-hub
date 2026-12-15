@@ -112,7 +112,7 @@ export function SettingsDataManagementCard({
           <div className="min-w-0 sm:flex-1 sm:pr-2">
             <div className="text-sm font-medium text-foreground">导出配置</div>
             <div className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
-              导出所有供应商、工作区、提示词、MCP 服务器等配置
+              导出供应商、网关策略和路由等配置
             </div>
             <div className="mt-2 inline-flex max-w-full self-start items-center justify-start whitespace-nowrap rounded-full border border-amber-500/20 bg-amber-500/10 px-2.5 py-0.5 text-left text-[11px] text-amber-700 dark:text-amber-400">
               包含 API Key 等敏感信息，请妥善保管

@@ -8,17 +8,14 @@ pub mod test_support;
 
 pub(crate) use app::{app_state, gateway_control, gateway_runtime_access, notice, resident};
 pub(crate) use domain::{
-    claude_plugins, cli_sessions, codex_managed_profiles, cost, cost_stats, mcp, prompts,
-    provider_limit_usage, provider_models, providers, skills, sort_modes, usage, usage_stats,
-    workspace_switch, workspaces,
+    cost, cost_stats, provider_limit_usage, provider_models, providers, sort_modes, usage,
+    usage_stats,
 };
 pub(crate) use gateway::session_manager;
 pub(crate) use infra::{
-    app_paths, base_url_probe, claude_hooks, claude_settings, cli_manager, cli_proxy, cli_update,
-    codex_config, codex_model_catalog, codex_paths, codex_provider_sync, data_management, db,
-    env_conflicts, gemini_config, grok_config, mcp_sync, model_price_aliases, model_price_rules,
-    model_prices, model_prices_sync, prompt_sync, provider_circuit_breakers, request_attempt_logs,
-    request_logs, settings, usage_ledger, usage_provider_daily_rollup, wsl,
+    app_paths, base_url_probe, data_management, db, model_price_aliases, model_price_rules,
+    model_prices, model_prices_sync, provider_circuit_breakers, request_attempt_logs, request_logs,
+    settings, usage_ledger, usage_provider_daily_rollup,
 };
 pub(crate) use shared::{blocking, circuit_breaker};
 

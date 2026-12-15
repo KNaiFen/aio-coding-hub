@@ -299,8 +299,7 @@ CREATE TABLE IF NOT EXISTS codex_managed_profiles (
   codex_home_path TEXT NOT NULL,
   content_sha256 TEXT NOT NULL,
   created_at INTEGER NOT NULL,
-  updated_at INTEGER NOT NULL,
-  FOREIGN KEY(model_uuid) REFERENCES provider_models(model_uuid) ON DELETE RESTRICT
+  updated_at INTEGER NOT NULL
 );
 
 CREATE INDEX IF NOT EXISTS idx_codex_managed_profiles_model_uuid

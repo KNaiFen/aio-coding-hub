@@ -4,14 +4,9 @@ use rusqlite::{params_from_iter, Connection};
 use super::filters::{
     build_optional_range_cli_provider_filters, sql_exclude_cx2cc_gateway_bridge_clause,
 };
-use super::folders::{
-    filter_rows_by_folder_keys, resolved_folder_map, session_lookup_keys, usage_event_rows,
-    UsageEventAgg,
-};
 use super::{
     compute_start_ts, effective_total_from_buckets, normalize_cli_filter, parse_range,
-    resolve_query_params, sql_effective_input_tokens_expr, ProviderAgg, UsageQueryParams,
-    UsageResolvedFolder, UsageSessionLookupKey, UsageSummary,
+    resolve_query_params, sql_effective_input_tokens_expr, UsageQueryParams, UsageSummary,
 };
 
 fn build_summary_where_clause(
@@ -215,77 +210,11 @@ pub fn summary(
     Ok(summary_query(&conn, start_ts, None, cli_key, None, false)?)
 }
 
-fn summary_from_event_rows(rows: &[UsageEventAgg]) -> UsageSummary {
-    let mut agg = ProviderAgg::default();
-    let mut requests_with_usage = 0i64;
-    for row in rows {
-        requests_with_usage = requests_with_usage.saturating_add(row.requests_with_usage);
-        agg.merge(row.agg.clone());
-    }
-
-    let avg_duration_ms = if agg.requests_success > 0 {
-        Some(agg.success_duration_ms_sum / agg.requests_success)
-    } else {
-        None
-    };
-    let avg_ttfb_ms = if agg.success_ttfb_ms_count > 0 {
-        Some(agg.success_ttfb_ms_sum / agg.success_ttfb_ms_count)
-    } else {
-        None
-    };
-    let avg_output_tokens_per_second = if agg.success_output_rate_count > 0 {
-        Some(agg.success_output_tokens_per_second_sum / agg.success_output_rate_count as f64)
-    } else {
-        None
-    };
-
-    UsageSummary {
-        requests_total: agg.requests_total,
-        requests_with_usage,
-        requests_success: agg.requests_success,
-        requests_failed: agg.requests_failed,
-        cost_covered_success: agg.cost_covered_success,
-        total_duration_ms: agg.total_duration_ms,
-        avg_duration_ms,
-        avg_ttfb_ms,
-        avg_output_tokens_per_second,
-        input_tokens: agg.input_tokens,
-        output_tokens: agg.output_tokens,
-        io_total_tokens: agg.input_tokens.saturating_add(agg.output_tokens),
-        total_tokens: agg.total_tokens,
-        cache_read_input_tokens: agg.cache_read_input_tokens,
-        cache_creation_input_tokens: agg.cache_creation_input_tokens,
-        cache_creation_5m_input_tokens: agg.cache_creation_5m_input_tokens,
-        cache_creation_1h_input_tokens: agg.cache_creation_1h_input_tokens,
-    }
-}
-
-pub(super) fn summary_v2_with_conn<F>(
+pub(super) fn summary_v2_with_conn(
     conn: &Connection,
     params: &UsageQueryParams,
-    folder_lookup: F,
-) -> Result<UsageSummary, String>
-where
-    F: FnOnce(&[UsageSessionLookupKey]) -> Vec<UsageResolvedFolder>,
-{
+) -> Result<UsageSummary, String> {
     let resolved = resolve_query_params(conn, params)?;
-    if let Some(folder_keys) = resolved.folder_keys.as_deref() {
-        let rows = usage_event_rows(
-            conn,
-            resolved.start_ts,
-            resolved.end_ts,
-            resolved.cli_key,
-            resolved.provider_id,
-            None,
-            false,
-            resolved.exclude_cx2cc_gateway_bridge,
-        )?;
-        let lookup_keys = session_lookup_keys(&rows);
-        let folder_map = resolved_folder_map(folder_lookup(&lookup_keys));
-        let rows = filter_rows_by_folder_keys(rows, &folder_map, Some(folder_keys));
-        return Ok(summary_from_event_rows(&rows));
-    }
-
     summary_query(
         conn,
         resolved.start_ts,
@@ -296,14 +225,10 @@ where
     )
 }
 
-pub fn summary_v2<F>(
+pub fn summary_v2(
     db: &db::Db,
     params: &UsageQueryParams,
-    folder_lookup: F,
-) -> crate::shared::error::AppResult<UsageSummary>
-where
-    F: FnOnce(&[UsageSessionLookupKey]) -> Vec<UsageResolvedFolder>,
-{
+) -> crate::shared::error::AppResult<UsageSummary> {
     let conn = db.open_connection()?;
-    Ok(summary_v2_with_conn(&conn, params, folder_lookup)?)
+    Ok(summary_v2_with_conn(&conn, params)?)
 }

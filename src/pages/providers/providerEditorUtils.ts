@@ -17,6 +17,8 @@ export const DEFAULT_FORM_VALUES: ProviderEditorDialogFormInput = {
   name: "",
   api_key: "",
   auth_mode: "api_key",
+  oauth_min_remaining_percent: "",
+  oauth_use_credits: false,
   cost_multiplier: "1.0",
   limit_5h_usd: "",
   limit_daily_usd: "",
@@ -162,6 +164,8 @@ export function buildProviderEditorInitialDraft(
         name: values.name,
         api_key: createValues ? createValues.api_key : "",
         auth_mode: createValues ? createValues.auth_mode : authMode === "cx2cc" ? "api_key" : authMode,
+        oauth_min_remaining_percent: valueOrEmpty(values.oauth_min_remaining_percent),
+        oauth_use_credits: values.oauth_use_credits,
         cost_multiplier: String(
           input.mode === "edit" ? (values.cost_multiplier ?? 1.0) : values.cost_multiplier
         ),

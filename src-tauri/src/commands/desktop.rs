@@ -362,60 +362,13 @@ fn sanitize_open_path(input: String) -> Result<PathBuf, String> {
     Ok(normalize_existing_path(PathBuf::from(path)))
 }
 
-fn path_is_within_root(path: &Path, root: &Path) -> bool {
-    path == root || path.starts_with(root)
-}
-
-fn push_desktop_open_root(roots: &mut Vec<PathBuf>, root: PathBuf) {
-    let root = normalize_existing_path(root);
-    if roots.iter().any(|existing| existing == &root) {
-        return;
-    }
-    roots.push(root);
-}
-
-fn desktop_open_allowed_roots<R: tauri::Runtime>(
-    app: &tauri::AppHandle<R>,
-) -> Result<Vec<PathBuf>, String> {
-    let home_dir = crate::infra::app_paths::home_dir(app).map_err(|error| error.to_string())?;
-    let app_data_dir =
-        crate::infra::app_paths::app_data_dir(app).map_err(|error| error.to_string())?;
-    let user_default_codex_home_dir = crate::infra::codex_paths::codex_home_dir_user_default(app)
-        .map_err(|error| error.to_string())?;
-    let follow_codex_home_dir =
-        crate::infra::codex_paths::codex_home_dir_follow_env_or_default(app)
-            .map_err(|error| error.to_string())?;
-    let effective_codex_home_dir =
-        crate::infra::codex_paths::codex_home_dir(app).map_err(|error| error.to_string())?;
-    let configured_codex_home_dir = crate::infra::codex_paths::configured_codex_home_dir(app);
-    let grok_home_dir =
-        crate::infra::grok_config::grok_home_dir(app).map_err(|error| error.to_string())?;
-
-    let mut roots = Vec::new();
-    push_desktop_open_root(&mut roots, app_data_dir);
-    push_desktop_open_root(&mut roots, home_dir.join(".claude"));
-    push_desktop_open_root(&mut roots, home_dir.join(".gemini"));
-    push_desktop_open_root(&mut roots, user_default_codex_home_dir);
-    push_desktop_open_root(&mut roots, follow_codex_home_dir);
-    push_desktop_open_root(&mut roots, effective_codex_home_dir);
-    push_desktop_open_root(&mut roots, grok_home_dir);
-    if let Some(configured_codex_home_dir) = configured_codex_home_dir {
-        push_desktop_open_root(&mut roots, configured_codex_home_dir);
-    }
-
-    Ok(roots)
-}
-
 fn ensure_desktop_open_path_allowed<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     path: &Path,
 ) -> Result<(), String> {
     let normalized_path = normalize_existing_path(path.to_path_buf());
-    let allowed = desktop_open_allowed_roots(app)?;
-    if allowed
-        .iter()
-        .any(|root| path_is_within_root(&normalized_path, root))
-    {
+    let root = crate::infra::app_paths::app_data_dir(app).map_err(|error| error.to_string())?;
+    if normalized_path.starts_with(normalize_existing_path(root)) {
         return Ok(());
     }
 
@@ -805,13 +758,9 @@ mod tests {
         }
     }
 
-    use super::{
-        desktop_open_allowed_roots, ensure_desktop_open_path_allowed, normalize_existing_path,
-    };
-    use crate::infra::settings::{self, AppSettings, CodexHomeMode};
+    use super::ensure_desktop_open_path_allowed;
     use crate::test_support::{clear_settings_cache, test_env_lock};
     use std::ffi::OsString;
-    use std::path::Path;
     use std::sync::atomic::{AtomicU64, Ordering};
 
     static TEST_ENV_SEQ: AtomicU64 = AtomicU64::new(1);
@@ -891,66 +840,17 @@ mod tests {
         }
     }
 
-    fn write_custom_codex_home<R: tauri::Runtime>(app: &tauri::AppHandle<R>, custom_home: &Path) {
-        let settings = AppSettings {
-            codex_home_mode: CodexHomeMode::Custom,
-            codex_home_override: custom_home.display().to_string(),
-            ..AppSettings::default()
-        };
-        settings::write(app, &settings).expect("write settings");
-    }
-
     #[test]
-    fn desktop_open_allowed_roots_include_custom_codex_home() {
+    fn desktop_open_path_is_limited_to_app_data() {
         let test_app = DesktopCommandTestApp::new();
-        let app_handle = test_app.handle();
-        let custom_home = test_app.home_dir.path().join("custom-codex-home");
-        write_custom_codex_home(&app_handle, &custom_home);
-
-        let allowed_roots = desktop_open_allowed_roots(&app_handle).expect("allowed roots");
-
-        assert!(allowed_roots.contains(&normalize_existing_path(custom_home)));
-    }
-
-    #[test]
-    fn desktop_open_path_allows_paths_under_custom_codex_home() {
-        let test_app = DesktopCommandTestApp::new();
-        let app_handle = test_app.handle();
-        let custom_home = test_app.home_dir.path().join("custom-codex-home");
-        write_custom_codex_home(&app_handle, &custom_home);
-
-        let config_path = custom_home.join("config.toml");
-
-        assert!(ensure_desktop_open_path_allowed(&app_handle, &config_path).is_ok());
-    }
-
-    #[test]
-    fn desktop_open_allowed_roots_include_only_effective_grok_home() {
-        let mut test_app = DesktopCommandTestApp::new();
-        let app_handle = test_app.handle();
-        let default_home = test_app.home_dir.path().join(".grok");
-        let custom_home = test_app.home_dir.path().join("custom-grok-home");
-        test_app
-            .env_restore
-            .set_var("GROK_HOME", custom_home.as_os_str().to_os_string());
-
-        let allowed_roots = desktop_open_allowed_roots(&app_handle).expect("allowed roots");
-
-        assert!(allowed_roots.contains(&normalize_existing_path(custom_home)));
-        assert!(!allowed_roots.contains(&normalize_existing_path(default_home)));
-    }
-
-    #[test]
-    fn desktop_open_path_allows_paths_under_effective_grok_home() {
-        let mut test_app = DesktopCommandTestApp::new();
-        let app_handle = test_app.handle();
-        let custom_home = test_app.home_dir.path().join("custom-grok-home");
-        test_app
-            .env_restore
-            .set_var("GROK_HOME", custom_home.as_os_str().to_os_string());
-
-        let config_path = custom_home.join("config.toml");
-
-        assert!(ensure_desktop_open_path_allowed(&app_handle, &config_path).is_ok());
+        let app = test_app.handle();
+        let app_data = crate::infra::app_paths::app_data_dir(&app).expect("app data path");
+        assert!(ensure_desktop_open_path_allowed(&app, &app_data).is_ok());
+        assert!(ensure_desktop_open_path_allowed(&app, &app_data.join("logs")).is_ok());
+        assert!(ensure_desktop_open_path_allowed(
+            &app,
+            &test_app.home_dir.path().join("outside-app-data"),
+        )
+        .is_err());
     }
 }

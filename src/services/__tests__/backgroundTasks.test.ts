@@ -7,7 +7,6 @@ import {
   setBackgroundTaskSchedulerForeground,
   startBackgroundTaskScheduler,
 } from "../backgroundTasks";
-import { backgroundTaskVisibilityTriggers } from "../../constants/backgroundTaskContracts";
 
 vi.mock("../consoleLog", () => ({ logToConsole: vi.fn() }));
 
@@ -22,7 +21,7 @@ describe("services/backgroundTasks", () => {
     const updateRun = vi.fn().mockResolvedValue(undefined);
 
     registerBackgroundTask({
-      taskId: "proxy",
+      taskId: "triggered-task",
       intervalMs: 15_000,
       runOnAppStart: true,
       foregroundOnly: true,
@@ -122,17 +121,13 @@ describe("services/backgroundTasks", () => {
       intervalMs: null,
       runOnAppStart: false,
       foregroundOnly: true,
-      visibilityTriggers: [backgroundTaskVisibilityTriggers.homeOverviewVisible],
+      visibilityTriggers: ["test-panel-visible"],
       run,
     });
 
     startBackgroundTaskScheduler();
-    const firstTrigger = emitBackgroundTaskVisibilityTrigger(
-      backgroundTaskVisibilityTriggers.homeOverviewVisible
-    );
-    const secondTrigger = emitBackgroundTaskVisibilityTrigger(
-      backgroundTaskVisibilityTriggers.homeOverviewVisible
-    );
+    const firstTrigger = emitBackgroundTaskVisibilityTrigger("test-panel-visible");
+    const secondTrigger = emitBackgroundTaskVisibilityTrigger("test-panel-visible");
     await Promise.resolve();
     expect(run).toHaveBeenCalledTimes(1);
 
@@ -140,9 +135,7 @@ describe("services/backgroundTasks", () => {
     await firstTrigger;
     await secondTrigger;
 
-    const thirdTrigger = emitBackgroundTaskVisibilityTrigger(
-      backgroundTaskVisibilityTriggers.homeOverviewVisible
-    );
+    const thirdTrigger = emitBackgroundTaskVisibilityTrigger("test-panel-visible");
     await Promise.resolve();
     expect(run).toHaveBeenCalledTimes(2);
 

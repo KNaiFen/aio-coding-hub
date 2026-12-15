@@ -3,6 +3,7 @@ import {
   computeOutputTokensPerSecond,
   formatBytes,
   formatCompactDurationMs,
+  formatCompactTokens,
   formatCountdownSeconds,
   formatDurationMs,
   formatDurationMsShort,
@@ -69,6 +70,14 @@ describe("utils/formatters", () => {
     expect(computeOutputTokensPerSecond(10, 1000, 1)).toBeCloseTo(10 / 1.0);
     expect(formatTokensPerSecond(1.23)).toContain("Token/秒");
     expect(formatTokensPerSecond(39, true)).toContain("39.0 ≈Token/秒");
+  });
+
+  it("formats compact token counts while preserving the missing and zero states", () => {
+    expect(formatCompactTokens(null)).toBe("—");
+    expect(formatCompactTokens(0)).toBe("0");
+    expect(formatCompactTokens(817_700)).toBe("817.7K");
+    expect(formatCompactTokens(124_600_000)).toBe("124.6M");
+    expect(formatCompactTokens(1_800_000_000)).toBe("1.80G");
   });
 
   it("tokens per second requires a confirmed final-upstream attempt", () => {

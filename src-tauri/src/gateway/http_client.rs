@@ -3,8 +3,8 @@
 //! Provides a shared HTTP client with optional proxy support.
 //! The client can be hot-reloaded at runtime when proxy settings change.
 
+use crate::gateway::listen;
 use crate::settings::{self, AppSettings, GatewayListenMode};
-use crate::{gateway::listen, wsl};
 use if_addrs::get_if_addrs;
 use reqwest::dns::{Addrs, Name, Resolve, Resolving};
 use reqwest::{Client, ClientBuilder, StatusCode, Url};
@@ -16,7 +16,13 @@ use std::sync::{OnceLock, RwLock};
 use std::time::{Duration, Instant};
 
 /// Global HTTP client instance.
-static GLOBAL_CLIENT: OnceLock<RwLock<(Client, ProxyPolicySnapshot)>> = OnceLock::new();
+static GLOBAL_CLIENT: OnceLock<RwLock<GatewayClients>> = OnceLock::new();
+
+struct GatewayClients {
+    default: Client,
+    with_custom_headers: Client,
+    proxy_policy: ProxyPolicySnapshot,
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct ProxyPolicySnapshot {
@@ -109,7 +115,7 @@ fn sort_socket_addrs_ipv4_first(addrs: &mut [SocketAddr]) {
 ///   Pass None or empty string for direct connection.
 pub fn init(proxy_url: Option<&str>) -> Result<(), String> {
     let effective_url = proxy_url.filter(|s| !s.trim().is_empty());
-    let client = build_client_with_policy(effective_url)?;
+    let client = build_gateway_clients(effective_url)?;
 
     if GLOBAL_CLIENT.set(RwLock::new(client)).is_err() {
         tracing::warn!(
@@ -165,7 +171,6 @@ pub(crate) fn self_check_context_from_settings(
     let (bind_host, fixed_port) = match settings.gateway_listen_mode {
         GatewayListenMode::Localhost => ("127.0.0.1".to_string(), None),
         GatewayListenMode::Lan => ("0.0.0.0".to_string(), None),
-        GatewayListenMode::WslAuto => (wsl::resolve_wsl_host(settings), None),
         GatewayListenMode::Custom => {
             let parsed =
                 listen::parse_custom_listen_address(&settings.gateway_custom_listen_address)?;
@@ -598,7 +603,7 @@ fn validate_proxy_url(url: &str) -> Result<(), String> {
 /// Should be called after validate_proxy succeeds.
 pub fn apply_proxy(proxy_url: Option<&str>) -> Result<(), String> {
     let effective_url = proxy_url.filter(|s| !s.trim().is_empty());
-    let new_client = build_client_with_policy(effective_url)?;
+    let new_client = build_gateway_clients(effective_url)?;
 
     if let Some(lock) = GLOBAL_CLIENT.get() {
         let mut client = lock.write().unwrap_or_else(|poisoned| {
@@ -644,7 +649,7 @@ pub fn get() -> Client {
     GLOBAL_CLIENT
         .get()
         .and_then(|lock| lock.read().ok())
-        .map(|entry| entry.0.clone())
+        .map(|entry| entry.default.clone())
         .unwrap_or_else(|| fallback_client().0)
 }
 
@@ -652,7 +657,7 @@ pub(crate) fn get_with_proxy_policy() -> (Client, ProxyPolicySnapshot) {
     GLOBAL_CLIENT
         .get()
         .and_then(|lock| lock.read().ok())
-        .map(|entry| entry.clone())
+        .map(|entry| (entry.default.clone(), entry.proxy_policy.clone()))
         .unwrap_or_else(fallback_client)
 }
 
@@ -928,23 +933,63 @@ fn build_client(proxy_url: Option<&str>) -> Result<Client, String> {
     build_client_with_policy(proxy_url).map(|(client, _)| client)
 }
 
-fn build_client_with_policy(
-    proxy_url: Option<&str>,
-) -> Result<(Client, ProxyPolicySnapshot), String> {
-    let builder = Client::builder()
+fn gateway_client_builder() -> ClientBuilder {
+    Client::builder()
         .user_agent(format!(
             "aio-coding-hub-gateway/{}",
             env!("CARGO_PKG_VERSION")
         ))
         .connect_timeout(UPSTREAM_CONNECT_TIMEOUT)
         .pool_max_idle_per_host(10)
-        .tcp_keepalive(Duration::from_secs(60));
+        .tcp_keepalive(Duration::from_secs(60))
+}
 
-    let (builder, policy) = configure_proxy(builder, proxy_url)?;
+fn build_client_with_policy(
+    proxy_url: Option<&str>,
+) -> Result<(Client, ProxyPolicySnapshot), String> {
+    let (builder, policy) = configure_proxy(gateway_client_builder(), proxy_url)?;
     builder
         .build()
         .map(|client| (client, policy))
         .map_err(|e| format!("Failed to build HTTP client: {e}"))
+}
+
+fn build_gateway_clients(proxy_url: Option<&str>) -> Result<GatewayClients, String> {
+    let (default, proxy_policy) = build_client_with_policy(proxy_url)?;
+    let (with_custom_headers, _) = build_custom_headers_client(proxy_url)?;
+    Ok(GatewayClients {
+        default,
+        with_custom_headers,
+        proxy_policy,
+    })
+}
+
+pub(crate) fn get_gateway_client_for_custom_headers(
+) -> Result<(Client, ProxyPolicySnapshot), String> {
+    if let Some(entry) = GLOBAL_CLIENT.get().and_then(|lock| lock.read().ok()) {
+        return Ok((
+            entry.with_custom_headers.clone(),
+            entry.proxy_policy.clone(),
+        ));
+    }
+    build_custom_headers_client(None)
+}
+
+fn build_custom_headers_client(
+    proxy_url: Option<&str>,
+) -> Result<(Client, ProxyPolicySnapshot), String> {
+    let builder = gateway_client_builder().redirect(reqwest::redirect::Policy::custom(|attempt| {
+        if attempt.previous()[0].origin() == attempt.url().origin() {
+            reqwest::redirect::Policy::limited(10).redirect(attempt)
+        } else {
+            attempt.stop()
+        }
+    }));
+    let (builder, policy) = configure_proxy(builder, proxy_url)?;
+    builder
+        .build()
+        .map(|client| (client, policy))
+        .map_err(|_| "failed to build client for provider custom headers".to_string())
 }
 
 fn safe_proxy_label(raw: &str) -> Option<String> {

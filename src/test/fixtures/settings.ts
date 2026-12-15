@@ -2,6 +2,7 @@
 // NOTE: These are TEST defaults (schema_version:1, empty URLs, etc.).
 
 import type { AppSettings } from "../../services/settings/settings";
+import type { GatewayRectifierSettingsPatch } from "../../services/settings/settingsGatewayRectifier";
 import { DEFAULT_MODEL_ROUTING_POLICY } from "../../services/gateway/modelRoutingPolicy";
 import { DEFAULT_UPSTREAM_RETRY_POLICY } from "../../services/gateway/upstreamRetryPolicy";
 
@@ -14,20 +15,12 @@ export function createTestAppSettings(overrides?: Partial<AppSettings>): AppSett
     home_usage_period: "last15",
     gateway_listen_mode: "localhost",
     gateway_custom_listen_address: "",
-    wsl_auto_config: false,
-    wsl_target_cli: { claude: true, codex: true, gemini: true },
     cli_priority_order: ["claude", "codex", "gemini", "grok"],
-    wsl_host_address_mode: "auto",
-    wsl_custom_host_address: "127.0.0.1",
-    codex_home_mode: "user_home_default",
-    codex_home_override: "",
-    codex_oauth_compatible_proxy_mode: false,
     forward_codex_model_catalog: true,
     codex_provider_test_model: "gpt-5.4-mini",
     auto_start: false,
     start_minimized: false,
     tray_enabled: true,
-    enable_cli_proxy_startup_recovery: true,
     log_retention_days: 7,
     request_log_retention_days: 7,
     provider_cooldown_seconds: 30,
@@ -50,6 +43,9 @@ export function createTestAppSettings(overrides?: Partial<AppSettings>): AppSett
     intercept_anthropic_warmup_requests: false,
     enable_thinking_signature_rectifier: true,
     enable_thinking_budget_rectifier: true,
+    enable_thinking_effort_conflict_rectifier: true,
+    enable_gemini_function_id_rectifier: true,
+    enable_response_input_rectifier: true,
     enable_billing_header_rectifier: false,
     enable_session_reuse: true,
     enable_codex_session_id_completion: true,
@@ -80,6 +76,29 @@ export function createTestAppSettings(overrides?: Partial<AppSettings>): AppSett
     upstream_proxy_url: "",
     upstream_proxy_username: "",
     upstream_proxy_password_configured: false,
+    ...overrides,
+  };
+}
+
+export function createTestGatewayRectifierSettingsPatch(
+  overrides?: Partial<GatewayRectifierSettingsPatch>
+): GatewayRectifierSettingsPatch {
+  return {
+    verbose_provider_error: true,
+    intercept_anthropic_warmup_requests: false,
+    enable_thinking_signature_rectifier: true,
+    enable_thinking_budget_rectifier: true,
+    enable_thinking_effort_conflict_rectifier: true,
+    enable_gemini_function_id_rectifier: true,
+    enable_response_input_rectifier: true,
+    enable_billing_header_rectifier: true,
+    enable_claude_metadata_user_id_injection: true,
+    enable_response_fixer: true,
+    response_fixer_fix_encoding: true,
+    response_fixer_fix_sse_format: true,
+    response_fixer_fix_truncated_json: true,
+    response_fixer_max_json_depth: 200,
+    response_fixer_max_fix_size: 1024,
     ...overrides,
   };
 }

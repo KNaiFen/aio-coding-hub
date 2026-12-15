@@ -1,20 +1,14 @@
 use crate::db;
 use crate::shared::error::db_err;
 use rusqlite::{params_from_iter, Connection, Row};
-use std::collections::HashMap;
 
 use super::filters::{
     build_optional_range_cli_provider_filters, sql_exclude_cx2cc_gateway_bridge_clause,
 };
-use super::folders::{
-    filter_rows_by_folder_keys, resolved_folder_map, session_lookup_keys, usage_event_rows,
-    UsageEventAgg,
-};
 use super::{
     effective_total_from_buckets, has_valid_provider_key, parse_scope_v2, resolve_query_params,
     sql_effective_input_tokens_expr, sql_effective_input_tokens_expr_with_alias, ProviderAgg,
-    ProviderKey, UsageLeaderboardRow, UsageQueryParams, UsageResolvedFolder, UsageScopeV2,
-    UsageSessionLookupKey,
+    ProviderKey, UsageLeaderboardRow, UsageQueryParams, UsageScopeV2,
 };
 
 fn aggregated_total_tokens(row: &Row<'_>) -> rusqlite::Result<i64> {
@@ -217,8 +211,6 @@ GROUP BY cli_key
                         cache_read_input_tokens: row
                             .get::<_, Option<i64>>("cache_read_input_tokens")?
                             .unwrap_or(0),
-                        cache_creation_5m_input_tokens: 0,
-                        cache_creation_1h_input_tokens: 0,
                         cost_covered_success: row
                             .get::<_, Option<i64>>("cost_covered_success")?
                             .unwrap_or(0),
@@ -354,8 +346,6 @@ GROUP BY COALESCE(NULLIF(requested_model, ''), 'Unknown')
                         cache_read_input_tokens: row
                             .get::<_, Option<i64>>("cache_read_input_tokens")?
                             .unwrap_or(0),
-                        cache_creation_5m_input_tokens: 0,
-                        cache_creation_1h_input_tokens: 0,
                         cost_covered_success: row
                             .get::<_, Option<i64>>("cost_covered_success")?
                             .unwrap_or(0),
@@ -494,8 +484,6 @@ GROUP BY key
                         cache_read_input_tokens: row
                             .get::<_, Option<i64>>("cache_read_input_tokens")?
                             .unwrap_or(0),
-                        cache_creation_5m_input_tokens: 0,
-                        cache_creation_1h_input_tokens: 0,
                         cost_covered_success: row
                             .get::<_, Option<i64>>("cost_covered_success")?
                             .unwrap_or(0),
@@ -536,8 +524,6 @@ SELECT
   SUM(COALESCE(r.output_tokens, 0)) AS output_tokens,
   SUM(COALESCE(r.cache_creation_input_tokens, 0)) AS cache_creation_input_tokens,
   SUM(COALESCE(r.cache_read_input_tokens, 0)) AS cache_read_input_tokens,
-  SUM(COALESCE(r.cache_creation_5m_input_tokens, 0)) AS cache_creation_5m_input_tokens,
-  SUM(COALESCE(r.cache_creation_1h_input_tokens, 0)) AS cache_creation_1h_input_tokens,
   SUM(
     CASE WHEN (
       r.status >= 200 AND r.status < 300 AND r.error_present = 0 AND
@@ -642,12 +628,6 @@ GROUP BY r.cli_key, r.final_provider_id
                         cache_read_input_tokens: row
                             .get::<_, Option<i64>>("cache_read_input_tokens")?
                             .unwrap_or(0),
-                        cache_creation_5m_input_tokens: row
-                            .get::<_, Option<i64>>("cache_creation_5m_input_tokens")?
-                            .unwrap_or(0),
-                        cache_creation_1h_input_tokens: row
-                            .get::<_, Option<i64>>("cache_creation_1h_input_tokens")?
-                            .unwrap_or(0),
                         cost_covered_success: row
                             .get::<_, Option<i64>>("cost_covered_success")?
                             .unwrap_or(0),
@@ -717,170 +697,15 @@ GROUP BY r.cli_key, r.final_provider_id
     Ok(out)
 }
 
-fn provider_name_from_event(row: &UsageEventAgg) -> Option<String> {
-    let provider_id = row.bucket_provider_id?;
-    if provider_id <= 0 {
-        return None;
-    }
-
-    let provider_name = row
-        .bucket_provider_name
-        .as_deref()
-        .map(str::trim)
-        .filter(|value| !value.is_empty() && *value != "Unknown")
-        .map(str::to_string);
-
-    let provider_name = provider_name?;
-    let provider_key = ProviderKey {
-        cli_key: row.cli_key.clone(),
-        provider_id,
-        provider_name: provider_name.clone(),
-    };
-    if !has_valid_provider_key(&provider_key) {
-        return None;
-    }
-    Some(provider_name)
-}
-
-pub(super) struct FolderFilteredLeaderboardParams<'a> {
-    pub(super) scope: UsageScopeV2,
-    pub(super) start_ts: Option<i64>,
-    pub(super) end_ts: Option<i64>,
-    pub(super) cli_key: Option<&'a str>,
-    pub(super) provider_id: Option<i64>,
-    pub(super) folder_keys: &'a [String],
-    pub(super) limit: Option<usize>,
-    pub(super) exclude_cx2cc_gateway_bridge: bool,
-    pub(super) day_start_hour: i64,
-}
-
-pub(super) fn leaderboard_v2_folder_filtered_with_conn<F>(
-    conn: &Connection,
-    params: FolderFilteredLeaderboardParams<'_>,
-    folder_lookup: F,
-) -> Result<Vec<UsageLeaderboardRow>, String>
-where
-    F: FnOnce(&[UsageSessionLookupKey]) -> Vec<UsageResolvedFolder>,
-{
-    let day_bucket_sql = local_day_bucket_sql("r.created_at", params.day_start_hour);
-    let bucket_sql = match params.scope {
-        UsageScopeV2::Cli => None,
-        UsageScopeV2::Provider => {
-            Some("CASE WHEN r.final_provider_id IS NULL THEN NULL ELSE CAST(r.final_provider_id AS TEXT) END")
-        }
-        UsageScopeV2::Model => Some("COALESCE(NULLIF(r.requested_model, ''), 'Unknown')"),
-        UsageScopeV2::Day => Some(day_bucket_sql.as_str()),
-    };
-
-    let rows = usage_event_rows(
-        conn,
-        params.start_ts,
-        params.end_ts,
-        params.cli_key,
-        params.provider_id,
-        bucket_sql,
-        false,
-        params.exclude_cx2cc_gateway_bridge,
-    )?;
-    let lookup_keys = session_lookup_keys(&rows);
-    let resolved = resolved_folder_map(folder_lookup(&lookup_keys));
-    let rows = filter_rows_by_folder_keys(rows, &resolved, Some(params.folder_keys));
-
-    let mut by_key: HashMap<String, (String, ProviderAgg)> = HashMap::new();
-    for row in rows {
-        let item = match params.scope {
-            UsageScopeV2::Cli => {
-                let key = row.cli_key.clone();
-                Some((key.clone(), key))
-            }
-            UsageScopeV2::Provider => {
-                let Some(provider_id) = row.bucket_provider_id else {
-                    continue;
-                };
-                let Some(provider_name) = provider_name_from_event(&row) else {
-                    continue;
-                };
-                Some((
-                    format!("{}:{}", row.cli_key, provider_id),
-                    format!("{}/{}", row.cli_key, provider_name),
-                ))
-            }
-            UsageScopeV2::Model | UsageScopeV2::Day => {
-                let Some(key) = row.bucket_key.clone() else {
-                    continue;
-                };
-                Some((key.clone(), key))
-            }
-        };
-        let Some((key, name)) = item else {
-            continue;
-        };
-        let entry = by_key
-            .entry(key)
-            .or_insert_with(|| (name, ProviderAgg::default()));
-        let mut agg = row.agg;
-        if !matches!(params.scope, UsageScopeV2::Day) {
-            agg.first_request_created_at_ms = None;
-            agg.last_request_created_at_ms = None;
-        }
-        entry.1.merge(agg);
-    }
-
-    let mut out: Vec<UsageLeaderboardRow> = by_key
-        .into_iter()
-        .map(|(key, (name, agg))| agg.into_leaderboard_row(key, name))
-        .collect();
-
-    if matches!(params.scope, UsageScopeV2::Day) {
-        out.sort_by(|a, b| b.key.cmp(&a.key));
-    } else {
-        out.sort_by(|a, b| {
-            b.requests_total
-                .cmp(&a.requests_total)
-                .then_with(|| b.total_tokens.cmp(&a.total_tokens))
-                .then_with(|| a.name.cmp(&b.name))
-                .then_with(|| a.key.cmp(&b.key))
-        });
-    }
-    if let Some(limit) = params.limit {
-        out.truncate(limit.clamp(1, 200));
-    } else {
-        out.truncate(200);
-    }
-    Ok(out)
-}
-
-pub fn leaderboard_v2<F>(
+pub fn leaderboard_v2(
     db: &db::Db,
     scope: &str,
     params: &UsageQueryParams,
     limit: Option<usize>,
-    folder_lookup: F,
-) -> crate::shared::error::AppResult<Vec<UsageLeaderboardRow>>
-where
-    F: FnOnce(&[UsageSessionLookupKey]) -> Vec<UsageResolvedFolder>,
-{
+) -> crate::shared::error::AppResult<Vec<UsageLeaderboardRow>> {
     let conn = db.open_connection()?;
     let scope = parse_scope_v2(scope)?;
     let resolved = resolve_query_params(&conn, params)?;
-    if let Some(folder_keys) = resolved.folder_keys.as_deref() {
-        return Ok(leaderboard_v2_folder_filtered_with_conn(
-            &conn,
-            FolderFilteredLeaderboardParams {
-                scope,
-                start_ts: resolved.start_ts,
-                end_ts: resolved.end_ts,
-                cli_key: resolved.cli_key,
-                provider_id: resolved.provider_id,
-                folder_keys,
-                limit,
-                exclude_cx2cc_gateway_bridge: resolved.exclude_cx2cc_gateway_bridge,
-                day_start_hour: resolved.day_start_hour,
-            },
-            folder_lookup,
-        )?);
-    }
-
     Ok(leaderboard_v2_with_conn_day_start(
         &conn,
         scope,

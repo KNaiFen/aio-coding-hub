@@ -1,27 +1,19 @@
-//! Usage: Runtime cache and gateway gating for OAuth provider quota snapshots.
+//! Runtime cache and shared local OAuth quota eligibility.
 
-use crate::db;
-use crate::shared::error::{db_err, AppError, AppResult};
-use crate::shared::time::now_unix_seconds;
-use rusqlite::{params, params_from_iter, Connection, OptionalExtension};
-use std::collections::HashSet;
+mod state;
+pub(crate) use state::{
+    capture_version, classify_quota_json, classify_quota_response, emit_updated, get_cached_limits,
+    invalidate_account, invalidate_sampling, parse_codex_usage, policy_allows_credits,
+    read_details_and_version, refresh_candidates, reset_account_quota, save_failure,
+    save_observation, validate_policy, ProviderOAuthLimitsResult, QuotaFailure, QuotaVersion,
+};
 
-const TEXT_MAX_CHARS: usize = 96;
-const SHORT_LABEL_MAX_CHARS: usize = 32;
-const FALLBACK_COOLDOWN_SECS: i64 = 5 * 60;
+use crate::shared::error::{db_err, AppResult};
+use rusqlite::{params_from_iter, Connection, OptionalExtension, Row};
+use state::{Snapshot, SNAPSHOT_FRESHNESS_SECS};
+
 pub(crate) const MAX_DISPLAY_PROVIDER_IDS: usize = 512;
-const DISPLAY_QUERY_BATCH_SIZE: usize = 300;
-
-#[derive(Debug, Clone)]
-pub(crate) struct OAuthLimitSnapshotInput<'a> {
-    pub provider_id: i64,
-    pub limit_short_label: Option<&'a str>,
-    pub limit_5h_text: Option<&'a str>,
-    pub limit_weekly_text: Option<&'a str>,
-    pub limit_5h_reset_at: Option<i64>,
-    pub limit_weekly_reset_at: Option<i64>,
-    pub reset_credit_available_count: Option<i64>,
-}
+const FALLBACK_COOLDOWN_SECS: i64 = SNAPSHOT_FRESHNESS_SECS;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum OAuthLimitGate {
@@ -29,15 +21,159 @@ pub(crate) enum OAuthLimitGate {
     Limited { reset_at: Option<i64> },
 }
 
-#[derive(Debug, Clone)]
-struct OAuthLimitSnapshot {
-    limit_short_label: Option<String>,
-    limit_5h_text: Option<String>,
-    limit_weekly_text: Option<String>,
-    limit_5h_reset_at: Option<i64>,
-    limit_weekly_reset_at: Option<i64>,
-    reset_credit_available_count: Option<i64>,
-    checked_at: i64,
+fn evaluate(
+    snapshot: &ProviderOAuthLimitsResult,
+    threshold: Option<f64>,
+    use_credits: bool,
+    now: i64,
+) -> OAuthLimitGate {
+    if !(snapshot.checked_at..snapshot.checked_at.saturating_add(SNAPSHOT_FRESHNESS_SECS))
+        .contains(&now)
+    {
+        return OAuthLimitGate::Allow;
+    }
+    let fallback = snapshot.checked_at.saturating_add(FALLBACK_COOLDOWN_SECS);
+    let explicit_reset = snapshot.quota_recheck_at.unwrap_or_else(|| {
+        [snapshot.limit_5h_reset_at, snapshot.limit_weekly_reset_at]
+            .into_iter()
+            .flatten()
+            .filter(|reset| *reset > snapshot.checked_at)
+            .max()
+            .unwrap_or(fallback)
+    });
+    if snapshot.hard_unavailable && explicit_reset > now {
+        return OAuthLimitGate::Limited {
+            reset_at: Some(explicit_reset),
+        };
+    }
+    if use_credits
+        && snapshot
+            .credits
+            .as_ref()
+            .is_some_and(|c| c.has_credits || c.unlimited)
+    {
+        return OAuthLimitGate::Allow;
+    }
+    let window_limits = [
+        (
+            snapshot.limit_5h_remaining_percent,
+            snapshot.limit_5h_reset_at,
+        ),
+        (
+            snapshot.limit_weekly_remaining_percent,
+            snapshot.limit_weekly_reset_at,
+        ),
+    ];
+    let reset = window_limits
+        .into_iter()
+        .filter_map(|(remaining, reset)| {
+            let remaining = remaining.filter(|value| (0.0..=100.0).contains(value))?;
+            let reset = reset.unwrap_or(fallback);
+            (reset > now && (remaining <= 0.0 || threshold.is_some_and(|limit| remaining < limit)))
+                .then_some(reset)
+        })
+        .chain((snapshot.usage_limit_reached && explicit_reset > now).then_some(explicit_reset))
+        .max();
+    match reset {
+        Some(reset_at) => OAuthLimitGate::Limited {
+            reset_at: Some(reset_at),
+        },
+        None => OAuthLimitGate::Allow,
+    }
+}
+
+const ROUTE_SNAPSHOT_SELECT: &str = "
+    SELECT candidate.id AS candidate_id, p.oauth_min_remaining_percent, p.oauth_use_credits,
+           p.enabled AS transport_enabled,
+           p.cli_key, p.oauth_provider_type, s.*
+    FROM providers candidate
+    JOIN providers p ON p.id = COALESCE(candidate.source_provider_id, candidate.id)
+    JOIN provider_oauth_limit_snapshots s ON s.provider_id = p.id
+    WHERE p.auth_mode = 'oauth' AND p.source_provider_id IS NULL AND p.bridge_type IS NULL
+      AND s.checked_at > 0";
+
+fn route_snapshot(
+    row: &Row<'_>,
+    now: i64,
+) -> rusqlite::Result<(i64, ProviderOAuthLimitsResult, OAuthLimitGate)> {
+    let snapshot = Snapshot::from_row(row)?.result;
+    let adapter: Option<String> = row.get("oauth_provider_type")?;
+    let cli_key: String = row.get("cli_key")?;
+    let gate = if row.get("transport_enabled")? {
+        evaluate(
+            &snapshot,
+            row.get("oauth_min_remaining_percent")?,
+            row.get::<_, bool>("oauth_use_credits")?
+                && policy_allows_credits(&cli_key, adapter.as_deref()),
+            now,
+        )
+    } else {
+        OAuthLimitGate::Allow
+    };
+    Ok((row.get("candidate_id")?, snapshot, gate))
+}
+
+pub(crate) fn gate_snapshot(
+    conn: &Connection,
+    provider_id: i64,
+    now: i64,
+) -> AppResult<OAuthLimitGate> {
+    Ok(gate_transport(conn, provider_id, now)?.0)
+}
+
+pub(crate) fn gate_transport(
+    conn: &Connection,
+    provider_id: i64,
+    now: i64,
+) -> AppResult<(OAuthLimitGate, bool)> {
+    let sql = format!("{ROUTE_SNAPSHOT_SELECT} AND candidate.id = ?1 AND p.id = candidate.id");
+    conn.prepare_cached(&sql)
+        .and_then(|mut stmt| stmt.query_row([provider_id], |row| route_snapshot(row, now)))
+        .optional()
+        .map(|row| {
+            row.map_or((OAuthLimitGate::Allow, true), |(_, snapshot, gate)| {
+                let due = now >= snapshot.checked_at.saturating_add(SNAPSHOT_FRESHNESS_SECS)
+                    || [
+                        snapshot.quota_recheck_at,
+                        snapshot.limit_5h_reset_at,
+                        snapshot.limit_weekly_reset_at,
+                    ]
+                    .into_iter()
+                    .flatten()
+                    .any(|reset| reset > snapshot.checked_at && reset <= now);
+                (gate, due)
+            })
+        })
+        .map_err(|e| db_err!("failed to evaluate OAuth route quota: {e}"))
+}
+
+pub(crate) fn gate_selected_provider(
+    conn: &Connection,
+    provider: &crate::providers::ProviderForGateway,
+    now: i64,
+) -> AppResult<OAuthLimitGate> {
+    if let Some(source_id) = provider.source_provider_id {
+        return gate_snapshot(conn, source_id, now);
+    }
+    if provider.auth_mode != "oauth" || provider.bridge_type.is_some() {
+        return Ok(OAuthLimitGate::Allow);
+    }
+    let snapshot = state::read_snapshot(conn, provider.id)?;
+    Ok(snapshot.map_or(OAuthLimitGate::Allow, |snapshot| {
+        evaluate(
+            &snapshot.result,
+            provider.oauth_min_remaining_percent,
+            provider.oauth_use_credits,
+            now,
+        )
+    }))
+}
+
+pub(crate) fn classify_quota_sse(cli_key: &str, body: &[u8]) -> QuotaFailure {
+    let mut tracker = crate::usage::SseUsageTracker::new(cli_key);
+    tracker.ingest_chunk(body);
+    let _ = tracker.finalize();
+    tracker.quota_failure()
 }
 
 #[derive(Debug, Clone)]
@@ -53,391 +189,384 @@ pub(crate) struct OAuthLimitDisplaySnapshot {
     pub limited_reset_at: Option<i64>,
 }
 
-fn validate_provider_id(provider_id: i64) -> AppResult<i64> {
-    if provider_id <= 0 {
-        return Err(AppError::from(format!(
-            "SEC_INVALID_INPUT: invalid provider_id={provider_id}"
-        )));
+pub(crate) fn list_display_snapshots(
+    db: &crate::db::Db,
+    provider_ids: &[i64],
+    now: i64,
+) -> AppResult<Vec<OAuthLimitDisplaySnapshot>> {
+    if provider_ids.len() > MAX_DISPLAY_PROVIDER_IDS || provider_ids.iter().any(|id| *id <= 0) {
+        return Err("SEC_INVALID_INPUT: invalid OAuth display provider ids".into());
     }
-    Ok(provider_id)
-}
-
-fn take_first_chars(value: &str, max_chars: usize) -> String {
-    if value.chars().nth(max_chars).is_none() {
-        return value.to_string();
+    if provider_ids.is_empty() {
+        return Ok(Vec::new());
     }
-    value.chars().take(max_chars).collect()
+    let conn = db.open_connection()?;
+    let sql = format!(
+        "{ROUTE_SNAPSHOT_SELECT} AND candidate.id IN ({})",
+        crate::db::sql_placeholders(provider_ids.len())
+    );
+    let mut stmt = conn
+        .prepare(&sql)
+        .map_err(|e| db_err!("failed to prepare OAuth display snapshots: {e}"))?;
+    let rows = stmt
+        .query_map(params_from_iter(provider_ids), |row| {
+            route_snapshot(row, now)
+        })
+        .map_err(|e| db_err!("failed to query OAuth display snapshots: {e}"))?;
+    let mut result = Vec::new();
+    for row in rows {
+        let (provider_id, data, gate) =
+            row.map_err(|e| db_err!("failed to read OAuth display snapshot: {e}"))?;
+        let (limited, limited_reset_at) = match gate {
+            OAuthLimitGate::Allow => (false, None),
+            OAuthLimitGate::Limited { reset_at } => (true, reset_at),
+        };
+        result.push(OAuthLimitDisplaySnapshot {
+            provider_id,
+            limit_short_label: data.limit_short_label,
+            limit_5h_text: data.limit_5h_text,
+            limit_weekly_text: data.limit_weekly_text,
+            limit_5h_reset_at: data.limit_5h_reset_at,
+            limit_weekly_reset_at: data.limit_weekly_reset_at,
+            checked_at: data.checked_at,
+            limited,
+            limited_reset_at,
+        });
+    }
+    Ok(result)
 }
 
-fn normalize_text(input: Option<&str>, max_chars: usize) -> Option<String> {
-    let value = input.map(str::trim).filter(|value| !value.is_empty())?;
-    Some(take_first_chars(value, max_chars))
-}
-
-fn normalize_reset_at(input: Option<i64>) -> Option<i64> {
-    input.filter(|value| *value > 0)
-}
-
-fn normalize_reset_credit_available_count(input: Option<i64>) -> Option<i64> {
-    input.filter(|value| *value >= 0)
-}
-
-fn update_latest(latest: &mut Option<i64>, candidate: i64) {
-    if candidate <= 0 {
+pub(crate) fn record_response_failure<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    db: &crate::db::Db,
+    version: Option<QuotaVersion>,
+    failure: QuotaFailure,
+    reset_at: Option<i64>,
+) {
+    let Some(version) = version else {
+        return;
+    };
+    if matches!(
+        failure,
+        QuotaFailure::Unknown | QuotaFailure::TransientRateLimit
+    ) {
         return;
     }
-    match latest {
-        Some(existing) if *existing >= candidate => {}
-        _ => *latest = Some(candidate),
-    }
-}
-
-fn parse_leading_number(text: &str) -> Option<(f64, &str)> {
-    let mut end = 0usize;
-    let mut seen_digit = false;
-    let mut seen_dot = false;
-
-    for (idx, ch) in text.char_indices() {
-        if ch.is_ascii_digit() {
-            seen_digit = true;
-            end = idx + ch.len_utf8();
-            continue;
+    let app = app.clone();
+    let db = db.clone();
+    tauri::async_runtime::spawn(async move {
+        match crate::blocking::run("gateway_oauth_quota_response", move || {
+            save_failure(&db, version, failure, reset_at)
+        })
+        .await
+        {
+            Ok(true) => emit_updated(&app, vec![version.provider_id]),
+            Ok(false) => {}
+            Err(err) => tracing::warn!(
+                provider_id = version.provider_id,
+                "failed to save OAuth quota response: {err}"
+            ),
         }
-        if ch == '.' && !seen_dot {
-            seen_dot = true;
-            end = idx + ch.len_utf8();
-            continue;
-        }
-        break;
-    }
-
-    if !seen_digit || end == 0 {
-        return None;
-    }
-
-    let number = text[..end].parse::<f64>().ok()?;
-    Some((number, &text[end..]))
+    });
 }
 
-fn is_exhausted_quota_text(input: Option<&str>) -> bool {
-    let Some(text) = input.map(str::trim).filter(|value| !value.is_empty()) else {
-        return false;
+#[cfg(test)]
+#[derive(Debug, Clone)]
+pub(crate) struct OAuthLimitSnapshotInput<'a> {
+    pub provider_id: i64,
+    pub limit_short_label: Option<&'a str>,
+    pub limit_5h_text: Option<&'a str>,
+    pub limit_weekly_text: Option<&'a str>,
+    pub limit_5h_reset_at: Option<i64>,
+    pub limit_weekly_reset_at: Option<i64>,
+    pub reset_credit_available_count: Option<i64>,
+}
+
+#[cfg(test)]
+pub(crate) fn save_snapshot(
+    db: &crate::db::Db,
+    input: OAuthLimitSnapshotInput<'_>,
+) -> AppResult<()> {
+    let version = {
+        let conn = db.open_connection()?;
+        capture_version(&conn, input.provider_id)?.expect("OAuth fixture")
     };
-    let normalized = text.replace(',', "");
-    let Some((value, rest)) = parse_leading_number(&normalized) else {
-        return false;
-    };
-
-    if value.abs() > f64::EPSILON {
-        return false;
-    }
-
-    let rest = rest.trim_start();
-    let starts_with_unit = rest
-        .chars()
-        .next()
-        .is_some_and(|ch| ch == '%' || ch == '/' || ch.is_alphabetic());
-    rest.is_empty() || starts_with_unit
-}
-
-fn active_exhausted_window_reset_at(
-    text: Option<&str>,
-    reset_at: Option<i64>,
-    checked_at: i64,
-    now_unix: i64,
-) -> Option<i64> {
-    if !is_exhausted_quota_text(text) {
-        return None;
-    }
-
-    if let Some(reset_at) = reset_at {
-        return (reset_at > now_unix).then_some(reset_at);
-    }
-
-    let fallback_until = checked_at.saturating_add(FALLBACK_COOLDOWN_SECS);
-    (fallback_until > now_unix).then_some(fallback_until)
-}
-
-pub(crate) fn save_snapshot(db: &db::Db, input: OAuthLimitSnapshotInput<'_>) -> AppResult<()> {
-    let provider_id = validate_provider_id(input.provider_id)?;
-    let conn = db.open_connection()?;
-    let now = now_unix_seconds();
-    let limit_short_label = normalize_text(input.limit_short_label, SHORT_LABEL_MAX_CHARS);
-    let limit_5h_text = normalize_text(input.limit_5h_text, TEXT_MAX_CHARS);
-    let limit_weekly_text = normalize_text(input.limit_weekly_text, TEXT_MAX_CHARS);
-    let limit_5h_reset_at = normalize_reset_at(input.limit_5h_reset_at);
-    let limit_weekly_reset_at = normalize_reset_at(input.limit_weekly_reset_at);
-    let reset_credit_available_count =
-        normalize_reset_credit_available_count(input.reset_credit_available_count);
-
-    conn.execute(
-        r#"
-INSERT INTO provider_oauth_limit_snapshots(
-  provider_id,
-  limit_short_label,
-  limit_5h_text,
-  limit_weekly_text,
-  limit_5h_reset_at,
-  limit_weekly_reset_at,
-  reset_credit_available_count,
-  checked_at,
-  updated_at
-) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8)
-ON CONFLICT(provider_id) DO UPDATE SET
-  limit_short_label = excluded.limit_short_label,
-  limit_5h_text = excluded.limit_5h_text,
-  limit_weekly_text = excluded.limit_weekly_text,
-  limit_5h_reset_at = excluded.limit_5h_reset_at,
-  limit_weekly_reset_at = excluded.limit_weekly_reset_at,
-  reset_credit_available_count = excluded.reset_credit_available_count,
-  checked_at = excluded.checked_at,
-  updated_at = excluded.updated_at
-"#,
-        params![
-            provider_id,
-            limit_short_label,
-            limit_5h_text,
-            limit_weekly_text,
-            limit_5h_reset_at,
-            limit_weekly_reset_at,
-            reset_credit_available_count,
-            now
-        ],
-    )
-    .map_err(|e| db_err!("failed to save OAuth limit snapshot: {e}"))?;
-
+    let fixture_percent =
+        |text: Option<&str>| text.and_then(|text| text.trim_end_matches('%').parse::<f64>().ok());
+    assert!(save_observation(
+        db,
+        version,
+        ProviderOAuthLimitsResult {
+            limit_short_label: input.limit_short_label.map(str::to_owned),
+            limit_5h_text: input.limit_5h_text.map(str::to_owned),
+            limit_weekly_text: input.limit_weekly_text.map(str::to_owned),
+            limit_5h_reset_at: input.limit_5h_reset_at,
+            limit_weekly_reset_at: input.limit_weekly_reset_at,
+            limit_5h_remaining_percent: fixture_percent(input.limit_5h_text),
+            limit_weekly_remaining_percent: fixture_percent(input.limit_weekly_text),
+            reset_credit_available_count: input.reset_credit_available_count,
+            ..ProviderOAuthLimitsResult::default()
+        },
+        crate::shared::time::now_unix_millis()
+    )?);
     Ok(())
 }
 
+#[cfg(test)]
 pub(crate) fn save_exhausted_snapshot(
-    db: &db::Db,
+    db: &crate::db::Db,
     provider_id: i64,
     reset_at: Option<i64>,
 ) -> AppResult<()> {
-    let now = now_unix_seconds();
-    let existing_snapshot = {
+    let version = {
         let conn = db.open_connection()?;
-        read_snapshot(&conn, provider_id)?
+        capture_version(&conn, provider_id)?.expect("OAuth fixture")
     };
-    let effective_reset_at = match reset_at {
-        Some(reset_at) => Some(reset_at),
-        None => existing_snapshot.as_ref().and_then(|snapshot| {
-            [snapshot.limit_5h_reset_at, snapshot.limit_weekly_reset_at]
-                .into_iter()
-                .flatten()
-                .filter(|candidate| *candidate > now)
-                .max()
-        }),
-    };
-    let reset_credit_available_count = existing_snapshot
-        .as_ref()
-        .and_then(|snapshot| snapshot.reset_credit_available_count);
-
-    save_snapshot(
+    assert!(save_failure(
         db,
-        OAuthLimitSnapshotInput {
-            provider_id,
-            limit_short_label: None,
-            limit_5h_text: Some("0"),
-            limit_weekly_text: None,
-            limit_5h_reset_at: effective_reset_at,
-            limit_weekly_reset_at: None,
-            reset_credit_available_count,
-        },
-    )
-}
-
-pub(crate) fn clear_snapshot(db: &db::Db, provider_id: i64) -> AppResult<()> {
-    let provider_id = validate_provider_id(provider_id)?;
-    let conn = db.open_connection()?;
-    conn.execute(
-        "DELETE FROM provider_oauth_limit_snapshots WHERE provider_id = ?1",
-        params![provider_id],
-    )
-    .map_err(|e| db_err!("failed to clear OAuth limit snapshot: {e}"))?;
+        version,
+        QuotaFailure::SubscriptionExhausted,
+        reset_at
+    )?);
     Ok(())
-}
-
-fn read_snapshot(conn: &Connection, provider_id: i64) -> AppResult<Option<OAuthLimitSnapshot>> {
-    validate_provider_id(provider_id)?;
-    conn.query_row(
-        r#"
-SELECT
-  limit_short_label,
-  limit_5h_text,
-  limit_weekly_text,
-  limit_5h_reset_at,
-  limit_weekly_reset_at,
-  reset_credit_available_count,
-  checked_at
-FROM provider_oauth_limit_snapshots
-WHERE provider_id = ?1
-"#,
-        params![provider_id],
-        |row| {
-            Ok(OAuthLimitSnapshot {
-                limit_short_label: row.get(0)?,
-                limit_5h_text: row.get(1)?,
-                limit_weekly_text: row.get(2)?,
-                limit_5h_reset_at: row.get(3)?,
-                limit_weekly_reset_at: row.get(4)?,
-                reset_credit_available_count: row.get(5)?,
-                checked_at: row.get(6)?,
-            })
-        },
-    )
-    .optional()
-    .map_err(|e| db_err!("failed to read OAuth limit snapshot: {e}"))
-}
-
-fn gate_for_snapshot(snapshot: &OAuthLimitSnapshot, now_unix: i64) -> OAuthLimitGate {
-    let mut reset_at = None;
-    if let Some(candidate) = active_exhausted_window_reset_at(
-        snapshot.limit_5h_text.as_deref(),
-        snapshot.limit_5h_reset_at,
-        snapshot.checked_at,
-        now_unix,
-    ) {
-        update_latest(&mut reset_at, candidate);
-    }
-    if let Some(candidate) = active_exhausted_window_reset_at(
-        snapshot.limit_weekly_text.as_deref(),
-        snapshot.limit_weekly_reset_at,
-        snapshot.checked_at,
-        now_unix,
-    ) {
-        update_latest(&mut reset_at, candidate);
-    }
-
-    match reset_at {
-        Some(reset_at) => OAuthLimitGate::Limited {
-            reset_at: Some(reset_at),
-        },
-        None => OAuthLimitGate::Allow,
-    }
-}
-
-pub(crate) fn list_display_snapshots(
-    db: &db::Db,
-    provider_ids: &[i64],
-    now_unix: i64,
-) -> AppResult<Vec<OAuthLimitDisplaySnapshot>> {
-    if provider_ids.len() > MAX_DISPLAY_PROVIDER_IDS || provider_ids.iter().any(|id| *id <= 0) {
-        return Err(AppError::from(
-            "SEC_INVALID_INPUT: invalid OAuth display provider ids",
-        ));
-    }
-    let mut unique_ids = Vec::with_capacity(provider_ids.len());
-    let mut seen = HashSet::with_capacity(provider_ids.len());
-    for provider_id in provider_ids.iter().copied() {
-        if seen.insert(provider_id) {
-            unique_ids.push(provider_id);
-        }
-    }
-    if unique_ids.is_empty() {
-        return Ok(Vec::new());
-    }
-
-    let conn = db.open_connection()?;
-    let mut output = Vec::new();
-    for chunk in unique_ids.chunks(DISPLAY_QUERY_BATCH_SIZE) {
-        let sql = format!(
-            r#"
-SELECT
-  provider_id,
-  limit_short_label,
-  limit_5h_text,
-  limit_weekly_text,
-  limit_5h_reset_at,
-  limit_weekly_reset_at,
-  reset_credit_available_count,
-  checked_at
-FROM provider_oauth_limit_snapshots
-WHERE provider_id IN ({})
-"#,
-            crate::db::sql_placeholders(chunk.len())
-        );
-        let mut statement = conn
-            .prepare(&sql)
-            .map_err(|e| db_err!("failed to prepare OAuth display snapshot query: {e}"))?;
-        let rows = statement
-            .query_map(params_from_iter(chunk.iter()), |row| {
-                let provider_id = row.get::<_, i64>(0)?;
-                let snapshot = OAuthLimitSnapshot {
-                    limit_short_label: row.get(1)?,
-                    limit_5h_text: row.get(2)?,
-                    limit_weekly_text: row.get(3)?,
-                    limit_5h_reset_at: row.get(4)?,
-                    limit_weekly_reset_at: row.get(5)?,
-                    reset_credit_available_count: row.get(6)?,
-                    checked_at: row.get(7)?,
-                };
-                Ok((provider_id, snapshot))
-            })
-            .map_err(|e| db_err!("failed to query OAuth display snapshots: {e}"))?;
-        for row in rows {
-            let (provider_id, snapshot) =
-                row.map_err(|e| db_err!("failed to read OAuth display snapshot: {e}"))?;
-            let gate = gate_for_snapshot(&snapshot, now_unix);
-            let (limited, limited_reset_at) = match gate {
-                OAuthLimitGate::Allow => (false, None),
-                OAuthLimitGate::Limited { reset_at } => (true, reset_at),
-            };
-            output.push(OAuthLimitDisplaySnapshot {
-                provider_id,
-                limit_short_label: normalize_text(
-                    snapshot.limit_short_label.as_deref(),
-                    SHORT_LABEL_MAX_CHARS,
-                ),
-                limit_5h_text: normalize_text(snapshot.limit_5h_text.as_deref(), TEXT_MAX_CHARS),
-                limit_weekly_text: normalize_text(
-                    snapshot.limit_weekly_text.as_deref(),
-                    TEXT_MAX_CHARS,
-                ),
-                limit_5h_reset_at: normalize_reset_at(snapshot.limit_5h_reset_at),
-                limit_weekly_reset_at: normalize_reset_at(snapshot.limit_weekly_reset_at),
-                checked_at: snapshot.checked_at.max(0),
-                limited,
-                limited_reset_at,
-            });
-        }
-    }
-    Ok(output)
-}
-
-pub(crate) fn gate_snapshot(
-    conn: &Connection,
-    provider_id: i64,
-    now_unix: i64,
-) -> AppResult<OAuthLimitGate> {
-    let Some(snapshot) = read_snapshot(conn, provider_id)? else {
-        return Ok(OAuthLimitGate::Allow);
-    };
-    Ok(gate_for_snapshot(&snapshot, now_unix))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::db;
+    use crate::shared::time::now_unix_seconds;
     use rusqlite::params;
 
-    fn create_snapshot_table(conn: &Connection) {
-        conn.execute_batch(
-            r#"
-CREATE TABLE provider_oauth_limit_snapshots (
-  provider_id INTEGER PRIMARY KEY,
-  limit_short_label TEXT,
-  limit_5h_text TEXT,
-  limit_weekly_text TEXT,
-  limit_5h_reset_at INTEGER,
-  limit_weekly_reset_at INTEGER,
-  reset_credit_available_count INTEGER,
-  checked_at INTEGER NOT NULL,
-  updated_at INTEGER NOT NULL
-);
-"#,
+    #[test]
+    fn oauth_gate_fails_open_and_uses_strict_threshold_and_known_credits() {
+        let mut snapshot = ProviderOAuthLimitsResult {
+            checked_at: 1_000,
+            ..Default::default()
+        };
+        let gate = |snapshot: &ProviderOAuthLimitsResult, minimum, credits, now| {
+            evaluate(snapshot, Some(minimum), credits, now)
+        };
+        assert_eq!(gate(&snapshot, 100.0, false, 1_001), OAuthLimitGate::Allow);
+        snapshot.limit_5h_remaining_percent = Some(100.0);
+        assert_eq!(gate(&snapshot, 100.0, false, 1_001), OAuthLimitGate::Allow);
+        snapshot.limit_5h_remaining_percent = Some(0.5);
+        assert!(matches!(
+            gate(&snapshot, 1.0, false, 1_001),
+            OAuthLimitGate::Limited { .. }
+        ));
+        assert_eq!(gate(&snapshot, 0.5, false, 1_001), OAuthLimitGate::Allow);
+        snapshot.limit_5h_remaining_percent = Some(0.0);
+        assert!(matches!(
+            gate(&snapshot, 0.0, false, 1_001),
+            OAuthLimitGate::Limited { .. }
+        ));
+        assert_eq!(gate(&snapshot, 50.0, false, 1_300), OAuthLimitGate::Allow);
+        snapshot.credits = Some(state::ProviderOAuthCreditBalance {
+            has_credits: false,
+            unlimited: true,
+            balance: None,
+        });
+        assert_eq!(gate(&snapshot, 50.0, true, 1_001), OAuthLimitGate::Allow);
+        assert!(matches!(
+            gate(&snapshot, 50.0, false, 1_001),
+            OAuthLimitGate::Limited { .. }
+        ));
+        snapshot.hard_unavailable = true;
+        assert!(matches!(
+            gate(&snapshot, 50.0, true, 1_001),
+            OAuthLimitGate::Limited { .. }
+        ));
+    }
+
+    #[test]
+    fn snapshot_cas_rejects_slow_responses_and_reset_invalidates_even_without_refresh() {
+        let (_dir, db, id) = gate_fixture();
+        let version = || {
+            let conn = db.open_connection().unwrap();
+            capture_version(&conn, id).unwrap().unwrap()
+        };
+        let original = version();
+        let snapshot = ProviderOAuthLimitsResult {
+            limit_5h_remaining_percent: Some(80.0),
+            ..Default::default()
+        };
+        let now = crate::shared::time::now_unix_millis();
+        assert!(!save_failure(&db, original, QuotaFailure::TransientRateLimit, None).unwrap());
+        assert_eq!(original, version());
+        assert!(save_observation(&db, original, snapshot.clone(), now).unwrap());
+        assert!(!save_failure(&db, original, QuotaFailure::SubscriptionExhausted, None).unwrap());
+        let with_observation = version();
+        assert!(save_failure(
+            &db,
+            with_observation,
+            QuotaFailure::CreditsUnavailable,
+            None
         )
-        .expect("create snapshot table");
+        .unwrap());
+        let capped = get_cached_limits(&db, id).unwrap().unwrap();
+        assert!(!capped.usage_limit_reached);
+        assert_eq!(capped.limit_5h_remaining_percent, Some(80.0));
+        let credits = capped.credits.unwrap();
+        assert!(!credits.has_credits && !credits.unlimited);
+        let before_reset = version();
+        assert!(before_reset.same_account(original));
+        let reset = reset_account_quota(&db, before_reset).unwrap().unwrap();
+        assert_eq!(reset, version());
+        assert!(!reset.same_account(before_reset));
+        assert!(get_cached_limits(&db, id).unwrap().is_none());
+        assert!(!save_observation(&db, before_reset, snapshot.clone(), now).unwrap());
+        assert!(save_observation(&db, reset, snapshot, now).unwrap());
+        assert_eq!(
+            get_cached_limits(&db, id)
+                .unwrap()
+                .unwrap()
+                .limit_5h_remaining_percent,
+            Some(80.0)
+        );
+    }
+
+    #[test]
+    fn cached_estimate_stays_identical_after_clearing_request_details() {
+        let (_dir, db, id) = gate_fixture();
+        let now = crate::shared::time::now_unix_millis();
+        let capture = || {
+            let conn = db.open_connection().unwrap();
+            capture_version(&conn, id).unwrap()
+        };
+        {
+            let conn = db.open_connection().unwrap();
+            conn.execute(
+                "UPDATE providers SET oauth_cost_start_at = ?2 WHERE id = ?1",
+                params![id, now - 4_000],
+            )
+            .unwrap();
+        }
+        let observation = |remaining| ProviderOAuthLimitsResult {
+            limit_5h_remaining_percent: Some(remaining),
+            limit_5h_reset_at: Some(now / 1_000 + 3_600),
+            limit_5h_duration_seconds: Some(18_000),
+            ..Default::default()
+        };
+        let version = capture().unwrap();
+        assert!(save_observation(&db, version, observation(90.0), now - 3_000).unwrap());
+        {
+            let conn = db.open_connection().unwrap();
+            for (trace, offset) in [("calibration", 2_000), ("newer", 500)] {
+                conn.execute(
+                    "INSERT INTO request_logs(trace_id, cli_key, method, path, status, duration_ms,
+                    attempts_json, created_at, created_at_ms, cost_usd_femto)
+                 VALUES (?1, 'codex', 'POST', '/v1/responses', 200, 10, '[]', ?2, ?3, 100)",
+                    params![trace, (now - offset) / 1_000, now - offset],
+                )
+                .unwrap();
+                crate::usage_ledger::project_trace_with_oauth_source(&conn, trace, Some(id))
+                    .unwrap();
+            }
+        }
+        let version = capture().unwrap();
+        assert!(save_observation(&db, version, observation(80.0), now - 1_000).unwrap());
+        let current = capture();
+        let before = get_cached_limits(&db, id)
+            .unwrap()
+            .unwrap()
+            .quota_estimates
+            .short
+            .unwrap();
+        assert_eq!(before.remaining_percent, Some(70.0));
+        crate::infra::data_management::request_logs_clear_all(&db).unwrap();
+        let after = get_cached_limits(&db, id)
+            .unwrap()
+            .unwrap()
+            .quota_estimates
+            .short
+            .unwrap();
+        assert_eq!(after.remaining_percent, before.remaining_percent);
+        assert_eq!(after.sample_count, before.sample_count);
+        assert_eq!(capture(), current);
+    }
+
+    #[test]
+    fn background_refresh_includes_stale_hard_limits_without_custom_policy() {
+        let (_dir, db, id) = gate_fixture();
+        let capture = || {
+            let conn = db.open_connection().unwrap();
+            capture_version(&conn, id).unwrap().unwrap()
+        };
+        {
+            let conn = db.open_connection().unwrap();
+            conn.execute(
+                "UPDATE providers SET oauth_access_token = 'fixture' WHERE id = ?1",
+                [id],
+            )
+            .unwrap();
+        }
+        let now = crate::shared::time::now_unix_millis();
+        let version = capture();
+        let observation = ProviderOAuthLimitsResult {
+            usage_limit_reached: true,
+            hard_unavailable: true,
+            limit_5h_remaining_percent: Some(90.0),
+            ..Default::default()
+        };
+        assert!(save_observation(&db, version, observation.clone(), now).unwrap());
+        assert!(refresh_candidates(&db).unwrap().is_empty());
+        let version = capture();
+        assert!(save_observation(&db, version, observation, now - 301_000).unwrap());
+        assert_eq!(refresh_candidates(&db).unwrap(), vec![id]);
+        let conn = db.open_connection().unwrap();
+        assert_eq!(
+            gate_snapshot(&conn, id, now / 1_000).unwrap(),
+            OAuthLimitGate::Allow
+        );
+    }
+
+    #[test]
+    fn only_complete_structured_quota_failures_are_authoritative() {
+        for body in [
+            br#"{"error":{"type":"rate_limit_exceeded"}}"#.as_slice(),
+            br#"{"error":{"message":"quota exhausted for this request"}}"#.as_slice(),
+            br#"{"error":{"code":"usage_limit_reached""#.as_slice(),
+            b"",
+        ] {
+            assert_eq!(
+                classify_quota_response(429, body, true),
+                QuotaFailure::TransientRateLimit
+            );
+        }
+        let exhausted = br#"{"error":{"code":"rate_limit_exceeded","type":"usage_limit_reached"}}"#;
+        assert_eq!(
+            classify_quota_response(429, exhausted, true),
+            QuotaFailure::SubscriptionExhausted
+        );
+        assert_eq!(
+            classify_quota_response(429, exhausted, false),
+            QuotaFailure::TransientRateLimit
+        );
+        assert_eq!(
+            classify_quota_response(402, br#"{"error":{"code":"insufficient_credits"}}"#, true),
+            QuotaFailure::CreditsUnavailable,
+        );
+        assert_eq!(
+            classify_quota_response(500, br#"{"error":{"message":"server error"}}"#, true),
+            QuotaFailure::Unknown,
+        );
+        let frame = "event: response.failed\ndata: {\"response\":{\"error\":{\"type\":\"usage_limit_reached\"}}}\n";
+        let mut tracker = crate::usage::SseUsageTracker::new("codex");
+        tracker.ingest_chunk(frame.as_bytes());
+        let _ = tracker.finalize();
+        assert_eq!(tracker.quota_failure(), QuotaFailure::TransientRateLimit);
+        let mut tracker = crate::usage::SseUsageTracker::new("codex");
+        tracker.ingest_chunk(frame.as_bytes());
+        tracker.ingest_chunk(b"\n");
+        assert_eq!(tracker.quota_failure(), QuotaFailure::SubscriptionExhausted);
+    }
+
+    fn gate_fixture() -> (tempfile::TempDir, db::Db, i64) {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let db = db::init_for_tests(&dir.path().join("oauth-gate.db")).expect("init db");
+        let id = insert_test_provider(&db);
+        (dir, db, id)
     }
 
     fn insert_snapshot(
@@ -455,12 +584,14 @@ INSERT INTO provider_oauth_limit_snapshots(
   provider_id,
   limit_5h_text,
   limit_weekly_text,
+  limit_5h_remaining_percent,
+  limit_weekly_remaining_percent,
   limit_5h_reset_at,
   limit_weekly_reset_at,
   reset_credit_available_count,
   checked_at,
   updated_at
-) VALUES (?1, ?2, ?3, ?4, ?5, NULL, ?6, ?6)
+) VALUES (?1, ?2, ?3, CAST(?2 AS REAL), CAST(?3 AS REAL), ?4, ?5, NULL, ?6, ?6)
 "#,
             params![
                 provider_id,
@@ -482,13 +613,14 @@ INSERT INTO provider_oauth_limit_snapshots(
         crate::providers::upsert(
             db,
             crate::providers::ProviderUpsertParams {
+                custom_headers: None,
                 provider_id: None,
                 cli_key: "codex".to_string(),
                 name: name.to_string(),
                 base_urls: vec!["https://example.test".to_string()],
                 base_url_mode: crate::providers::ProviderBaseUrlMode::Order,
-                auth_mode: Some(crate::providers::ProviderAuthMode::ApiKey),
-                api_key: Some("sk-test".to_string()),
+                auth_mode: Some(crate::providers::ProviderAuthMode::Oauth),
+                api_key: None,
                 enabled: true,
                 cost_multiplier: 1.0,
                 priority: Some(0),
@@ -516,6 +648,9 @@ INSERT INTO provider_oauth_limit_snapshots(
                 upstream_retry_policy_override_specified: false,
                 model_routing_policy_override: None,
                 model_routing_policy_override_specified: false,
+                oauth_min_remaining_percent: None,
+                oauth_min_remaining_percent_specified: false,
+                oauth_use_credits: None,
             },
         )
         .expect("insert provider")
@@ -524,11 +659,11 @@ INSERT INTO provider_oauth_limit_snapshots(
 
     #[test]
     fn exhausted_snapshot_limits_until_latest_reset() {
-        let conn = Connection::open_in_memory().expect("open");
-        create_snapshot_table(&conn);
+        let (_dir, db, id) = gate_fixture();
+        let conn = db.open_connection().expect("open");
         insert_snapshot(
             &conn,
-            7,
+            id,
             Some("0%"),
             Some("0"),
             Some(1_800),
@@ -536,7 +671,7 @@ INSERT INTO provider_oauth_limit_snapshots(
             1_000,
         );
 
-        let gate = gate_snapshot(&conn, 7, 1_200).expect("gate");
+        let gate = gate_snapshot(&conn, id, 1_200).expect("gate");
 
         assert_eq!(
             gate,
@@ -548,22 +683,22 @@ INSERT INTO provider_oauth_limit_snapshots(
 
     #[test]
     fn expired_exhausted_snapshot_allows_provider() {
-        let conn = Connection::open_in_memory().expect("open");
-        create_snapshot_table(&conn);
-        insert_snapshot(&conn, 7, Some("0%"), None, Some(1_800), None, 1_000);
+        let (_dir, db, id) = gate_fixture();
+        let conn = db.open_connection().expect("open");
+        insert_snapshot(&conn, id, Some("0%"), None, Some(1_800), None, 1_000);
 
-        let gate = gate_snapshot(&conn, 7, 1_800).expect("gate");
+        let gate = gate_snapshot(&conn, id, 1_800).expect("gate");
 
         assert_eq!(gate, OAuthLimitGate::Allow);
     }
 
     #[test]
     fn exhausted_snapshot_without_reset_uses_short_fallback_window() {
-        let conn = Connection::open_in_memory().expect("open");
-        create_snapshot_table(&conn);
-        insert_snapshot(&conn, 7, Some("0 requests"), None, None, None, 1_000);
+        let (_dir, db, id) = gate_fixture();
+        let conn = db.open_connection().expect("open");
+        insert_snapshot(&conn, id, Some("0 requests"), None, None, None, 1_000);
 
-        let gate = gate_snapshot(&conn, 7, 1_100).expect("gate");
+        let gate = gate_snapshot(&conn, id, 1_100).expect("gate");
         assert_eq!(
             gate,
             OAuthLimitGate::Limited {
@@ -571,17 +706,17 @@ INSERT INTO provider_oauth_limit_snapshots(
             }
         );
 
-        let expired = gate_snapshot(&conn, 7, 1_000 + FALLBACK_COOLDOWN_SECS).expect("gate");
+        let expired = gate_snapshot(&conn, id, 1_000 + FALLBACK_COOLDOWN_SECS).expect("gate");
         assert_eq!(expired, OAuthLimitGate::Allow);
     }
 
     #[test]
     fn non_zero_snapshot_allows_provider() {
-        let conn = Connection::open_in_memory().expect("open");
-        create_snapshot_table(&conn);
+        let (_dir, db, id) = gate_fixture();
+        let conn = db.open_connection().expect("open");
         insert_snapshot(
             &conn,
-            7,
+            id,
             Some("1%"),
             Some("2"),
             Some(1_800),
@@ -589,7 +724,7 @@ INSERT INTO provider_oauth_limit_snapshots(
             1_000,
         );
 
-        let gate = gate_snapshot(&conn, 7, 1_200).expect("gate");
+        let gate = gate_snapshot(&conn, id, 1_200).expect("gate");
 
         assert_eq!(gate, OAuthLimitGate::Allow);
     }

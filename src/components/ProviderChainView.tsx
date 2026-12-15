@@ -3,7 +3,7 @@ import { toast } from "sonner";
 import { Spinner } from "../ui/Spinner";
 import { cn } from "../utils/cn";
 import { Globe, AlertTriangle, Zap, ChevronDown, ArrowRight, Copy } from "lucide-react";
-import { getGatewayErrorShortLabel } from "../constants/gatewayErrorCodes";
+import { CLIENT_ABORT_ERROR_CODES, getGatewayErrorShortLabel } from "../constants/gatewayErrorCodes";
 import { DisclosureSection } from "./home/DisclosureSection";
 import {
   parseAttemptsJson,
@@ -56,6 +56,14 @@ type ProviderChainAttempt = {
   circuit_trigger_error_code: string | null;
   stream_internal_error: StreamInternalErrorEvidence | null;
 };
+
+function isClientAborted(attempt: ProviderChainAttempt): boolean {
+  return (
+    attempt.status === 499 ||
+    attempt.error_category === "CLIENT_ABORT" ||
+    (attempt.error_code !== null && CLIENT_ABORT_ERROR_CODES.has(attempt.error_code))
+  );
+}
 
 function formatProviderIdentity(providerName: unknown, providerId: unknown): string {
   const normalizedName = typeof providerName === "string" ? providerName.trim() : "";
@@ -214,7 +222,8 @@ export function ProviderChainView({
   const finalProviderLabel = finalAttempt
     ? formatProviderIdentity(finalAttempt.provider_name, finalAttempt.provider_id)
     : "—";
-  const finalSuccess = finalAttempt ? finalAttempt.outcome === "success" : false;
+  const finalClientAborted = finalAttempt !== null && isClientAborted(finalAttempt);
+  const finalSuccess = finalAttempt?.outcome === "success";
 
   return (
     <div className="mt-4 space-y-4">
@@ -235,12 +244,14 @@ export function ProviderChainView({
           <span
             className={cn(
               "rounded-md border px-2 py-0.5 font-medium",
-              finalSuccess
-                ? "border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:border-emerald-400/25 dark:bg-emerald-500/15 dark:text-emerald-300"
-                : "border-rose-500/25 bg-rose-500/10 text-rose-700 dark:border-rose-400/25 dark:bg-rose-500/15 dark:text-rose-300"
+              finalClientAborted
+                ? "border-line-subtle bg-surface-inset text-secondary-foreground"
+                : finalSuccess
+                  ? "border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:border-emerald-400/25 dark:bg-emerald-500/15 dark:text-emerald-300"
+                  : "border-rose-500/25 bg-rose-500/10 text-rose-700 dark:border-rose-400/25 dark:bg-rose-500/15 dark:text-rose-300"
             )}
           >
-            {finalSuccess ? "最终成功" : "最终失败"}
+            {finalClientAborted ? "客户端中断" : finalSuccess ? "最终成功" : "最终失败"}
           </span>
         ) : null}
         <span className="text-muted-foreground">{dataSourceLabel}</span>
@@ -292,8 +303,15 @@ function AttemptCard({
       ? null
       : `响应头 ${formatDurationMs(attempt.response_headers_ms)}`,
   ].filter(Boolean);
-  const success = attempt.outcome === "success";
-  const skipped = attempt.outcome === "skipped";
+  const clientAborted = isClientAborted(attempt);
+  const success = !clientAborted && attempt.outcome === "success";
+  const skipped = !clientAborted && attempt.outcome === "skipped";
+  const decision = clientAborted && attempt.decision ? "abort" : attempt.decision;
+  const reasonCode =
+    clientAborted &&
+    (attempt.reason_code === "request_success" || attempt.reason_code === "retry_success")
+      ? "aborted"
+      : attempt.reason_code;
   const providerIdentity = formatProviderIdentity(attempt.provider_name, attempt.provider_id);
 
   const hasCircuitBreaker =
@@ -306,7 +324,7 @@ function AttemptCard({
           "absolute -left-8 top-4 flex h-7 w-7 items-center justify-center rounded-full border bg-surface-panel font-mono text-xs font-semibold tabular-nums shadow-card",
           success
             ? "border-emerald-500/40 text-emerald-600 dark:border-emerald-400/40 dark:text-emerald-400"
-            : skipped
+            : skipped || clientAborted
               ? "border-line text-muted-foreground"
               : "border-rose-500/40 text-rose-600 dark:border-rose-400/40 dark:text-rose-400"
         )}
@@ -320,7 +338,7 @@ function AttemptCard({
           isFinal
             ? success
               ? "border-emerald-500/30 bg-emerald-500/[0.04]"
-              : skipped
+              : skipped || clientAborted
                 ? "border-line-subtle bg-surface-inset/45"
                 : "border-rose-500/30 bg-rose-500/[0.04]"
             : "border-line-subtle"
@@ -334,13 +352,15 @@ function AttemptCard({
         >
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             <span className="text-sm font-semibold text-foreground">
-              {success
-                ? `请求成功`
-                : skipped
-                  ? `跳过`
-                  : hasMultipleAttempts
-                    ? `重试 #${attempt.attempt_index}`
-                    : `请求失败`}
+              {clientAborted
+                ? "客户端中断"
+                : success
+                  ? "请求成功"
+                  : skipped
+                    ? "跳过"
+                    : hasMultipleAttempts
+                      ? `重试 #${attempt.attempt_index}`
+                      : "请求失败"}
             </span>
             <span className="min-w-0 break-words text-sm font-medium text-foreground">
               {providerIdentity}
@@ -354,7 +374,7 @@ function AttemptCard({
               <span
                 className={cn(
                   "font-mono text-xs font-medium tabular-nums",
-                  attempt.status >= 400
+                  attempt.status >= 400 && !clientAborted
                     ? "text-rose-600 dark:text-rose-400"
                     : "text-muted-foreground"
                 )}
@@ -380,7 +400,7 @@ function AttemptCard({
             </div>
 
             {/* Decision tags */}
-            <DecisionTags attempt={attempt} />
+            <DecisionTags attempt={attempt} decision={decision} clientAborted={clientAborted} />
             {sendStages.length > 0 ? (
               <div className="text-xs tabular-nums text-muted-foreground">{sendStages.join(" · ")}</div>
             ) : null}
@@ -418,16 +438,21 @@ function AttemptCard({
               </div>
             ) : null}
 
-            {skipped && attempt.reason ? (
+            {(skipped || clientAborted) && attempt.reason ? (
               <div className="rounded-lg border border-line-subtle bg-surface-inset px-3 py-2">
-                <div className="mb-1 text-xs font-medium text-muted-foreground">跳过原因</div>
+                <div className="mb-1 text-xs font-medium text-muted-foreground">
+                  {clientAborted ? "中断原因" : "跳过原因"}
+                  {clientAborted && reasonCode && reasonCode !== attempt.reason ? (
+                    <span className="ml-2 font-mono">{reasonCode}</span>
+                  ) : null}
+                </div>
                 <pre className="whitespace-pre-wrap break-all text-xs font-mono text-foreground/90 leading-relaxed">
                   {attempt.reason}
                 </pre>
               </div>
             ) : null}
 
-            {!success && !skipped && attempt.reason ? (
+            {!success && !skipped && !clientAborted && attempt.reason ? (
               <div className="rounded-lg border border-rose-500/25 bg-rose-500/10 px-3 py-2.5">
                 <div className="mb-2 flex items-center gap-1.5">
                   <AlertTriangle className="h-4 w-4 text-rose-600 dark:text-rose-400 shrink-0" />
@@ -452,7 +477,7 @@ function AttemptCard({
 
             {/* Expandable structured error details */}
             {!success && !skipped && hasStructuredDetails(attempt) ? (
-              <DisclosureSection label="结构化错误详情">
+              <DisclosureSection label={clientAborted ? "结构化中断详情" : "结构化错误详情"}>
                 <div className="space-y-1.5 text-xs">
                   {attempt.error_code ? (
                     <div className="flex items-baseline gap-2">
@@ -470,11 +495,11 @@ function AttemptCard({
                       </span>
                     </div>
                   ) : null}
-                  {attempt.decision ? (
+                  {decision ? (
                     <div className="flex items-baseline gap-2">
                       <span className="shrink-0 text-muted-foreground">决策:</span>
                       <span className="font-mono text-secondary-foreground">
-                        {attempt.decision}
+                        {decision}
                       </span>
                     </div>
                   ) : null}
@@ -588,8 +613,17 @@ const DECISION_BADGE_TONES: Record<string, string> = {
     "border border-rose-500/25 bg-rose-500/10 text-rose-700 dark:border-rose-400/25 dark:bg-rose-500/15 dark:text-rose-300",
 };
 
-function DecisionTags({ attempt }: { attempt: ProviderChainAttempt }) {
+function DecisionTags({
+  attempt,
+  decision,
+  clientAborted,
+}: {
+  attempt: ProviderChainAttempt;
+  decision: ProviderChainAttempt["decision"];
+  clientAborted: boolean;
+}) {
   const tags: Array<{ label: string; value: string; tone: string }> = [];
+  const neutralTone = "border border-line-subtle bg-surface-inset text-secondary-foreground";
 
   if (attempt.selection_method) {
     tags.push({
@@ -598,20 +632,18 @@ function DecisionTags({ attempt }: { attempt: ProviderChainAttempt }) {
       tone: "border border-blue-500/25 bg-blue-500/10 text-blue-700 dark:border-blue-400/25 dark:bg-blue-500/15 dark:text-blue-300",
     });
   }
-  if (attempt.decision) {
+  if (decision) {
     tags.push({
       label: "决策",
-      value: attempt.decision,
-      tone:
-        DECISION_BADGE_TONES[attempt.decision] ??
-        "border border-line-subtle bg-surface-inset text-secondary-foreground",
+      value: decision,
+      tone: clientAborted ? neutralTone : (DECISION_BADGE_TONES[decision] ?? neutralTone),
     });
   }
   if (attempt.error_code) {
     tags.push({
       label: "错误码",
       value: getGatewayErrorShortLabel(attempt.error_code),
-      tone: "border border-rose-500/25 bg-rose-500/10 text-rose-700 dark:border-rose-400/25 dark:bg-rose-500/15 dark:text-rose-300",
+      tone: clientAborted ? neutralTone : DECISION_BADGE_TONES.abort,
     });
   }
   if (attempt.error_category) {

@@ -2,7 +2,6 @@ import { describe, expect, it, vi } from "vitest";
 import { commands } from "../../../generated/bindings";
 import { logToConsole } from "../../consoleLog";
 import {
-  USAGE_DAY_DETAIL_FOLDER_MAX_LIMIT,
   USAGE_HOURLY_SERIES_MAX_DAYS,
   USAGE_LEADERBOARD_MAX_LIMIT,
   USAGE_LEADERBOARD_V2_MAX_LIMIT,
@@ -10,7 +9,6 @@ import {
   USAGE_PROVIDER_CACHE_RATE_TREND_MAX_LIMIT,
   USAGE_PROVIDER_TREND_MAX_LIMIT,
   type UsageDayDetailV1,
-  type UsageFolderOptionV1,
   type UsageHourlyRow,
   type UsageLeaderboardRow,
   type UsageProviderCacheRateTrendRowV1,
@@ -18,7 +16,6 @@ import {
   type UsageSummary,
   normalizeUsageDay,
   normalizeUsageDayDetailInput,
-  normalizeUsageDayDetailFolderLimit,
   normalizeUsageHourlySeriesDays,
   normalizeUsageLeaderboardCsvExportContent,
   normalizeUsageLeaderboardCsvExportFilePath,
@@ -29,7 +26,6 @@ import {
   normalizeUsageQueryInputV2,
   validateUsageCliKey,
   usageDayDetailV1,
-  usageFolderOptionsV1,
   usageHourlySeries,
   usageLeaderboardCsvExport,
   usageLeaderboardV2,
@@ -50,7 +46,6 @@ vi.mock("../../../generated/bindings", async () => {
       usageSummary: vi.fn(),
       usageHourlySeries: vi.fn(),
       usageDayDetailV1: vi.fn(),
-      usageFolderOptionsV1: vi.fn(),
       usageSummaryV2: vi.fn(),
       usageLeaderboardV2: vi.fn(),
       usageLeaderboardCsvExport: vi.fn(),
@@ -173,26 +168,6 @@ function makeUsageProviderMetricTrendRow(
 function makeUsageDayDetail(overrides: Partial<UsageDayDetailV1> = {}): UsageDayDetailV1 {
   return {
     day: "2026-04-22",
-    folders: [
-      {
-        key: "/tmp/project",
-        name: "project",
-        folder_path: "/tmp/project",
-        requests_total: 1,
-        requests_success: 1,
-        requests_failed: 0,
-        total_tokens: 300,
-        io_total_tokens: 300,
-        input_tokens: 100,
-        output_tokens: 200,
-        cache_creation_input_tokens: 0,
-        cache_read_input_tokens: 0,
-        avg_duration_ms: 120,
-        avg_ttfb_ms: 30,
-        avg_output_tokens_per_second: 10,
-        cost_usd: 1.23,
-      },
-    ],
     hours: Array.from({ length: 24 }, (_, hour) => ({
       hour,
       requests_total: hour === 13 ? 1 : 0,
@@ -203,16 +178,6 @@ function makeUsageDayDetail(overrides: Partial<UsageDayDetailV1> = {}): UsageDay
   };
 }
 
-function makeUsageFolderOption(overrides: Partial<UsageFolderOptionV1> = {}): UsageFolderOptionV1 {
-  return {
-    key: "/tmp/project",
-    name: "project",
-    folder_path: "/tmp/project",
-    requests_total: 1,
-    total_tokens: 300,
-    ...overrides,
-  };
-}
 
 describe("services/usage/usage", () => {
   it("rethrows invoke errors and logs", async () => {
@@ -245,10 +210,6 @@ describe("services/usage/usage", () => {
       status: "ok",
       data: makeUsageDayDetail(),
     });
-    vi.mocked(commands.usageFolderOptionsV1).mockResolvedValue({
-      status: "ok",
-      data: [makeUsageFolderOption()],
-    });
     vi.mocked(commands.usageSummaryV2).mockResolvedValue({
       status: "ok",
       data: makeUsageSummary({ requests_total: 2 }),
@@ -274,8 +235,6 @@ describe("services/usage/usage", () => {
       day: "2026-04-22",
       cliKey: null,
       providerId: null,
-      folderLimit: 8,
-      folderKeys: ["/tmp/project"],
       dayStartHour: 5,
       excludeCx2CcGatewayBridge: true,
     });
@@ -286,7 +245,6 @@ describe("services/usage/usage", () => {
       endTs: 2,
       cliKey: "gemini",
       providerId: 7,
-      folderKeys: ["/tmp/project"],
       dayStartHour: 5,
       excludeCx2CcGatewayBridge: true,
     });
@@ -298,16 +256,7 @@ describe("services/usage/usage", () => {
       cliKey: "claude",
       providerId: 9,
       limit: null,
-      folderKeys: ["/tmp/project"],
       dayStartHour: 6,
-      excludeCx2CcGatewayBridge: true,
-    });
-    const folderOptions = await usageFolderOptionsV1("custom", {
-      startTs: 1,
-      endTs: 2,
-      cliKey: "claude",
-      providerId: 9,
-      dayStartHour: 7,
       excludeCx2CcGatewayBridge: true,
     });
 
@@ -328,10 +277,9 @@ describe("services/usage/usage", () => {
     expect(todaySummary.requests_total).toBe(1);
     expect(cliSummary.requests_success).toBe(1);
     expect(hourlyRows[0]?.hour).toBe(13);
-    expect(dayDetail.folders[0]?.name).toBe("project");
+    expect(dayDetail.hours[13]?.total_tokens).toBe(300);
     expect(summaryV2.requests_total).toBe(2);
     expect(leaderboardRows[0]?.key).toBe("provider:1");
-    expect(folderOptions[0]?.key).toBe("/tmp/project");
     expect(cacheRateRows[0]?.key).toBe("provider:1");
     expect(csvExported).toBe(true);
 
@@ -342,8 +290,6 @@ describe("services/usage/usage", () => {
       day: "2026-04-22",
       cliKey: null,
       providerId: null,
-      folderLimit: 8,
-      folderKeys: ["/tmp/project"],
       dayStartHour: 5,
       excludeCx2CcGatewayBridge: true,
     });
@@ -353,7 +299,6 @@ describe("services/usage/usage", () => {
       endTs: null,
       cliKey: null,
       providerId: null,
-      folderKeys: null,
       dayStartHour: null,
       excludeCx2CcGatewayBridge: null,
     });
@@ -363,7 +308,6 @@ describe("services/usage/usage", () => {
       endTs: 2,
       cliKey: "gemini",
       providerId: 7,
-      folderKeys: ["/tmp/project"],
       dayStartHour: 5,
       excludeCx2CcGatewayBridge: true,
     });
@@ -376,7 +320,6 @@ describe("services/usage/usage", () => {
         endTs: null,
         cliKey: null,
         providerId: null,
-        folderKeys: null,
         dayStartHour: null,
         excludeCx2CcGatewayBridge: null,
       },
@@ -391,22 +334,11 @@ describe("services/usage/usage", () => {
         endTs: 2,
         cliKey: "claude",
         providerId: 9,
-        folderKeys: ["/tmp/project"],
         dayStartHour: 6,
         excludeCx2CcGatewayBridge: true,
       },
       null
     );
-    expect(commands.usageFolderOptionsV1).toHaveBeenCalledWith({
-      period: "custom",
-      startTs: 1,
-      endTs: 2,
-      cliKey: "claude",
-      providerId: 9,
-      folderKeys: null,
-      dayStartHour: 7,
-      excludeCx2CcGatewayBridge: true,
-    });
     expect(commands.usageProviderCacheRateTrendV1).toHaveBeenCalledWith(
       {
         period: "daily",
@@ -414,7 +346,6 @@ describe("services/usage/usage", () => {
         endTs: 2,
         cliKey: "claude",
         providerId: 11,
-        folderKeys: null,
         dayStartHour: null,
         excludeCx2CcGatewayBridge: true,
       },
@@ -450,7 +381,6 @@ describe("services/usage/usage", () => {
         endTs: 2,
         cliKey: " gemini " as never,
         providerId: 7,
-        folderKeys: [" /b ", "/a", "/a", " "],
         dayStartHour: 5,
         excludeCx2CcGatewayBridge: true,
       })
@@ -459,7 +389,6 @@ describe("services/usage/usage", () => {
       endTs: 2,
       cliKey: "gemini",
       providerId: 7,
-      folderKeys: ["/a", "/b"],
       dayStartHour: 5,
       excludeCx2CcGatewayBridge: true,
     });
@@ -471,8 +400,6 @@ describe("services/usage/usage", () => {
         day: " 2026-04-22 ",
         cliKey: " codex " as never,
         providerId: 9,
-        folderLimit: 999,
-        folderKeys: [" /tmp/project ", "/tmp/project"],
         dayStartHour: 6,
         excludeCx2CcGatewayBridge: false,
       })
@@ -480,8 +407,6 @@ describe("services/usage/usage", () => {
       day: "2026-04-22",
       cliKey: "codex",
       providerId: 9,
-      folderLimit: USAGE_DAY_DETAIL_FOLDER_MAX_LIMIT,
-      folderKeys: ["/tmp/project"],
       dayStartHour: 6,
       excludeCx2CcGatewayBridge: false,
     });
@@ -492,7 +417,6 @@ describe("services/usage/usage", () => {
       endTs: 2,
       cliKey: " gemini " as never,
       providerId: 7,
-      folderKeys: [" /b ", "/a", "/a", " "],
       dayStartHour: 5,
       excludeCx2CcGatewayBridge: true,
     });
@@ -500,8 +424,6 @@ describe("services/usage/usage", () => {
       day: " 2026-04-22 ",
       cliKey: " codex " as never,
       providerId: 9,
-      folderLimit: 999,
-      folderKeys: [" /tmp/project ", "/tmp/project"],
       dayStartHour: 6,
       excludeCx2CcGatewayBridge: false,
     });
@@ -513,7 +435,6 @@ describe("services/usage/usage", () => {
       endTs: 2,
       cliKey: "gemini",
       providerId: 7,
-      folderKeys: ["/a", "/b"],
       dayStartHour: 5,
       excludeCx2CcGatewayBridge: true,
     });
@@ -521,8 +442,6 @@ describe("services/usage/usage", () => {
       day: "2026-04-22",
       cliKey: "codex",
       providerId: 9,
-      folderLimit: USAGE_DAY_DETAIL_FOLDER_MAX_LIMIT,
-      folderKeys: ["/tmp/project"],
       dayStartHour: 6,
       excludeCx2CcGatewayBridge: false,
     });
@@ -542,9 +461,6 @@ describe("services/usage/usage", () => {
       "SEC_INVALID_INPUT"
     );
     await expect(usageSummaryV2("daily", { endTs: -1 })).rejects.toThrow("SEC_INVALID_INPUT");
-    await expect(usageSummaryV2("daily", { folderKeys: ["/tmp", 1] as never })).rejects.toThrow(
-      "SEC_INVALID_INPUT"
-    );
     await expect(
       usageSummaryV2("daily", { excludeCx2CcGatewayBridge: "yes" as never })
     ).rejects.toThrow("SEC_INVALID_INPUT");
@@ -599,7 +515,6 @@ describe("services/usage/usage", () => {
     expect(normalizeUsageLeaderboardLimit(999)).toBe(USAGE_LEADERBOARD_MAX_LIMIT);
     expect(normalizeUsageLeaderboardV2Limit(999)).toBe(USAGE_LEADERBOARD_V2_MAX_LIMIT);
     expect(normalizeUsageHourlySeriesDays(999)).toBe(USAGE_HOURLY_SERIES_MAX_DAYS);
-    expect(normalizeUsageDayDetailFolderLimit(999)).toBe(USAGE_DAY_DETAIL_FOLDER_MAX_LIMIT);
     expect(normalizeUsageProviderCacheRateTrendLimit(999)).toBe(
       USAGE_PROVIDER_CACHE_RATE_TREND_MAX_LIMIT
     );
@@ -609,10 +524,6 @@ describe("services/usage/usage", () => {
 
     await usageHourlySeries(999);
     await usageLeaderboardV2("provider", "custom", { limit: 999 });
-    await usageDayDetailV1({
-      day: "2026-04-22",
-      folderLimit: 999,
-    });
     await usageProviderCacheRateTrendV1("daily", { limit: 999 });
     await usageProviderMetricTrendV1("custom", {
       startTs: 1,
@@ -629,9 +540,6 @@ describe("services/usage/usage", () => {
       expect.objectContaining({ period: "custom" }),
       USAGE_LEADERBOARD_V2_MAX_LIMIT
     );
-    expect(commands.usageDayDetailV1).toHaveBeenCalledWith(
-      expect.objectContaining({ folderLimit: USAGE_DAY_DETAIL_FOLDER_MAX_LIMIT })
-    );
     expect(commands.usageProviderCacheRateTrendV1).toHaveBeenCalledWith(
       expect.objectContaining({ period: "daily" }),
       USAGE_PROVIDER_CACHE_RATE_TREND_MAX_LIMIT
@@ -643,7 +551,6 @@ describe("services/usage/usage", () => {
         endTs: 2,
         cliKey: "codex",
         providerId: 1,
-        folderKeys: null,
         dayStartHour: null,
         excludeCx2CcGatewayBridge: true,
       },

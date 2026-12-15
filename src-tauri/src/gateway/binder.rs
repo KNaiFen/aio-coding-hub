@@ -1,37 +1,14 @@
 //! Usage: Gateway listen-address planning and socket binding helpers.
 
-use crate::{settings, wsl};
-
-pub(crate) fn planned_base_url(
-    cfg: &settings::AppSettings,
-) -> crate::shared::error::AppResult<String> {
-    let binding = resolve_gateway_binding(cfg)?;
-    let port = binding.fixed_port.unwrap_or(cfg.preferred_port);
-    Ok(format!(
-        "http://{}",
-        super::listen::format_host_port(&binding.base_host, port)
-    ))
-}
+use crate::settings;
 
 pub(crate) fn listen_rebind_required(
     previous: &settings::AppSettings,
     next: &settings::AppSettings,
 ) -> bool {
-    if previous.preferred_port != next.preferred_port
+    previous.preferred_port != next.preferred_port
         || previous.gateway_listen_mode != next.gateway_listen_mode
         || previous.gateway_custom_listen_address != next.gateway_custom_listen_address
-    {
-        return true;
-    }
-
-    if next.gateway_listen_mode == settings::GatewayListenMode::WslAuto
-        && (previous.wsl_host_address_mode != next.wsl_host_address_mode
-            || previous.wsl_custom_host_address != next.wsl_custom_host_address)
-    {
-        return true;
-    }
-
-    false
 }
 
 pub(crate) fn listener_accepts_non_loopback(
@@ -55,7 +32,6 @@ pub(super) fn resolve_gateway_binding(
     let (bind_host, fixed_port) = match cfg.gateway_listen_mode {
         settings::GatewayListenMode::Localhost => ("127.0.0.1".to_string(), None),
         settings::GatewayListenMode::Lan => ("0.0.0.0".to_string(), None),
-        settings::GatewayListenMode::WslAuto => (wsl::resolve_wsl_host(cfg), None),
         settings::GatewayListenMode::Custom => {
             let parsed =
                 super::listen::parse_custom_listen_address(&cfg.gateway_custom_listen_address)?;

@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { gatewayEventNames } from "../constants/gatewayEvents";
-import { gatewayKeys, providerLimitUsageKeys, usageKeys } from "../query/keys";
+import { gatewayKeys, oauthLimitsKeys, providerLimitUsageKeys, usageKeys } from "../query/keys";
 import { logToConsole } from "../services/consoleLog";
+import { listenDesktopEvent } from "../services/desktop/event";
 import { subscribeGatewayEvent } from "../services/gateway/gatewayEventBus";
 import { normalizeGatewayRequestSignalEvent } from "../services/gateway/gatewayEvents";
 import { isRequestSignalComplete } from "../services/gateway/requestLogState";
@@ -44,6 +45,7 @@ function useForegroundInvalidation(
 export function useGatewayQuerySync() {
   const queryClient = useQueryClient();
   const visible = useDocumentVisibility();
+  const pendingOAuthProviderIds = useRef(new Set<number>());
 
   const logInvalidationError = useCallback((source: string, error: unknown) => {
     logToConsole("warn", "网关查询缓存失效失败", {
@@ -71,12 +73,69 @@ export function useGatewayQuerySync() {
   const scheduleInvalidateUsageDerived = useForegroundInvalidation(
     visible,
     USAGE_INVALIDATE_THROTTLE_MS,
-    () => Promise.all([
-      queryClient.invalidateQueries({ queryKey: usageKeys.all }),
-      queryClient.invalidateQueries({ queryKey: providerLimitUsageKeys.all }),
-    ]),
+    () => {
+      void queryClient.cancelQueries({ queryKey: oauthLimitsKeys.all });
+      return Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: usageKeys.all,
+          // The home overview owns its own refresh cadence, especially the historical aggregate.
+          predicate: ({ queryKey }) => queryKey[1] !== usageKeys.homeOverview[1],
+        }),
+        queryClient.invalidateQueries({ queryKey: providerLimitUsageKeys.all }),
+        queryClient.invalidateQueries({ queryKey: oauthLimitsKeys.all }),
+      ]);
+    },
     (error) => logInvalidationError("usage", error)
   );
+
+  const scheduleInvalidateOAuthLimits = useForegroundInvalidation(
+    visible,
+    CIRCUIT_INVALIDATE_THROTTLE_MS,
+    async () => {
+      const providerIds = [...pendingOAuthProviderIds.current];
+      pendingOAuthProviderIds.current.clear();
+      await Promise.all(
+        providerIds.map((id) => {
+          const filters = { queryKey: oauthLimitsKeys.detail(id), exact: true };
+          void queryClient.cancelQueries(filters);
+          return queryClient.invalidateQueries(filters);
+        })
+      );
+    },
+    (error) => logInvalidationError("oauth_limits", error)
+  );
+
+  useEffect(() => {
+    let cancelled = false;
+    let unlisten: (() => void) | undefined;
+    void listenDesktopEvent<{ provider_ids?: unknown }>(
+      "provider:oauth_limits_updated",
+      (payload) => {
+        if (cancelled || !Array.isArray(payload?.provider_ids)) return;
+        const ids: unknown[] = payload.provider_ids;
+        for (const id of ids) {
+          if (typeof id === "number" && Number.isSafeInteger(id) && id > 0) {
+            pendingOAuthProviderIds.current.add(id);
+          }
+        }
+        if (pendingOAuthProviderIds.current.size === 0) return;
+        scheduleInvalidateOAuthLimits();
+        scheduleInvalidateCircuits();
+      }
+    ).then(
+      (unsubscribe) => {
+        if (cancelled) unsubscribe();
+        else unlisten = unsubscribe;
+      },
+      (error) => {
+        if (!cancelled) logInvalidationError("oauth_limits_listener", error);
+      }
+    );
+    return () => {
+      cancelled = true;
+      unlisten?.();
+    };
+  }, [logInvalidationError, scheduleInvalidateCircuits, scheduleInvalidateOAuthLimits]);
 
   useEffect(() => {
     let cancelled = false;

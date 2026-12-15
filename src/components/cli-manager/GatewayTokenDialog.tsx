@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { AlertTriangle, Check, Copy } from "lucide-react";
+import { Check, Copy } from "lucide-react";
 import { copyText } from "../../services/clipboard";
 import { logToConsole } from "../../services/consoleLog";
 import {
@@ -149,12 +149,6 @@ export function GatewayTokenDialog({ controller }: { controller: GatewayTokenCon
         <code className="block break-all rounded-lg border border-line bg-surface-inset px-3 py-2.5 font-mono text-xs tabular-nums text-foreground">
           {controller.tokenDialog?.token}
         </code>
-        {controller.tokenDialog?.wsl_sync_error ? (
-          <div className="flex items-start gap-2 rounded-lg border border-amber-500/25 bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-300">
-            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-            <span>{controller.tokenDialog.wsl_sync_error}</span>
-          </div>
-        ) : null}
         <div className="flex flex-wrap justify-end gap-2">
           <Button type="button" variant="secondary" onClick={controller.copyGatewayToken}>
             <Copy className="h-4 w-4" />

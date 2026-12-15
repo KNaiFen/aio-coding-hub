@@ -11,8 +11,21 @@ pub(crate) async fn provider_test_availability(
     app: tauri::AppHandle,
     db_state: tauri::State<'_, DbInitState>,
     provider_id: i64,
+    model: Option<String>,
+    prompt: Option<String>,
 ) -> Result<provider_availability::ProviderAvailabilityResult, String> {
+    let overrides = provider_availability::ProbeOverrides::parse(model, prompt)?;
     let db = ensure_db_ready(app.clone(), db_state.inner()).await?;
+    if let Some(overrides) = overrides {
+        return provider_availability::test_provider_availability_isolated(
+            &app,
+            db,
+            provider_id,
+            overrides,
+        )
+        .await
+        .map_err(Into::into);
+    }
     let Some(runtime) = app.try_state::<
         crate::app::provider_availability_probe_runtime::ProviderAvailabilityProbeRuntimeState,
     >() else {

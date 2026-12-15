@@ -25,6 +25,7 @@ const THEME_OPTIONS = [
 export type TitleBarProps = {
   sidebarCollapsed?: boolean;
   onToggleSidebar?: () => void;
+  onGatewayStatusClick?: () => void;
   showWindowControls?: boolean;
   className?: string;
 };
@@ -32,6 +33,7 @@ export type TitleBarProps = {
 export function TitleBar({
   sidebarCollapsed = false,
   onToggleSidebar,
+  onGatewayStatusClick,
   showWindowControls,
   className,
 }: TitleBarProps) {
@@ -39,6 +41,7 @@ export function TitleBar({
     gatewayAvailable,
     statusText,
     portText,
+    listenAddr,
     isGatewayRunning,
     isGatewayStopped,
     hasUpdate,
@@ -82,6 +85,10 @@ export function TitleBar({
   }, [showControls]);
 
   const gatewayAriaLabel = `网关状态：${statusText}，端口 ${portText}`;
+  const gatewayTitle =
+    (isGatewayRunning && listenAddr ? `网关状态：${statusText}（${listenAddr}）` : gatewayAriaLabel) +
+    (onGatewayStatusClick ? "，点击打开网关策略" : "");
+  const GatewayStatus = onGatewayStatusClick ? "button" : "div";
   const gatewayDisplayText = isGatewayRunning
     ? "网关已开启"
     : isGatewayStopped
@@ -172,10 +179,16 @@ export function TitleBar({
       <div data-tauri-drag-region className="h-full flex-1" />
 
       <div className={cn("flex h-full shrink-0 items-center gap-2", !showControls && "pr-3")}>
-        <div
-          className="inline-flex h-6 items-center gap-1.5 rounded-full border border-line-subtle bg-surface-panel/85 px-2.5 text-[11px]"
+        <GatewayStatus
+          type={onGatewayStatusClick ? "button" : undefined}
+          onClick={onGatewayStatusClick}
+          className={cn(
+            "inline-flex h-6 items-center gap-1.5 rounded-full border border-line-subtle bg-surface-panel/85 px-2.5 text-[11px]",
+            onGatewayStatusClick &&
+              "cursor-pointer transition-colors hover:border-line hover:bg-state-hover/70 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
+          )}
           aria-label={gatewayAriaLabel}
-          title={gatewayAriaLabel}
+          title={gatewayTitle}
         >
           <span
             aria-hidden="true"
@@ -197,7 +210,7 @@ export function TitleBar({
           <span className="whitespace-nowrap font-mono text-[10.5px] tabular-nums text-muted-foreground">
             Port: {portText}
           </span>
-        </div>
+        </GatewayStatus>
 
         <div
           className="inline-flex h-6 items-center gap-0.5 rounded-md border border-line-subtle bg-surface-inset p-0.5"

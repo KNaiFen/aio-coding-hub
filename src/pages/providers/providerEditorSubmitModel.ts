@@ -9,6 +9,7 @@ import type {
   ProviderEditorPayloadContext,
 } from "./providerEditorActionContext";
 import { normalizeBaseUrlRows } from "./baseUrl";
+import { normalizeCustomHeaders, validateCustomHeaders } from "./providerCustomHeaders";
 import { resolveStreamIdleTimeoutSeconds } from "./providerEditorTimeout";
 import { validateUpstreamRetryPolicy } from "../../services/gateway/upstreamRetryPolicy";
 import {
@@ -45,6 +46,21 @@ export function buildProviderEditorUpsertInput(
         kind: "schema",
         issues: parsed.error.issues,
       },
+    };
+  }
+
+  const directOAuth = ctx.authMode === "oauth" && ctx.sourceProviderId == null;
+  const threshold = directOAuth ? parsed.data.oauth_min_remaining_percent.trim() : "";
+  const oauthMinRemainingPercent = threshold === "" ? null : Number(threshold);
+  if (
+    oauthMinRemainingPercent != null &&
+    (!Number.isFinite(oauthMinRemainingPercent) ||
+      oauthMinRemainingPercent < 0 ||
+      oauthMinRemainingPercent > 100)
+  ) {
+    return {
+      ok: false,
+      error: { kind: "message", message: "最低剩余额度阈值必须在 0 到 100 之间" },
     };
   }
 
@@ -196,6 +212,14 @@ export function buildProviderEditorUpsertInput(
           : CODEX_TO_OPENAI_CHAT_BRIDGE_TYPE
         : "cx2cc";
 
+  const customHeaders =
+    ctx.authMode === "cx2cc" || ctx.sourceProviderId != null ? [] : ctx.customHeaders;
+  const { rowErrors, countError } = validateCustomHeaders(customHeaders);
+  const customHeaderError = countError ?? rowErrors.find((error) => error != null);
+  if (customHeaderError) {
+    return { ok: false, error: { kind: "message", message: customHeaderError } };
+  }
+
   const payload = {
     ...(ctx.editingProviderId ? { providerId: ctx.editingProviderId } : {}),
     cliKey: ctx.cliKey,
@@ -203,6 +227,8 @@ export function buildProviderEditorUpsertInput(
     baseUrls: finalBaseUrls,
     baseUrlMode: finalBaseUrlMode,
     authMode: ctx.authMode === "cx2cc" ? "api_key" : ctx.authMode,
+    oauthMinRemainingPercent,
+    oauthUseCredits: directOAuth && ctx.cliKey === "codex" && parsed.data.oauth_use_credits,
     apiKey:
       ctx.authMode === "oauth" || ctx.authMode === "cx2cc"
         ? null
@@ -220,6 +246,7 @@ export function buildProviderEditorUpsertInput(
     limitMonthlyUsd: parsed.data.limit_monthly_usd,
     limitTotalUsd: parsed.data.limit_total_usd,
     tags: ctx.tags,
+    custom_headers: normalizeCustomHeaders(customHeaders),
     note: parsed.data.note,
     streamIdleTimeoutSeconds: parsedTimeout,
     upstreamRetryPolicyOverride: ctx.upstreamRetryPolicyOverrideEnabled

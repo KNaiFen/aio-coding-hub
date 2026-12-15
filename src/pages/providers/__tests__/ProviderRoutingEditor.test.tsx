@@ -45,7 +45,11 @@ vi.mock("../../../services/providers/providers", async () => {
   const actual = await vi.importActual<typeof import("../../../services/providers/providers")>(
     "../../../services/providers/providers"
   );
-  return { ...actual, providerUpsert: vi.fn() };
+  return {
+    ...actual,
+    providerUpsert: vi.fn(),
+    providerOAuthGetCachedLimits: vi.fn().mockResolvedValue(null),
+  };
 });
 
 const SOURCE_UUID = "11111111-1111-4111-8111-111111111111";
@@ -96,6 +100,7 @@ function provider(partial: Partial<ProviderSummary> = {}): ProviderSummary {
     bridge_type: null,
     availability_test_model: null,
     availability_probe_enabled: false,
+    custom_headers: [],
     availability_probe_interval_minutes: 10,
     api_key_configured: true,
     newapi_account_user_id: null,
@@ -104,6 +109,8 @@ function provider(partial: Partial<ProviderSummary> = {}): ProviderSummary {
     extension_values: [],
     upstream_retry_policy_override: null,
     model_routing_policy_override: null,
+    oauth_min_remaining_percent: null,
+    oauth_use_credits: false,
     ...partial,
   };
 }

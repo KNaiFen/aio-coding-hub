@@ -5,9 +5,7 @@ import {
   type UsageAvailabilityTimelineV1 as GeneratedUsageAvailabilityTimelineV1,
   type UsageDayDetailParams as GeneratedUsageDayDetailParams,
   type UsageDayDetailV1,
-  type UsageDayFolderRow,
   type UsageDayHourRow,
-  type UsageFolderOptionV1,
   type UsageHourlyRow,
   type UsageLeaderboardRow,
   type UsageProviderCacheRateTrendRowV1,
@@ -37,7 +35,6 @@ export const USAGE_LEADERBOARD_V2_DEFAULT_LIMIT = 200;
 export const USAGE_LEADERBOARD_V2_MAX_LIMIT = 200;
 export const USAGE_HOURLY_SERIES_MIN_DAYS = 1;
 export const USAGE_HOURLY_SERIES_MAX_DAYS = 60;
-export const USAGE_DAY_DETAIL_FOLDER_MAX_LIMIT = 50;
 export const USAGE_PROVIDER_TREND_MAX_LIMIT = 10;
 export const USAGE_PROVIDER_CACHE_RATE_TREND_MAX_LIMIT = USAGE_PROVIDER_TREND_MAX_LIMIT;
 
@@ -81,7 +78,6 @@ export type NormalizedUsageQueryInputV2 = {
   endTs: number | null;
   cliKey: CliKey | null;
   providerId: number | null;
-  folderKeys: string[] | null;
   dayStartHour: number | null;
   excludeCx2CcGatewayBridge: boolean | null;
 };
@@ -91,7 +87,7 @@ export type UsageDayDetailInput = Override<
     cliKey?: CliKey | null;
   }
 >;
-export type UsageProviderTrendInput = Omit<UsageQueryInputV2, "folderKeys" | "dayStartHour"> & {
+export type UsageProviderTrendInput = Omit<UsageQueryInputV2, "dayStartHour"> & {
   limit?: number | null;
 };
 export type UsageProviderCacheRateTrendInput = UsageProviderTrendInput;
@@ -99,8 +95,6 @@ export type NormalizedUsageDayDetailInput = {
   day: string;
   cliKey: CliKey | null;
   providerId: number | null;
-  folderLimit: number | null;
-  folderKeys: string[] | null;
   dayStartHour: number | null;
   excludeCx2CcGatewayBridge: boolean | null;
 };
@@ -156,14 +150,6 @@ export function normalizeUsageHourlySeriesDays(days: number): number {
     USAGE_HOURLY_SERIES_MAX_DAYS
   );
   return normalized ?? USAGE_HOURLY_SERIES_MIN_DAYS;
-}
-
-export function normalizeUsageDayDetailFolderLimit(limit?: number | null): number | null {
-  return normalizeBoundedInteger(
-    "usage day detail folderLimit",
-    limit,
-    USAGE_DAY_DETAIL_FOLDER_MAX_LIMIT
-  );
 }
 
 export function normalizeUsageProviderTrendLimit(limit?: number | null): number | null {
@@ -258,26 +244,6 @@ function normalizeUsageBoolean(label: string, value: boolean | null | undefined)
   return value;
 }
 
-function normalizeUsageFolderKeys(folderKeys?: readonly string[] | null): string[] | null {
-  if (folderKeys == null) return null;
-  if (!Array.isArray(folderKeys)) {
-    throw new Error("SEC_INVALID_INPUT: folderKeys must be an array");
-  }
-
-  const normalized = new Set<string>();
-  for (const raw of folderKeys) {
-    if (typeof raw !== "string") {
-      throw new Error("SEC_INVALID_INPUT: folderKeys must contain strings");
-    }
-    const key = raw.trim();
-    if (!key) continue;
-    normalized.add(key);
-  }
-
-  if (normalized.size === 0) return null;
-  return [...normalized].sort((a, b) => a.localeCompare(b));
-}
-
 export function normalizeUsageSummaryInput(input?: {
   cliKey?: string | null;
 }): NormalizedUsageSummaryInput {
@@ -292,7 +258,6 @@ export function normalizeUsageQueryInputV2(input?: UsageQueryInputV2): Normalize
     endTs: normalizeUsageTimestamp("endTs", input?.endTs),
     cliKey: validateUsageCliKey(input?.cliKey),
     providerId: normalizeUsageProviderId(input?.providerId),
-    folderKeys: normalizeUsageFolderKeys(input?.folderKeys),
     dayStartHour: normalizeUsageDayStartHour(input?.dayStartHour),
     excludeCx2CcGatewayBridge: normalizeUsageBoolean(
       "excludeCx2CcGatewayBridge",
@@ -330,8 +295,6 @@ export function normalizeUsageDayDetailInput(
     day: normalizeUsageDay(input.day),
     cliKey: validateUsageCliKey(input.cliKey),
     providerId: normalizeUsageProviderId(input.providerId),
-    folderLimit: normalizeUsageDayDetailFolderLimit(input.folderLimit),
-    folderKeys: normalizeUsageFolderKeys(input.folderKeys),
     dayStartHour: normalizeUsageDayStartHour(input.dayStartHour),
     excludeCx2CcGatewayBridge: normalizeUsageBoolean(
       "excludeCx2CcGatewayBridge",
@@ -351,7 +314,6 @@ function buildQueryParamsV2(
     endTs: normalizedInput.endTs,
     cliKey: normalizedInput.cliKey,
     providerId: normalizedInput.providerId,
-    folderKeys: normalizedInput.folderKeys,
     dayStartHour: normalizedInput.dayStartHour,
     excludeCx2CcGatewayBridge: normalizedInput.excludeCx2CcGatewayBridge,
   };
@@ -363,8 +325,6 @@ function buildUsageDayDetailParams(input: UsageDayDetailInput): GeneratedUsageDa
     day: normalizedInput.day,
     cliKey: normalizedInput.cliKey,
     providerId: normalizedInput.providerId,
-    folderLimit: normalizedInput.folderLimit,
-    folderKeys: normalizedInput.folderKeys,
     dayStartHour: normalizedInput.dayStartHour,
     excludeCx2CcGatewayBridge: normalizedInput.excludeCx2CcGatewayBridge,
   };
@@ -468,23 +428,11 @@ export async function usageDayDetailV1(input: UsageDayDetailInput) {
   });
 }
 
-export async function usageFolderOptionsV1(period: UsagePeriod, input?: UsageQueryInputV2) {
-  const params = buildQueryParamsV2(period, input);
-  return invokeGeneratedIpc<UsageFolderOptionV1[]>({
-    title: "读取用量文件夹筛选项失败",
-    cmd: "usage_folder_options_v1",
-    args: {
-      params,
-    },
-    invoke: () => commands.usageFolderOptionsV1(params),
-  });
-}
-
 export async function usageProviderCacheRateTrendV1(
   period: UsagePeriod,
   input?: UsageProviderCacheRateTrendInput
 ) {
-  const params = buildQueryParamsV2(period, { ...input, folderKeys: null, dayStartHour: null });
+  const params = buildQueryParamsV2(period, { ...input, dayStartHour: null });
   const limit = normalizeUsageProviderCacheRateTrendLimit(input?.limit);
 
   return invokeGeneratedIpc<UsageProviderCacheRateTrendRowV1[]>({
@@ -502,7 +450,7 @@ export async function usageProviderMetricTrendV1(
   period: UsagePeriod,
   input?: UsageProviderTrendInput
 ) {
-  const params = buildQueryParamsV2(period, { ...input, folderKeys: null, dayStartHour: null });
+  const params = buildQueryParamsV2(period, { ...input, dayStartHour: null });
   const limit = normalizeUsageProviderTrendLimit(input?.limit);
 
   return invokeGeneratedIpc<UsageProviderMetricTrendRowV1[]>({
@@ -536,9 +484,7 @@ export async function usageLeaderboardCsvExport(filePath: string, csv: string) {
 
 export type {
   UsageDayDetailV1,
-  UsageDayFolderRow,
   UsageDayHourRow,
-  UsageFolderOptionV1,
   UsageHourlyRow,
   UsageLeaderboardRow,
   UsageProviderCacheRateTrendRowV1,

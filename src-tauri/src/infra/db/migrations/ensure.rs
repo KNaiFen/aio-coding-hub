@@ -3,7 +3,6 @@
 //! These patches add columns, tables, and indexes without bumping user_version.
 //! They are safe to run repeatedly and handle missing tables/columns gracefully.
 
-use crate::shared::text::normalize_name;
 use crate::shared::time::now_unix_seconds;
 use rusqlite::{params, Connection, OptionalExtension};
 
@@ -11,10 +10,7 @@ const MAX_SESSION_REUSE_PRIORITY: i64 = 1000;
 
 /// Apply all idempotent ensure patches.
 pub(super) fn apply_ensure_patches(conn: &mut Connection) -> crate::shared::error::AppResult<()> {
-    // `usage_events` references these provider columns. Ensure them before
-    // workspace repairs can execute SQL that forces SQLite to validate views.
     ensure_provider_bridge_columns(conn)?;
-    ensure_workspace_cluster(conn)?;
     ensure_provider_limits(conn)?;
     super::v54_to_v55::ensure_provider_limit_resets(conn)?;
     ensure_provider_oauth_columns(conn)?;
@@ -30,25 +26,12 @@ pub(super) fn apply_ensure_patches(conn: &mut Connection) -> crate::shared::erro
     ensure_usage_ledger(conn)?;
     ensure_usage_provider_daily_rollups(conn)?;
     ensure_provider_stream_idle_timeout(conn)?;
+    ensure_provider_custom_headers(conn)?;
     ensure_provider_availability_test_model(conn)?;
     super::v51_to_v52::ensure_provider_availability_probe_columns(conn)?;
     ensure_provider_upstream_retry_policy(conn)?;
     ensure_provider_model_routing_policy(conn)?;
-    ensure_skills_update_columns(conn)?;
-    ensure_plugin_tables(conn)?;
-    ensure_recovery_journal(conn)?;
-    Ok(())
-}
-
-fn ensure_recovery_journal(conn: &mut Connection) -> crate::shared::error::AppResult<()> {
-    let tx = conn
-        .transaction()
-        .map_err(|error| format!("failed to start recovery journal ensure transaction: {error}"))?;
-    super::v49_to_v50::create_recovery_journal_schema(&tx)?;
-    super::v50_to_v51::create_recovery_claim_schema(&tx)?;
-    tx.commit().map_err(|error| {
-        format!("failed to commit recovery journal ensure transaction: {error}")
-    })?;
+    ensure_plugins_table(conn)?;
     Ok(())
 }
 
@@ -60,325 +43,6 @@ fn drop_legacy_request_attempt_logs_table(
     }
     conn.execute_batch("DROP TABLE IF EXISTS request_attempt_logs;")
         .map_err(|e| format!("failed to drop legacy request_attempt_logs table: {e}"))?;
-    Ok(())
-}
-
-// ---------------------------------------------------------------------------
-// ensure_workspace_cluster (from v29_to_v30.rs)
-// ---------------------------------------------------------------------------
-
-fn ensure_workspace_cluster(conn: &mut Connection) -> crate::shared::error::AppResult<()> {
-    let tx = conn
-        .transaction()
-        .map_err(|e| format!("failed to start sqlite transaction: {e}"))?;
-
-    ensure_workspaces_and_active(&tx)?;
-    ensure_prompts_scoped_by_workspace(&tx)?;
-    ensure_mcp_scoped_by_workspace(&tx)?;
-    ensure_skills_scoped_by_workspace(&tx)?;
-
-    tx.commit()
-        .map_err(|e| format!("failed to commit sqlite transaction: {e}"))?;
-
-    Ok(())
-}
-
-fn ensure_workspaces_and_active(conn: &Connection) -> crate::shared::error::AppResult<()> {
-    conn.execute_batch(
-        r#"
-CREATE TABLE IF NOT EXISTS workspaces (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  cli_key TEXT NOT NULL,
-  name TEXT NOT NULL,
-  normalized_name TEXT NOT NULL,
-  created_at INTEGER NOT NULL,
-  updated_at INTEGER NOT NULL,
-  UNIQUE(cli_key, normalized_name)
-);
-CREATE INDEX IF NOT EXISTS idx_workspaces_cli_key_updated_at ON workspaces(cli_key, updated_at);
-
-CREATE TABLE IF NOT EXISTS workspace_active (
-  cli_key TEXT PRIMARY KEY,
-  workspace_id INTEGER,
-  updated_at INTEGER NOT NULL,
-  FOREIGN KEY(workspace_id) REFERENCES workspaces(id) ON DELETE SET NULL
-);
-
-CREATE INDEX IF NOT EXISTS idx_workspace_active_workspace_id ON workspace_active(workspace_id);
-"#,
-    )
-    .map_err(|e| format!("failed to ensure workspaces tables: {e}"))?;
-
-    let now = now_unix_seconds();
-    let default_name = "默认";
-    let default_normalized = normalize_name(default_name);
-
-    for cli_key in
-        crate::shared::cli_key::cli_keys_with(crate::shared::cli_key::CliCapability::Workspaces)
-    {
-        conn.execute(
-            r#"
-INSERT OR IGNORE INTO workspaces(
-  cli_key,
-  name,
-  normalized_name,
-  created_at,
-  updated_at
-) VALUES (?1, ?2, ?3, ?4, ?5)
-"#,
-            params![cli_key, default_name, default_normalized, now, now],
-        )
-        .map_err(|e| format!("failed to seed default workspace for cli_key={cli_key}: {e}"))?;
-
-        let workspace_id: i64 = conn
-            .query_row(
-                r#"
-SELECT id
-FROM workspaces
-WHERE cli_key = ?1 AND normalized_name = ?2
-ORDER BY id DESC
-LIMIT 1
-"#,
-                params![cli_key, default_normalized],
-                |row| row.get(0),
-            )
-            .map_err(|e| format!("failed to query default workspace for cli_key={cli_key}: {e}"))?;
-
-        conn.execute(
-            r#"
-INSERT OR IGNORE INTO workspace_active(
-  cli_key,
-  workspace_id,
-  updated_at
-) VALUES (?1, ?2, ?3)
-"#,
-            params![cli_key, workspace_id, now],
-        )
-        .map_err(|e| format!("failed to seed workspace_active for cli_key={cli_key}: {e}"))?;
-
-        // If workspace_active exists but workspace_id is NULL, backfill it.
-        let existing: Option<Option<i64>> = conn
-            .query_row(
-                "SELECT workspace_id FROM workspace_active WHERE cli_key = ?1",
-                params![cli_key],
-                |row| row.get::<_, Option<i64>>(0),
-            )
-            .optional()
-            .map_err(|e| format!("failed to query workspace_active for cli_key={cli_key}: {e}"))?;
-        if existing.flatten().is_none() {
-            conn.execute(
-                "UPDATE workspace_active SET workspace_id = ?1, updated_at = ?2 WHERE cli_key = ?3",
-                params![workspace_id, now, cli_key],
-            )
-            .map_err(|e| {
-                format!("failed to backfill workspace_active for cli_key={cli_key}: {e}")
-            })?;
-        }
-    }
-
-    Ok(())
-}
-fn ensure_prompts_scoped_by_workspace(conn: &Connection) -> crate::shared::error::AppResult<()> {
-    if !column_exists(conn, "prompts", "workspace_id")? {
-        conn.execute_batch(
-            r#"
-DROP TABLE IF EXISTS prompts_next;
-
-CREATE TABLE IF NOT EXISTS prompts_next (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  workspace_id INTEGER NOT NULL,
-  name TEXT NOT NULL,
-  content TEXT NOT NULL,
-  enabled INTEGER NOT NULL DEFAULT 0,
-  created_at INTEGER NOT NULL,
-  updated_at INTEGER NOT NULL,
-  FOREIGN KEY(workspace_id) REFERENCES workspaces(id) ON DELETE CASCADE,
-  UNIQUE(workspace_id, name)
-);
-
-INSERT INTO prompts_next(
-  id,
-  workspace_id,
-  name,
-  content,
-  enabled,
-  created_at,
-  updated_at
-)
-SELECT
-  p.id,
-  COALESCE(
-    (SELECT workspace_id FROM workspace_active WHERE cli_key = p.cli_key),
-    (SELECT id FROM workspaces WHERE cli_key = p.cli_key ORDER BY id DESC LIMIT 1)
-  ) AS workspace_id,
-  p.name,
-  p.content,
-  p.enabled,
-  p.created_at,
-  p.updated_at
-FROM prompts p;
-
-DROP TABLE prompts;
-ALTER TABLE prompts_next RENAME TO prompts;
-"#,
-        )
-        .map_err(|e| format!("failed to scope prompts by workspace_id: {e}"))?;
-    }
-
-    conn.execute_batch(
-        r#"
-CREATE INDEX IF NOT EXISTS idx_prompts_workspace_id ON prompts(workspace_id);
-CREATE INDEX IF NOT EXISTS idx_prompts_workspace_id_updated_at ON prompts(workspace_id, updated_at);
-
-CREATE UNIQUE INDEX IF NOT EXISTS idx_prompts_workspace_single_enabled
-  ON prompts(workspace_id)
-  WHERE enabled = 1;
-"#,
-    )
-    .map_err(|e| format!("failed to ensure prompts indexes: {e}"))?;
-
-    Ok(())
-}
-fn ensure_mcp_scoped_by_workspace(conn: &Connection) -> crate::shared::error::AppResult<()> {
-    conn.execute_batch(
-        r#"
-CREATE TABLE IF NOT EXISTS workspace_mcp_enabled (
-  workspace_id INTEGER NOT NULL,
-  server_id INTEGER NOT NULL,
-  created_at INTEGER NOT NULL,
-  updated_at INTEGER NOT NULL,
-  PRIMARY KEY(workspace_id, server_id),
-  FOREIGN KEY(workspace_id) REFERENCES workspaces(id) ON DELETE CASCADE,
-  FOREIGN KEY(server_id) REFERENCES mcp_servers(id) ON DELETE CASCADE
-);
-
-CREATE INDEX IF NOT EXISTS idx_workspace_mcp_enabled_workspace_id
-  ON workspace_mcp_enabled(workspace_id);
-CREATE INDEX IF NOT EXISTS idx_workspace_mcp_enabled_server_id
-  ON workspace_mcp_enabled(server_id);
-"#,
-    )
-    .map_err(|e| format!("failed to ensure workspace_mcp_enabled: {e}"))?;
-
-    // Backfill legacy enabled flags only once by clearing them after migration.
-    let now = now_unix_seconds();
-    for (cli_key, flag_col) in [
-        ("claude", "enabled_claude"),
-        ("codex", "enabled_codex"),
-        ("gemini", "enabled_gemini"),
-    ] {
-        if !column_exists(conn, "mcp_servers", flag_col)? {
-            continue;
-        }
-
-        let sql = format!(
-            r#"
-INSERT OR IGNORE INTO workspace_mcp_enabled(workspace_id, server_id, created_at, updated_at)
-SELECT
-  COALESCE(
-    (SELECT workspace_id FROM workspace_active WHERE cli_key = '{cli_key}'),
-    (SELECT id FROM workspaces WHERE cli_key = '{cli_key}' ORDER BY id DESC LIMIT 1)
-  ),
-  id,
-  ?1,
-  ?1
-FROM mcp_servers
-WHERE {flag_col} = 1
-"#
-        );
-
-        conn.execute(&sql, params![now]).map_err(|e| {
-            format!("failed to migrate mcp enabled flags for cli_key={cli_key}: {e}")
-        })?;
-
-        let clear_sql = format!("UPDATE mcp_servers SET {flag_col} = 0 WHERE {flag_col} != 0");
-        conn.execute(&clear_sql, [])
-            .map_err(|e| format!("failed to clear legacy mcp enabled flag {flag_col}: {e}"))?;
-    }
-
-    Ok(())
-}
-fn ensure_skills_scoped_by_workspace(conn: &Connection) -> crate::shared::error::AppResult<()> {
-    conn.execute_batch(
-        r#"
-CREATE TABLE IF NOT EXISTS workspace_skill_enabled (
-  workspace_id INTEGER NOT NULL,
-  skill_id INTEGER NOT NULL,
-  created_at INTEGER NOT NULL,
-  updated_at INTEGER NOT NULL,
-  PRIMARY KEY(workspace_id, skill_id),
-  FOREIGN KEY(workspace_id) REFERENCES workspaces(id) ON DELETE CASCADE,
-  FOREIGN KEY(skill_id) REFERENCES skills(id) ON DELETE CASCADE
-);
-
-CREATE INDEX IF NOT EXISTS idx_workspace_skill_enabled_workspace_id
-  ON workspace_skill_enabled(workspace_id);
-CREATE INDEX IF NOT EXISTS idx_workspace_skill_enabled_skill_id
-  ON workspace_skill_enabled(skill_id);
-"#,
-    )
-    .map_err(|e| format!("failed to ensure workspace_skill_enabled: {e}"))?;
-
-    // Backfill legacy enabled flags only once by clearing them after migration.
-    let now = now_unix_seconds();
-    for (cli_key, flag_col) in [
-        ("claude", "enabled_claude"),
-        ("codex", "enabled_codex"),
-        ("gemini", "enabled_gemini"),
-    ] {
-        if !column_exists(conn, "skills", flag_col)? {
-            continue;
-        }
-
-        let sql = format!(
-            r#"
-INSERT OR IGNORE INTO workspace_skill_enabled(workspace_id, skill_id, created_at, updated_at)
-SELECT
-  COALESCE(
-    (SELECT workspace_id FROM workspace_active WHERE cli_key = '{cli_key}'),
-    (SELECT id FROM workspaces WHERE cli_key = '{cli_key}' ORDER BY id DESC LIMIT 1)
-  ),
-  id,
-  ?1,
-  ?1
-FROM skills
-WHERE {flag_col} = 1
-"#
-        );
-
-        conn.execute(&sql, params![now]).map_err(|e| {
-            format!("failed to migrate skill enabled flags for cli_key={cli_key}: {e}")
-        })?;
-
-        let clear_sql = format!("UPDATE skills SET {flag_col} = 0 WHERE {flag_col} != 0");
-        conn.execute(&clear_sql, [])
-            .map_err(|e| format!("failed to clear legacy skill enabled flag {flag_col}: {e}"))?;
-    }
-
-    Ok(())
-}
-
-fn ensure_skills_update_columns(conn: &Connection) -> crate::shared::error::AppResult<()> {
-    let has_skills_table: bool = conn
-        .query_row(
-            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'skills' LIMIT 1",
-            [],
-            |_| Ok(true),
-        )
-        .optional()
-        .map_err(|e| format!("failed to query sqlite_master: {e}"))?
-        .unwrap_or(false);
-    if !has_skills_table {
-        return Ok(());
-    }
-
-    if !column_exists(conn, "skills", "installed_content_hash")? {
-        conn.execute_batch(
-            "ALTER TABLE skills ADD COLUMN installed_content_hash TEXT DEFAULT NULL",
-        )
-        .map_err(|e| format!("failed to add skills.installed_content_hash: {e}"))?;
-    }
-
     Ok(())
 }
 
@@ -589,8 +253,13 @@ WHERE oauth_refresh_lead_s IS NULL OR oauth_refresh_lead_s <= 0;
     Ok(())
 }
 
-fn ensure_provider_oauth_limit_snapshots(conn: &Connection) -> crate::shared::error::AppResult<()> {
-    conn.execute_batch(
+fn ensure_provider_oauth_limit_snapshots(
+    conn: &mut Connection,
+) -> crate::shared::error::AppResult<()> {
+    let tx = conn
+        .transaction()
+        .map_err(|e| format!("failed to start OAuth quota schema ensure: {e}"))?;
+    tx.execute_batch(
         r#"
 CREATE TABLE IF NOT EXISTS provider_oauth_limit_snapshots (
   provider_id INTEGER PRIMARY KEY,
@@ -610,17 +279,51 @@ CREATE INDEX IF NOT EXISTS idx_provider_oauth_limit_snapshots_checked_at
     )
     .map_err(|e| format!("failed to ensure provider OAuth limit snapshots table: {e}"))?;
 
-    if !column_exists(
-        conn,
-        "provider_oauth_limit_snapshots",
-        "reset_credit_available_count",
-    )? {
-        conn.execute_batch(
-            "ALTER TABLE provider_oauth_limit_snapshots ADD COLUMN reset_credit_available_count INTEGER;",
-        )
-        .map_err(|e| format!("failed to add provider OAuth reset credit count column: {e}"))?;
+    for (table, columns) in [
+        (
+            "providers",
+            &[
+                ("oauth_min_remaining_percent", "REAL"),
+                ("oauth_use_credits", "INTEGER NOT NULL DEFAULT 0"),
+                ("oauth_cost_start_at", "INTEGER"),
+            ][..],
+        ),
+        (
+            "provider_oauth_limit_snapshots",
+            &[
+                ("reset_credit_available_count", "INTEGER"),
+                ("account_generation", "INTEGER NOT NULL DEFAULT 0"),
+                ("revision", "INTEGER NOT NULL DEFAULT 0"),
+                ("usage_limit_reached", "INTEGER NOT NULL DEFAULT 0"),
+                ("hard_unavailable", "INTEGER NOT NULL DEFAULT 0"),
+                ("quota_recheck_at", "INTEGER"),
+                ("limit_5h_remaining_percent", "REAL"),
+                ("limit_weekly_remaining_percent", "REAL"),
+                ("limit_5h_duration_seconds", "INTEGER"),
+                ("limit_weekly_duration_seconds", "INTEGER"),
+                ("credits_has_credits", "INTEGER"),
+                ("credits_unlimited", "INTEGER"),
+                ("credits_balance", "TEXT"),
+                ("sample_at_ms", "INTEGER"),
+                ("limit_5h_sample_start_ms", "INTEGER"),
+                ("limit_weekly_sample_start_ms", "INTEGER"),
+                ("limit_5h_baseline_remaining_percent", "REAL"),
+                ("limit_weekly_baseline_remaining_percent", "REAL"),
+            ][..],
+        ),
+    ] {
+        for (column, declaration) in columns {
+            if !column_exists(&tx, table, column)? {
+                tx.execute_batch(&format!(
+                    "ALTER TABLE {table} ADD COLUMN {column} {declaration};"
+                ))
+                .map_err(|e| format!("failed to add {table}.{column}: {e}"))?;
+            }
+        }
     }
 
+    tx.commit()
+        .map_err(|e| format!("failed to commit OAuth quota schema ensure: {e}"))?;
     Ok(())
 }
 
@@ -1020,6 +723,29 @@ fn ensure_provider_stream_idle_timeout(conn: &mut Connection) -> Result<(), Stri
 }
 
 // ---------------------------------------------------------------------------
+// ensure_provider_custom_headers
+// ---------------------------------------------------------------------------
+
+fn ensure_provider_custom_headers(conn: &mut Connection) -> Result<(), String> {
+    let has_providers_table = conn
+        .query_row(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'providers' LIMIT 1",
+            [],
+            |_| Ok(true),
+        )
+        .optional()
+        .map_err(|e| format!("failed to query sqlite_master: {e}"))?
+        .unwrap_or(false);
+    if has_providers_table && !column_exists(conn, "providers", "custom_headers_json")? {
+        conn.execute_batch(
+            "ALTER TABLE providers ADD COLUMN custom_headers_json TEXT NOT NULL DEFAULT '[]';",
+        )
+        .map_err(|e| format!("failed to ensure providers.custom_headers_json: {e}"))?;
+    }
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
 // ensure_provider_availability_test_model
 // ---------------------------------------------------------------------------
 
@@ -1179,6 +905,18 @@ fn ensure_usage_ledger(conn: &mut Connection) -> Result<(), String> {
     super::v42_to_v43::create_usage_ledger_schema(&tx)?;
     super::v47_to_v48::ensure_usage_ledger_stream_timing_columns(&tx)?;
     super::v48_to_v49::ensure_usage_ledger_final_attempt_timing_columns(&tx)?;
+    if !column_exists(&tx, "usage_ledger", "oauth_cost_source_provider_id")? {
+        tx.execute_batch(
+            "ALTER TABLE usage_ledger ADD COLUMN oauth_cost_source_provider_id INTEGER;",
+        )
+        .map_err(|e| format!("failed to add usage ledger OAuth attribution: {e}"))?;
+    }
+    tx.execute_batch(
+        "CREATE INDEX IF NOT EXISTS idx_usage_ledger_oauth_cost_source_created_ms
+         ON usage_ledger(oauth_cost_source_provider_id, created_at_ms)
+         WHERE oauth_cost_source_provider_id IS NOT NULL;",
+    )
+    .map_err(|e| format!("failed to index usage ledger OAuth attribution: {e}"))?;
 
     if !ledger_existed || !state_row_existed {
         let target_request_log_id: i64 = tx
@@ -1293,15 +1031,12 @@ SELECT
 }
 
 // ---------------------------------------------------------------------------
-// ensure_plugin_tables
+// ensure_plugins_table
 // ---------------------------------------------------------------------------
 
-fn ensure_plugin_tables(conn: &mut Connection) -> crate::shared::error::AppResult<()> {
-    let tx = conn
-        .transaction()
-        .map_err(|e| format!("failed to start sqlite transaction: {e}"))?;
-
-    tx.execute_batch(
+fn ensure_plugins_table(conn: &Connection) -> crate::shared::error::AppResult<()> {
+    // Provider extension values reference this table, including built-in account usage.
+    conn.execute_batch(
         r#"
 CREATE TABLE IF NOT EXISTS plugins (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -1318,121 +1053,9 @@ CREATE TABLE IF NOT EXISTS plugins (
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
 );
-
-CREATE INDEX IF NOT EXISTS idx_plugins_status_updated_at
-  ON plugins(status, updated_at);
-
-CREATE TABLE IF NOT EXISTS plugin_versions (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  plugin_id TEXT NOT NULL,
-  version TEXT NOT NULL,
-  manifest_json TEXT NOT NULL,
-  package_checksum TEXT,
-  signature TEXT,
-  installed_dir TEXT,
-  created_at INTEGER NOT NULL,
-  UNIQUE(plugin_id, version),
-  FOREIGN KEY(plugin_id) REFERENCES plugins(plugin_id) ON DELETE CASCADE
-);
-
-CREATE INDEX IF NOT EXISTS idx_plugin_versions_plugin_id_created_at
-  ON plugin_versions(plugin_id, created_at);
-
-CREATE TABLE IF NOT EXISTS plugin_configs (
-  plugin_id TEXT PRIMARY KEY,
-  config_version INTEGER NOT NULL DEFAULT 1,
-  config_json TEXT NOT NULL DEFAULT '{}',
-  sensitive_keys_json TEXT NOT NULL DEFAULT '[]',
-  updated_at INTEGER NOT NULL,
-  FOREIGN KEY(plugin_id) REFERENCES plugins(plugin_id) ON DELETE CASCADE
-);
-
-CREATE TABLE IF NOT EXISTS plugin_permissions (
-  plugin_id TEXT PRIMARY KEY,
-  permissions_json TEXT NOT NULL DEFAULT '[]',
-  pending_permissions_json TEXT NOT NULL DEFAULT '[]',
-  updated_at INTEGER NOT NULL,
-  FOREIGN KEY(plugin_id) REFERENCES plugins(plugin_id) ON DELETE CASCADE
-);
-
-CREATE TABLE IF NOT EXISTS plugin_audit_logs (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  plugin_id TEXT,
-  trace_id TEXT,
-  event_type TEXT NOT NULL,
-  risk_level TEXT NOT NULL DEFAULT 'low',
-  message TEXT NOT NULL,
-  details_json TEXT NOT NULL DEFAULT '{}',
-  created_at INTEGER NOT NULL,
-  FOREIGN KEY(plugin_id) REFERENCES plugins(plugin_id) ON DELETE SET NULL
-);
-
-CREATE INDEX IF NOT EXISTS idx_plugin_audit_logs_plugin_created_at
-  ON plugin_audit_logs(plugin_id, created_at);
-CREATE INDEX IF NOT EXISTS idx_plugin_audit_logs_trace_id
-  ON plugin_audit_logs(trace_id);
-
-CREATE TABLE IF NOT EXISTS plugin_market_sources (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  name TEXT NOT NULL UNIQUE,
-  index_url TEXT NOT NULL,
-  enabled INTEGER NOT NULL DEFAULT 1,
-  trusted_public_key TEXT,
-  last_checked_at INTEGER,
-  last_error TEXT,
-  created_at INTEGER NOT NULL,
-  updated_at INTEGER NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS plugin_runtime_failures (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  plugin_id TEXT NOT NULL,
-  hook_name TEXT,
-  failure_kind TEXT NOT NULL,
-  message TEXT NOT NULL,
-  trace_id TEXT,
-  created_at INTEGER NOT NULL,
-  FOREIGN KEY(plugin_id) REFERENCES plugins(plugin_id) ON DELETE CASCADE
-);
-
-CREATE INDEX IF NOT EXISTS idx_plugin_runtime_failures_plugin_created_at
-  ON plugin_runtime_failures(plugin_id, created_at);
-
-CREATE TABLE IF NOT EXISTS plugin_hook_execution_reports (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  plugin_id TEXT NOT NULL,
-  trace_id TEXT,
-  hook_name TEXT NOT NULL,
-  runtime_kind TEXT NOT NULL,
-  status TEXT NOT NULL,
-  started_at_ms INTEGER NOT NULL,
-  duration_ms INTEGER NOT NULL,
-  failure_kind TEXT,
-  error_code TEXT,
-  failure_policy TEXT,
-  circuit_state TEXT,
-  context_budget_json TEXT NOT NULL DEFAULT '{}',
-  output_budget_json TEXT NOT NULL DEFAULT '{}',
-  mutation_summary_json TEXT NOT NULL DEFAULT '{}',
-  replayable INTEGER NOT NULL DEFAULT 0,
-  replay_export_reason TEXT,
-  created_at INTEGER NOT NULL
-);
-
-CREATE INDEX IF NOT EXISTS idx_plugin_hook_execution_reports_plugin_created_at
-  ON plugin_hook_execution_reports(plugin_id, created_at);
-CREATE INDEX IF NOT EXISTS idx_plugin_hook_execution_reports_created_at
-  ON plugin_hook_execution_reports(created_at);
-CREATE INDEX IF NOT EXISTS idx_plugin_hook_execution_reports_trace_id
-  ON plugin_hook_execution_reports(trace_id);
-CREATE INDEX IF NOT EXISTS idx_plugin_hook_execution_reports_plugin_hook_created_at
-  ON plugin_hook_execution_reports(plugin_id, hook_name, created_at);
 "#,
     )
-    .map_err(|e| format!("failed to ensure plugin tables: {e}"))?;
-
-    tx.commit()
-        .map_err(|e| format!("failed to commit plugin table ensure patch: {e}"))?;
+    .map_err(|e| format!("failed to ensure plugins table: {e}"))?;
 
     Ok(())
 }

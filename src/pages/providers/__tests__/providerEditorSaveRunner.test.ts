@@ -45,8 +45,11 @@ function makeSavedProvider(partial: Partial<ProviderSummary> = {}): ProviderSumm
     extension_values: partial.extension_values ?? [],
     upstream_retry_policy_override: partial.upstream_retry_policy_override ?? null,
     model_routing_policy_override: partial.model_routing_policy_override ?? null,
+    oauth_min_remaining_percent: null,
+    oauth_use_credits: false,
     availability_test_model: partial.availability_test_model ?? null,
     availability_probe_enabled: partial.availability_probe_enabled ?? false,
+    custom_headers: partial.custom_headers ?? [],
     availability_probe_interval_minutes: partial.availability_probe_interval_minutes ?? 10,
     api_key_configured: partial.api_key_configured ?? true,
     newapi_account_user_id: partial.newapi_account_user_id ?? null,
@@ -75,6 +78,7 @@ function makeContext(overrides: Partial<SaveActionContext> = {}): SaveActionCont
     baseUrlMode: "order",
     baseUrlRows: [{ id: "1", url: "https://example.com/v1", ping: { status: "idle" } }],
     tags: [],
+    customHeaders: [],
     claudeModels: {},
     modelMapping: { default_model: null, exact: {} },
     testModel: "",
@@ -107,6 +111,20 @@ function makeContext(overrides: Partial<SaveActionContext> = {}): SaveActionCont
 }
 
 describe("pages/providers/providerEditorSaveRunner", () => {
+  it("rejects duplicate custom headers before persisting a provider", async () => {
+    const ctx = makeContext({
+      customHeaders: [
+        { name: "X-Tenant", value: "first" },
+        { name: "x-tenant", value: "second" },
+      ],
+    });
+
+    await runProviderEditorSave(ctx);
+
+    expect(ctx.persistProvider).not.toHaveBeenCalled();
+    expect(toast).toHaveBeenCalledWith("请求头名称重复");
+  });
+
   it("stops before persist when payload validation fails", async () => {
     const ctx = makeContext({
       form: {

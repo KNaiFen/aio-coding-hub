@@ -1597,6 +1597,7 @@ mod tests {
 
     fn provider_params(name: &str, cli_key: &str) -> super::super::types::ProviderUpsertParams {
         super::super::types::ProviderUpsertParams {
+            custom_headers: None,
             provider_id: None,
             cli_key: cli_key.to_string(),
             name: name.to_string(),
@@ -1631,6 +1632,9 @@ mod tests {
             upstream_retry_policy_override_specified: false,
             model_routing_policy_override: None,
             model_routing_policy_override_specified: false,
+            oauth_min_remaining_percent: None,
+            oauth_min_remaining_percent_specified: false,
+            oauth_use_credits: None,
         }
     }
 
@@ -1911,6 +1915,71 @@ mod tests {
         let mut value: serde_json::Value = serde_json::from_slice(&bytes).expect("json");
         value["provider"]["configuration"]["unknown"] = serde_json::json!(true);
         assert!(parse_provider_share(value.to_string().as_bytes()).is_err());
+    }
+
+    #[test]
+    fn provider_share_omits_custom_headers_and_both_versions_reject_them() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = crate::db::init_for_tests(&dir.path().join("share-headers.db")).unwrap();
+        let mut input = provider_params("tenant", "claude");
+        input.custom_headers = Some(vec![crate::providers::ProviderCustomHeader {
+            name: "x-tenant".into(),
+            value: "synthetic-share-marker".into(),
+        }]);
+        let provider = crate::providers::upsert(&db, input).unwrap();
+        let share = export_provider_share_v2(&db, provider.id).unwrap();
+        let bytes = serialize_provider_share_v2(&share).unwrap();
+        let text = std::str::from_utf8(&bytes).unwrap();
+        assert!(!text.contains("custom_headers"));
+        assert!(!text.contains("synthetic-share-marker"));
+        let preview = preview_provider_share(&db, &share).unwrap();
+        let imported =
+            import_provider_share(&db, &share, &preview.final_name, &preview.extensions).unwrap();
+        assert!(imported.custom_headers.is_empty());
+
+        for version in [1, 2] {
+            let mut payload: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+            payload["schema_version"] = serde_json::json!(version);
+            assert!(parse_provider_share(payload.to_string().as_bytes()).is_ok());
+            payload["provider"]["configuration"]["custom_headers"] = serde_json::json!([
+                {"name": "x-tenant", "value": "synthetic-share-marker"}
+            ]);
+            let error = parse_provider_share(payload.to_string().as_bytes())
+                .err()
+                .unwrap();
+            assert_eq!(error.code(), "SEC_INVALID_INPUT");
+            assert!(!error.to_string().contains("synthetic-share-marker"));
+        }
+    }
+
+    #[test]
+    fn share_versions_exclude_oauth_policy_even_when_the_account_has_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = crate::db::init_for_tests(&dir.path().join("share-oauth-policy.db")).unwrap();
+        let mut input = provider_params("quota policy", "codex");
+        input.auth_mode = Some(super::super::ProviderAuthMode::Oauth);
+        input.oauth_min_remaining_percent = Some(42.0);
+        input.oauth_use_credits = Some(true);
+        let source = crate::providers::upsert(&db, input).unwrap();
+        let share = export_provider_share_v2(&db, source.id).unwrap();
+        let bytes = serialize_provider_share_v2(&share).unwrap();
+        let value: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        for (field, value_to_insert) in [
+            ("oauth_min_remaining_percent", serde_json::json!(42.0)),
+            ("oauth_use_credits", serde_json::json!(true)),
+        ] {
+            assert!(!std::str::from_utf8(&bytes).unwrap().contains(field));
+            for version in [1, 2] {
+                let mut invalid = value.clone();
+                invalid["schema_version"] = serde_json::json!(version);
+                assert!(parse_provider_share(invalid.to_string().as_bytes()).is_ok());
+                invalid["provider"]["configuration"][field] = value_to_insert.clone();
+                let error = parse_provider_share(invalid.to_string().as_bytes())
+                    .err()
+                    .unwrap();
+                assert_eq!(error.code(), "SEC_INVALID_INPUT");
+            }
+        }
     }
 
     #[test]

@@ -9,12 +9,6 @@ import {
 import { useNavigate } from "react-router-dom";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { cliBadgeToneStatic, cliShortLabel } from "../../constants/clis";
-import { useCliSessionsFolderLookupByIdsQuery } from "../../query/cliSessions";
-import type {
-  CliSessionsFolderLookupEntry,
-  CliSessionsFolderLookupInput,
-  CliSessionsSource,
-} from "../../services/cli/cliSessions";
 import { type PersistedRequestLogActivityState } from "../../services/gateway/requestLogState";
 import {
   buildRequestActivitySourceIndex,
@@ -64,7 +58,7 @@ import {
   resolveCacheCreationDisplay,
   resolveRequestLogModelDisplayMeta,
 } from "./requestLogPresentation";
-import { FastModeBadge, FolderBadge, FreeBadge, SessionReuseBadge } from "./LogBadges";
+import { FastModeBadge, FreeBadge, SessionReuseBadge } from "./LogBadges";
 import {
   hasPriorityServiceTierSpecialSetting,
   resolveClaudeModelMappingFromSpecialSettings,
@@ -85,11 +79,7 @@ import {
   UpstreamErrorResponseRuleBadge,
 } from "./RealtimeTraceCards";
 import { CliBrandIcon } from "./CliBrandIcon";
-import {
-  buildPreviewRequestLogs,
-  buildPreviewSessionFolderLookups,
-  buildPreviewTraces,
-} from "./previewData";
+import { buildPreviewRequestLogs, buildPreviewTraces } from "./previewData";
 
 // Estimated height for each request log card (px): padding + 2 rows of content + margin
 const ESTIMATED_LOG_CARD_HEIGHT = 90;
@@ -101,23 +91,12 @@ const VIRTUALIZATION_THRESHOLD = 30;
 // Module-level stable reference: pure function, no need to recreate per render.
 const formatUnixSecondsStable = (ts: number) => formatRelativeTimeFromUnixSeconds(ts);
 
-function isFolderLookupCliKey(cliKey: string): cliKey is CliSessionsSource {
-  return cliKey === "claude" || cliKey === "codex";
-}
-
-function sessionFolderLookupKey(cliKey: string, sessionId: string | null | undefined) {
-  const normalized = sessionId?.trim();
-  if (!normalized) return null;
-  return `${cliKey}:${normalized}`;
-}
-
 type RequestLogCardProps = {
   compactMode: boolean;
   richMetricsRow: boolean;
   log: RequestLogSummary;
   activityState: PersistedRequestLogActivityState;
   isSelected: boolean;
-  sessionFolder?: CliSessionsFolderLookupEntry | null;
   showCustomTooltip: boolean;
   onSelectLogId: (id: number | null) => void;
   formatUnixSeconds: (ts: number) => string;
@@ -129,7 +108,6 @@ const RequestLogCard = memo(function RequestLogCard({
   log,
   activityState,
   isSelected,
-  sessionFolder,
   showCustomTooltip,
   onSelectLogId,
   formatUnixSeconds,
@@ -393,14 +371,6 @@ const RequestLogCard = memo(function RequestLogCard({
                 </span>
               ) : null}
 
-              {sessionFolder && (
-                <FolderBadge
-                  folderName={sessionFolder.folder_name}
-                  folderPath={sessionFolder.folder_path}
-                  allowWrap={compactMode}
-                />
-              )}
-
               {compactMode && (
                 <span
                   className="inline-flex min-w-0 items-center gap-1 rounded border border-line-subtle bg-surface-inset px-1.5 py-0.5 text-[10.5px] font-medium leading-4 text-muted-foreground"
@@ -661,6 +631,7 @@ function LogMetricTooltip({
 }
 
 export type HomeRequestLogsDisplayOptions = {
+  header?: boolean;
   customTooltip: boolean;
   summaryText: boolean;
   openLogsPageButton: boolean;
@@ -669,6 +640,7 @@ export type HomeRequestLogsDisplayOptions = {
 };
 
 const DEFAULT_HOME_REQUEST_LOGS_DISPLAY_OPTIONS: HomeRequestLogsDisplayOptions = {
+  header: true,
   customTooltip: false,
   summaryText: true,
   openLogsPageButton: true,
@@ -678,6 +650,8 @@ const DEFAULT_HOME_REQUEST_LOGS_DISPLAY_OPTIONS: HomeRequestLogsDisplayOptions =
 
 const CURRENT_CONCURRENCY_DESCRIPTION = "按活跃模型推理请求统计；同一会话与子代理的每个请求均计 1";
 const REQUEST_LOGS_TOP_THRESHOLD_PX = 4;
+
+export type RequestLogsScrollMetrics = { scrollTop: number; maxScrollTop: number };
 
 export type HomeRequestLogsPanelProps = {
   richMetricsRow?: boolean;
@@ -701,6 +675,7 @@ export type HomeRequestLogsPanelProps = {
   onRefreshRequestLogs: () => void;
   pendingNewRequestCount?: number;
   onRequestLogsTopChange?: (atTop: boolean) => void;
+  onRequestLogsScrollMetrics?: (metrics: RequestLogsScrollMetrics) => void;
   onShowNewRequestLogs?: () => void;
   presentationResetKey?: number;
   activityClockNowMs?: number;
@@ -729,6 +704,7 @@ export function HomeRequestLogsPanel({
   onRefreshRequestLogs,
   pendingNewRequestCount = 0,
   onRequestLogsTopChange,
+  onRequestLogsScrollMetrics,
   onShowNewRequestLogs,
   presentationResetKey = 0,
   activityClockNowMs,
@@ -765,10 +741,6 @@ export function HomeRequestLogsPanel({
   const previewRequestLogs = useMemo(
     () => (devPreviewEnabled && requestLogs.length === 0 ? buildPreviewRequestLogs() : []),
     [devPreviewEnabled, requestLogs.length]
-  );
-  const previewSessionFolderLookups = useMemo(
-    () => (devPreviewEnabled ? buildPreviewSessionFolderLookups() : []),
-    [devPreviewEnabled]
   );
   const previewActiveRequests = useMemo<ActiveRequestSnapshotItem[]>(
     () =>
@@ -831,120 +803,81 @@ export function HomeRequestLogsPanel({
         : requestLogsLoading || requestLogsRefreshing
           ? `更新中… · 共 ${activityProjection.summaryCount} 条`
           : `共 ${activityProjection.summaryCount} 条`);
-  const sessionFolderLookupItems = useMemo(() => {
-    const seen = new Set<string>();
-    const out: CliSessionsFolderLookupInput[] = [];
-
-    const pushIfNeeded = (cliKey: string, sessionId: string | null | undefined) => {
-      if (!isFolderLookupCliKey(cliKey)) return;
-      const normalized = sessionId?.trim();
-      if (!normalized) return;
-      const key = `${cliKey}:${normalized}`;
-      if (seen.has(key)) return;
-      seen.add(key);
-      out.push({ source: cliKey, session_id: normalized });
-    };
-
-    for (const row of activityProjection.requestRows) {
-      pushIfNeeded(row.log.cli_key, row.log.session_id ?? row.liveTrace?.session_id);
-    }
-    for (const card of activityProjection.realtimeCards) {
-      pushIfNeeded(card.trace.cli_key, card.trace.session_id);
-    }
-
-    return out.sort((a, b) => {
-      if (a.source !== b.source) return a.source < b.source ? -1 : 1;
-      return a.session_id < b.session_id ? -1 : a.session_id > b.session_id ? 1 : 0;
-    });
-  }, [activityProjection]);
-  const sessionFolderLookupQuery = useCliSessionsFolderLookupByIdsQuery(sessionFolderLookupItems);
-  const sessionFolderLookupBySessionKey = useMemo(() => {
-    const map = new Map<string, CliSessionsFolderLookupEntry>();
-    for (const item of sessionFolderLookupQuery.data ?? []) {
-      const key = sessionFolderLookupKey(item.source, item.session_id);
-      if (!key) continue;
-      map.set(key, item);
-    }
-    for (const item of previewSessionFolderLookups) {
-      const key = sessionFolderLookupKey(item.source, item.session_id);
-      if (!key || map.has(key)) continue;
-      map.set(key, item);
-    }
-    return map;
-  }, [previewSessionFolderLookups, sessionFolderLookupQuery.data]);
 
   return (
-    <Card padding="sm" className="flex flex-col gap-3 lg:col-span-7 h-full">
-      <div className="flex flex-wrap items-center justify-between gap-3 shrink-0">
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="text-sm font-semibold">{title ?? "最近代理记录"}</div>
-          {showCurrentConcurrency ? (
-            <div
-              className="inline-flex items-baseline gap-1 text-xs text-muted-foreground"
-              aria-label={`当前并发 ${currentConcurrency ?? "不可用"}`}
-              aria-describedby={currentConcurrencyDescriptionId}
-              title={CURRENT_CONCURRENCY_DESCRIPTION}
-            >
-              <span>当前并发</span>
-              <span className="font-mono font-semibold tabular-nums text-indigo-600 dark:text-indigo-400">
-                {currentConcurrency ?? "--"}
-              </span>
-              <span id={currentConcurrencyDescriptionId} className="sr-only">
-                {CURRENT_CONCURRENCY_DESCRIPTION}
-              </span>
-            </div>
-          ) : null}
-        </div>
+    <Card padding="sm" className="flex h-full min-h-0 flex-col gap-3 lg:col-span-7">
+      {resolvedDisplayOptions.header !== false ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 shrink-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="text-sm font-semibold">{title ?? "最近代理记录"}</div>
+            {showCurrentConcurrency ? (
+              <div
+                className="inline-flex items-baseline gap-1 text-xs text-muted-foreground"
+                aria-label={`当前并发 ${currentConcurrency ?? "不可用"}`}
+                aria-describedby={currentConcurrencyDescriptionId}
+                title={CURRENT_CONCURRENCY_DESCRIPTION}
+              >
+                <span>当前并发</span>
+                <span className="font-mono font-semibold tabular-nums text-indigo-600 dark:text-indigo-400">
+                  {currentConcurrency ?? "--"}
+                </span>
+                <span id={currentConcurrencyDescriptionId} className="sr-only">
+                  {CURRENT_CONCURRENCY_DESCRIPTION}
+                </span>
+              </div>
+            ) : null}
+          </div>
 
-        <div className="flex items-center gap-2">
-          {resolvedDisplayOptions.summaryText ? (
-            <div className="text-xs text-muted-foreground">{summaryText}</div>
-          ) : null}
-          {resolvedDisplayOptions.openLogsPageButton && (
-            <Button
-              onClick={() => navigate("/logs")}
-              variant="ghost"
-              size="sm"
-              className="h-7 gap-1 px-2 text-muted-foreground hover:text-foreground"
-              disabled={requestLogsAvailable === false}
-              title="打开代理记录页"
-            >
-              代理记录
-              <ArrowUpRight className="h-3.5 w-3.5" />
-            </Button>
-          )}
-          {resolvedDisplayOptions.refreshButton ? (
-            <Button
-              onClick={onRefreshRequestLogs}
-              variant="ghost"
-              size="sm"
-              className="h-7 gap-1 px-2 text-muted-foreground hover:text-foreground"
-              disabled={
-                requestLogsAvailable === false || requestLogsLoading || requestLogsRefreshing
-              }
-            >
-              刷新
-              <RefreshCw
-                className={cn(
-                  "h-3.5 w-3.5",
-                  (requestLogsLoading || requestLogsRefreshing) && "animate-spin"
-                )}
-              />
-            </Button>
-          ) : null}
-          {resolvedDisplayOptions.compactModeToggle ? (
-            <div className="flex items-center gap-1.5 pl-1">
-              <span className="text-xs text-muted-foreground">简洁模式</span>
-              <Switch
-                checked={effectiveCompactMode}
-                onCheckedChange={handleCompactModeChange}
+          <div className="flex items-center gap-2">
+            {resolvedDisplayOptions.summaryText ? (
+              <div className="text-xs text-muted-foreground">{summaryText}</div>
+            ) : null}
+            {resolvedDisplayOptions.openLogsPageButton && (
+              <Button
+                onClick={() => navigate("/logs")}
+                variant="ghost"
                 size="sm"
-                aria-label="最近使用记录简洁模式"
-              />
-            </div>
-          ) : null}
+                className="h-7 gap-1 px-2 text-muted-foreground hover:text-foreground"
+                disabled={requestLogsAvailable === false}
+                title="打开代理记录页"
+              >
+                代理记录
+                <ArrowUpRight className="h-3.5 w-3.5" />
+              </Button>
+            )}
+            {resolvedDisplayOptions.refreshButton ? (
+              <Button
+                onClick={onRefreshRequestLogs}
+                variant="ghost"
+                size="sm"
+                className="h-7 gap-1 px-2 text-muted-foreground hover:text-foreground"
+                disabled={
+                  requestLogsAvailable === false || requestLogsLoading || requestLogsRefreshing
+                }
+              >
+                刷新
+                <RefreshCw
+                  className={cn(
+                    "h-3.5 w-3.5",
+                    (requestLogsLoading || requestLogsRefreshing) && "animate-spin"
+                  )}
+                />
+              </Button>
+            ) : null}
+            {resolvedDisplayOptions.compactModeToggle ? (
+              <div className="flex items-center gap-1.5 pl-1">
+                <span className="text-xs text-muted-foreground">简洁模式</span>
+                <Switch
+                  checked={effectiveCompactMode}
+                  onCheckedChange={handleCompactModeChange}
+                  size="sm"
+                  aria-label="最近使用记录简洁模式"
+                />
+              </div>
+            ) : null}
+          </div>
         </div>
-      </div>
+      ) : null}
 
       <div className="overflow-hidden flex-1 min-h-0 flex flex-col">
         <RequestLogsList
@@ -953,7 +886,6 @@ export function HomeRequestLogsPanel({
           formatUnixSeconds={formatUnixSecondsStable}
           showCustomTooltip={resolvedDisplayOptions.customTooltip}
           compactMode={effectiveCompactMode}
-          folderLookupBySessionKey={sessionFolderLookupBySessionKey}
           activityClockNowMs={activityClockNowMs}
           requestLogsAvailable={requestLogsAvailable}
           requestRows={activityProjection.requestRows}
@@ -961,6 +893,7 @@ export function HomeRequestLogsPanel({
           emptyStateTitle={emptyStateTitle}
           pendingNewRequestCount={pendingNewRequestCount}
           onRequestLogsTopChange={onRequestLogsTopChange}
+          onRequestLogsScrollMetrics={onRequestLogsScrollMetrics}
           onShowNewRequestLogs={onShowNewRequestLogs}
           presentationResetKey={presentationResetKey}
           selectedLogId={selectedLogId}
@@ -978,7 +911,6 @@ type RequestLogsListProps = {
   formatUnixSeconds: (ts: number) => string;
   showCustomTooltip: boolean;
   compactMode: boolean;
-  folderLookupBySessionKey: Map<string, CliSessionsFolderLookupEntry>;
   activityClockNowMs?: number;
   requestLogsAvailable: boolean | null;
   requestRows: ProjectedRequestLogRow[];
@@ -986,6 +918,7 @@ type RequestLogsListProps = {
   emptyStateTitle: string;
   pendingNewRequestCount: number;
   onRequestLogsTopChange?: (atTop: boolean) => void;
+  onRequestLogsScrollMetrics?: (metrics: RequestLogsScrollMetrics) => void;
   onShowNewRequestLogs?: () => void;
   presentationResetKey: number;
   selectedLogId: number | null;
@@ -998,7 +931,6 @@ const RequestLogsList = memo(function RequestLogsList({
   formatUnixSeconds,
   showCustomTooltip,
   compactMode,
-  folderLookupBySessionKey,
   activityClockNowMs,
   requestLogsAvailable,
   requestRows,
@@ -1006,6 +938,7 @@ const RequestLogsList = memo(function RequestLogsList({
   emptyStateTitle,
   pendingNewRequestCount,
   onRequestLogsTopChange,
+  onRequestLogsScrollMetrics,
   onShowNewRequestLogs,
   presentationResetKey,
   selectedLogId,
@@ -1015,6 +948,8 @@ const RequestLogsList = memo(function RequestLogsList({
   const lastAtTopRef = useRef<boolean | null>(null);
   const onRequestLogsTopChangeRef = useRef(onRequestLogsTopChange);
   onRequestLogsTopChangeRef.current = onRequestLogsTopChange;
+  const onRequestLogsScrollMetricsRef = useRef(onRequestLogsScrollMetrics);
+  onRequestLogsScrollMetricsRef.current = onRequestLogsScrollMetrics;
   const hasRealtimeCards = realtimeCards.length > 0;
   const useVirtual = requestRows.length >= VIRTUALIZATION_THRESHOLD;
 
@@ -1024,15 +959,26 @@ const RequestLogsList = memo(function RequestLogsList({
     onRequestLogsTopChangeRef.current?.(atTop);
   }, []);
   const reportScrollPosition = useCallback(() => {
-    const scrollTop = Math.max(0, scrollRef.current?.scrollTop ?? 0);
-    notifyAtTop(scrollTop <= REQUEST_LOGS_TOP_THRESHOLD_PX);
+    const scrollElement = scrollRef.current;
+    const scrollTop = scrollElement?.scrollTop ?? 0;
+    notifyAtTop(Math.max(0, scrollTop) <= REQUEST_LOGS_TOP_THRESHOLD_PX);
+    if (scrollElement) {
+      onRequestLogsScrollMetricsRef.current?.({
+        scrollTop,
+        maxScrollTop: Math.max(0, scrollElement.scrollHeight - scrollElement.clientHeight),
+      });
+    }
   }, [notifyAtTop]);
   const showNewRequestLogs = useCallback(() => {
     const scrollElement = scrollRef.current;
-    if (scrollElement) scrollElement.scrollTop = 0;
-    notifyAtTop(true);
+    if (scrollElement) {
+      scrollElement.scrollTop = 0;
+      reportScrollPosition();
+    } else {
+      notifyAtTop(true);
+    }
     onShowNewRequestLogs?.();
-  }, [notifyAtTop, onShowNewRequestLogs]);
+  }, [notifyAtTop, onShowNewRequestLogs, reportScrollPosition]);
 
   useLayoutEffect(() => {
     reportScrollPosition();
@@ -1042,8 +988,8 @@ const RequestLogsList = memo(function RequestLogsList({
     const scrollElement = scrollRef.current;
     if (!scrollElement) return;
     scrollElement.scrollTop = 0;
-    notifyAtTop(true);
-  }, [notifyAtTop, presentationResetKey]);
+    reportScrollPosition();
+  }, [presentationResetKey, reportScrollPosition]);
 
   const virtualizer = useVirtualizer({
     count: requestRows.length,
@@ -1059,11 +1005,7 @@ const RequestLogsList = memo(function RequestLogsList({
   const plainList = !useVirtual && requestRows.length > 0 && (
     <>
       {requestRows.map((row) => {
-        const { log, liveTrace: trace } = row;
-        const sessionFolder = (() => {
-          const key = sessionFolderLookupKey(log.cli_key, log.session_id ?? trace?.session_id);
-          return key ? (folderLookupBySessionKey.get(key) ?? null) : null;
-        })();
+        const { log } = row;
         return (
           <RequestLogCard
             richMetricsRow={richMetricsRow}
@@ -1072,7 +1014,6 @@ const RequestLogsList = memo(function RequestLogsList({
             log={log}
             activityState={row.activityState}
             isSelected={selectedLogId === log.id}
-            sessionFolder={sessionFolder}
             showCustomTooltip={showCustomTooltip}
             onSelectLogId={onSelectLogId}
             formatUnixSeconds={formatUnixSeconds}
@@ -1110,7 +1051,6 @@ const RequestLogsList = memo(function RequestLogsList({
           preventing layout shifts when multiple traces collapse simultaneously. */}
       <div className="will-change-[height]">
         <RealtimeTraceCards
-          folderLookupBySessionKey={folderLookupBySessionKey}
           cards={realtimeCards}
           nowMs={activityClockNowMs}
           formatUnixSeconds={formatUnixSeconds}
@@ -1149,14 +1089,6 @@ const RequestLogsList = memo(function RequestLogsList({
             {virtualItems.map((virtualRow) => {
               const vRow = requestRows[virtualRow.index];
               const vLog = vRow.log;
-              const vTrace = vRow.liveTrace;
-              const sessionFolder = (() => {
-                const key = sessionFolderLookupKey(
-                  vLog.cli_key,
-                  vLog.session_id ?? vTrace?.session_id
-                );
-                return key ? (folderLookupBySessionKey.get(key) ?? null) : null;
-              })();
               return (
                 <div key={vLog.id} data-index={virtualRow.index} ref={virtualizer.measureElement}>
                   <RequestLogCard
@@ -1165,7 +1097,6 @@ const RequestLogsList = memo(function RequestLogsList({
                     log={vLog}
                     activityState={vRow.activityState}
                     isSelected={selectedLogId === vLog.id}
-                    sessionFolder={sessionFolder}
                     showCustomTooltip={showCustomTooltip}
                     onSelectLogId={onSelectLogId}
                     formatUnixSeconds={formatUnixSeconds}

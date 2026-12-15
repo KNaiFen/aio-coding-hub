@@ -72,9 +72,7 @@ pub(crate) async fn exchange_authorization_code(
 
         let body = build_anthropic_exchange_json(req);
 
-        client
-            .post(&req.token_uri)
-            .json(&body)
+        anthropic_token_request(client, &req.token_uri, &body)
             .send()
             .await
             .map_err(|error| safe_token_request_error("token exchange", &error))?
@@ -109,6 +107,20 @@ pub(crate) async fn exchange_authorization_code(
     parse_token_response(resp, TokenResponseContext::AuthorizationCode).await
 }
 
+fn anthropic_token_request(
+    client: &reqwest::Client,
+    token_uri: &str,
+    body: &serde_json::Value,
+) -> reqwest::RequestBuilder {
+    client
+        .post(token_uri)
+        .header(
+            reqwest::header::USER_AGENT,
+            crate::gateway::upstream_identity::CLAUDE_OAUTH_TOKEN_USER_AGENT,
+        )
+        .json(body)
+}
+
 fn build_anthropic_exchange_json(req: &TokenExchangeRequest) -> serde_json::Value {
     let mut body = serde_json::json!({
         "grant_type": "authorization_code",
@@ -141,9 +153,7 @@ pub(crate) async fn refresh_access_token(
     let resp = if is_anthropic {
         let body = build_anthropic_refresh_json(req);
 
-        client
-            .post(&req.token_uri)
-            .json(&body)
+        anthropic_token_request(client, &req.token_uri, &body)
             .send()
             .await
             .map_err(|error| safe_token_request_error("token refresh", &error))?
@@ -455,6 +465,29 @@ mod tests {
             );
             assert!(!error.contains("SYNTHETIC_SECRET"));
         }
+    }
+
+    #[test]
+    fn anthropic_token_request_overrides_shared_oauth_user_agent() {
+        let client = reqwest::Client::builder()
+            .user_agent(crate::gateway::oauth::DEFAULT_OAUTH_USER_AGENT)
+            .build()
+            .expect("build OAuth client");
+        let request = anthropic_token_request(
+            &client,
+            "https://platform.claude.com/v1/oauth/token",
+            &serde_json::json!({"grant_type": "authorization_code"}),
+        )
+        .build()
+        .expect("build Anthropic exchange request");
+        assert_eq!(
+            request.headers()[reqwest::header::USER_AGENT],
+            crate::gateway::upstream_identity::CLAUDE_OAUTH_TOKEN_USER_AGENT
+        );
+        assert_eq!(
+            request.headers()[reqwest::header::CONTENT_TYPE],
+            "application/json"
+        );
     }
 
     #[test]

@@ -19,7 +19,9 @@ function extractRustStringConst(source: string, constName: string) {
 }
 
 function extractTypeBody(source: string, typeName: string) {
-  const match = source.match(new RegExp(`export type ${typeName} = \\{([^}]*)\\}`));
+  const match = source.match(
+    new RegExp(`export type ${typeName} = \\{([^\\r\\n]*?|[\\s\\S]*?\\r?\\n)\\};`)
+  );
   expect(match).toBeTruthy();
   return match![1];
 }
@@ -36,7 +38,7 @@ function extractGeneratedCommand(source: string, commandName: string) {
 describe("generated/bindings.ts contract", () => {
   it("documents the generated IPC ownership surface", () => {
     expect(bindingsSource).toContain(
-      "NOTE: Generated IPC contract for settings, config migration, desktop, app management, gateway, request-log, CLI update, CLI proxy, provider, WSL, sort-mode, provider-limit, usage, model-price, prompt, workspace, skills, MCP, CLI manager, CLI sessions, notice, and env-conflict command families."
+      "NOTE: Generated IPC contract for settings, config migration, desktop, app and data management, gateway, request-log, provider, sort-mode, provider-limit, usage, model-price, and notice command families."
     );
     expect(bindingsSource).toContain("settings_get");
     expect(bindingsSource).toContain("settings_gateway_rectifier_set");
@@ -65,12 +67,9 @@ describe("generated/bindings.ts contract", () => {
     expect(bindingsSource).toContain("gateway_sessions_list");
     expect(bindingsSource).toContain("request_logs_list_all");
     expect(bindingsSource).toContain("request_attempt_logs_by_trace_id");
-    expect(bindingsSource).toContain("cli_proxy_status_all");
-    expect(bindingsSource).toContain("cli_proxy_set_enabled");
     expect(bindingsSource).toContain("provider_upsert");
     expect(bindingsSource).not.toContain("provider_claude_terminal_launch_command");
     expect(bindingsSource).toContain("provider_oauth_fetch_limits");
-    expect(bindingsSource).toContain("wsl_detect");
     expect(bindingsSource).toContain("sort_modes_list");
     expect(bindingsSource).toContain("provider_limit_usage_v1");
     expect(bindingsSource).toContain("usage_summary_v2");
@@ -87,17 +86,30 @@ describe("generated/bindings.ts contract", () => {
       expect(bindingsSource).not.toContain(removedCostCommand);
     }
     expect(bindingsSource).toContain("model_prices_list");
-    expect(bindingsSource).toContain("prompts_list");
-    expect(bindingsSource).toContain("workspaces_list");
-    expect(bindingsSource).toContain("skills_installed_list");
-    expect(bindingsSource).toContain("mcp_servers_list");
-    expect(bindingsSource).toContain("cli_manager_codex_config_get");
-    expect(bindingsSource).toContain("cli_sessions_projects_list");
+    for (const removedNonProxyCommand of [
+      "prompts_list",
+      "workspaces_list",
+      "skills_installed_list",
+      "mcp_servers_list",
+      "cli_sessions_projects_list",
+      "cli_sessions_folder_lookup_by_ids",
+      "usage_folder_options_v1",
+      "image_gen_config_get",
+      "cli_proxy_status_all",
+      "cli_proxy_set_enabled",
+      "cli_manager_codex_config_get",
+      "codex_managed_profiles_list",
+      "wsl_detect",
+      "env_conflicts_check",
+      "cli_update",
+    ]) {
+      expect(bindingsSource).not.toContain(removedNonProxyCommand);
+    }
     expect(bindingsSource).toContain("notice_send");
-    expect(bindingsSource).toContain("env_conflicts_check");
     expect(bindingsSource).toContain("config_export");
-    expect(bindingsSource).toContain("cli_update");
     expect(bindingsSource).toContain("providers_reorder");
+    expect(bindingsSource).toContain("provider_models_get");
+    expect(bindingsSource).toContain("provider_model_capabilities_update");
   });
 
   it("exports the compact usage availability timeline contract", () => {
@@ -149,8 +161,9 @@ describe("generated/bindings.ts contract", () => {
   });
 
   it("includes secret-safe upstream proxy settings in the generated settings contract", () => {
-    expect(bindingsSource).toContain("codex_oauth_compatible_proxy_mode");
-    expect(bindingsSource).toContain("codexOauthCompatibleProxyMode");
+    expect(bindingsSource).not.toContain("codex_oauth_compatible_proxy_mode");
+    expect(bindingsSource).not.toContain("codexOauthCompatibleProxyMode");
+    expect(bindingsSource).not.toContain('"wsl_auto"');
     expect(bindingsSource).toContain("upstream_proxy_enabled");
     expect(bindingsSource).toContain("upstream_proxy_url");
     expect(bindingsSource).toContain("upstream_proxy_username");
@@ -161,6 +174,23 @@ describe("generated/bindings.ts contract", () => {
     expect(bindingsSource).toContain("upstreamProxyPassword: SensitiveStringUpdate | null");
     expect(bindingsSource).toContain("export type SensitiveStringUpdate");
     expect(bindingsSource).toContain("export type SettingsMutationResult");
+  });
+
+  it("keeps the three rectifier switches outside the ordinary settings update", () => {
+    const rectifierUpdate = extractTypeBody(bindingsSource, "GatewayRectifierSettingsUpdate");
+    const settingsView = extractTypeBody(bindingsSource, "SettingsView");
+    const ordinaryUpdate = extractTypeBody(bindingsSource, "SettingsUpdate");
+
+    for (const [viewKey, updateKey] of [
+      ["enable_thinking_effort_conflict_rectifier", "enableThinkingEffortConflictRectifier"],
+      ["enable_gemini_function_id_rectifier", "enableGeminiFunctionIdRectifier"],
+      ["enable_response_input_rectifier", "enableResponseInputRectifier"],
+    ]) {
+      expect(rectifierUpdate).toContain(`${updateKey}: boolean;`);
+      expect(settingsView).toContain(`${viewKey}: boolean;`);
+      expect(ordinaryUpdate).not.toContain(`${updateKey}:`);
+      expect(ordinaryUpdate).not.toContain(`${viewKey}:`);
+    }
   });
 
   it("pins acronym casing for usage bridge filter DTO fields", () => {

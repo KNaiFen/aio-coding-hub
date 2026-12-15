@@ -2,6 +2,7 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { HomeOAuthQuotaRow } from "../homeOAuthQuotaTypes";
 import { HomeOAuthQuotaPanelContent } from "../HomeOAuthQuotaPanel";
+import { EMPTY_OAUTH_LIMITS_FIXTURE } from "../../../test/fixtures/oauthLimits";
 
 function makeRow(partial: Partial<HomeOAuthQuotaRow>): HomeOAuthQuotaRow {
   const nowUnix = Math.floor(Date.now() / 1000);
@@ -12,6 +13,7 @@ function makeRow(partial: Partial<HomeOAuthQuotaRow>): HomeOAuthQuotaRow {
     enabled: true,
     state: "success",
     limits: {
+      ...EMPTY_OAUTH_LIMITS_FIXTURE,
       limit_short_label: "5h",
       limit_5h_text: "61%",
       limit_weekly_text: "92%",
@@ -75,6 +77,7 @@ describe("components/home/HomeOAuthQuotaPanel", () => {
         rows={[
           makeRow({
             limits: {
+              ...EMPTY_OAUTH_LIMITS_FIXTURE,
               limit_short_label: "5h",
               limit_5h_text: "61%",
               limit_weekly_text: "0%",
@@ -99,6 +102,7 @@ describe("components/home/HomeOAuthQuotaPanel", () => {
         rows={[
           makeRow({
             limits: {
+              ...EMPTY_OAUTH_LIMITS_FIXTURE,
               limit_short_label: "5h",
               limit_5h_text: "0%",
               limit_weekly_text: "92%",
@@ -125,6 +129,7 @@ describe("components/home/HomeOAuthQuotaPanel", () => {
         rows={[
           makeRow({
             limits: {
+              ...EMPTY_OAUTH_LIMITS_FIXTURE,
               limit_short_label: "5h",
               limit_5h_text: "1%",
               limit_weekly_text: "1%",
@@ -152,6 +157,7 @@ describe("components/home/HomeOAuthQuotaPanel", () => {
           makeRow({
             cliKey: "gemini",
             limits: {
+              ...EMPTY_OAUTH_LIMITS_FIXTURE,
               limit_short_label: "短窗",
               limit_5h_text: "0",
               limit_weekly_text: "3",
@@ -170,6 +176,42 @@ describe("components/home/HomeOAuthQuotaPanel", () => {
     );
 
     expect(screen.getByText("配额不足")).toBeInTheDocument();
+  });
+
+  it("uses observed quotas and lets enabled Codex Credits bypass the threshold", () => {
+    const limits = {
+      ...EMPTY_OAUTH_LIMITS_FIXTURE,
+      limit_weekly_text: "8%",
+      limit_weekly_remaining_percent: 8,
+      credits: { has_credits: false, unlimited: true, balance: null },
+      checked_at: Math.floor(Date.now() / 1000),
+      quota_estimates: {
+        short: null,
+        weekly: {
+          status: "estimated" as const,
+          used_percent: 100,
+          remaining_percent: 0,
+          window_end: 1_800_000_000,
+          sample_count: 3,
+          unpriced_count: 0,
+        },
+      },
+    };
+    const props = { hasProviders: true, hasRefreshed: true, refreshing: false };
+    const row = makeRow({ limits, oauthMinRemainingPercent: 10 });
+    const { rerender } = render(<HomeOAuthQuotaPanelContent {...props} rows={[row]} />);
+
+    expect(screen.getByText("配额不足")).toBeInTheDocument();
+    expect(screen.getByText("Credits: 无限")).toBeInTheDocument();
+    expect(screen.getByText("预估 ~0%")).toBeInTheDocument();
+
+    rerender(<HomeOAuthQuotaPanelContent {...props} rows={[{ ...row, oauthUseCredits: true }]} />);
+    expect(screen.queryByText("配额不足")).not.toBeInTheDocument();
+
+    rerender(
+      <HomeOAuthQuotaPanelContent {...props} rows={[{ ...row, oauthMinRemainingPercent: 8 }]} />
+    );
+    expect(screen.queryByText("配额不足")).not.toBeInTheDocument();
   });
 
   it("renders loading, empty, and error card states", () => {
@@ -193,6 +235,7 @@ describe("components/home/HomeOAuthQuotaPanel", () => {
           makeRow({
             state: "success",
             limits: {
+              ...EMPTY_OAUTH_LIMITS_FIXTURE,
               limit_short_label: "5h",
               limit_5h_text: null,
               limit_weekly_text: null,

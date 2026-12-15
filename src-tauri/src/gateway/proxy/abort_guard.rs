@@ -86,6 +86,10 @@ impl<R: tauri::Runtime> RequestAbortGuard<R> {
         self.telemetry.json(None)
     }
 
+    pub(super) fn oauth_cost_source_provider_id(&self) -> Option<i64> {
+        self.telemetry.oauth_cost_source_provider_id()
+    }
+
     pub(super) fn update_requested_model(&mut self, requested_model: Option<String>) {
         self.requested_model = requested_model;
     }
@@ -162,6 +166,7 @@ impl<R: tauri::Runtime> Drop for RequestAbortGuard<R> {
             .collect();
         emit_request_event_and_spawn_request_log(
             RequestEndArgs::from_context(RequestEndContextArgs {
+                oauth_cost_source_provider_id: self.oauth_cost_source_provider_id(),
                 request_telemetry_json: self.telemetry_json(),
                 deps: RequestEndDeps::new(&self.app, &self.db, &self.log_tx, &self.active_requests),
                 trace_id: self.trace_id.as_str(),

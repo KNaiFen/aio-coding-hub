@@ -1,9 +1,6 @@
 // Usage:
 // - Small badge components shared by the Home "request logs" list and "realtime traces" cards.
-// - Designed to keep session reuse / free / fast mode / folder badges consistent across the Home page.
-
 import { Tooltip } from "../../ui/Tooltip";
-import { FolderOpen } from "lucide-react";
 
 const SESSION_REUSE_TOOLTIP =
   "同一 session_id 在 5 分钟 TTL 内优先复用上一次成功 provider，减少抖动/提升缓存命中";
@@ -43,26 +40,6 @@ export function FastModeBadge({ showCustomTooltip }: { showCustomTooltip: boolea
   ) : (
     <span className={className} title={FAST_MODE_TOOLTIP}>
       fast
-    </span>
-  );
-}
-
-export function FolderBadge({
-  folderName,
-  folderPath,
-  allowWrap = false,
-}: {
-  folderName: string;
-  folderPath: string;
-  allowWrap?: boolean;
-}) {
-  return (
-    <span
-      className="inline-flex min-w-0 items-center gap-1 rounded border border-border/45 bg-surface-inset px-1.5 py-0.5 text-[10.5px] font-medium leading-4 text-muted-foreground"
-      title={folderPath}
-    >
-      <FolderOpen className="h-3 w-3 shrink-0 text-muted-foreground/70" />
-      <span className={allowWrap ? "whitespace-normal break-all" : "truncate"}>{folderName}</span>
     </span>
   );
 }

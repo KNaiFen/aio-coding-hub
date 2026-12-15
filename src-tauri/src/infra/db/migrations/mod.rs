@@ -33,11 +33,12 @@ mod v52_to_v53;
 mod v53_to_v54;
 mod v54_to_v55;
 mod v55_to_v56;
+mod v56_to_v57;
 
 use rusqlite::Connection;
 
-const LATEST_SCHEMA_VERSION: i64 = 56;
-const MAX_COMPAT_SCHEMA_VERSION: i64 = 56;
+const LATEST_SCHEMA_VERSION: i64 = 57;
+const MAX_COMPAT_SCHEMA_VERSION: i64 = 57;
 const MIN_SUPPORTED_SCHEMA_VERSION: i64 = 25;
 
 pub(super) fn apply_migrations(conn: &mut Connection) -> crate::shared::error::AppResult<()> {
@@ -103,6 +104,7 @@ pub(super) fn apply_migrations(conn: &mut Connection) -> crate::shared::error::A
             53 => v53_to_v54::migrate_v53_to_v54(conn)?,
             54 => v54_to_v55::migrate_v54_to_v55(conn)?,
             55 => v55_to_v56::migrate_v55_to_v56(conn)?,
+            56 => v56_to_v57::migrate_v56_to_v57(conn)?,
             v => {
                 tracing::error!(
                     version = v,

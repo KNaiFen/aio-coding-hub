@@ -1,7 +1,10 @@
 //! Middleware: resolves session routing and selects providers with session binding.
 
 use super::{MiddlewareAction, ProxyContext};
-use crate::gateway::proxy::forwarder::{filter_routing_candidates, needs_limit_evaluation};
+use crate::gateway::configured_model_route::{resolve_cross_plan, CrossPlanRequest};
+use crate::gateway::proxy::forwarder::{
+    filter_routing_candidates, needs_limit_evaluation, request_reasoning_effort,
+};
 use crate::gateway::proxy::handler::early_error::{
     build_early_error_log_ctx, early_error_contract, push_special_setting,
     respond_early_error_with_enqueue, respond_invalid_cli_key_with_spawn,
@@ -9,7 +12,7 @@ use crate::gateway::proxy::handler::early_error::{
 };
 use crate::gateway::proxy::handler::provider_selection::{
     resolve_session_bound_provider_id, resolve_session_routing_decision,
-    select_providers_with_session_binding, ProviderSelection,
+    select_providers_with_session_binding,
 };
 use crate::gateway::response_fixer;
 
@@ -23,12 +26,18 @@ impl ProviderResolutionMiddleware {
     ) -> MiddlewareAction<R> {
         // --- session routing decision ---
         let decision = resolve_session_routing_decision(
+            &ctx.cli_key,
             &ctx.headers,
             ctx.introspection_json.as_ref(),
             ctx.is_claude_count_tokens,
+            crate::gateway::proxy::codex_alpha_search::is_request(
+                &ctx.cli_key,
+                &ctx.req_method,
+                &ctx.forwarded_path,
+            ),
         );
         ctx.session_id = decision.session_id;
-        ctx.allow_session_reuse = decision.allow_session_reuse && ctx.managed_model_route.is_none();
+        ctx.allow_session_reuse = decision.allow_session_reuse;
         let enable_session_reuse = ctx
             .runtime_settings
             .as_ref()
@@ -43,40 +52,14 @@ impl ProviderResolutionMiddleware {
             let cli_key = ctx.cli_key.clone();
             let session_id = ctx.session_id.clone();
             let created_at = ctx.created_at;
-            let managed_provider_identity = ctx
-                .managed_model_route
-                .as_ref()
-                .map(|route| (route.provider_id, route.provider_uuid.clone()));
             crate::blocking::run("gateway_provider_selection", move || {
-                if let Some((provider_id, provider_uuid)) = managed_provider_identity {
-                    let route_generation = state.session.capture_route_generation(&cli_key);
-                    let providers =
-                        crate::providers::get_enabled_direct_codex_for_gateway_by_identity(
-                            &state.db,
-                            provider_id,
-                            &provider_uuid,
-                        )?
-                        .into_iter()
-                        .collect();
-                    Ok(ProviderSelection {
-                        route_generation,
-                        effective_sort_mode_id: None,
-                        effective_sort_mode_uuid: None,
-                        providers,
-                        sort_mode_members: Vec::new(),
-                        bound_provider_order: None,
-                        active_sort_mode_id: None,
-                        session_bound_sort_mode_id: None,
-                    })
-                } else {
-                    select_providers_with_session_binding(
-                        &state,
-                        &cli_key,
-                        session_id.as_deref(),
-                        created_at,
-                        enable_session_reuse,
-                    )
-                }
+                select_providers_with_session_binding(
+                    &state,
+                    &cli_key,
+                    session_id.as_deref(),
+                    created_at,
+                    enable_session_reuse,
+                )
             })
             .await
         };
@@ -128,6 +111,23 @@ impl ProviderResolutionMiddleware {
             let created_at = ctx.created_at;
             let providers_to_filter = std::mem::take(&mut ctx.providers);
             let fallback_providers = providers_to_filter.clone();
+            let source_effort = request_reasoning_effort(&ctx.special_settings);
+            let cross_sources = providers_to_filter
+                .iter()
+                .filter(|provider| {
+                    resolve_cross_plan(CrossPlanRequest {
+                        cli_key: &ctx.cli_key,
+                        method: &ctx.method_hint,
+                        path: &ctx.forwarded_path,
+                        requested_model: ctx.requested_model.as_deref(),
+                        source_reasoning_effort: source_effort.as_deref(),
+                        effective_sort_mode_uuid: ctx.effective_sort_mode_uuid.as_deref(),
+                        policy: provider.cross_provider_model_routing_policy.as_ref(),
+                    })
+                    .is_some()
+                })
+                .map(|provider| provider.id)
+                .collect();
             let filter_result = crate::blocking::run(
                 "gateway_provider_limit_filter",
                 move || -> crate::shared::error::AppResult<_> {
@@ -141,7 +141,7 @@ impl ProviderResolutionMiddleware {
                         }
                     };
                     let (eligible, excluded_provider_ids) =
-                        filter_routing_candidates(&conn, providers_to_filter, created_at);
+                        filter_routing_candidates(&conn, providers_to_filter, created_at, &cross_sources);
                     Ok((eligible, excluded_provider_ids))
                 },
             )

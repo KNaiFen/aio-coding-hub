@@ -55,28 +55,6 @@ macro_rules! generated_command_registry {
             tray_provider_mini_window_hover_set => crate::commands::tray_provider_mini::tray_provider_mini_window_hover_set,
             // ── notice ──
             notice_send => crate::commands::notice::notice_send,
-            // ── cli_manager ──
-            cli_manager_claude_info_get => crate::commands::cli_manager::cli_manager_claude_info_get,
-            cli_manager_codex_info_get => crate::commands::cli_manager::cli_manager_codex_info_get,
-            cli_manager_codex_model_catalog_get => crate::commands::cli_manager::cli_manager_codex_model_catalog_get,
-            cli_manager_codex_config_get => crate::commands::cli_manager::cli_manager_codex_config_get,
-            cli_manager_codex_config_set => crate::commands::cli_manager::cli_manager_codex_config_set,
-            cli_manager_codex_config_toml_get => crate::commands::cli_manager::cli_manager_codex_config_toml_get,
-            cli_manager_codex_config_toml_validate => crate::commands::cli_manager::cli_manager_codex_config_toml_validate,
-            cli_manager_codex_config_toml_set => crate::commands::cli_manager::cli_manager_codex_config_toml_set,
-            cli_manager_codex_provider_sync => crate::commands::cli_manager::cli_manager_codex_provider_sync,
-            cli_manager_gemini_info_get => crate::commands::cli_manager::cli_manager_gemini_info_get,
-            cli_manager_gemini_config_get => crate::commands::cli_manager::cli_manager_gemini_config_get,
-            cli_manager_gemini_config_set => crate::commands::cli_manager::cli_manager_gemini_config_set,
-            cli_manager_grok_info_get => crate::commands::cli_manager::cli_manager_grok_info_get,
-            cli_manager_grok_config_get => crate::commands::cli_manager::cli_manager_grok_config_get,
-            cli_manager_grok_config_set => crate::commands::cli_manager::cli_manager_grok_config_set,
-            cli_manager_claude_settings_get => crate::commands::cli_manager::cli_manager_claude_settings_get,
-            cli_manager_claude_settings_set => crate::commands::cli_manager::cli_manager_claude_settings_set,
-            cli_manager_claude_hooks_get => crate::commands::cli_manager::cli_manager_claude_hooks_get,
-            cli_manager_claude_hooks_set => crate::commands::cli_manager::cli_manager_claude_hooks_set,
-            cli_check_latest_version => crate::commands::cli_update::cli_check_latest_version,
-            cli_update => crate::commands::cli_update::cli_update,
             // ── gateway ──
             gateway_start => crate::commands::gateway::gateway_start,
             gateway_stop => crate::commands::gateway::gateway_stop,
@@ -91,16 +69,6 @@ macro_rules! generated_command_registry {
             gateway_circuit_reset_cli => crate::commands::gateway::gateway_circuit_reset_cli,
             gateway_upstream_proxy_test => crate::commands::gateway::gateway_upstream_proxy_test,
             gateway_upstream_proxy_detect_ip => crate::commands::gateway::gateway_upstream_proxy_detect_ip,
-            // ── wsl ──
-            wsl_detect => crate::commands::wsl::wsl_detect,
-            wsl_host_address_get => crate::commands::wsl::wsl_host_address_get,
-            wsl_config_status_get => crate::commands::wsl::wsl_config_status_get,
-            wsl_configure_clients => crate::commands::wsl::wsl_configure_clients,
-            // ── cli_sessions ──
-            cli_sessions_projects_list => crate::commands::cli_sessions::cli_sessions_projects_list,
-            cli_sessions_sessions_list => crate::commands::cli_sessions::cli_sessions_sessions_list,
-            cli_sessions_messages_get => crate::commands::cli_sessions::cli_sessions_messages_get,
-            cli_sessions_session_delete => crate::commands::cli_sessions::cli_sessions_session_delete,
             // ── providers ──
             providers_list => crate::commands::providers::providers_list,
             provider_upsert => crate::commands::providers::provider_upsert,
@@ -116,9 +84,6 @@ macro_rules! generated_command_registry {
             provider_model_manual_upsert => crate::commands::providers::provider_model_manual_upsert,
             provider_model_manual_delete => crate::commands::providers::provider_model_manual_delete,
             provider_model_capabilities_update => crate::commands::providers::provider_model_capabilities_update,
-            codex_managed_profiles_list => crate::commands::providers::codex_managed_profiles_list,
-            codex_managed_profile_create => crate::commands::providers::codex_managed_profile_create,
-            codex_managed_profile_delete => crate::commands::providers::codex_managed_profile_delete,
             provider_copy_api_key_to_clipboard => crate::commands::providers::provider_copy_api_key_to_clipboard,
             base_url_ping_ms => crate::commands::providers::base_url_ping_ms,
             provider_test_availability => crate::commands::provider_availability::provider_test_availability,
@@ -131,6 +96,7 @@ macro_rules! generated_command_registry {
             provider_oauth_disconnect => crate::commands::providers::provider_oauth_disconnect,
             provider_oauth_status => crate::commands::providers::provider_oauth_status,
             provider_oauth_fetch_limits => crate::commands::providers::provider_oauth_fetch_limits,
+            provider_oauth_get_cached_limits => crate::commands::providers::provider_oauth_get_cached_limits,
             provider_account_usage_fetch => crate::commands::providers::provider_account_usage_fetch,
             provider_account_usage_test_custom_script => crate::commands::providers::provider_account_usage_test_custom_script,
             provider_oauth_reset_codex_quota => crate::commands::providers::provider_oauth_reset_codex_quota,
@@ -162,36 +128,6 @@ macro_rules! generated_command_registry {
             model_price_rules_get => crate::commands::model_prices::model_price_rules_get,
             model_price_rules_set => crate::commands::model_prices::model_price_rules_set,
             model_price_reference_get => crate::commands::model_prices::model_price_reference_get,
-            // ── prompts ──
-            prompts_list => crate::commands::prompts::prompts_list,
-            prompts_list_summary => crate::commands::prompts::prompts_list_summary,
-            prompts_default_sync_from_files => crate::commands::prompts::prompts_default_sync_from_files,
-            prompt_upsert => crate::commands::prompts::prompt_upsert,
-            prompt_set_enabled => crate::commands::prompts::prompt_set_enabled,
-            prompt_delete => crate::commands::prompts::prompt_delete,
-            // ── mcp ──
-            mcp_servers_list => crate::commands::mcp::mcp_servers_list,
-            mcp_server_upsert => crate::commands::mcp::mcp_server_upsert,
-            mcp_server_set_enabled => crate::commands::mcp::mcp_server_set_enabled,
-            mcp_server_delete => crate::commands::mcp::mcp_server_delete,
-            mcp_parse_json => crate::commands::mcp::mcp_parse_json,
-            mcp_import_from_workspace_cli => crate::commands::mcp::mcp_import_from_workspace_cli,
-            // ── skills ──
-            skill_repos_list => crate::commands::skills::skill_repos_list,
-            skill_repo_upsert => crate::commands::skills::skill_repo_upsert,
-            skill_repo_delete => crate::commands::skills::skill_repo_delete,
-            skills_installed_list => crate::commands::skills::skills_installed_list,
-            skills_discover_available => crate::commands::skills::skills_discover_available,
-            skill_repo_discover_available => crate::commands::skills::skill_repo_discover_available,
-            skill_install_to_local => crate::commands::skills::skill_install_to_local,
-            skill_set_enabled => crate::commands::skills::skill_set_enabled,
-            skill_uninstall => crate::commands::skills::skill_uninstall,
-            skill_return_to_local => crate::commands::skills::skill_return_to_local,
-            skills_local_list => crate::commands::skills::skills_local_list,
-            skill_local_delete => crate::commands::skills::skill_local_delete,
-            skill_import_local => crate::commands::skills::skill_import_local,
-            skill_check_updates => crate::commands::skills::skill_check_updates,
-            skill_update => crate::commands::skills::skill_update,
             // ── request_logs ──
             request_logs_list_all => crate::commands::request_logs::request_logs_list_all,
             request_logs_page_all => crate::commands::request_logs::request_logs_page_all,
@@ -201,7 +137,6 @@ macro_rules! generated_command_registry {
             request_log_get_by_trace_id => crate::commands::request_logs::request_log_get_by_trace_id,
             request_attempt_logs_by_trace_id => crate::commands::request_logs::request_attempt_logs_by_trace_id,
             active_request_logs_snapshot => crate::commands::request_logs::active_request_logs_snapshot,
-            cli_sessions_folder_lookup_by_ids => crate::commands::cli_sessions::cli_sessions_folder_lookup_by_ids,
             // ── data_management ──
             db_disk_usage_get => crate::commands::data_management::db_disk_usage_get,
             db_compact => crate::commands::data_management::db_compact,
@@ -215,40 +150,11 @@ macro_rules! generated_command_registry {
             usage_leaderboard_csv_export => crate::commands::usage::usage_leaderboard_csv_export,
             usage_hourly_series => crate::commands::usage::usage_hourly_series,
             usage_day_detail_v1 => crate::commands::usage::usage_day_detail_v1,
-            usage_folder_options_v1 => crate::commands::usage::usage_folder_options_v1,
             usage_provider_cache_rate_trend_v1 => crate::commands::usage::usage_provider_cache_rate_trend_v1,
             usage_provider_metric_trend_v1 => crate::commands::usage::usage_provider_metric_trend_v1,
-            // ── image_gen ──
-            image_gen_config_get => crate::commands::image_gen::image_gen_config_get,
-            image_gen_config_set => crate::commands::image_gen::image_gen_config_set,
-            image_gen_post_json => crate::commands::image_gen::image_gen_post_json,
-            image_gen_post_multipart => crate::commands::image_gen::image_gen_post_multipart,
-            image_gen_fetch_image => crate::commands::image_gen::image_gen_fetch_image,
-            image_gen_save_image => crate::commands::image_gen::image_gen_save_image,
-            image_gen_task_persist => crate::commands::image_gen::image_gen_task_persist,
-            image_gen_tasks_list => crate::commands::image_gen::image_gen_tasks_list,
-            image_gen_task_delete => crate::commands::image_gen::image_gen_task_delete,
-            image_gen_tasks_clear => crate::commands::image_gen::image_gen_tasks_clear,
-            image_gen_read_image => crate::commands::image_gen::image_gen_read_image,
-            image_gen_hydrate_images => crate::commands::image_gen::image_gen_hydrate_images,
-            image_gen_storage_get => crate::commands::image_gen::image_gen_storage_get,
-            image_gen_storage_set_dir => crate::commands::image_gen::image_gen_storage_set_dir,
-            image_gen_storage_cleanup => crate::commands::image_gen::image_gen_storage_cleanup,
-            // ── env_conflicts ──
-            env_conflicts_check => crate::commands::env_conflicts::env_conflicts_check,
-            // ── cli_proxy ──
-            cli_proxy_status_all => crate::commands::cli_proxy::cli_proxy_status_all,
-            cli_proxy_set_enabled => crate::commands::cli_proxy::cli_proxy_set_enabled,
             // ── provider_limit_usage ──
             provider_limit_usage_v1 => crate::commands::provider_limit_usage::provider_limit_usage_v1,
             provider_limit_reset => crate::commands::provider_limit_usage::provider_limit_reset,
-            // ── workspaces ──
-            workspaces_list => crate::commands::workspaces::workspaces_list,
-            workspace_create => crate::commands::workspaces::workspace_create,
-            workspace_rename => crate::commands::workspaces::workspace_rename,
-            workspace_delete => crate::commands::workspaces::workspace_delete,
-            workspace_preview => crate::commands::workspaces::workspace_preview,
-            workspace_apply => crate::commands::workspaces::workspace_apply,
         }
     }};
 }
@@ -310,7 +216,7 @@ pub(crate) fn export_typescript_bindings(output_path: &str) -> Result<(), String
         .export(
             specta_typescript::Typescript::default()
                 .header(
-                    "/* eslint-disable */\n// @ts-nocheck\n// NOTE: Generated IPC contract for settings, config migration, desktop, app management, gateway, request-log, CLI update, CLI proxy, provider, WSL, sort-mode, provider-limit, usage, model-price, prompt, workspace, skills, MCP, CLI manager, CLI sessions, notice, and env-conflict command families.",
+                    "/* eslint-disable */\n// @ts-nocheck\n// NOTE: Generated IPC contract for settings, config migration, desktop, app and data management, gateway, request-log, provider, sort-mode, provider-limit, usage, model-price, and notice command families.",
                 )
                 .bigint(specta_typescript::BigIntExportBehavior::Number),
             output_path,

@@ -2,11 +2,10 @@
 
 use super::defaults::*;
 use super::migration::{
-    normalize_cli_priority_order, normalize_codex_home_override,
-    normalize_model_routing_policy_for_write, normalize_upstream_retry_policy_for_write,
-    repair_settings,
+    normalize_cli_priority_order, normalize_model_routing_policy_for_write,
+    normalize_upstream_retry_policy_for_write, repair_settings,
 };
-use super::types::{AppSettings, CodexHomeMode, GatewayListenMode, WslHostAddressMode};
+use super::types::{AppSettings, GatewayListenMode};
 use crate::app_paths;
 use crate::shared::error::{AppError, AppResult};
 use crate::shared::fs::read_file_with_max_len;
@@ -306,11 +305,6 @@ pub(crate) fn validate_bounds(settings: &AppSettings) -> AppResult<()> {
             &settings.gateway_custom_listen_address,
         )?;
     }
-    if settings.wsl_host_address_mode == WslHostAddressMode::Custom {
-        crate::shared::listen_address::parse_custom_host_address(
-            &settings.wsl_custom_host_address,
-        )?;
-    }
 
     if settings.upstream_proxy_url.len() > MAX_UPSTREAM_PROXY_URL_LEN {
         return Err(format!(
@@ -538,19 +532,11 @@ fn write_unlocked<R: tauri::Runtime>(
     settings.cx2cc_model_reasoning_effort =
         settings.cx2cc_model_reasoning_effort.trim().to_string();
     settings.cx2cc_service_tier = settings.cx2cc_service_tier.trim().to_string();
-    settings.codex_home_override = normalize_codex_home_override(&settings.codex_home_override);
     normalize_upstream_retry_policy_for_write(&mut settings.upstream_retry_policy)?;
     normalize_model_routing_policy_for_write(&mut settings.model_routing_policy)?;
     super::migration::normalize_upstream_error_response_rules_for_write(
         &mut settings.upstream_error_response_rules,
     )?;
-    if settings.codex_home_mode != CodexHomeMode::Custom {
-        settings.codex_home_override.clear();
-    }
-    if settings.codex_home_mode == CodexHomeMode::Custom && settings.codex_home_override.is_empty()
-    {
-        settings.codex_home_mode = CodexHomeMode::UserHomeDefault;
-    }
 
     validate_bounds(&settings)?;
 
@@ -773,9 +759,9 @@ mod tests {
 
         assert_eq!(
             settings.grok_proxy_preferences,
-            Some(crate::grok_config::GrokProxyPreferences {
+            Some(crate::settings::GrokProxyPreferences {
                 model_id: "grok-4-fast".to_string(),
-                api_backend: crate::grok_config::GrokApiBackend::ChatCompletions,
+                api_backend: crate::settings::GrokApiBackend::ChatCompletions,
                 ..Default::default()
             })
         );
@@ -1176,18 +1162,6 @@ mod tests {
 
         let err = validate_bounds(&settings).unwrap_err().to_string();
         assert!(err.contains("custom listen address must be host or host:port"));
-    }
-
-    #[test]
-    fn validate_bounds_rejects_invalid_wsl_custom_host_address() {
-        let settings = AppSettings {
-            wsl_host_address_mode: WslHostAddressMode::Custom,
-            wsl_custom_host_address: "127.0.0.1:37123".to_string(),
-            ..Default::default()
-        };
-
-        let err = validate_bounds(&settings).unwrap_err().to_string();
-        assert!(err.contains("custom host address"));
     }
 
     #[test]

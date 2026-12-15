@@ -1,11 +1,9 @@
 //! Build bounded, secret-free observer snapshots from existing read models.
 
-use super::{FolderCacheKey, FolderLookupCache, OBSERVER_FOLDER_LOOKUP_MAX_MISSES};
 use crate::gateway::active_requests::ActiveRequestSnapshotItem;
 use crate::gateway::observation::is_model_inference_request;
 use crate::{
-    blocking, cli_sessions, gateway_runtime_access, provider_limit_usage, providers, request_logs,
-    usage_stats,
+    blocking, gateway_runtime_access, provider_limit_usage, providers, request_logs, usage_stats,
 };
 use aio_observer_protocol::{
     CliScope, ObserverConfiguredModelRoute, ObserverContextCompaction, ObserverDominantProvider,
@@ -18,14 +16,12 @@ use aio_observer_protocol::{
 };
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
-use std::sync::{Arc, Mutex as StdMutex};
 use std::time::{Duration, Instant};
 use tauri::Manager;
 use tokio::sync::OwnedSemaphorePermit;
 
 const ACTIVE_REQUEST_LIMIT: usize = 200;
 const DOMINANT_PROVIDER_SAMPLE_LIMIT: usize = 10;
-const SESSION_ID_MAX_CHARS: usize = 256;
 const ROUTE_HOP_LIMIT: usize = 20;
 const PROVIDER_STATUS_LIMIT: usize = 512;
 const DB_SNAPSHOT_TIMEOUT: Duration = Duration::from_millis(1500);
@@ -97,8 +93,6 @@ impl Drop for ProjectionBudget {
     }
 }
 
-type FolderKey = (String, String);
-
 struct ProviderCandidate {
     id: i64,
     name: String,
@@ -128,7 +122,6 @@ struct DbProjection {
     recent_available: bool,
     recent_rows: Vec<request_logs::RequestLogSummary>,
     terminal_trace_ids: HashSet<String>,
-    folders: HashMap<FolderKey, String>,
     provider_available: bool,
     provider_cli_key: Option<String>,
     provider_candidates: Vec<ProviderCandidate>,
@@ -156,7 +149,6 @@ impl DbProjection {
             recent_available: history_limit == 0,
             recent_rows: Vec::new(),
             terminal_trace_ids: HashSet::new(),
-            folders: HashMap::new(),
             provider_available: false,
             provider_cli_key: None,
             provider_candidates: Vec::new(),
@@ -174,7 +166,6 @@ pub(super) async fn build_snapshot<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     db: Option<&crate::db::Db>,
     db_query_permit: Option<OwnedSemaphorePermit>,
-    folder_cache: Arc<StdMutex<FolderLookupCache>>,
     scope: CliScope,
     history_limit: usize,
     include_providers: bool,
@@ -188,7 +179,6 @@ pub(super) async fn build_snapshot<R: tauri::Runtime>(
         app,
         db,
         db_query_permit,
-        folder_cache,
         DbProjectionRequest {
             scope,
             active: raw_active.clone(),
@@ -211,7 +201,7 @@ pub(super) async fn build_snapshot<R: tauri::Runtime>(
         .iter()
         .filter(|item| scope.matches(&item.cli_key))
         .take(ACTIVE_REQUEST_LIMIT)
-        .map(|item| project_active(item, &db_projection.folders, generated_at_ms))
+        .map(|item| project_active(item, generated_at_ms))
         .collect::<Vec<_>>();
 
     let terminal_inference = db_projection.inference_rows.iter().collect::<Vec<_>>();
@@ -219,7 +209,8 @@ pub(super) async fn build_snapshot<R: tauri::Runtime>(
     let last_request = if db_projection.inference_available {
         terminal_inference
             .first()
-            .map(|row| project_terminal(row, &db_projection.folders))
+            .copied()
+            .map(project_terminal)
             .map(ObserverSection::ready)
             .unwrap_or_else(ObserverSection::empty)
     } else {
@@ -237,7 +228,7 @@ pub(super) async fn build_snapshot<R: tauri::Runtime>(
             db_projection
                 .recent_rows
                 .iter()
-                .map(|row| project_terminal(row, &db_projection.folders))
+                .map(project_terminal)
                 .collect(),
         )
     } else {
@@ -308,7 +299,6 @@ async fn load_db_projection<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     db: Option<&crate::db::Db>,
     db_query_permit: Option<OwnedSemaphorePermit>,
-    folder_cache: Arc<StdMutex<FolderLookupCache>>,
     request: DbProjectionRequest,
 ) -> Option<DbProjection> {
     let db = db?.clone();
@@ -322,7 +312,7 @@ async fn load_db_projection<R: tauri::Runtime>(
         blocking::run("observer_snapshot", move || {
             let _db_query_permit = db_query_permit;
             let mut budget = ProjectionBudget::new(started, scope, include_providers);
-            collect_db_projection(&app, &db, &folder_cache, &request, &mut budget)
+            collect_db_projection(&app, &db, &request, &mut budget)
         }),
     )
     .await
@@ -348,7 +338,6 @@ async fn load_db_projection<R: tauri::Runtime>(
 fn collect_db_projection<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     db: &crate::db::Db,
-    folder_cache: &Arc<StdMutex<FolderLookupCache>>,
     request: &DbProjectionRequest,
     budget: &mut ProjectionBudget,
 ) -> crate::shared::error::AppResult<DbProjection> {
@@ -378,18 +367,6 @@ fn collect_db_projection<R: tauri::Runtime>(
     });
     let recent_available = recent_result.is_ok();
     let recent_rows = recent_result.unwrap_or_default();
-    let rendered_active = rendered_active(&request.active, &terminal_trace_ids, request.scope);
-    budget.check()?;
-    let folders = budget.stage("folders", || {
-        Ok(resolve_folders(
-            app,
-            folder_cache,
-            &rendered_active,
-            inference_rows.first(),
-            &recent_rows,
-        ))
-    })?;
-
     let provider_cli_key = preferred_cli_key(request.scope, inference_rows.first());
     budget.check()?;
     let spend = if request.include_providers || provider_cli_key.is_some() {
@@ -452,7 +429,6 @@ fn collect_db_projection<R: tauri::Runtime>(
         recent_available,
         recent_rows,
         terminal_trace_ids,
-        folders,
         provider_available,
         provider_cli_key,
         provider_candidates,
@@ -483,21 +459,27 @@ fn load_provider_candidates(
         .filter(|row| row.cli_key == cli_key && row.is_limit_reached())
         .map(|row| row.provider_id)
         .collect::<HashSet<_>>();
-    let oauth_provider_ids = providers
+    let candidate_ids = providers
         .iter()
-        .filter(|provider| provider.auth_mode == "oauth")
+        .filter(|provider| provider.oauth_candidate)
         .map(|provider| provider.id)
         .collect::<Vec<_>>();
     for provider_ids in
-        oauth_provider_ids.chunks(crate::domain::provider_oauth_limits::MAX_DISPLAY_PROVIDER_IDS)
+        candidate_ids.chunks(crate::domain::provider_oauth_limits::MAX_DISPLAY_PROVIDER_IDS)
     {
         limited_provider_ids.extend(
             budget
                 .stage("candidate_oauth", || {
-                    crate::domain::provider_oauth_limits::list_display_snapshots(
-                        db,
-                        provider_ids,
-                        now_unix,
+                    Ok(
+                        crate::domain::provider_oauth_limits::list_display_snapshots(
+                            db,
+                            provider_ids,
+                            now_unix,
+                        )
+                        .inspect_err(|err| {
+                            tracing::warn!("OAuth quota candidate read failed: {err}")
+                        })
+                        .unwrap_or_default(),
                     )
                 })?
                 .into_iter()
@@ -552,17 +534,16 @@ fn load_provider_observations(
                 .collect::<HashMap<_, _>>()
         })
         .unwrap_or_default();
-    let oauth_provider_ids = rows
-        .iter()
-        .filter(|row| row.auth_mode == "oauth")
-        .map(|row| row.id)
-        .collect::<Vec<_>>();
     let oauth_by_provider = budget
         .stage("detail_oauth", || {
-            crate::domain::provider_oauth_limits::list_display_snapshots(
-                db,
-                &oauth_provider_ids,
-                now_unix,
+            Ok(
+                crate::domain::provider_oauth_limits::list_display_snapshots(
+                    db,
+                    &provider_ids,
+                    now_unix,
+                )
+                .inspect_err(|err| tracing::warn!("OAuth quota observer read failed: {err}"))
+                .unwrap_or_default(),
             )
         })?
         .into_iter()
@@ -739,12 +720,11 @@ fn today_usage(
         end_ts: None,
         cli_key: None,
         provider_id: None,
-        folder_keys: None,
         day_start_hour: None,
         exclude_cx2cc_gateway_bridge: None,
     };
     let rows = budget.stage("today_cost", || {
-        usage_stats::leaderboard_v2(db, "cli", &params, None, |_| Vec::new())
+        usage_stats::leaderboard_v2(db, "cli", &params, None)
     })?;
     let mut covered = false;
     let mut cost_usd = 0.0_f64;
@@ -965,118 +945,7 @@ fn observer_active_trace_ids(active: &[ActiveRequestSnapshotItem]) -> Vec<String
     active.iter().map(|item| item.trace_id.clone()).collect()
 }
 
-fn rendered_active<'a>(
-    active: &'a [ActiveRequestSnapshotItem],
-    terminal_trace_ids: &HashSet<String>,
-    scope: CliScope,
-) -> Vec<&'a ActiveRequestSnapshotItem> {
-    active
-        .iter()
-        .filter(|item| !terminal_trace_ids.contains(&item.trace_id))
-        .filter(|item| scope.matches(&item.cli_key))
-        .take(ACTIVE_REQUEST_LIMIT)
-        .collect()
-}
-
-fn folder_lookup_keys<'a>(
-    items: impl Iterator<Item = (&'a str, Option<&'a str>)>,
-) -> Vec<FolderCacheKey> {
-    let mut keys = Vec::new();
-    let mut seen = HashSet::new();
-    for (cli_key, session_id) in items {
-        let Ok(source) = cli_key.parse::<cli_sessions::CliSessionsSource>() else {
-            continue;
-        };
-        let Some(session_id) = session_id.map(str::trim) else {
-            continue;
-        };
-        if session_id.is_empty() || session_id.chars().count() > SESSION_ID_MAX_CHARS {
-            continue;
-        }
-        let key = (source, session_id.to_string());
-        if seen.insert(key.clone()) {
-            keys.push(key);
-        }
-    }
-    keys
-}
-
-fn resolve_folders<R: tauri::Runtime>(
-    app: &tauri::AppHandle<R>,
-    folder_cache: &Arc<StdMutex<FolderLookupCache>>,
-    active: &[&ActiveRequestSnapshotItem],
-    last_inference: Option<&request_logs::RequestLogSummary>,
-    recent: &[request_logs::RequestLogSummary],
-) -> HashMap<FolderKey, String> {
-    let keys = folder_lookup_keys(
-        active
-            .iter()
-            .map(|item| (item.cli_key.as_str(), item.session_id.as_deref()))
-            .chain(
-                last_inference
-                    .into_iter()
-                    .chain(recent.iter())
-                    .map(|row| (row.cli_key.as_str(), row.session_id.as_deref())),
-            ),
-    );
-    let lookup_started_at = Instant::now();
-    let (mut folders, misses) = {
-        let mut cache = folder_cache
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        cache.lookup(&keys, lookup_started_at)
-    };
-    let misses = misses
-        .into_iter()
-        .take(OBSERVER_FOLDER_LOOKUP_MAX_MISSES)
-        .collect::<Vec<_>>();
-    if !misses.is_empty() {
-        let items = misses
-            .iter()
-            .map(
-                |(source, session_id)| cli_sessions::CliSessionsFolderLookupKey {
-                    source: *source,
-                    session_id: session_id.clone(),
-                },
-            )
-            .collect::<Vec<_>>();
-        let requested = misses.iter().cloned().collect::<HashSet<_>>();
-        let scanned = cli_sessions::folder_lookup_by_ids(app, &items, None).unwrap_or_default();
-        let mut found = HashMap::new();
-        for entry in scanned {
-            let Ok(source) = entry.source.parse::<cli_sessions::CliSessionsSource>() else {
-                continue;
-            };
-            let key = (source, entry.session_id.trim().to_string());
-            if requested.contains(&key) {
-                found.insert(key, bounded_text(&entry.folder_name, 256));
-            }
-        }
-        let recorded_at = Instant::now();
-        let mut cache = folder_cache
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        for key in misses {
-            let folder_name = found.get(&key).cloned();
-            cache.record(key.clone(), folder_name.clone(), recorded_at);
-            if let Some(folder_name) = folder_name {
-                folders.insert(key, folder_name);
-            }
-        }
-    }
-    folders
-        .into_iter()
-        .map(|((source, session_id), folder_name)| {
-            ((source.as_str().to_string(), session_id), folder_name)
-        })
-        .collect()
-}
-
-fn project_active(
-    item: &ActiveRequestSnapshotItem,
-    folders: &HashMap<FolderKey, String>,
-    now_ms: i64,
-) -> ObserverRequest {
+fn project_active(item: &ActiveRequestSnapshotItem, now_ms: i64) -> ObserverRequest {
     let configured_model_route = item.current_attempt.as_ref().and_then(|attempt| {
         parse_configured_model_route(
             attempt
@@ -1138,7 +1007,7 @@ fn project_active(
             .as_ref()
             .is_some_and(|attempt| attempt.observer_session_reuse()),
         session_id: bounded_optional(item.session_id.as_deref(), 256),
-        folder_name: folder_name(folders, &item.cli_key, item.session_id.as_deref()),
+        folder_name: None,
         usage: None,
         cost_usd: None,
         route,
@@ -1152,10 +1021,7 @@ fn project_active(
     }
 }
 
-fn project_terminal(
-    row: &request_logs::RequestLogSummary,
-    folders: &HashMap<FolderKey, String>,
-) -> ObserverRequest {
+fn project_terminal(row: &request_logs::RequestLogSummary) -> ObserverRequest {
     let attempt_count = u32::try_from(row.attempt_count.max(0)).unwrap_or(u32::MAX);
     let route = row
         .route
@@ -1210,7 +1076,7 @@ fn project_terminal(
         has_failover: row.has_failover,
         session_reuse: row.session_reuse,
         session_id: bounded_optional(row.session_id.as_deref(), 256),
-        folder_name: folder_name(folders, &row.cli_key, row.session_id.as_deref()),
+        folder_name: None,
         usage: usage_present.then(|| ObserverRequestUsage {
             input_tokens: non_negative(row.effective_input_tokens.or(row.input_tokens)),
             output_tokens: non_negative(row.output_tokens),
@@ -1299,17 +1165,6 @@ fn dominant_provider(
 
 fn terminal_provider_name(row: &request_logs::RequestLogSummary) -> Option<&str> {
     non_empty(&row.final_provider_name).or_else(|| non_empty(&row.start_provider_name))
-}
-
-fn folder_name(
-    folders: &HashMap<FolderKey, String>,
-    cli_key: &str,
-    session_id: Option<&str>,
-) -> Option<String> {
-    let session_id = session_id?.trim();
-    folders
-        .get(&(cli_key.trim().to_string(), session_id.to_string()))
-        .cloned()
 }
 
 fn parse_context_compaction(raw: Option<&str>) -> Option<ObserverContextCompaction> {
@@ -1492,6 +1347,7 @@ fn bounded_text(value: &str, max_chars: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::Arc;
 
     fn active_snapshot(
         trace_id: String,
@@ -1520,6 +1376,7 @@ mod tests {
         crate::providers::upsert(
             db,
             crate::providers::ProviderUpsertParams {
+                custom_headers: None,
                 provider_id: None,
                 cli_key: "codex".to_string(),
                 name: name.to_string(),
@@ -1554,6 +1411,9 @@ mod tests {
                 upstream_retry_policy_override_specified: false,
                 model_routing_policy_override: None,
                 model_routing_policy_override_specified: false,
+                oauth_min_remaining_percent: None,
+                oauth_min_remaining_percent_specified: false,
+                oauth_use_credits: None,
             },
         )
         .expect("insert observer provider")
@@ -1726,49 +1586,6 @@ mod tests {
     }
 
     #[test]
-    fn folder_keys_are_source_aware_bounded_and_ignore_invalid_sessions() {
-        let long_session = "x".repeat(SESSION_ID_MAX_CHARS + 1);
-        let pairs = vec![
-            ("codex", Some("same-session")),
-            ("claude", Some("same-session")),
-            ("codex", Some(" same-session ")),
-            ("grok", Some("ignored-source")),
-            ("codex", Some(long_session.as_str())),
-            ("codex", None),
-        ];
-        let keys = folder_lookup_keys(pairs.into_iter());
-        assert_eq!(keys.len(), 2);
-        assert!(keys.contains(&(
-            cli_sessions::CliSessionsSource::Codex,
-            "same-session".to_string()
-        )));
-        assert!(keys.contains(&(
-            cli_sessions::CliSessionsSource::Claude,
-            "same-session".to_string()
-        )));
-
-        let many = (0..OBSERVER_FOLDER_LOOKUP_MAX_MISSES + 5)
-            .map(|index| ("codex", Some(format!("session-{index}"))))
-            .collect::<Vec<_>>();
-        let all_keys = folder_lookup_keys(
-            many.iter()
-                .map(|(source, session)| (*source, session.as_deref())),
-        );
-        assert_eq!(all_keys.len(), OBSERVER_FOLDER_LOOKUP_MAX_MISSES + 5);
-
-        let now = Instant::now();
-        let mut cache = FolderLookupCache::default();
-        for key in all_keys.iter().take(OBSERVER_FOLDER_LOOKUP_MAX_MISSES) {
-            cache.record(key.clone(), Some("cached".to_string()), now);
-        }
-        let (_, misses) = cache.lookup(&all_keys, now);
-        assert_eq!(
-            misses,
-            all_keys[OBSERVER_FOLDER_LOOKUP_MAX_MISSES..].to_vec()
-        );
-    }
-
-    #[test]
     fn observer_text_projection_strips_terminal_and_bidi_controls() {
         assert_eq!(
             bounded_text("safe\u{1b}[31m\n供应\u{202e}商", 128),
@@ -1835,7 +1652,7 @@ mod tests {
     }
 
     #[test]
-    fn provider_projection_marks_spend_and_oauth_limits() {
+    fn provider_projection_marks_limits_without_exposing_custom_headers() {
         let dir = tempfile::tempdir().expect("tempdir");
         let db =
             crate::db::init_for_tests(&dir.path().join("observer-limits.db")).expect("init db");
@@ -1849,6 +1666,14 @@ mod tests {
         )
         .expect("set route order");
         let conn = db.open_connection().expect("open db");
+        conn.execute(
+            "UPDATE providers SET custom_headers_json = ?1 WHERE id = ?2",
+            rusqlite::params![
+                r#"[{"name":"x-observer-secret","value":"synthetic-observer-tenant"}]"#,
+                ready,
+            ],
+        )
+        .unwrap();
         conn.execute(
             "UPDATE providers SET auth_mode = 'oauth' WHERE id IN (?1, ?2)",
             rusqlite::params![oauth_limited, ready],
@@ -1868,6 +1693,10 @@ mod tests {
             },
         )
         .expect("save exhausted oauth snapshot");
+        db.open_connection().expect("open db").execute(
+            "UPDATE provider_oauth_limit_snapshots SET checked_at = 1000 WHERE provider_id = ?1",
+            [oauth_limited],
+        ).expect("align snapshot with observer test clock");
 
         let spend = provider_limit_usage::list_v1(&db, Some("codex"))
             .map(|rows| rows.into_iter().map(|row| (row.provider_id, row)).collect());
@@ -1903,6 +1732,19 @@ mod tests {
         assert_eq!(observed[2].auth_kind, "oauth");
         assert!(!observed[2].oauth_limited);
         assert!(observed[2].oauth_quota.is_none());
+
+        let app = tauri::test::mock_app();
+        let projection = DbProjection {
+            provider_details: observed,
+            provider_details_available: true,
+            ..DbProjection::unavailable(true, 0)
+        };
+        let statuses =
+            project_provider_statuses(app.handle(), false, 1_000, &projection, &HashMap::new());
+        let encoded = serde_json::to_string(&statuses).unwrap();
+        assert!(encoded.contains("Ready"));
+        assert!(!encoded.contains("x-observer-secret"));
+        assert!(!encoded.contains("synthetic-observer-tenant"));
     }
 
     #[test]

@@ -20,24 +20,18 @@ vi.mock("../../ui/Sidebar", () => ({
   ),
 }));
 
-vi.mock("../../ui/TitleBar", () => ({
-  TitleBar: ({
-    sidebarCollapsed,
-    onToggleSidebar,
-  }: {
-    sidebarCollapsed?: boolean;
-    onToggleSidebar?: () => void;
-  }) => (
-    <header
-      data-testid="titlebar"
-      data-tauri-drag-region
-      data-sidebar-collapsed={sidebarCollapsed ? "true" : "false"}
-    >
-      <button type="button" onClick={onToggleSidebar}>
-        toggle-sidebar
-      </button>
-    </header>
-  ),
+vi.mock("../../hooks/useGatewayStatus", () => ({
+  useGatewayStatus: () => ({
+    gatewayAvailable: "available",
+    statusText: "运行中",
+    portText: "37123",
+    listenAddr: "127.0.0.1:37123",
+    isGatewayRunning: true,
+    isGatewayStopped: false,
+    hasUpdate: false,
+    isPortable: false,
+  }),
+  openReleasesUrl: vi.fn(),
 }));
 
 describe("layout/AppLayout", () => {
@@ -51,6 +45,7 @@ describe("layout/AppLayout", () => {
       <MemoryRouter initialEntries={[pathname]}>
         <Routes>
           <Route element={<AppLayout />}>
+            <Route path="/gateway" element={<h1>网关策略</h1>} />
             <Route path="*" element={<div data-testid="outlet-content">outlet-content</div>} />
           </Route>
         </Routes>
@@ -61,7 +56,7 @@ describe("layout/AppLayout", () => {
   it("renders the layout and mounts UpdateDialog only while it is open", async () => {
     renderAt("/");
 
-    expect(screen.getByTestId("titlebar")).toBeInTheDocument();
+    expect(screen.getByRole("banner")).toBeInTheDocument();
     expect(screen.getByTestId("sidebar")).toBeInTheDocument();
     expect(screen.queryByTestId("update-dialog")).not.toBeInTheDocument();
     act(() => updateDialogSetOpen(true));
@@ -69,6 +64,14 @@ describe("layout/AppLayout", () => {
     act(() => updateDialogSetOpen(false));
     expect(screen.queryByTestId("update-dialog")).not.toBeInTheDocument();
     expect(document.querySelector("[data-tauri-drag-region]")).toBeInTheDocument();
+  });
+
+  it("opens the gateway policy route from the title bar", async () => {
+    renderAt("/");
+
+    fireEvent.click(screen.getByRole("button", { name: "网关状态：运行中，端口 37123" }));
+
+    expect(await screen.findByRole("heading", { name: "网关策略" })).toBeInTheDocument();
   });
 
   it("allocates the Outlet the remaining height below the startup banner", () => {
@@ -88,12 +91,16 @@ describe("layout/AppLayout", () => {
     renderAt("/");
 
     expect(screen.getByTestId("sidebar")).toHaveAttribute("data-collapsed", "true");
-    expect(screen.getByTestId("titlebar")).toHaveAttribute("data-sidebar-collapsed", "true");
+    const expand = screen.getByRole("button", { name: "展开侧边栏" });
+    expect(expand).toHaveAttribute("aria-expanded", "false");
 
-    fireEvent.click(screen.getByRole("button", { name: "toggle-sidebar" }));
+    fireEvent.click(expand);
 
     expect(screen.getByTestId("sidebar")).toHaveAttribute("data-collapsed", "false");
-    expect(screen.getByTestId("titlebar")).toHaveAttribute("data-sidebar-collapsed", "false");
+    expect(screen.getByRole("button", { name: "折叠侧边栏" })).toHaveAttribute(
+      "aria-expanded",
+      "true"
+    );
     expect(window.localStorage.getItem("aio-sidebar-collapsed")).toBe("false");
   });
 });

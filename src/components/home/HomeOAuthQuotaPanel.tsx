@@ -40,17 +40,20 @@ function OAuthQuotaProviderCard({
 }) {
   const shouldTrackNowUnix =
     row.limits != null &&
-    (row.limits?.limit_5h_reset_at != null || row.limits?.limit_weekly_reset_at != null);
+    (row.limits.checked_at > 0 ||
+      row.limits.quota_recheck_at != null ||
+      row.limits.limit_5h_reset_at != null ||
+      row.limits.limit_weekly_reset_at != null);
   const nowUnix = useNowUnix(shouldTrackNowUnix);
   const showInsufficientQuota =
-    row.state === "success" && hasInsufficientHomeOAuthQuota(row.limits);
+    row.state === "success" && hasInsufficientHomeOAuthQuota(row, nowUnix);
   const resetCreditCount =
     row.cliKey === "codex" ? (row.limits?.reset_credit_available_count ?? null) : null;
   const showResetCredit = resetCreditCount != null;
   const canResetCredit = Boolean(
     showResetCredit && resetCreditCount > 0 && row.state !== "loading" && !row.resetting
   );
-  const hasQuotaDisplay = hasHomeOAuthQuotaText(row.limits) || showResetCredit;
+  const hasQuotaDisplay = hasHomeOAuthQuotaText(row) || showResetCredit || showInsufficientQuota;
   const requestReset = () => {
     if (!canResetCredit || !onRequestReset) return;
     onRequestReset(row);
@@ -113,6 +116,7 @@ function OAuthQuotaProviderCard({
                   cliKey={row.cliKey}
                   limits={row.limits}
                   nowUnix={nowUnix}
+                  oauthUseCredits={row.oauthUseCredits ?? false}
                   resetCreditDisabled={!canResetCredit || !onRequestReset}
                   resetCreditLoading={row.resetting}
                   onResetCreditClick={showResetCredit && onRequestReset ? requestReset : undefined}
@@ -140,6 +144,7 @@ function OAuthQuotaProviderCard({
               cliKey={row.cliKey}
               limits={row.limits}
               nowUnix={nowUnix}
+              oauthUseCredits={row.oauthUseCredits ?? false}
               resetCreditDisabled={!canResetCredit || !onRequestReset}
               resetCreditLoading={row.resetting}
               onResetCreditClick={showResetCredit && onRequestReset ? requestReset : undefined}
@@ -180,7 +185,7 @@ export function HomeOAuthQuotaPanelContent({
   const showNoQuotaNotice =
     hasRefreshed &&
     rows.length > 0 &&
-    rows.every((row) => row.state === "success" && !hasHomeOAuthQuotaText(row.limits));
+    rows.every((row) => row.state === "success" && !hasHomeOAuthQuotaText(row));
 
   if (!hasProviders) {
     return <EmptyState title="当前没有 OAuth 供应商" />;

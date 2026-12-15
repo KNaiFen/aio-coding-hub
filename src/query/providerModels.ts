@@ -1,12 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { QueryClient, QueryFunctionContext } from "@tanstack/react-query";
 import {
-  codexManagedProfileCreate,
-  codexManagedProfileDelete,
-  codexManagedProfilesList,
-  type CodexManagedProfile,
-} from "../services/providers/codexManagedProfiles";
-import {
   providerModelCapabilitiesUpdate,
   providerModelManualDelete,
   providerModelManualUpsert,
@@ -17,25 +11,12 @@ import {
   validateProviderUuid,
 } from "../services/providers/providerModels";
 import { validateProviderId } from "../services/providers/providers";
-import { codexManagedProfilesKeys, providerModelsKeys } from "./keys";
+import { providerModelsKeys } from "./keys";
 
 type ProviderModelsQueryKey = ReturnType<typeof providerModelsKeys.catalog>;
 type ProviderModelsMutationContext = {
   globalGeneration: number;
   identityGeneration: number;
-};
-
-type CodexManagedProfileCreateInput = {
-  profileName: string;
-  modelUuid: string;
-  providerId: number;
-  providerUuid: string;
-};
-
-type CodexManagedProfileDeleteInput = {
-  profileUuid: string;
-  providerId: number;
-  providerUuid: string;
 };
 
 type ProviderModelCapabilitiesUpdateInput = ProviderModelCapabilitiesInput & {
@@ -177,16 +158,6 @@ export function useProviderModelCatalogQuery(
   });
 }
 
-export function useCodexManagedProfilesQuery(options?: { enabled?: boolean }) {
-  return useQuery({
-    queryKey: codexManagedProfilesKeys.list(),
-    queryFn: codexManagedProfilesList,
-    enabled: options?.enabled ?? true,
-    staleTime: Infinity,
-    retry: false,
-  });
-}
-
 export async function invalidateProviderModelCatalog(
   queryClient: QueryClient,
   providerId: number,
@@ -234,75 +205,6 @@ async function commitCatalogResult(
   await queryClient.cancelQueries({ queryKey: key, exact: true });
   if (!contextStillCurrent()) return;
   queryClient.setQueryData(key, result);
-  await queryClient.invalidateQueries({ queryKey: codexManagedProfilesKeys.list(), exact: true });
-}
-
-async function reconcileStaleManagedProfileMutation(queryClient: QueryClient) {
-  const profilesKey = codexManagedProfilesKeys.list();
-  const queryState = queryClient.getQueryState(profilesKey);
-  if (!queryState) return;
-
-  // Keep an import-triggered refetch alive, then run one more pass if it was
-  // already in flight when the backend profile operation completed.
-  const wasFetching = queryState.fetchStatus !== "idle";
-  await queryClient.invalidateQueries(
-    { queryKey: profilesKey, exact: true, refetchType: "none" },
-    { cancelRefetch: false }
-  );
-  if (!queryClient.getQueryState(profilesKey)) return;
-  await queryClient.refetchQueries(
-    { queryKey: profilesKey, exact: true, type: "all" },
-    { cancelRefetch: false }
-  );
-  if (!wasFetching || !queryClient.getQueryState(profilesKey)) return;
-  await queryClient.refetchQueries(
-    { queryKey: profilesKey, exact: true, type: "all" },
-    { cancelRefetch: false }
-  );
-}
-
-async function invalidateManagedProfileCatalogIfPresent(
-  queryClient: QueryClient,
-  providerId: number,
-  providerUuid: string
-) {
-  const key = providerModelsKeys.catalog(providerId, providerUuid);
-  if (!queryClient.getQueryState(key)) return;
-  await queryClient.invalidateQueries({ queryKey: key, exact: true }, { cancelRefetch: false });
-}
-
-async function commitManagedProfileMutation(
-  queryClient: QueryClient,
-  input: { providerId: number; providerUuid: string },
-  expectedContext: ProviderModelsMutationContext,
-  updateProfiles: (current: CodexManagedProfile[] | undefined) => CodexManagedProfile[] | undefined
-) {
-  const providerId = validateProviderId(input.providerId);
-  const providerUuid = validateProviderUuid(input.providerUuid);
-  const contextStillCurrent = () =>
-    providerModelsMutationContextIsCurrent(queryClient, providerId, providerUuid, expectedContext);
-
-  if (!contextStillCurrent()) {
-    await reconcileStaleManagedProfileMutation(queryClient);
-    return;
-  }
-
-  const profilesKey = codexManagedProfilesKeys.list();
-  if (queryClient.getQueryState(profilesKey)) {
-    await queryClient.cancelQueries({ queryKey: profilesKey, exact: true });
-    if (!contextStillCurrent()) {
-      await reconcileStaleManagedProfileMutation(queryClient);
-      return;
-    }
-    if (queryClient.getQueryState(profilesKey)) {
-      queryClient.setQueryData<CodexManagedProfile[]>(profilesKey, updateProfiles);
-    }
-  }
-  if (!contextStillCurrent()) {
-    await reconcileStaleManagedProfileMutation(queryClient);
-    return;
-  }
-  await invalidateManagedProfileCatalogIfPresent(queryClient, providerId, providerUuid);
 }
 
 export function useProviderModelsRefreshMutation() {
@@ -378,63 +280,5 @@ export function useProviderModelCapabilitiesUpdateMutation() {
         result,
         context ?? { globalGeneration: -1, identityGeneration: -1 }
       ),
-  });
-}
-
-export function useCodexManagedProfileCreateMutation() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (input: CodexManagedProfileCreateInput) => {
-      validateProviderId(input.providerId);
-      validateProviderUuid(input.providerUuid);
-      return codexManagedProfileCreate(input.profileName, input.modelUuid);
-    },
-    onMutate: (input): ProviderModelsMutationContext =>
-      captureProviderModelsMutationContext(queryClient, input.providerId, input.providerUuid),
-    onSuccess: async (created, input, context) => {
-      const providerId = validateProviderId(input.providerId);
-      const providerUuid = validateProviderUuid(input.providerUuid);
-      if (created.providerId !== providerId || created.providerUuid !== providerUuid) {
-        throw new Error("IPC_MANAGED_PROFILE_PROVIDER_SCOPE_MISMATCH");
-      }
-      await commitManagedProfileMutation(
-        queryClient,
-        { providerId, providerUuid },
-        context ?? { globalGeneration: -1, identityGeneration: -1 },
-        (current) => {
-          if (!current) return [created];
-          return [
-            ...current.filter((profile) => profile.profileUuid !== created.profileUuid),
-            created,
-          ];
-        }
-      );
-    },
-  });
-}
-
-export function useCodexManagedProfileDeleteMutation() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (input: CodexManagedProfileDeleteInput) => {
-      validateProviderId(input.providerId);
-      validateProviderUuid(input.providerUuid);
-      return codexManagedProfileDelete(input.profileUuid);
-    },
-    onMutate: (input): ProviderModelsMutationContext =>
-      captureProviderModelsMutationContext(queryClient, input.providerId, input.providerUuid),
-    onSuccess: async (result, input, context) => {
-      const providerId = validateProviderId(input.providerId);
-      const providerUuid = validateProviderUuid(input.providerUuid);
-      await commitManagedProfileMutation(
-        queryClient,
-        { providerId, providerUuid },
-        context ?? { globalGeneration: -1, identityGeneration: -1 },
-        (current) =>
-          result.deleted
-            ? (current?.filter((profile) => profile.profileUuid !== input.profileUuid) ?? [])
-            : current
-      );
-    },
   });
 }

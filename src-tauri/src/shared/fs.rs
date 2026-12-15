@@ -2,8 +2,6 @@
 
 use std::path::Path;
 
-const WRITE_IF_CHANGED_COMPARE_MAX_BYTES: usize = 16 * 1024 * 1024;
-
 /// Atomically move one path without replacing an existing destination.
 ///
 /// Callers use this for ownership capture and recovery, where an existence
@@ -95,68 +93,6 @@ fn replace_file_atomic(from: &Path, to: &Path) -> std::io::Result<()> {
     } else {
         Ok(())
     }
-}
-
-/// Check whether the given path is a symbolic link.
-/// Returns an error when metadata cannot be read so callers can fail-closed.
-pub(crate) fn is_symlink(path: &Path) -> crate::shared::error::AppResult<bool> {
-    std::fs::symlink_metadata(path)
-        .map(|meta| meta.file_type().is_symlink())
-        .map_err(|e| format!("failed to read metadata {}: {e}", path.display()).into())
-}
-
-pub(crate) fn copy_dir_recursive_if_missing(
-    src: &Path,
-    dst: &Path,
-) -> crate::shared::error::AppResult<()> {
-    std::fs::create_dir_all(dst).map_err(|e| format!("failed to create {}: {e}", dst.display()))?;
-
-    let entries =
-        std::fs::read_dir(src).map_err(|e| format!("failed to read dir {}: {e}", src.display()))?;
-    for entry in entries {
-        let entry =
-            entry.map_err(|e| format!("failed to read dir entry {}: {e}", src.display()))?;
-        let path = entry.path();
-        let file_name = entry.file_name();
-        let dst_path = dst.join(&file_name);
-
-        if path.is_dir() {
-            copy_dir_recursive_if_missing(&path, &dst_path)?;
-            continue;
-        }
-
-        if dst_path.exists() {
-            continue;
-        }
-
-        std::fs::copy(&path, &dst_path).map_err(|e| {
-            format!(
-                "failed to copy {} -> {}: {e}",
-                path.display(),
-                dst_path.display()
-            )
-        })?;
-    }
-
-    Ok(())
-}
-
-pub(crate) fn copy_file_if_missing(
-    src: &Path,
-    dst: &Path,
-) -> crate::shared::error::AppResult<bool> {
-    if dst.exists() {
-        return Ok(false);
-    }
-
-    if let Some(parent) = dst.parent() {
-        std::fs::create_dir_all(parent)
-            .map_err(|e| format!("failed to create {}: {e}", parent.display()))?;
-    }
-
-    std::fs::copy(src, dst)
-        .map_err(|e| format!("failed to copy {} -> {}: {e}", src.display(), dst.display()))?;
-    Ok(true)
 }
 
 /// Open a regular on-disk file without following the final path component.
@@ -483,24 +419,6 @@ pub(crate) fn write_file_atomic_create_new(
     }
 }
 
-pub(crate) fn write_file_atomic_if_changed(
-    path: &Path,
-    bytes: &[u8],
-) -> crate::shared::error::AppResult<bool> {
-    if let Ok(metadata) = std::fs::metadata(path) {
-        if metadata.len() == bytes.len() as u64 && bytes.len() <= WRITE_IF_CHANGED_COMPARE_MAX_BYTES
-        {
-            if let Ok(existing) = std::fs::read(path) {
-                if existing == bytes {
-                    return Ok(false);
-                }
-            }
-        }
-    }
-    write_file_atomic(path, bytes)?;
-    Ok(true)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -673,18 +591,6 @@ mod tests {
     }
 
     #[test]
-    fn write_file_atomic_if_changed_is_false_when_unchanged() {
-        let dir = unique_tmp_dir();
-        let path = dir.join("file.txt");
-        assert!(write_file_atomic_if_changed(&path, b"v1").expect("write"));
-        assert!(!write_file_atomic_if_changed(&path, b"v1").expect("write"));
-        assert!(write_file_atomic_if_changed(&path, b"v2").expect("write"));
-        let got = read_file_with_max_len(&path, 16).expect("read_file_with_max_len");
-        assert_eq!(got, b"v2");
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
     fn write_file_atomic_create_new_never_overwrites_existing_target() {
         let dir = unique_tmp_dir();
         let path = dir.join("profile.config.toml");
@@ -719,63 +625,6 @@ mod tests {
         rename_file_no_replace(&source, &target).expect("move without replacement");
         assert!(!source.exists());
         assert_eq!(std::fs::read(&target).expect("moved target"), b"source");
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn write_file_atomic_if_changed_skips_compare_for_oversized_inputs() {
-        let dir = unique_tmp_dir();
-        let path = dir.join("large.txt");
-        let bytes = vec![b'x'; WRITE_IF_CHANGED_COMPARE_MAX_BYTES + 1];
-        write_file_atomic(&path, &bytes).expect("write initial large file");
-
-        assert!(
-            write_file_atomic_if_changed(&path, &bytes).expect("rewrite oversized file"),
-            "oversized inputs should skip full-file equality compare"
-        );
-
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn copy_file_if_missing_copies_once() {
-        let dir = unique_tmp_dir();
-        let src = dir.join("src.txt");
-        let dst = dir.join("nested").join("dst.txt");
-
-        std::fs::write(&src, "content").expect("write src");
-        assert!(copy_file_if_missing(&src, &dst).expect("copy"));
-        assert_eq!(std::fs::read_to_string(&dst).expect("read dst"), "content");
-
-        assert!(!copy_file_if_missing(&src, &dst).expect("copy"));
-        assert_eq!(std::fs::read_to_string(&dst).expect("read dst"), "content");
-
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn copy_dir_recursive_if_missing_skips_existing_files() {
-        let dir = unique_tmp_dir();
-        let src_dir = dir.join("src");
-        let dst_dir = dir.join("dst");
-
-        std::fs::create_dir_all(src_dir.join("sub")).expect("create src dir");
-        std::fs::write(src_dir.join("a.txt"), "src-a").expect("write");
-        std::fs::write(src_dir.join("sub").join("b.txt"), "src-b").expect("write");
-
-        std::fs::create_dir_all(&dst_dir).expect("create dst dir");
-        std::fs::write(dst_dir.join("a.txt"), "dst-a").expect("write dst override");
-
-        copy_dir_recursive_if_missing(&src_dir, &dst_dir).expect("copy dir");
-        assert_eq!(
-            std::fs::read_to_string(dst_dir.join("a.txt")).expect("read"),
-            "dst-a"
-        );
-        assert_eq!(
-            std::fs::read_to_string(dst_dir.join("sub").join("b.txt")).expect("read"),
-            "src-b"
-        );
-
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -37,6 +37,14 @@ pub struct StreamInternalErrorEvidence {
 }
 
 impl StreamInternalErrorEvidence {
+    pub(crate) fn redact_diagnostics(&mut self) {
+        self.event_type = "[REDACTED]".to_string();
+        self.error_type = None;
+        self.error_code = None;
+        self.message = None;
+        self.matched_keyword = None;
+    }
+
     pub fn is_retryable(&self) -> bool {
         self.classification == "retryable"
     }
@@ -1029,6 +1037,8 @@ fn merge_reasoning_tokens(base: Option<i64>, patch: Option<i64>) -> Option<i64> 
 
 #[derive(Debug)]
 pub struct SseUsageTracker {
+    quota_failure: crate::domain::provider_oauth_limits::QuotaFailure,
+    quota_frame_discarded: bool,
     semantics: UsageSemantics,
     response_semantics: Option<SseResponseSemantics>,
     buffer: Vec<u8>,
@@ -1367,6 +1377,8 @@ impl SseUsageTracker {
             output_delta_event_count: 0,
             stream_internal_error_classifier: None,
             stream_internal_error_evidence: None,
+            quota_failure: Default::default(),
+            quota_frame_discarded: false,
             #[cfg(test)]
             event_json_parse_attempts: std::cell::Cell::new(0),
         }
@@ -1434,6 +1446,10 @@ impl SseUsageTracker {
         self.stream_internal_error_evidence.as_ref()
     }
 
+    pub(crate) fn quota_failure(&self) -> crate::domain::provider_oauth_limits::QuotaFailure {
+        self.quota_failure
+    }
+
     #[cfg(test)]
     pub fn meaningful_output_seen(&self) -> bool {
         self.meaningful_output_seen
@@ -1474,6 +1490,7 @@ impl SseUsageTracker {
     }
 
     fn clear_pending_event(&mut self) {
+        self.quota_frame_discarded = true;
         self.buffer.clear();
         self.current_event.clear();
         self.current_data.clear();
@@ -1526,7 +1543,8 @@ impl SseUsageTracker {
 
     fn ingest_line(&mut self, line: &[u8]) {
         if line.is_empty() {
-            self.flush_event();
+            self.flush_event(true);
+            self.quota_frame_discarded = false;
             return;
         }
 
@@ -1575,7 +1593,7 @@ impl SseUsageTracker {
         }
     }
 
-    fn flush_event(&mut self) {
+    fn flush_event(&mut self, complete: bool) {
         if self.current_data.is_empty() {
             self.current_event.clear();
             return;
@@ -1599,6 +1617,26 @@ impl SseUsageTracker {
         } else {
             event.as_slice()
         };
+        if stream_terminal_type(
+            std::str::from_utf8(event_name).unwrap_or_default(),
+            &data_json,
+        )
+        .is_some()
+        {
+            use crate::domain::provider_oauth_limits::{classify_quota_json, QuotaFailure};
+            let failure = if complete && !self.quota_frame_discarded {
+                classify_quota_json(&data_json)
+            } else {
+                QuotaFailure::TransientRateLimit
+            };
+            if matches!(
+                failure,
+                QuotaFailure::SubscriptionExhausted | QuotaFailure::CreditsUnavailable
+            ) || self.quota_failure == QuotaFailure::Unknown
+            {
+                self.quota_failure = failure;
+            }
+        }
         self.ingest_event(event_name, &data_json);
         event.clear();
         self.current_event = event;
@@ -1848,11 +1886,13 @@ impl SseUsageTracker {
             if tail.last() == Some(&b'\r') {
                 tail.pop();
             }
-            self.ingest_line(&tail);
+            if !tail.is_empty() {
+                self.ingest_line(&tail);
+            }
         }
 
         // Flush any trailing buffered event if the stream ended without a blank line.
-        self.flush_event();
+        self.flush_event(false);
 
         let merged = if self.semantics == UsageSemantics::Claude {
             match (&self.claude_message_start, &self.claude_message_delta) {

@@ -17,6 +17,7 @@ fn provider_for_base_url_test(
     oauth_provider_type: Option<&str>,
 ) -> providers::ProviderForGateway {
     providers::ProviderForGateway {
+        custom_headers: Vec::new(),
         id: 1,
         provider_uuid: "00000000-0000-4000-8000-000000000001".to_string(),
         session_reuse_priority: 0,
@@ -42,6 +43,8 @@ fn provider_for_base_url_test(
         upstream_retry_policy_override: None,
         model_routing_policy_override: None,
         cross_provider_model_routing_policy: None,
+        oauth_min_remaining_percent: None,
+        oauth_use_credits: false,
     }
 }
 
@@ -213,6 +216,19 @@ fn should_reuse_provider_returns_true_for_multiple_messages() {
         ]
     });
     assert!(should_reuse_provider(Some(&body)));
+}
+
+#[test]
+fn previous_response_id_marks_incremental_requests_for_provider_reuse() {
+    for (id, expected) in [
+        (serde_json::json!(" resp_prior "), true),
+        (serde_json::json!("  "), false),
+        (serde_json::json!(42), false),
+        (serde_json::Value::Null, false),
+    ] {
+        let body = serde_json::json!({"previous_response_id": id, "input": [{"role": "user"}]});
+        assert_eq!(should_reuse_provider(Some(&body)), expected);
+    }
 }
 
 #[test]

@@ -2,7 +2,7 @@
 
 use super::defaults::*;
 use super::types::{
-    AppSettings, CodexHomeMode, CrossProviderModelRoutingPolicy, CrossProviderModelRoutingRule,
+    AppSettings, CrossProviderModelRoutingPolicy, CrossProviderModelRoutingRule,
     ModelRoutingPolicy, ModelRoutingRule, UpstreamErrorMessageBehavior, UpstreamErrorResponseRule,
     UpstreamErrorStatusBehavior, UpstreamHttpRetryRule, UpstreamRetryPolicy,
 };
@@ -32,49 +32,6 @@ pub(super) fn normalize_cli_priority_order(input: &[String]) -> Vec<String> {
     }
 
     order
-}
-
-pub(super) fn normalize_codex_home_override(raw: &str) -> String {
-    let trimmed = raw.trim();
-    if trimmed.is_empty() {
-        return String::new();
-    }
-
-    if trimmed.eq_ignore_ascii_case("config.toml") {
-        return String::new();
-    }
-
-    for suffix in ["/config.toml", "\\config.toml"] {
-        if trimmed.len() > suffix.len()
-            && trimmed[trimmed.len() - suffix.len()..].eq_ignore_ascii_case(suffix)
-        {
-            return trimmed[..trimmed.len() - suffix.len()]
-                .trim_end_matches(['/', '\\'])
-                .to_string();
-        }
-    }
-
-    trimmed.to_string()
-}
-
-pub(super) fn sanitize_codex_home_override(settings: &mut AppSettings) -> bool {
-    let normalized = normalize_codex_home_override(&settings.codex_home_override);
-    let mut changed = settings.codex_home_override != normalized;
-    settings.codex_home_override = normalized;
-
-    if settings.codex_home_mode != CodexHomeMode::Custom && !settings.codex_home_override.is_empty()
-    {
-        settings.codex_home_override.clear();
-        changed = true;
-    }
-
-    if settings.codex_home_mode == CodexHomeMode::Custom && settings.codex_home_override.is_empty()
-    {
-        settings.codex_home_mode = CodexHomeMode::UserHomeDefault;
-        changed = true;
-    }
-
-    changed
 }
 
 pub(super) fn sanitize_cli_priority_order(settings: &mut AppSettings) -> bool {
@@ -1149,17 +1106,6 @@ fn migrate_add_response_fixer_limits(
     )
 }
 
-fn migrate_add_cli_proxy_startup_recovery(
-    settings: &mut AppSettings,
-    schema_version_present: bool,
-) -> bool {
-    migrate_bump_schema_version(
-        settings,
-        schema_version_present,
-        SCHEMA_VERSION_ADD_CLI_PROXY_STARTUP_RECOVERY,
-    )
-}
-
 fn migrate_add_cache_anomaly_monitor(
     settings: &mut AppSettings,
     schema_version_present: bool,
@@ -1168,17 +1114,6 @@ fn migrate_add_cache_anomaly_monitor(
         settings,
         schema_version_present,
         SCHEMA_VERSION_ADD_CACHE_ANOMALY_MONITOR,
-    )
-}
-
-fn migrate_add_wsl_host_address_mode(
-    settings: &mut AppSettings,
-    schema_version_present: bool,
-) -> bool {
-    migrate_bump_schema_version(
-        settings,
-        schema_version_present,
-        SCHEMA_VERSION_ADD_WSL_HOST_ADDRESS_MODE,
     )
 }
 
@@ -1231,41 +1166,6 @@ fn migrate_add_show_home_usage(settings: &mut AppSettings, schema_version_presen
         schema_version_present,
         SCHEMA_VERSION_ADD_SHOW_HOME_USAGE,
     )
-}
-
-fn migrate_add_codex_home_override(
-    settings: &mut AppSettings,
-    schema_version_present: bool,
-) -> bool {
-    migrate_bump_schema_version(
-        settings,
-        schema_version_present,
-        SCHEMA_VERSION_ADD_CODEX_HOME_OVERRIDE,
-    )
-}
-
-fn migrate_add_codex_home_mode(settings: &mut AppSettings, schema_version_present: bool) -> bool {
-    let needs_mode_default =
-        !schema_version_present || settings.schema_version < SCHEMA_VERSION_ADD_CODEX_HOME_MODE;
-    let mut changed = migrate_bump_schema_version(
-        settings,
-        schema_version_present,
-        SCHEMA_VERSION_ADD_CODEX_HOME_MODE,
-    );
-
-    if needs_mode_default {
-        let next = if settings.codex_home_override.trim().is_empty() {
-            CodexHomeMode::UserHomeDefault
-        } else {
-            CodexHomeMode::Custom
-        };
-        if settings.codex_home_mode != next {
-            settings.codex_home_mode = next;
-            changed = true;
-        }
-    }
-
-    changed
 }
 
 fn migrate_add_notification_sound(
@@ -1401,17 +1301,6 @@ fn migrate_add_upstream_proxy_credentials(
         settings,
         schema_version_present,
         SCHEMA_VERSION_ADD_UPSTREAM_PROXY_CREDENTIALS,
-    )
-}
-
-fn migrate_add_codex_oauth_compatible_proxy_mode(
-    settings: &mut AppSettings,
-    schema_version_present: bool,
-) -> bool {
-    migrate_bump_schema_version(
-        settings,
-        schema_version_present,
-        SCHEMA_VERSION_ADD_CODEX_OAUTH_COMPATIBLE_PROXY_MODE,
     )
 }
 
@@ -1700,17 +1589,13 @@ const SETTINGS_MIGRATIONS: &[SettingsMigration] = &[
     migrate_add_codex_session_id_completion,
     migrate_add_gateway_network_settings,
     migrate_add_response_fixer_limits,
-    migrate_add_cli_proxy_startup_recovery,
     migrate_add_cache_anomaly_monitor,
-    migrate_add_wsl_host_address_mode,
     migrate_add_task_complete_notify,
     migrate_add_cch_base_config,
     migrate_add_start_minimized,
     migrate_add_show_home_heatmap,
     migrate_add_home_usage_period,
     migrate_add_show_home_usage,
-    migrate_add_codex_home_override,
-    migrate_add_codex_home_mode,
     migrate_add_notification_sound,
     migrate_add_cx2cc_settings,
     migrate_enable_default_upstream_timeouts,
@@ -1719,7 +1604,6 @@ const SETTINGS_MIGRATIONS: &[SettingsMigration] = &[
     migrate_raise_stream_idle_timeout_default,
     migrate_add_upstream_proxy,
     migrate_add_upstream_proxy_credentials,
-    migrate_add_codex_oauth_compatible_proxy_mode,
     migrate_update_releases_url_to_fork,
     migrate_add_codex_provider_test_model,
     migrate_add_upstream_retry_policy,
@@ -1766,7 +1650,6 @@ pub(super) fn repair_settings(
     repaired |= sanitize_upstream_timeouts(settings);
     repaired |= sanitize_stream_internal_error_guard(settings);
     repaired |= sanitize_response_fixer_limits(settings);
-    repaired |= sanitize_codex_home_override(settings);
     repaired |= sanitize_codex_provider_test_model(settings);
     repaired |= sanitize_cli_priority_order(settings);
     let canonical = super::persistence::canonical_settings_json(settings)?;
@@ -2369,18 +2252,6 @@ mod tests {
     }
 
     #[test]
-    fn app_settings_default_has_empty_codex_home_override() {
-        let s = AppSettings::default();
-        assert!(s.codex_home_override.is_empty());
-    }
-
-    #[test]
-    fn app_settings_default_uses_user_home_default_codex_mode() {
-        let s = AppSettings::default();
-        assert_eq!(s.codex_home_mode, CodexHomeMode::UserHomeDefault);
-    }
-
-    #[test]
     fn app_settings_default_uses_last15_home_usage_period() {
         use super::super::types::HomeUsagePeriod;
 
@@ -2398,26 +2269,6 @@ mod tests {
     fn app_settings_default_cache_anomaly_monitor_disabled() {
         let s = AppSettings::default();
         assert!(!s.enable_cache_anomaly_monitor);
-    }
-
-    #[test]
-    fn app_settings_default_codex_oauth_compatible_proxy_mode_disabled() {
-        let s = AppSettings::default();
-        assert!(!s.codex_oauth_compatible_proxy_mode);
-    }
-
-    #[test]
-    fn migrate_add_codex_oauth_compatible_proxy_mode_bumps_schema_version() {
-        let mut s = AppSettings {
-            schema_version: 32,
-            ..Default::default()
-        };
-        assert!(migrate_add_codex_oauth_compatible_proxy_mode(&mut s, true));
-        assert_eq!(
-            s.schema_version,
-            SCHEMA_VERSION_ADD_CODEX_OAUTH_COMPATIBLE_PROXY_MODE
-        );
-        assert!(!s.codex_oauth_compatible_proxy_mode);
     }
 
     #[test]
@@ -2495,16 +2346,6 @@ mod tests {
     }
 
     #[test]
-    fn migrate_add_wsl_host_address_mode_bumps_schema_version() {
-        let mut s = AppSettings {
-            schema_version: 15,
-            ..Default::default()
-        };
-        assert!(migrate_add_wsl_host_address_mode(&mut s, true));
-        assert_eq!(s.schema_version, SCHEMA_VERSION_ADD_WSL_HOST_ADDRESS_MODE);
-    }
-
-    #[test]
     fn migrate_add_show_home_heatmap_bumps_schema_version() {
         let mut s = AppSettings {
             schema_version: 19,
@@ -2532,38 +2373,6 @@ mod tests {
         };
         assert!(migrate_add_show_home_usage(&mut s, true));
         assert_eq!(s.schema_version, SCHEMA_VERSION_ADD_SHOW_HOME_USAGE);
-    }
-
-    #[test]
-    fn migrate_add_codex_home_override_bumps_schema_version() {
-        let mut s = AppSettings {
-            schema_version: 22,
-            ..Default::default()
-        };
-        assert!(migrate_add_codex_home_override(&mut s, true));
-        assert_eq!(s.schema_version, SCHEMA_VERSION_ADD_CODEX_HOME_OVERRIDE);
-    }
-
-    #[test]
-    fn migrate_add_codex_home_mode_bumps_schema_version_and_defaults_to_user_home() {
-        let mut s = AppSettings {
-            schema_version: 23,
-            ..Default::default()
-        };
-        assert!(migrate_add_codex_home_mode(&mut s, true));
-        assert_eq!(s.schema_version, SCHEMA_VERSION_ADD_CODEX_HOME_MODE);
-        assert_eq!(s.codex_home_mode, CodexHomeMode::UserHomeDefault);
-    }
-
-    #[test]
-    fn migrate_add_codex_home_mode_preserves_legacy_custom_override_as_custom_mode() {
-        let mut s = AppSettings {
-            schema_version: 23,
-            codex_home_override: r"D:\Work\.codex".to_string(),
-            ..Default::default()
-        };
-        assert!(migrate_add_codex_home_mode(&mut s, true));
-        assert_eq!(s.codex_home_mode, CodexHomeMode::Custom);
     }
 
     #[test]
@@ -2599,15 +2408,6 @@ mod tests {
         assert!(migrate_add_cli_priority_order(&mut s, true));
         assert_eq!(s.schema_version, SCHEMA_VERSION_ADD_CLI_PRIORITY_ORDER);
         assert_eq!(s.cli_priority_order, default_cli_priority_order());
-    }
-
-    #[test]
-    fn normalize_codex_home_override_trims_and_drops_config_toml() {
-        assert_eq!(
-            normalize_codex_home_override(r" C:\Users\me\.codex\config.toml "),
-            r"C:\Users\me\.codex"
-        );
-        assert_eq!(normalize_codex_home_override("config.toml"), "");
     }
 
     #[test]
@@ -2926,57 +2726,6 @@ mod tests {
     }
 
     #[test]
-    fn normalize_codex_home_override_keeps_directory_input() {
-        assert_eq!(
-            normalize_codex_home_override(r"  C:\Users\me\.codex  "),
-            r"C:\Users\me\.codex"
-        );
-    }
-
-    #[test]
-    fn normalize_codex_home_override_converts_config_toml_to_parent_dir() {
-        assert_eq!(
-            normalize_codex_home_override(r"C:\Users\me\.codex\config.toml"),
-            r"C:\Users\me\.codex"
-        );
-    }
-
-    #[test]
-    fn sanitize_codex_home_override_trims_and_normalizes() {
-        let mut s = AppSettings {
-            codex_home_mode: CodexHomeMode::Custom,
-            codex_home_override: " ~/.codex/config.toml ".to_string(),
-            ..Default::default()
-        };
-        assert!(sanitize_codex_home_override(&mut s));
-        assert_eq!(s.codex_home_override, "~/.codex");
-    }
-
-    #[test]
-    fn sanitize_codex_home_override_demotes_empty_custom_mode_to_user_home_default() {
-        let mut s = AppSettings {
-            codex_home_mode: CodexHomeMode::Custom,
-            codex_home_override: "   ".to_string(),
-            ..Default::default()
-        };
-        assert!(sanitize_codex_home_override(&mut s));
-        assert_eq!(s.codex_home_mode, CodexHomeMode::UserHomeDefault);
-        assert!(s.codex_home_override.is_empty());
-    }
-
-    #[test]
-    fn sanitize_codex_home_override_clears_override_when_mode_is_not_custom() {
-        let mut s = AppSettings {
-            codex_home_mode: CodexHomeMode::FollowCodexHome,
-            codex_home_override: r"D:\Work\.codex".to_string(),
-            ..Default::default()
-        };
-        assert!(sanitize_codex_home_override(&mut s));
-        assert_eq!(s.codex_home_mode, CodexHomeMode::FollowCodexHome);
-        assert!(s.codex_home_override.is_empty());
-    }
-
-    #[test]
     fn request_log_retention_migration_replaces_legacy_zero() {
         let mut settings = AppSettings {
             schema_version: SCHEMA_VERSION_ADD_STREAM_INTERNAL_ERROR_RETRY,
@@ -3049,17 +2798,6 @@ mod tests {
             SCHEMA_VERSION_ADD_CODEX_RESPONSES_OVERLOAD_ERROR_REWRITE
         );
         assert!(!settings.enable_codex_responses_overload_error_rewrite);
-    }
-
-    #[test]
-    fn missing_codex_model_catalog_forwarding_field_deserializes_on() {
-        let mut json = serde_json::to_value(AppSettings::default()).expect("settings json");
-        json.as_object_mut()
-            .expect("settings object")
-            .remove("forward_codex_model_catalog");
-
-        let settings: AppSettings = serde_json::from_value(json).expect("legacy settings");
-        assert!(settings.forward_codex_model_catalog);
     }
 
     #[test]

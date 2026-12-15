@@ -16,6 +16,7 @@ import {
   type ProviderSummary,
 } from "../../../services/providers/providers";
 import type { OAuthActionContext } from "../providerEditorActionContext";
+import { EMPTY_OAUTH_LIMITS_FIXTURE } from "../../../test/fixtures/oauthLimits";
 import {
   handleOAuthDeviceLogin,
   handleOAuthDisconnect,
@@ -32,6 +33,7 @@ vi.mock("../../../services/providers/providers", async () => {
   );
   return {
     ...actual,
+    providerOAuthGetCachedLimits: vi.fn().mockResolvedValue(null),
     providerOAuthStartFlow: vi.fn(),
     providerOAuthStartDeviceFlow: vi.fn(),
     providerOAuthPollDeviceFlow: vi.fn(),
@@ -113,12 +115,15 @@ function makeProvider(partial: Partial<ProviderSummary> = {}): ProviderSummary {
     model_mapping: partial.model_mapping ?? { default_model: null, exact: {} },
     availability_test_model: partial.availability_test_model ?? null,
     availability_probe_enabled: partial.availability_probe_enabled ?? false,
+    custom_headers: partial.custom_headers ?? [],
     availability_probe_interval_minutes: partial.availability_probe_interval_minutes ?? 10,
     upstream_retry_policy_override: partial.upstream_retry_policy_override ?? null,
     api_key_configured: partial.api_key_configured ?? false,
     stream_idle_timeout_seconds: partial.stream_idle_timeout_seconds ?? null,
     extension_values: partial.extension_values ?? [],
     model_routing_policy_override: partial.model_routing_policy_override ?? null,
+    oauth_min_remaining_percent: null,
+    oauth_use_credits: false,
     newapi_account_user_id: partial.newapi_account_user_id ?? null,
     newapi_account_access_token_configured: partial.newapi_account_access_token_configured ?? false,
   };
@@ -132,6 +137,8 @@ function makeCtx(overrides: Partial<OAuthActionContext> = {}) {
     name: "OAuth Provider",
     api_key: "",
     auth_mode: "oauth" as const,
+    oauth_min_remaining_percent: "",
+    oauth_use_credits: false,
     cost_multiplier: "1",
     limit_5h_usd: "",
     limit_daily_usd: "",
@@ -159,6 +166,7 @@ function makeCtx(overrides: Partial<OAuthActionContext> = {}) {
     baseUrlMode: "order",
     baseUrlRows: [],
     tags: [],
+    customHeaders: [],
     claudeModels: {},
     modelMapping: { default_model: null, exact: {} },
     testModel: "",
@@ -207,6 +215,8 @@ function makeCtx(overrides: Partial<OAuthActionContext> = {}) {
     setOauthDeviceError: vi.fn(),
     persistProvider: vi.fn().mockResolvedValue(makeProvider({ id: 9 })),
     removeProvider: vi.fn().mockResolvedValue(true),
+    clearOauthLimits: vi.fn(),
+    refreshOauthLimits: providerOAuthFetchLimits,
     invalidateProviderModels: vi.fn(),
     beginOAuthLoginAttempt: vi.fn(() => {
       attempt += 1;
@@ -244,6 +254,7 @@ describe("providerEditorOAuthActions", () => {
       expires_at: 123,
     });
     vi.mocked(providerOAuthFetchLimits).mockResolvedValue({
+      ...EMPTY_OAUTH_LIMITS_FIXTURE,
       limit_short_label: null,
       limit_5h_text: "5h $1",
       limit_weekly_text: "weekly $7",
@@ -261,6 +272,7 @@ describe("providerEditorOAuthActions", () => {
     expect(providerOAuthStartFlow).toHaveBeenCalledWith("claude", 9);
     expect(ctx.setOauthStatus).toHaveBeenCalledWith(makeStatus());
     expect(providerOAuthFetchLimits).toHaveBeenCalledWith(9);
+    expect(ctx.clearOauthLimits).toHaveBeenCalledWith(9);
     expect(ctx.invalidateProviderModels).toHaveBeenCalledWith(9, PROVIDER_UUID);
     expect(toast).toHaveBeenCalledWith("OAuth 登录成功");
     expect(ctx.onSaved).toHaveBeenCalledWith("claude");
@@ -576,6 +588,8 @@ describe("providerEditorOAuthActions", () => {
     expect(ctx.setOauthStatus).toHaveBeenCalledWith(null);
     expect(ctx.writeOauthStatusCache).toHaveBeenCalledWith(null, 7);
     expect(ctx.writeOauthStatusCache).toHaveBeenCalledTimes(1);
+    expect(ctx.clearOauthLimits).toHaveBeenCalledWith(7);
+    expect(ctx.clearOauthLimits).toHaveBeenCalledTimes(1);
     expect(ctx.invalidateProviderModels).toHaveBeenCalledTimes(1);
     expect(ctx.invalidateProviderModels).toHaveBeenCalledWith(7, PROVIDER_UUID);
     expect(toast).toHaveBeenCalledWith("Token 刷新成功");

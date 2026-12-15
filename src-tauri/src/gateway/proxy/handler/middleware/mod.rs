@@ -4,29 +4,27 @@
 //! - `Continue(ctx)`: pass the (possibly enriched) context to the next middleware.
 //! - `ShortCircuit(Response)`: return a response immediately, skipping remaining middlewares.
 
-pub(super) mod billing_header_rectifier;
 pub(super) mod body_reader;
 pub(super) mod codex_request_classifier;
 pub(super) mod codex_session_completion;
 pub(super) mod cx2cc_count_tokens_interceptor;
-pub(super) mod managed_model_route;
 pub(super) mod model_inference;
 pub(super) mod probe_interceptor;
 pub(super) mod provider_resolution;
 pub(super) mod request_fingerprint;
+pub(super) mod response_input_rectifier;
 pub(super) mod runtime_settings_reader;
 pub(super) mod warmup_interceptor;
 
-pub(super) use billing_header_rectifier::BillingHeaderRectifierMiddleware;
 pub(super) use body_reader::BodyReaderMiddleware;
 pub(super) use codex_request_classifier::CodexRequestClassifierMiddleware;
 pub(super) use codex_session_completion::CodexSessionCompletionMiddleware;
 pub(super) use cx2cc_count_tokens_interceptor::Cx2ccCountTokensInterceptorMiddleware;
-pub(super) use managed_model_route::ManagedModelRouteMiddleware;
 pub(super) use model_inference::ModelInferenceMiddleware;
 pub(super) use probe_interceptor::ProbeInterceptorMiddleware;
 pub(super) use provider_resolution::ProviderResolutionMiddleware;
 pub(super) use request_fingerprint::RequestFingerprintMiddleware;
+pub(super) use response_input_rectifier::ResponseInputRectifierMiddleware;
 pub(super) use runtime_settings_reader::RuntimeSettingsMiddleware;
 pub(super) use warmup_interceptor::WarmupInterceptorMiddleware;
 
@@ -84,7 +82,6 @@ pub(super) struct ProxyContext<R: tauri::Runtime = tauri::Wry> {
     // -- model inference results --
     pub(super) requested_model: Option<String>,
     pub(super) requested_model_location: Option<RequestedModelLocation>,
-    pub(super) managed_model_route: Option<crate::gateway::managed_model_route::ManagedModelRoute>,
 
     // -- request kind classification --
     pub(super) is_compact_request: bool,
@@ -142,7 +139,6 @@ impl<R: tauri::Runtime> ProxyContext<R> {
             enable_session_reuse: rs.enable_session_reuse,
             requested_model: self.requested_model,
             requested_model_location: self.requested_model_location,
-            managed_model_route: self.managed_model_route,
             effective_sort_mode_id: self.effective_sort_mode_id,
             effective_sort_mode_uuid: self.effective_sort_mode_uuid,
             providers: self.providers,
@@ -186,6 +182,9 @@ impl<R: tauri::Runtime> ProxyContext<R> {
             unavailable_fingerprint_debug: self.unavailable_fingerprint_debug,
             enable_thinking_signature_rectifier: rs.enable_thinking_signature_rectifier,
             enable_thinking_budget_rectifier: rs.enable_thinking_budget_rectifier,
+            enable_billing_header_rectifier: rs.enable_billing_header_rectifier,
+            enable_thinking_effort_conflict_rectifier: rs.enable_thinking_effort_conflict_rectifier,
+            enable_gemini_function_id_rectifier: rs.enable_gemini_function_id_rectifier,
             enable_claude_metadata_user_id_injection: rs.enable_claude_metadata_user_id_injection,
             cx2cc_settings: rs.cx2cc_settings,
             enable_response_fixer: rs.enable_response_fixer,

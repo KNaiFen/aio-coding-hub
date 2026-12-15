@@ -53,6 +53,14 @@ pub(super) fn should_reuse_provider(body_json: Option<&serde_json::Value>) -> bo
         return false;
     };
 
+    if value
+        .get("previous_response_id")
+        .and_then(serde_json::Value::as_str)
+        .is_some_and(|id| !id.trim().is_empty())
+    {
+        return true;
+    }
+
     let len = value
         .get("messages")
         .and_then(|v| v.as_array())
@@ -186,6 +194,16 @@ pub(crate) fn resolve_transport_base_url(
         #[cfg(test)]
         if adapter.provider_type() == "codex_oauth" {
             if let Ok(base_url) = std::env::var("AIO_CODING_HUB_TEST_CODEX_OAUTH_BASE_URL") {
+                let base_url = base_url.trim();
+                if !base_url.is_empty() {
+                    return Ok(base_url.to_string());
+                }
+            }
+        }
+
+        #[cfg(test)]
+        if adapter.provider_type() == "claude_oauth" {
+            if let Ok(base_url) = std::env::var("AIO_CODING_HUB_TEST_CLAUDE_OAUTH_BASE_URL") {
                 let base_url = base_url.trim();
                 if !base_url.is_empty() {
                     return Ok(base_url.to_string());

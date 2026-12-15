@@ -49,7 +49,6 @@ export function presentSettingsMutationFeedback(input: PresentSettingsMutationFe
       from: before.preferred_port,
       to: after.preferred_port,
       gateway_rebound: runtime.gateway_rebound,
-      cli_proxy_synced: runtime.cli_proxy_synced,
       gateway_status: runtime.gateway_status,
     });
 
@@ -58,15 +57,11 @@ export function presentSettingsMutationFeedback(input: PresentSettingsMutationFe
     } else if (runtime.gateway_rebound) {
       toast("网关已按新配置重绑");
     }
-
-    if (runtime.cli_proxy_synced) {
-      toast("CLI 代理配置已同步");
-    }
   } catch (err) {
     logToConsole("error", "设置已保存，但后续动作失败", {
       error: String(err),
       changed: settledKeys,
     });
-    toast("设置已保存，但后续动作失败：请检查网关和 CLI 代理状态");
+    toast("设置已保存，但后续动作失败：请检查网关状态");
   }
 }

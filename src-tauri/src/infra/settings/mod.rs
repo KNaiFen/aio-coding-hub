@@ -32,11 +32,11 @@ pub use persistence::{
     request_log_retention_days_fail_open, set_settings_finalize_failpoint_for_tests,
     set_settings_finalize_restore_failpoint_for_tests, update, write,
 };
-pub(crate) use types::CrossProviderModelRoutingRule;
 pub use types::{
-    AppSettings, CodexHomeMode, CrossProviderModelRoutingPolicy, GatewayListenMode,
-    HomeUsagePeriod, ModelRoutingPolicy, ModelRoutingRule, UpstreamErrorMessageBehavior,
-    UpstreamErrorResponseMatchMode, UpstreamErrorResponseRule, UpstreamErrorStatusBehavior,
-    UpstreamHttpRetryRule, UpstreamRetryPolicy, UpstreamStreamInternalErrorPolicy,
-    UpstreamTransportRetryKind, WslHostAddressMode, WslTargetCli,
+    AppSettings, CrossProviderModelRoutingPolicy, GatewayListenMode, GrokApiBackend,
+    GrokProxyPreferences, HomeUsagePeriod, ModelRoutingPolicy, ModelRoutingRule,
+    UpstreamErrorMessageBehavior, UpstreamErrorResponseMatchMode, UpstreamErrorResponseRule,
+    UpstreamErrorStatusBehavior, UpstreamHttpRetryRule, UpstreamRetryPolicy,
+    UpstreamStreamInternalErrorPolicy, UpstreamTransportRetryKind,
 };
+pub(crate) use types::{CrossProviderModelRoutingRule, DEFAULT_GROK_MODEL};

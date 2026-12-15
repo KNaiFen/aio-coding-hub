@@ -1,11 +1,11 @@
 // Usage:
-// - Render in `HomeOverviewPanel` as the compact usage chart above the information panel.
+// - Render the recent usage trend in the home overview.
 
-import { lazy, Suspense, useMemo } from "react";
+import { lazy, Suspense, useMemo, useState } from "react";
 import type { UsageHourlyRow } from "../../services/usage/usage";
 import { Card } from "../../ui/Card";
-import { formatTokensMillions } from "../../utils/chartHelpers";
-import { buildRecentDayKeys, dayKeyFromLocalDate } from "../../utils/dateKeys";
+import { TabList } from "../../ui/TabList";
+import { buildRecentDayKeys } from "../../utils/dateKeys";
 const UsageTokensChart = lazy(() =>
   import("../UsageTokensChart").then(({ UsageTokensChart }) => ({ default: UsageTokensChart }))
 );
@@ -76,6 +76,7 @@ export function HomeUsageSection({
   usageHeatmapRows,
   usageHeatmapLoading,
 }: HomeUsageSectionProps) {
+  const [mode, setMode] = useState<"daily" | "todayHourly">("daily");
   const displayedUsageHeatmapRows = useMemo(
     () =>
       devPreviewEnabled && usageHeatmapRows.length === 0 && !usageHeatmapLoading
@@ -83,24 +84,28 @@ export function HomeUsageSection({
         : usageHeatmapRows,
     [devPreviewEnabled, usageHeatmapLoading, usageHeatmapRows, usageWindowDays]
   );
-  const todayTokens = useMemo(() => {
-    const todayKey = dayKeyFromLocalDate(new Date());
-    return displayedUsageHeatmapRows.reduce((sum, row) => {
-      if (row.day !== todayKey) return sum;
-      return sum + (Number(row.total_tokens) || 0);
-    }, 0);
-  }, [displayedUsageHeatmapRows]);
 
   return (
-    <Card className="flex h-48 min-h-48 flex-col" padding="sm">
-      <div className="mb-2 flex items-baseline justify-between gap-3">
-        <div className="text-sm font-semibold tracking-tight text-foreground">用量统计</div>
-        <div className="flex shrink-0 items-baseline gap-1.5 text-right">
-          <span className="text-[11px] font-medium text-muted-foreground">今日用量</span>
-          <span className="font-mono text-sm font-semibold tabular-nums text-foreground">
-            {formatTokensMillions(todayTokens)}
-          </span>
+    <Card className="flex h-40 min-h-40 shrink-0 flex-col" padding="sm">
+      <div className="mb-1.5 flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+        <div className="flex flex-wrap items-baseline gap-x-1.5">
+          <h2 className="text-sm font-semibold text-foreground">用量统计</h2>
+          {mode === "todayHourly" ? (
+            <span className="font-mono text-[10px] tabular-nums text-muted-foreground">
+              自然日 0–23 时
+            </span>
+          ) : null}
         </div>
+        <TabList
+          ariaLabel="用量趋势范围"
+          items={[
+            { key: "daily", label: `近 ${usageWindowDays} 天` },
+            { key: "todayHourly", label: "今日 24h" },
+          ]}
+          value={mode}
+          onChange={setMode}
+          buttonClassName="whitespace-nowrap px-1.5 py-0.5 font-mono text-[11px] tabular-nums"
+        />
       </div>
       {usageHeatmapLoading && displayedUsageHeatmapRows.length === 0 ? (
         <div className="flex flex-1 items-center text-sm text-muted-foreground">加载中…</div>
@@ -110,6 +115,7 @@ export function HomeUsageSection({
             <UsageTokensChart
               rows={displayedUsageHeatmapRows}
               days={usageWindowDays}
+              mode={mode}
               className="h-full"
             />
           </Suspense>

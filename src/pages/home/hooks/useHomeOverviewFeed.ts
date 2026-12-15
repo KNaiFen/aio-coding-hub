@@ -1,11 +1,9 @@
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback } from "react";
 import { toast } from "sonner";
 import { useWindowForeground } from "../../../hooks/useWindowForeground";
 import { useRequestLogsFeed } from "../../../hooks/useRequestLogsFeed";
 import { useProviderLimitUsageV1Query } from "../../../query/providerLimitUsage";
 import { useUsageHourlySeriesQuery } from "../../../query/usage";
-import { emitBackgroundTaskVisibilityTrigger } from "../../../services/backgroundTasks";
-import { backgroundTaskVisibilityTriggers } from "../../../constants/backgroundTaskContracts";
 import { requestLogCreatedAtMs } from "../../../services/gateway/requestLogState";
 import { useHomeFreshnessOwner } from "./useHomeFreshnessOwner";
 
@@ -31,7 +29,6 @@ export function useHomeOverviewFeed({
   homeUsageWindowDays,
   providerLimitEnabled = true,
 }: UseHomeOverviewFeedOptions) {
-  const previousOverviewActiveRef = useRef(false);
   const overviewForegroundActive = overviewActive && foregroundActive;
 
   const usageHeatmapQuery = useUsageHourlySeriesQuery(homeUsageWindowDays, {
@@ -97,23 +94,10 @@ export function useHomeOverviewFeed({
       }
     });
   }, [refreshRequestLogsNow]);
-
-  useEffect(() => {
-    const wasOverviewActive = previousOverviewActiveRef.current;
-    previousOverviewActiveRef.current = overviewActive;
-
-    if (!overviewActive || wasOverviewActive) return;
-
-    void emitBackgroundTaskVisibilityTrigger(backgroundTaskVisibilityTriggers.homeOverviewVisible);
-  }, [overviewActive]);
-
   useWindowForeground({
     enabled: overviewActive,
     throttleMs: 1000,
     onForeground: () => {
-      void emitBackgroundTaskVisibilityTrigger(
-        backgroundTaskVisibilityTriggers.homeOverviewVisible
-      );
       void refetchUsageHeatmapSilently();
       void refetchProviderLimitSilently();
     },

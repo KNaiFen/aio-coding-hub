@@ -17,6 +17,7 @@ import { logToConsole } from "../../../services/consoleLog";
 import type { GatewayProviderCircuitStatus } from "../../../services/gateway/gateway";
 import {
   type CliKey,
+  type ProviderAvailabilityOverrides,
   type ProviderRouteRow,
   type ProviderSummary,
 } from "../../../services/providers/providers";
@@ -942,7 +943,7 @@ export function useProvidersViewDataModel(activeCli: CliKey, availabilityHours =
   );
 
   const testProviderAvailability = useCallback(
-    async (provider: ProviderSummary) => {
+    async (provider: ProviderSummary, overrides?: ProviderAvailabilityOverrides) => {
       if (
         !beginStatefulProviderAction(testingByProviderIdRef, setTestingByProviderId, provider.id)
       ) {
@@ -953,6 +954,7 @@ export function useProvidersViewDataModel(activeCli: CliKey, availabilityHours =
       try {
         const result = await testAvailabilityMutation.mutateAsync({
           providerId: provider.id,
+          ...overrides,
         });
         if (!result) return;
 

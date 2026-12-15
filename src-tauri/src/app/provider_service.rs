@@ -12,6 +12,14 @@ use tauri::Manager;
 #[derive(serde::Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ProviderUpsertInput {
+    #[serde(default)]
+    pub oauth_min_remaining_percent: Option<f64>,
+    #[serde(default)]
+    pub oauth_min_remaining_percent_specified: Option<bool>,
+    #[serde(default)]
+    pub oauth_use_credits: Option<bool>,
+    #[serde(default)]
+    pub custom_headers: Option<Vec<providers::ProviderCustomHeader>>,
     pub provider_id: Option<i64>,
     pub cli_key: String,
     pub name: String,
@@ -132,6 +140,7 @@ fn provider_runtime_reset_decision(
         || submitted_api_key_changed(previous_api_key, submitted_api_key)
         || previous.source_provider_id != next.source_provider_id
         || previous.bridge_type != next.bridge_type
+        || previous.custom_headers != next.custom_headers
         || previous.model_mapping != next.model_mapping
         || previous.upstream_retry_policy_override != next.upstream_retry_policy_override
         || previous.model_routing_policy_override != next.model_routing_policy_override;
@@ -233,6 +242,10 @@ pub(crate) async fn provider_upsert(
     }
 
     let ProviderUpsertInput {
+        oauth_min_remaining_percent,
+        oauth_min_remaining_percent_specified,
+        oauth_use_credits,
+        custom_headers,
         provider_id,
         cli_key,
         name,
@@ -308,6 +321,11 @@ pub(crate) async fn provider_upsert(
         let saved = providers::upsert(
             &db,
             providers::ProviderUpsertParams {
+                oauth_min_remaining_percent,
+                oauth_min_remaining_percent_specified: oauth_min_remaining_percent_specified
+                    .unwrap_or(false),
+                oauth_use_credits,
+                custom_headers,
                 provider_id,
                 cli_key,
                 name,
@@ -355,12 +373,21 @@ pub(crate) async fn provider_upsert(
             submitted_api_key.as_deref(),
         );
 
-        Ok::<_, crate::shared::error::AppError>((saved, decision))
+        let oauth_changed = previous.as_ref().is_some_and(|previous| {
+            previous.auth_mode != saved.auth_mode
+                || previous.source_provider_id != saved.source_provider_id
+                || previous.bridge_type != saved.bridge_type
+        }) && (saved.auth_mode == "oauth"
+            || previous.as_ref().is_some_and(|p| p.auth_mode == "oauth"));
+        Ok::<_, crate::shared::error::AppError>((saved, decision, oauth_changed))
     })
     .await
     .map_err(Into::into);
 
-    if let Ok((ref provider, decision)) = result {
+    if let Ok((ref provider, decision, oauth_changed)) = result {
+        if oauth_changed {
+            crate::domain::provider_oauth_limits::emit_updated(&app, vec![provider.id]);
+        }
         if let Some(runtime) = app.try_state::<
             crate::app::provider_account_usage_runtime::ProviderAccountUsageRuntimeState,
         >() {
@@ -395,7 +422,7 @@ pub(crate) async fn provider_upsert(
         }
     }
 
-    result.map(|(provider, _)| provider)
+    result.map(|(provider, _, _)| provider)
 }
 
 pub(crate) async fn provider_duplicate(
@@ -498,6 +525,7 @@ fn duplicate_provider_in_db(
             source_provider_id: source.source_provider_id,
             bridge_type: source.bridge_type.clone(),
             stream_idle_timeout_seconds: source.stream_idle_timeout_seconds,
+            custom_headers: Some(source.custom_headers.clone()),
             extension_values,
             account_usage_credentials_patch: None,
             account_usage_credentials_copy_from_provider_id: Some(provider_id),
@@ -505,6 +533,9 @@ fn duplicate_provider_in_db(
             upstream_retry_policy_override_specified: true,
             model_routing_policy_override: source.model_routing_policy_override.clone(),
             model_routing_policy_override_specified: true,
+            oauth_min_remaining_percent: source.oauth_min_remaining_percent,
+            oauth_min_remaining_percent_specified: true,
+            oauth_use_credits: Some(source.oauth_use_credits),
         },
     )
 }
@@ -555,22 +586,24 @@ pub(crate) async fn provider_delete(
     let probe_runtime = ProviderAvailabilityProbeRuntimeState::from_app(&app);
     let result = blocking::run(
         "provider_delete",
-        move || -> crate::shared::error::AppResult<(bool, String)> {
+        move || -> crate::shared::error::AppResult<(String, Vec<i64>)> {
             let _probe_mutation_guard = probe_mutation_guard;
             let cli_key = providers::cli_key_by_id(&db, provider_id)?.ok_or_else(|| {
                 crate::shared::error::AppError::from("DB_NOT_FOUND: provider not found")
             })?;
-            providers::delete(&db, provider_id, clear_usage_stats)?;
+            let mut affected = providers::delete(&db, provider_id, clear_usage_stats)?;
+            affected.push(provider_id);
             if let Some(runtime) = probe_runtime {
                 runtime.notify_schedule_changed();
             }
-            Ok((true, cli_key))
+            Ok((cli_key, affected))
         },
     )
     .await
     .map_err(Into::into);
 
-    if let Ok((true, ref cli_key)) = result {
+    if let Ok((ref cli_key, ref affected)) = result {
+        crate::domain::provider_oauth_limits::emit_updated(&app, affected.clone());
         if let Some(runtime) = app.try_state::<
             crate::app::provider_account_usage_runtime::ProviderAccountUsageRuntimeState,
         >() {
@@ -588,7 +621,7 @@ pub(crate) async fn provider_delete(
         );
     }
 
-    result.map(|(deleted, _)| deleted)
+    result.map(|_| true)
 }
 
 pub(crate) async fn providers_reorder(
@@ -706,6 +739,7 @@ mod tests {
         providers::upsert(
             db,
             providers::ProviderUpsertParams {
+                custom_headers: None,
                 provider_id: None,
                 cli_key: "claude".to_string(),
                 name: name.to_string(),
@@ -740,9 +774,49 @@ mod tests {
                 upstream_retry_policy_override_specified: false,
                 model_routing_policy_override: ordinary_policy,
                 model_routing_policy_override_specified: true,
+                oauth_min_remaining_percent: None,
+                oauth_min_remaining_percent_specified: false,
+                oauth_use_credits: None,
             },
         )
         .expect("insert duplicate test provider")
+    }
+
+    #[test]
+    fn duplicate_oauth_provider_copies_policy_but_starts_without_a_snapshot() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = crate::db::init_for_tests(&dir.path().join("duplicate-quota-policy.db")).unwrap();
+        let source = insert_duplicate_test_provider(&db, "OAuth policy", None);
+        {
+            let conn = db.open_connection().unwrap();
+            conn.execute(
+                "UPDATE providers SET cli_key = 'codex', auth_mode = 'oauth',
+             oauth_provider_type = 'codex_oauth', oauth_min_remaining_percent = 20,
+             oauth_use_credits = 1, oauth_cost_start_at = 1 WHERE id = ?1",
+                [source.id],
+            )
+            .unwrap();
+        }
+        crate::domain::provider_oauth_limits::save_exhausted_snapshot(&db, source.id, None)
+            .unwrap();
+        let duplicate = duplicate_provider_in_db(&db, source.id).unwrap();
+        assert_eq!(duplicate.oauth_min_remaining_percent, Some(20.0));
+        assert!(duplicate.oauth_use_credits);
+        let start: i64 = {
+            let conn = db.open_connection().unwrap();
+            conn.query_row(
+                "SELECT oauth_cost_start_at FROM providers WHERE id = ?1",
+                [duplicate.id],
+                |row| row.get(0),
+            )
+            .unwrap()
+        };
+        assert!(start > 1);
+        assert!(
+            crate::domain::provider_oauth_limits::get_cached_limits(&db, duplicate.id)
+                .unwrap()
+                .is_none()
+        );
     }
 
     #[test]
@@ -804,6 +878,7 @@ mod tests {
             Some(providers::DailyResetMode::Fixed)
         );
         assert_eq!(input.stream_idle_timeout_seconds, Some(90));
+        assert!(input.custom_headers.is_none());
     }
 
     #[test]
@@ -822,13 +897,15 @@ mod tests {
             "dailyResetTime": "00:00:00",
             "limitWeeklyUsd": null,
             "limitMonthlyUsd": null,
-            "limitTotalUsd": null
+            "limitTotalUsd": null,
+            "customHeaders": null
         }))
         .expect("deserialize provider input legacy alias");
 
         assert_eq!(input.base_url_mode, providers::ProviderBaseUrlMode::Ping);
         assert_eq!(input.availability_probe_enabled, None);
         assert_eq!(input.availability_probe_interval_minutes, None);
+        assert!(input.custom_headers.is_none());
         assert_eq!(input.limit_5h_usd, Some(7.0));
         assert_eq!(
             input.daily_reset_mode,
@@ -837,7 +914,7 @@ mod tests {
     }
 
     #[test]
-    fn provider_duplicate_copies_ordinary_policy_without_mode_membership_or_cross_policy() {
+    fn provider_duplicate_copies_headers_and_ordinary_policy_without_mode_membership() {
         let dir = tempfile::tempdir().expect("tempdir");
         let db = crate::db::init_for_tests(&dir.path().join("provider-duplicate-routing.db"))
             .expect("init db");
@@ -853,6 +930,17 @@ mod tests {
         };
         let source = insert_duplicate_test_provider(&db, "Source", Some(ordinary_policy.clone()));
         let target = insert_duplicate_test_provider(&db, "Target", None);
+        let custom_headers = vec![providers::ProviderCustomHeader {
+            name: "x-tenant".into(),
+            value: "synthetic-local-copy".into(),
+        }];
+        db.open_connection()
+            .unwrap()
+            .execute(
+                "UPDATE providers SET custom_headers_json = ?1 WHERE id = ?2",
+                rusqlite::params![serde_json::to_string(&custom_headers).unwrap(), source.id],
+            )
+            .unwrap();
         let mode = crate::sort_modes::create_mode(&db, "Mode").expect("create mode");
         crate::sort_modes::set_mode_providers_order(
             &db,
@@ -885,6 +973,7 @@ mod tests {
 
         let duplicate = duplicate_provider_in_db(&db, source.id).expect("duplicate provider");
         assert_ne!(duplicate.provider_uuid, source.provider_uuid);
+        assert_eq!(duplicate.custom_headers, custom_headers);
         assert_eq!(
             duplicate.model_routing_policy_override.as_ref(),
             Some(&ordinary_policy)
@@ -914,6 +1003,9 @@ mod tests {
     #[test]
     fn provider_runtime_reset_decision_handles_create_and_non_sensitive_edits() {
         let next = providers::ProviderSummary {
+            oauth_min_remaining_percent: None,
+            oauth_use_credits: false,
+            custom_headers: Vec::new(),
             id: 1,
             provider_uuid: "550e8400-e29b-41d4-a716-446655440000".to_string(),
             cli_key: "claude".to_string(),
@@ -1008,6 +1100,9 @@ mod tests {
     #[test]
     fn provider_runtime_reset_decision_detects_sensitive_claude_changes() {
         let previous = providers::ProviderSummary {
+            oauth_min_remaining_percent: None,
+            oauth_use_credits: false,
+            custom_headers: Vec::new(),
             id: 1,
             provider_uuid: "550e8400-e29b-41d4-a716-446655440000".to_string(),
             cli_key: "claude".to_string(),
@@ -1057,6 +1152,16 @@ mod tests {
             ProviderRuntimeResetDecision {
                 clear_route_runtime_state: true,
             }
+        );
+
+        let mut next = previous.clone();
+        next.custom_headers = vec![providers::ProviderCustomHeader {
+            name: "x-tenant".into(),
+            value: "synthetic-route-reset".into(),
+        }];
+        assert!(
+            provider_runtime_reset_decision(Some(&previous), None, &next, None)
+                .clear_route_runtime_state
         );
 
         let mut next_non_claude = previous.clone();

@@ -103,6 +103,20 @@ describe("services/diagnosticRedaction", () => {
     );
   });
 
+  it("replaces each custom header field without preserving any keys from its contents", () => {
+    const value = {
+      input: { customHeaders: [{ name: "x-private-tenant", value: "private-tenant" }] },
+      result: { custom_headers: { "x-private-projection": "[REDACTED]" } },
+    };
+    const expected = {
+      input: { customHeaders: "[REDACTED]" },
+      result: { custom_headers: "[REDACTED]" },
+    };
+
+    expect(redactDiagnosticValue(value, { stringMode: "metadata" })).toEqual(expected);
+    expect(redactDiagnosticJsonText(JSON.stringify(value))).toBe(JSON.stringify(expected));
+  });
+
   it("redacts JSON text structurally and strips URL credentials, query, and fragment", () => {
     const secret = sentinel();
     const json = redactDiagnosticJsonText(JSON.stringify({ nested: { secret }, safe: "kept" }));

@@ -30,7 +30,9 @@ import type {
   SaveActionContext,
 } from "./providerEditorActionContext";
 import {
+  clearProviderOAuthLimitsCache,
   fetchProviderOAuthStatus,
+  refreshProviderOAuthLimits,
   writeProviderOAuthStatusCache,
   useProviderDeleteMutation,
   useProviderOAuthStatusQuery,
@@ -62,6 +64,7 @@ import {
 } from "./providerEditorOAuthActions";
 import { runProviderEditorSave } from "./providerEditorSaveRunner";
 import { useProviderEditorEffects } from "./useProviderEditorEffects";
+import type { CustomHeaderRow } from "./providerCustomHeaders";
 import {
   providerAccountUsageTestCustomScript,
   providerOAuthCancelDeviceFlow,
@@ -266,6 +269,7 @@ export function useProviderEditorForm(props: ProviderEditorDialogProps) {
   const [availabilityProbeEnabled, setAvailabilityProbeEnabled] = useState(false);
   const [availabilityProbeIntervalMinutes, setAvailabilityProbeIntervalMinutes] = useState("10");
   const [tags, setTags] = useState<string[]>([]);
+  const [customHeaders, setCustomHeaders] = useState<CustomHeaderRow[]>([]);
   const [tagInput, setTagInput] = useState("");
   const [streamIdleTimeoutSeconds, setStreamIdleTimeoutSeconds] = useState("");
   const [upstreamRetryPolicyOverrideEnabled, setUpstreamRetryPolicyOverrideEnabled] =
@@ -358,6 +362,8 @@ export function useProviderEditorForm(props: ProviderEditorDialogProps) {
 
   const { register, reset, setValue, watch } = form;
   const enabled = watch("enabled");
+  const oauthMinRemainingPercent = watch("oauth_min_remaining_percent");
+  const oauthUseCredits = watch("oauth_use_credits");
   const dailyResetMode = watch("daily_reset_mode");
   const limit5hUsd = watch("limit_5h_usd");
   const limitDailyUsd = watch("limit_daily_usd");
@@ -1001,6 +1007,7 @@ export function useProviderEditorForm(props: ProviderEditorDialogProps) {
     setAvailabilityProbeEnabled,
     setAvailabilityProbeIntervalMinutes,
     setTags,
+    setCustomHeaders,
     setTagInput,
     setStreamIdleTimeoutSeconds,
     setUpstreamRetryPolicyOverrideEnabled,
@@ -1043,6 +1050,7 @@ export function useProviderEditorForm(props: ProviderEditorDialogProps) {
       baseUrlMode,
       baseUrlRows,
       tags,
+      customHeaders,
       claudeModels,
       modelMapping,
       testModel,
@@ -1091,6 +1099,7 @@ export function useProviderEditorForm(props: ProviderEditorDialogProps) {
       baseUrlMode,
       baseUrlRows,
       tags,
+      customHeaders,
       claudeModels,
       modelMapping,
       testModel,
@@ -1214,6 +1223,8 @@ export function useProviderEditorForm(props: ProviderEditorDialogProps) {
       setOauthDeviceError,
       persistProvider: (input) => providerUpsertMutation.mutateAsync({ input }),
       removeProvider: (providerId) => providerDeleteMutation.mutateAsync({ cliKey, providerId }),
+      clearOauthLimits: (providerId) => clearProviderOAuthLimitsCache(queryClient, providerId),
+      refreshOauthLimits: (providerId) => refreshProviderOAuthLimits(queryClient, providerId),
       invalidateProviderModels: (providerId, providerUuid) => {
         void invalidateProviderModelCatalog(queryClient, providerId, providerUuid, {
           advanceGeneration: false,
@@ -1329,6 +1340,8 @@ export function useProviderEditorForm(props: ProviderEditorDialogProps) {
     setValue,
     watch,
     enabled,
+    oauthMinRemainingPercent,
+    oauthUseCredits,
     dailyResetMode,
     limit5hUsd,
     limitDailyUsd,
@@ -1344,6 +1357,9 @@ export function useProviderEditorForm(props: ProviderEditorDialogProps) {
     copyingApiKey,
     tags,
     setTags,
+    customHeaders,
+    setCustomHeaders,
+    customHeadersDisabled: authMode === "cx2cc" || sourceProviderId != null,
     tagInput,
     setTagInput,
     baseUrlMode,

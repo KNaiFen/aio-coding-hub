@@ -1,12 +1,6 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { CodexManagedProfile } from "../../services/providers/codexManagedProfiles";
 import type { ProviderModelCatalog } from "../../services/providers/providerModels";
-import {
-  codexManagedProfileCreate,
-  codexManagedProfileDelete,
-  codexManagedProfilesList,
-} from "../../services/providers/codexManagedProfiles";
 import {
   providerModelCapabilitiesUpdate,
   providerModelManualDelete,
@@ -15,19 +9,14 @@ import {
   providerModelsRefresh,
 } from "../../services/providers/providerModels";
 import { createQueryWrapper, createTestQueryClient } from "../../test/utils/reactQuery";
-import { codexManagedProfilesKeys, providerModelsKeys } from "../keys";
+import { providerModelsKeys } from "../keys";
 import {
-  advanceProviderModelIdentityGenerationsForProviderId,
   advanceProviderModelsGlobalGeneration,
   invalidateProviderModelCatalog,
-  useCodexManagedProfileCreateMutation,
-  useCodexManagedProfileDeleteMutation,
-  useCodexManagedProfilesQuery,
   useProviderModelCapabilitiesUpdateMutation,
   useProviderModelCatalogQuery,
   useProviderModelsRefreshMutation,
 } from "../providerModels";
-import { resetAppDataQueryCaches } from "../dataManagement";
 
 vi.mock("../../services/providers/providerModels", async () => {
   const actual = await vi.importActual<typeof import("../../services/providers/providerModels")>(
@@ -40,18 +29,6 @@ vi.mock("../../services/providers/providerModels", async () => {
     providerModelManualUpsert: vi.fn(),
     providerModelManualDelete: vi.fn(),
     providerModelCapabilitiesUpdate: vi.fn(),
-  };
-});
-
-vi.mock("../../services/providers/codexManagedProfiles", async () => {
-  const actual = await vi.importActual<
-    typeof import("../../services/providers/codexManagedProfiles")
-  >("../../services/providers/codexManagedProfiles");
-  return {
-    ...actual,
-    codexManagedProfilesList: vi.fn(),
-    codexManagedProfileCreate: vi.fn(),
-    codexManagedProfileDelete: vi.fn(),
   };
 });
 
@@ -106,9 +83,6 @@ function deferred<T>() {
 describe("query/providerModels", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.mocked(codexManagedProfilesList).mockResolvedValue([]);
-    vi.mocked(codexManagedProfileCreate).mockRejectedValue(new Error("unused"));
-    vi.mocked(codexManagedProfileDelete).mockRejectedValue(new Error("unused"));
     vi.mocked(providerModelManualUpsert).mockRejectedValue(new Error("unused"));
     vi.mocked(providerModelManualDelete).mockRejectedValue(new Error("unused"));
     vi.mocked(providerModelCapabilitiesUpdate).mockRejectedValue(new Error("unused"));
@@ -428,257 +402,4 @@ describe("query/providerModels", () => {
     expect(client.getQueryData(key)).toEqual(importedCatalog);
   });
 
-  it("removes only the deleted profile and preserves the backend file result", async () => {
-    const profiles: CodexManagedProfile[] = [
-      {
-        profileUuid: "55555555-5555-4555-8555-555555555555",
-        profileName: "first",
-        modelUuid: "33333333-3333-4333-8333-333333333333",
-        providerId: 7,
-        providerUuid: PROVIDER_UUIDS[7],
-        providerName: "P7",
-        remoteModelId: "same-model",
-        canonicalModel: "aio/first",
-        fileStatus: "modified",
-        createdAt: 1,
-        updatedAt: 1,
-      },
-      {
-        profileUuid: "66666666-6666-4666-8666-666666666666",
-        profileName: "second",
-        modelUuid: "44444444-4444-4444-8444-444444444444",
-        providerId: 8,
-        providerUuid: PROVIDER_UUIDS[8],
-        providerName: "P8",
-        remoteModelId: "same-model",
-        canonicalModel: "aio/second",
-        fileStatus: "managed",
-        createdAt: 1,
-        updatedAt: 1,
-      },
-    ];
-    vi.mocked(codexManagedProfileDelete).mockResolvedValueOnce({
-      deleted: true,
-      externalFilePreserved: true,
-    });
-    const client = createTestQueryClient();
-    client.setQueryData(codexManagedProfilesKeys.list(), profiles);
-    const wrapper = createQueryWrapper(client);
-    const mutation = renderHook(() => useCodexManagedProfileDeleteMutation(), { wrapper });
-
-    let result: Awaited<ReturnType<typeof codexManagedProfileDelete>> | undefined;
-    await act(async () => {
-      result = await mutation.result.current.mutateAsync({
-        profileUuid: profiles[0].profileUuid,
-        providerId: 7,
-        providerUuid: PROVIDER_UUIDS[7],
-      });
-    });
-
-    expect(result).toEqual({ deleted: true, externalFilePreserved: true });
-    expect(client.getQueryData(codexManagedProfilesKeys.list())).toEqual([profiles[1]]);
-    expect(codexManagedProfileDelete).toHaveBeenCalledWith(profiles[0].profileUuid);
-  });
-
-  it("reconciles a late create after import without cancelling the import refetch", async () => {
-    const importedProfiles: CodexManagedProfile[] = [];
-    const finalProfiles: CodexManagedProfile[] = [
-      {
-        profileUuid: "77777777-7777-4777-8777-777777777777",
-        profileName: "created-after-import",
-        modelUuid: "33333333-3333-4333-8333-333333333333",
-        providerId: 7,
-        providerUuid: PROVIDER_UUIDS[7],
-        providerName: "P7",
-        remoteModelId: "same-model",
-        canonicalModel: "aio/created-after-import",
-        fileStatus: "managed",
-        createdAt: 2,
-        updatedAt: 2,
-      },
-    ];
-    const importRefetch = deferred<CodexManagedProfile[]>();
-    const postMutationRefetch = deferred<CodexManagedProfile[]>();
-    const createResult = deferred<CodexManagedProfile>();
-    vi.mocked(codexManagedProfilesList)
-      .mockResolvedValueOnce([])
-      .mockReturnValueOnce(importRefetch.promise)
-      .mockReturnValueOnce(postMutationRefetch.promise);
-    vi.mocked(codexManagedProfileCreate).mockReturnValueOnce(createResult.promise);
-
-    const client = createTestQueryClient();
-    const wrapper = createQueryWrapper(client);
-    const profilesQuery = renderHook(() => useCodexManagedProfilesQuery(), { wrapper });
-    await waitFor(() => expect(profilesQuery.result.current.isSuccess).toBe(true));
-    const mutation = renderHook(() => useCodexManagedProfileCreateMutation(), { wrapper });
-    let mutationPromise!: Promise<CodexManagedProfile>;
-    act(() => {
-      mutationPromise = mutation.result.current.mutateAsync({
-        profileName: "created-after-import",
-        modelUuid: finalProfiles[0].modelUuid,
-        providerId: 7,
-        providerUuid: PROVIDER_UUIDS[7],
-      });
-    });
-    await waitFor(() =>
-      expect(codexManagedProfileCreate).toHaveBeenCalledWith(
-        "created-after-import",
-        finalProfiles[0].modelUuid
-      )
-    );
-
-    advanceProviderModelsGlobalGeneration(client);
-    const key = codexManagedProfilesKeys.list();
-    const importPromise = client.refetchQueries({ queryKey: key, exact: true, type: "all" });
-    await waitFor(() => expect(codexManagedProfilesList).toHaveBeenCalledTimes(2));
-    importRefetch.resolve(importedProfiles);
-    await importPromise;
-
-    createResult.resolve(finalProfiles[0]);
-    await waitFor(() => expect(codexManagedProfilesList).toHaveBeenCalledTimes(3));
-    postMutationRefetch.resolve(finalProfiles);
-    await act(async () => {
-      await mutationPromise;
-    });
-
-    expect(client.getQueryData(key)).toEqual(finalProfiles);
-  });
-
-  it("reconciles a late delete after import without restoring the deleted profile", async () => {
-    const target: CodexManagedProfile = {
-      profileUuid: "88888888-8888-4888-8888-888888888888",
-      profileName: "delete-after-import",
-      modelUuid: "33333333-3333-4333-8333-333333333333",
-      providerId: 7,
-      providerUuid: PROVIDER_UUIDS[7],
-      providerName: "P7",
-      remoteModelId: "same-model",
-      canonicalModel: "aio/delete-after-import",
-      fileStatus: "managed",
-      createdAt: 1,
-      updatedAt: 1,
-    };
-    const importedProfiles: CodexManagedProfile[] = [];
-    const finalProfiles: CodexManagedProfile[] = [];
-    const importRefetch = deferred<CodexManagedProfile[]>();
-    const postMutationRefetch = deferred<CodexManagedProfile[]>();
-    const deleteResult = deferred<Awaited<ReturnType<typeof codexManagedProfileDelete>>>();
-    vi.mocked(codexManagedProfilesList)
-      .mockResolvedValueOnce([target])
-      .mockReturnValueOnce(importRefetch.promise)
-      .mockReturnValueOnce(postMutationRefetch.promise);
-    vi.mocked(codexManagedProfileDelete).mockReturnValueOnce(deleteResult.promise);
-
-    const client = createTestQueryClient();
-    const wrapper = createQueryWrapper(client);
-    const profilesQuery = renderHook(() => useCodexManagedProfilesQuery(), { wrapper });
-    await waitFor(() => expect(profilesQuery.result.current.data).toEqual([target]));
-    const mutation = renderHook(() => useCodexManagedProfileDeleteMutation(), { wrapper });
-    let mutationPromise!: Promise<Awaited<ReturnType<typeof codexManagedProfileDelete>>>;
-    act(() => {
-      mutationPromise = mutation.result.current.mutateAsync({
-        profileUuid: target.profileUuid,
-        providerId: target.providerId,
-        providerUuid: target.providerUuid,
-      });
-    });
-    await waitFor(() => expect(codexManagedProfileDelete).toHaveBeenCalledWith(target.profileUuid));
-
-    advanceProviderModelsGlobalGeneration(client);
-    const key = codexManagedProfilesKeys.list();
-    const importPromise = client.refetchQueries({ queryKey: key, exact: true, type: "all" });
-    await waitFor(() => expect(codexManagedProfilesList).toHaveBeenCalledTimes(2));
-    importRefetch.resolve(importedProfiles);
-    await importPromise;
-
-    deleteResult.resolve({ deleted: true, externalFilePreserved: false });
-    await waitFor(() => expect(codexManagedProfilesList).toHaveBeenCalledTimes(3));
-    postMutationRefetch.resolve(finalProfiles);
-    await act(async () => {
-      await mutationPromise;
-    });
-
-    expect(client.getQueryData(key)).toEqual(finalProfiles);
-  });
-
-  it("does not recreate a profile query removed by data reset", async () => {
-    const createResult = deferred<CodexManagedProfile>();
-    vi.mocked(codexManagedProfilesList).mockResolvedValueOnce([]);
-    vi.mocked(codexManagedProfileCreate).mockReturnValueOnce(createResult.promise);
-    const client = createTestQueryClient();
-    const key = codexManagedProfilesKeys.list();
-    await client.fetchQuery({ queryKey: key, queryFn: codexManagedProfilesList });
-    const wrapper = createQueryWrapper(client);
-    const mutation = renderHook(() => useCodexManagedProfileCreateMutation(), { wrapper });
-    let mutationPromise!: Promise<CodexManagedProfile>;
-    act(() => {
-      mutationPromise = mutation.result.current.mutateAsync({
-        profileName: "reset-race",
-        modelUuid: "33333333-3333-4333-8333-333333333333",
-        providerId: 7,
-        providerUuid: PROVIDER_UUIDS[7],
-      });
-    });
-    await waitFor(() => expect(codexManagedProfileCreate).toHaveBeenCalled());
-
-    await resetAppDataQueryCaches(client);
-    createResult.resolve({
-      profileUuid: "99999999-9999-4999-8999-999999999999",
-      profileName: "reset-race",
-      modelUuid: "33333333-3333-4333-8333-333333333333",
-      providerId: 7,
-      providerUuid: PROVIDER_UUIDS[7],
-      providerName: "P7",
-      remoteModelId: "same-model",
-      canonicalModel: "aio/reset-race",
-      fileStatus: "managed",
-      createdAt: 1,
-      updatedAt: 1,
-    });
-    await act(async () => {
-      await mutationPromise;
-    });
-
-    expect(client.getQueryState(key)).toBeUndefined();
-    expect(codexManagedProfilesList).toHaveBeenCalledTimes(1);
-  });
-
-  it("does not create a profile cache after its provider identity is retired", async () => {
-    const createResult = deferred<CodexManagedProfile>();
-    vi.mocked(codexManagedProfileCreate).mockReturnValueOnce(createResult.promise);
-    const client = createTestQueryClient();
-    const wrapper = createQueryWrapper(client);
-    const mutation = renderHook(() => useCodexManagedProfileCreateMutation(), { wrapper });
-
-    let mutationPromise!: Promise<CodexManagedProfile>;
-    act(() => {
-      mutationPromise = mutation.result.current.mutateAsync({
-        profileName: "deleted-provider-race",
-        modelUuid: "33333333-3333-4333-8333-333333333333",
-        providerId: 7,
-        providerUuid: PROVIDER_UUIDS[7],
-      });
-    });
-    await waitFor(() => expect(codexManagedProfileCreate).toHaveBeenCalled());
-
-    advanceProviderModelIdentityGenerationsForProviderId(client, 7);
-    createResult.resolve({
-      profileUuid: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
-      profileName: "deleted-provider-race",
-      modelUuid: "33333333-3333-4333-8333-333333333333",
-      providerId: 7,
-      providerUuid: PROVIDER_UUIDS[7],
-      providerName: "P7",
-      remoteModelId: "same-model",
-      canonicalModel: "aio/deleted-provider-race",
-      fileStatus: "managed",
-      createdAt: 1,
-      updatedAt: 1,
-    });
-    await act(async () => {
-      await mutationPromise;
-    });
-
-    expect(client.getQueryState(codexManagedProfilesKeys.list())).toBeUndefined();
-  });
 });

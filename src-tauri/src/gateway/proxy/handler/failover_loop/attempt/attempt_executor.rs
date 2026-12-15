@@ -5,6 +5,7 @@
 
 use super::provider_iterator::PreparedProvider;
 use super::*;
+use crate::domain::provider_oauth_limits::{self as quota, OAuthLimitGate};
 use crate::gateway::active_requests::LiveUploadReporter;
 use crate::gateway::proxy::abort_guard::RequestAbortGuard;
 use crate::gateway::proxy::request_context::RequestContext;
@@ -18,6 +19,7 @@ pub(super) struct RetryLoopState {
     pub(super) codex_previous_response_id_rectifier_retried: bool,
     pub(super) thinking_signature_rectifier_retried: bool,
     pub(super) thinking_budget_rectifier_retried: bool,
+    pub(super) reactive_400_rectifier_retried: bool,
     pub(super) configured_transient_retries_used: u32,
     pub(super) allow_next_retry_beyond_max_attempts: bool,
 }
@@ -31,6 +33,7 @@ impl Clone for RetryLoopState {
                 .codex_previous_response_id_rectifier_retried,
             thinking_signature_rectifier_retried: self.thinking_signature_rectifier_retried,
             thinking_budget_rectifier_retried: self.thinking_budget_rectifier_retried,
+            reactive_400_rectifier_retried: self.reactive_400_rectifier_retried,
             configured_transient_retries_used: self.configured_transient_retries_used,
             allow_next_retry_beyond_max_attempts: false,
         }
@@ -45,6 +48,7 @@ impl RetryLoopState {
             codex_previous_response_id_rectifier_retried: false,
             thinking_signature_rectifier_retried: false,
             thinking_budget_rectifier_retried: false,
+            reactive_400_rectifier_retried: false,
             configured_transient_retries_used: 0,
             allow_next_retry_beyond_max_attempts: false,
         }
@@ -57,6 +61,7 @@ pub(super) struct AttemptTiming {
     pub(super) attempt_started_ms: u128,
     pub(super) attempt_started: Instant,
     pub(super) live_phase: Option<Arc<LiveUploadReporter>>,
+    pub(super) send_finished_at: tokio::time::Instant,
 }
 
 /// Result of building + sending one attempt.
@@ -68,10 +73,9 @@ pub(super) enum AttemptSendOutcome {
     UrlBuildFailed(LoopControl),
     /// OAuth adapter injection failed; break out of retry loop for this provider.
     OAuthInjectFailed,
-    /// The final model does not match its server-managed binding.
-    ManagedModelInvalid(String),
     /// The provider was disabled after route selection but before this send.
     ProviderDisabled(i64),
+    OAuthLimited(Option<i64>),
 }
 
 /// URL build failure from the shared prepared-send primitive.
@@ -89,8 +93,8 @@ pub(super) enum PreparedSendOutcome {
     ReqwestError(reqwest::Error, AttemptTiming),
     UrlBuildFailed(PreparedUrlBuildFailure),
     OAuthInjectFailed(Box<FailoverAttempt>),
-    ManagedModelInvalid(String),
     ProviderDisabled(i64),
+    OAuthLimited(Option<i64>),
 }
 
 /// Build request headers, inject auth, clean body, send upstream, and return
@@ -154,12 +158,10 @@ where
             loop_state.attempts.push(*failed_attempt);
             AttemptSendOutcome::OAuthInjectFailed
         }
-        PreparedSendOutcome::ManagedModelInvalid(reason) => {
-            AttemptSendOutcome::ManagedModelInvalid(reason)
-        }
         PreparedSendOutcome::ProviderDisabled(provider_id) => {
             AttemptSendOutcome::ProviderDisabled(provider_id)
         }
+        PreparedSendOutcome::OAuthLimited(reset_at) => AttemptSendOutcome::OAuthLimited(reset_at),
     }
 }
 
@@ -184,7 +186,7 @@ where
     let attempt_started_ms = input.started.elapsed().as_millis();
     let circuit_before = prepared.circuit_snapshot.clone();
 
-    if input.managed_model_route.is_none() && prepared.configured_model_route.is_none() {
+    if prepared.configured_model_route.is_none() {
         if let Some(abort_guard) = abort_guard.as_deref_mut() {
             emit_started_event(
                 input,
@@ -200,6 +202,7 @@ where
 
     // --- Build headers + inject auth ---
     let mut headers = input.base_headers.clone();
+    headers.extend(prepared.custom_headers.clone());
     ensure_cli_required_headers(&input.cli_key, &mut headers);
     if let Some((_, source_cli_key)) = prepared.bridge_source.as_ref() {
         ensure_cli_required_headers(source_cli_key, &mut headers);
@@ -242,7 +245,12 @@ where
         body_state_for_attempt.replace_decoded(clean_outcome.body);
     }
 
-    if let Some(route) = prepared.configured_model_route.clone() {
+    // Repairs start from the routed body. Reapplying the route could put back rejected effort.
+    if let Some(route) = prepared
+        .configured_model_route
+        .as_ref()
+        .filter(|_| !retry_state.reactive_400_rectifier_retried)
+    {
         let priced_cli_key = prepared
             .bridge_source
             .as_ref()
@@ -250,7 +258,7 @@ where
             .unwrap_or(input.cli_key.as_str())
             .to_string();
         let outcome = crate::gateway::configured_model_route::apply(
-            &route,
+            route,
             &priced_cli_key,
             &mut prepared.upstream_forwarded_path,
             &mut prepared.upstream_query,
@@ -264,22 +272,13 @@ where
         }
         crate::gateway::configured_model_route::mark_result(
             &input.special_settings,
-            &route,
+            route,
             &priced_cli_key,
             &outcome,
         );
     }
-    if let Err(reason) = sync_final_wire_model(input, prepared, &body_state_for_attempt) {
-        return PreparedSendOutcome::ManagedModelInvalid(reason);
-    }
-    if let Some(route) = input.managed_model_route.as_ref() {
-        crate::gateway::managed_model_route::mark_applied(
-            &input.special_settings,
-            route,
-            route.remote_model_id.as_str(),
-        );
-    }
-    if input.managed_model_route.is_some() || prepared.configured_model_route.is_some() {
+    sync_final_wire_model(input, prepared, &body_state_for_attempt);
+    if prepared.configured_model_route.is_some() {
         if let Some(abort_guard) = abort_guard.as_deref_mut() {
             emit_started_event(
                 input,
@@ -302,9 +301,58 @@ where
             });
         }
     };
+    if crate::gateway::proxy::codex_alpha_search::is_request(
+        &input.cli_key,
+        &input.req_method,
+        &input.forwarded_path,
+    ) {
+        if let Some(mut setting) = crate::gateway::proxy::codex_alpha_search::sanitize(
+            &mut headers,
+            &mut body_state_for_attempt,
+        ) {
+            setting["providerId"] = serde_json::json!(prepared.provider_id);
+            response_fixer::push_special_setting(ctx.special_settings, setting);
+        }
+    }
     let upstream_body = body_state_for_attempt
         .finalize_for_upstream(&mut headers, crate::gateway::util::max_request_body_bytes());
 
+    let mut quota_version = None;
+    if let Some(source_id) = prepared.oauth_cost_source_provider_id {
+        let db = ctx.state.db.clone();
+        let prepared_version = prepared.oauth_version;
+        let result = crate::blocking::run("gateway_oauth_quota_before_send", move || {
+            let conn = db.open_connection()?;
+            let view = conn.unchecked_transaction().map_err(|e| {
+                crate::shared::error::db_err!("failed to open OAuth quota gate snapshot: {e}")
+            })?;
+            let (gate, refresh_due) =
+                quota::gate_transport(&view, source_id, crate::shared::time::now_unix_seconds())?;
+            let version = if let Some(prepared_version) = prepared_version {
+                quota::capture_version(&view, source_id)?
+                    .filter(|version| version.same_account(prepared_version))
+            } else {
+                None
+            };
+            Ok::<_, crate::shared::error::AppError>((gate, version, refresh_due))
+        })
+        .await;
+        match result {
+            Ok((gate, version, refresh_due)) => {
+                if refresh_due && !ctx.provider_health_neutral {
+                    crate::app::provider_oauth::limits::schedule_quota_refresh();
+                }
+                if let OAuthLimitGate::Limited { reset_at } = gate {
+                    return PreparedSendOutcome::OAuthLimited(reset_at);
+                }
+                quota_version = version;
+            }
+            Err(err) => tracing::warn!(
+                provider_id = source_id,
+                "OAuth quota check failed before send; allowing request: {err}"
+            ),
+        }
+    }
     let disabled_provider_id = std::iter::once(prepared.provider_id)
         .chain(prepared.bridge_source.as_ref().map(|(source, _)| source.id))
         .find(|provider_id| !ctx.state.provider_enable_gate.allows(*provider_id));
@@ -335,7 +383,10 @@ where
     }
 
     let attempt_started = Instant::now();
-    let (client, proxy_policy) = ctx.state.client_with_proxy_policy();
+    let (client, proxy_policy) = prepared
+        .custom_headers_client
+        .clone()
+        .unwrap_or_else(|| ctx.state.client_with_proxy_policy());
     let upload_probe = input.telemetry.begin_send(
         attempt_started
             .saturating_duration_since(input.started)
@@ -346,6 +397,9 @@ where
         prepared.auth_mode.as_str(),
         prepared.active_bridge_type.as_deref(),
     );
+    input
+        .telemetry
+        .set_oauth_transport(prepared.oauth_cost_source_provider_id, quota_version);
     let live_phase = input.observe_request.then(|| {
         Arc::new(LiveUploadReporter {
             trace_id: input.trace_id.clone(),
@@ -363,20 +417,30 @@ where
         attempt_started,
         upload_probe,
         live_phase.as_ref(),
+        prepared.custom_headers.is_empty(),
     )
     .await;
+    let send_finished_at = tokio::time::Instant::now();
     input.telemetry.finish_send(send_timing);
     let timing = AttemptTiming {
         attempt_started_ms,
         attempt_started,
         send_timing,
         live_phase,
+        send_finished_at,
     };
 
     match send_result {
         send::SendResult::Ok(resp) => PreparedSendOutcome::Response(resp, timing),
         send::SendResult::Timeout => PreparedSendOutcome::Timeout(timing),
-        send::SendResult::Err(err) => PreparedSendOutcome::ReqwestError(err, timing),
+        send::SendResult::Err(err) => {
+            let err = if prepared.custom_headers.is_empty() {
+                err
+            } else {
+                err.without_url()
+            };
+            PreparedSendOutcome::ReqwestError(err, timing)
+        }
     }
 }
 
@@ -388,13 +452,9 @@ fn sync_final_wire_model<R: tauri::Runtime>(
     input: &RequestContext<R>,
     prepared: &mut PreparedProvider,
     body: &crate::gateway::proxy::request_body::GatewayRequestBody,
-) -> Result<(), String> {
-    if !should_sync_final_wire_model(
-        &input.cli_key,
-        input.managed_model_route.is_some(),
-        prepared.configured_model_route.is_some(),
-    ) {
-        return Ok(());
+) {
+    if !should_sync_final_wire_model(&input.cli_key, prepared.configured_model_route.is_some()) {
+        return;
     }
 
     let body_json = serde_json::from_slice::<serde_json::Value>(body.decoded().as_ref()).ok();
@@ -405,31 +465,11 @@ fn sync_final_wire_model<R: tauri::Runtime>(
     )
     .model;
 
-    if let Some(route) = input.managed_model_route.as_ref() {
-        validate_managed_wire_model(route, prepared.provider_id, final_model.as_deref())?;
-    }
-
     prepared.active_requested_model = final_model;
-    Ok(())
 }
 
-fn should_sync_final_wire_model(
-    cli_key: &str,
-    managed_model_route: bool,
-    configured_model_route: bool,
-) -> bool {
-    managed_model_route || configured_model_route || cli_key == "codex"
-}
-
-fn validate_managed_wire_model(
-    route: &crate::gateway::managed_model_route::ManagedModelRoute,
-    provider_id: i64,
-    final_model: Option<&str>,
-) -> Result<(), String> {
-    if provider_id != route.provider_id || final_model != Some(route.remote_model_id.as_str()) {
-        return Err("managed model binding changed before upstream send".to_string());
-    }
-    Ok(())
+fn should_sync_final_wire_model(cli_key: &str, configured_model_route: bool) -> bool {
+    configured_model_route || cli_key == "codex"
 }
 
 async fn build_target_url_for_attempt(
@@ -560,6 +600,7 @@ fn build_attempt_ctx<'a>(
     prepared: &'a PreparedProvider,
 ) -> AttemptCtx<'a> {
     AttemptCtx {
+        has_custom_headers: !prepared.custom_headers.is_empty(),
         send_timing: SendTiming::default(),
         upstream_request_id: None,
         attempt_index,
@@ -582,7 +623,6 @@ fn build_provider_ctx(prepared: &PreparedProvider) -> ProviderCtx<'_> {
         provider_name_base: &prepared.provider_name_base,
         provider_base_url_base: &prepared.provider_base_url_base,
         active_requested_model: prepared.active_requested_model.as_deref(),
-        auth_mode: prepared.auth_mode.as_str(),
         provider_index: prepared.provider_index,
         provider_bridged: prepared.provider_bridged,
         session_reuse: prepared.session_reuse,
@@ -640,12 +680,10 @@ fn emit_started_event<R: tauri::Runtime>(
         stream_internal_error: None,
         requested_upstream_model: prepared.active_requested_model.clone(),
     };
-    let audit_requested_model =
-        crate::gateway::managed_model_route::ManagedModelRoute::audit_requested_model(
-            input.managed_model_route.as_ref(),
-            input.requested_model.as_deref(),
-            prepared.active_requested_model.as_deref(),
-        );
+    let audit_requested_model = prepared
+        .active_requested_model
+        .clone()
+        .or_else(|| input.requested_model.clone());
     abort_guard.update_requested_model(audit_requested_model.clone());
     let started_event = input.observe_request.then(|| {
         bound_attempt_event(GatewayAttemptEvent {
@@ -732,11 +770,10 @@ mod tests {
 
     #[test]
     fn final_wire_model_sync_is_scoped_to_codex_or_managed_routes() {
-        assert!(should_sync_final_wire_model("codex", false, false));
-        assert!(should_sync_final_wire_model("claude", true, false));
-        assert!(should_sync_final_wire_model("claude", false, true));
-        assert!(!should_sync_final_wire_model("claude", false, false));
-        assert!(!should_sync_final_wire_model("grok", false, false));
+        assert!(should_sync_final_wire_model("codex", false));
+        assert!(should_sync_final_wire_model("claude", true));
+        assert!(!should_sync_final_wire_model("claude", false));
+        assert!(!should_sync_final_wire_model("grok", false));
     }
 
     #[test]

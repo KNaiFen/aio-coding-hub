@@ -114,6 +114,45 @@ describe("services/generatedIpc", () => {
     });
   });
 
+  it.each(["customHeaders", "custom_headers"])(
+    "redacts entire %s fields from IPC arguments and JSON errors",
+    async (key) => {
+      const headers = [{ name: "x-private-tenant", value: "private-value" }];
+      const input = { [key]: headers };
+      await expect(
+        invokeGeneratedIpc({
+          title: "保存供应商失败",
+          cmd: "provider_upsert",
+          args: { input },
+          invoke: async () => ({ status: "error", error: JSON.stringify({ input }) }),
+        })
+      ).rejects.toThrow();
+
+      expect(logToConsole).toHaveBeenCalledWith("error", "保存供应商失败", {
+        cmd: "provider_upsert",
+        args: { input: { [key]: "[REDACTED]" } },
+        error: JSON.stringify({ input: { [key]: "[REDACTED]" } }),
+      });
+
+      await expect(
+        invokeGeneratedIpc({
+          title: "保存供应商失败",
+          cmd: "provider_upsert",
+          invoke: async () => ({
+            status: "error",
+            error: `Invalid input: ${JSON.stringify(input)}`,
+          }),
+        })
+      ).rejects.toThrow();
+
+      expect(logToConsole).toHaveBeenLastCalledWith("error", "保存供应商失败", {
+        cmd: "provider_upsert",
+        args: undefined,
+        error: "[REDACTED]",
+      });
+    }
+  );
+
   it("bounds large log args while preserving sensitive-key redaction", async () => {
     const items = Array.from({ length: 80 }, (_, index) => ({
       label: `item-${index}`,

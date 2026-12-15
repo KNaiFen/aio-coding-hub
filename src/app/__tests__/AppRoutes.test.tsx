@@ -25,24 +25,6 @@ vi.mock("../../pages/HomePage", () => ({
 vi.mock("../../pages/ProvidersPage", () => ({
   ProvidersPage: () => <h1>providers-route</h1>,
 }));
-vi.mock("../../pages/SessionsPage", () => ({
-  SessionsPage: () => <h1>sessions-route</h1>,
-}));
-vi.mock("../../pages/SessionsProjectPage", () => ({
-  SessionsProjectPage: () => <h1>sessions-project-route</h1>,
-}));
-vi.mock("../../pages/SessionsMessagesPage", () => ({
-  SessionsMessagesPage: () => <h1>sessions-messages-route</h1>,
-}));
-vi.mock("../../pages/WorkspacesPage", () => ({
-  WorkspacesPage: () => <h1>workspaces-route</h1>,
-}));
-vi.mock("../../pages/PromptsPage", () => ({
-  PromptsPage: () => <h1>prompts-route</h1>,
-}));
-vi.mock("../../pages/McpPage", () => ({
-  McpPage: () => <h1>mcp-route</h1>,
-}));
 vi.mock("../../pages/LogsPage", () => ({
   LogsPage: () => <h1>logs-route</h1>,
 }));
@@ -55,14 +37,8 @@ vi.mock("../../pages/UsagePage", () => ({
 vi.mock("../../pages/SettingsPage", () => ({
   SettingsPage: () => <h1>settings-route</h1>,
 }));
-vi.mock("../../pages/CliManagerPage", () => ({
-  CliManagerPage: () => <h1>cli-manager-route</h1>,
-}));
-vi.mock("../../pages/SkillsPage", () => ({
-  SkillsPage: () => <h1>skills-route</h1>,
-}));
-vi.mock("../../pages/SkillsMarketPage", () => ({
-  SkillsMarketPage: () => <h1>skills-market-route</h1>,
+vi.mock("../../pages/GatewayPolicyPage", () => ({
+  GatewayPolicyPage: () => <h1>gateway-policy-route</h1>,
 }));
 
 function renderRoute(path: string) {
@@ -77,19 +53,12 @@ describe("app/AppRoutes", () => {
   it.each([
     ["/", "home-route"],
     ["/providers", "providers-route"],
-    ["/sessions", "sessions-route"],
-    ["/sessions/claude/project-1", "sessions-project-route"],
-    ["/sessions/claude/project-1/session/session-1", "sessions-messages-route"],
-    ["/workspaces", "workspaces-route"],
-    ["/prompts", "prompts-route"],
-    ["/mcp", "mcp-route"],
     ["/logs", "logs-route"],
     ["/console", "console-route"],
     ["/usage", "usage-route"],
     ["/settings/general", "settings-route"],
-    ["/cli-manager", "cli-manager-route"],
-    ["/skills", "skills-route"],
-    ["/skills/market", "skills-market-route"],
+    ["/gateway", "gateway-policy-route"],
+    ["/cli-manager", "gateway-policy-route"],
   ])("renders %s", async (path, heading) => {
     renderRoute(path);
 
@@ -98,10 +67,13 @@ describe("app/AppRoutes", () => {
     expect(screen.getByText("layout-shell")).toBeInTheDocument();
   });
 
-  it("redirects unknown paths to home", async () => {
-    renderRoute("/missing");
+  it.each(["/missing", "/sessions/claude/project-1/session/session-1", "/skills/market"])(
+    "redirects %s to home",
+    async (path) => {
+      renderRoute(path);
 
-    const headingEl = await screen.findByText("home-route");
-    expect(headingEl.tagName).toBe("H1");
-  });
+      const headingEl = await screen.findByText("home-route");
+      expect(headingEl.tagName).toBe("H1");
+    }
+  );
 });

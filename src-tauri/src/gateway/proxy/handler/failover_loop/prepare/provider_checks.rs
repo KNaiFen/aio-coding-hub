@@ -103,18 +103,17 @@ pub(super) async fn run_gates<R: tauri::Runtime>(
         return None;
     }
 
-    if !provider_limits::gate_provider(provider_limits::ProviderLimitsInput {
-        ctx,
-        provider,
-        earliest_available_unix: &mut counters.earliest_available_unix,
-        limit_exclusions: &mut counters.limit_exclusions,
-    })
-    .await
-    {
-        return None;
-    }
-
-    gate_allow
+    let mut gate_allow = gate_allow?;
+    let (allowed, oauth_version) =
+        provider_limits::gate_provider(provider_limits::ProviderLimitsInput {
+            ctx,
+            provider,
+            earliest_available_unix: &mut counters.earliest_available_unix,
+            limit_exclusions: &mut counters.limit_exclusions,
+        })
+        .await;
+    gate_allow.oauth_version = oauth_version;
+    allowed.then_some(gate_allow)
 }
 
 pub(super) async fn resolve_base_url<R: tauri::Runtime>(

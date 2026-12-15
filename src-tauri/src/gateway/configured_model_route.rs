@@ -42,24 +42,18 @@ pub(in crate::gateway) fn resolve(
     path: &str,
     requested_model: Option<&str>,
     source_reasoning_effort: Option<&str>,
-    managed_model_route: bool,
     global_policy: &crate::settings::ModelRoutingPolicy,
     provider_policy: Option<&crate::settings::ModelRoutingPolicy>,
     provider_id: i64,
     provider_name: &str,
 ) -> Option<ConfiguredModelRoute> {
-    if managed_model_route
-        || !crate::gateway::observation::is_model_inference_request(cli_key, method, path)
-    {
+    if !crate::gateway::observation::is_model_inference_request(cli_key, method, path) {
         return None;
     }
 
     let requested_model = requested_model
         .map(str::trim)
         .filter(|value| !value.is_empty())?;
-    if requested_model.starts_with("aio/") {
-        return None;
-    }
 
     let (policy, policy_source) = provider_policy
         .map(|policy| (policy, "provider"))
@@ -113,7 +107,6 @@ pub(in crate::gateway) struct CrossPlanRequest<'a> {
     pub(in crate::gateway) path: &'a str,
     pub(in crate::gateway) requested_model: Option<&'a str>,
     pub(in crate::gateway) source_reasoning_effort: Option<&'a str>,
-    pub(in crate::gateway) managed_model_route: bool,
     pub(in crate::gateway) effective_sort_mode_uuid: Option<&'a str>,
     pub(in crate::gateway) policy: Option<&'a crate::settings::CrossProviderModelRoutingPolicy>,
 }
@@ -121,8 +114,7 @@ pub(in crate::gateway) struct CrossPlanRequest<'a> {
 pub(in crate::gateway) fn resolve_cross_plan(
     request: CrossPlanRequest<'_>,
 ) -> Option<CrossProviderRoutePlan> {
-    if request.managed_model_route
-        || request.effective_sort_mode_uuid.is_none()
+    if request.effective_sort_mode_uuid.is_none()
         || !crate::gateway::observation::is_model_inference_request(
             request.cli_key,
             request.method,
@@ -136,9 +128,6 @@ pub(in crate::gateway) fn resolve_cross_plan(
         .requested_model
         .map(str::trim)
         .filter(|value| !value.is_empty())?;
-    if requested_model.starts_with("aio/") {
-        return None;
-    }
 
     let policy = request.policy.filter(|policy| policy.enabled)?;
     let rule = resolve_cross_rule(
@@ -563,7 +552,6 @@ mod tests {
             "/v1/messages",
             Some("fable5"),
             None,
-            false,
             &global,
             Some(&provider),
             7,
@@ -573,9 +561,9 @@ mod tests {
     }
 
     #[test]
-    fn exact_case_sensitive_matching_and_managed_alias_exclusion() {
+    fn exact_case_sensitive_matching_applies_to_aio_model_names() {
         let global = policy(crate::settings::ModelRoutingRule {
-            source_model: "fable5".to_string(),
+            source_model: "aio/fable5".to_string(),
             source_reasoning_effort: None,
             target_model: Some("opus4.8".to_string()),
             reasoning_effort: None,
@@ -586,9 +574,8 @@ mod tests {
             "claude",
             "POST",
             "/v1/messages",
-            Some("Fable5"),
+            Some("aio/Fable5"),
             None,
-            false,
             &global,
             None,
             7,
@@ -599,15 +586,14 @@ mod tests {
             "codex",
             "POST",
             "/v1/responses",
-            Some("aio/11111111-1111-4111-8111-111111111111"),
+            Some("aio/fable5"),
             None,
-            false,
             &global,
             None,
             7,
             "backup",
         )
-        .is_none());
+        .is_some());
     }
 
     #[test]
@@ -675,7 +661,6 @@ mod tests {
             path: "/v1/messages",
             requested_model: Some("fable5"),
             source_reasoning_effort: Some("high"),
-            managed_model_route: false,
             effective_sort_mode_uuid: Some("10000000-0000-4000-8000-000000000001"),
             policy: Some(&policy),
         })
@@ -694,64 +679,42 @@ mod tests {
     }
 
     #[test]
-    fn cross_plan_requires_named_inference_and_excludes_managed_aliases() {
+    fn cross_plan_requires_named_inference_and_accepts_aio_model_names() {
         let policy = cross_policy(vec![crate::settings::CrossProviderModelRoutingRule {
-            source_model: "fable5".to_string(),
+            source_model: "aio/fable5".to_string(),
             source_reasoning_effort: None,
             target_provider_uuid: "00000000-0000-4000-8000-000000000002".to_string(),
             target_model: None,
             target_reasoning_effort: None,
         }]);
+        let mode_uuid = Some("10000000-0000-4000-8000-000000000001");
 
-        for (method, path, model, managed, mode_uuid) in [
-            ("POST", "/v1/messages", "fable5", false, None),
-            (
-                "POST",
-                "/v1/messages",
-                "fable5",
-                true,
-                Some("10000000-0000-4000-8000-000000000001"),
-            ),
+        for (method, path, model, mode_uuid, matches) in [
+            ("POST", "/v1/messages", "aio/fable5", mode_uuid, true),
+            ("POST", "/v1/messages", "aio/fable5", None, false),
             (
                 "POST",
                 "/v1/messages/count_tokens",
-                "fable5",
+                "aio/fable5",
+                mode_uuid,
                 false,
-                Some("10000000-0000-4000-8000-000000000001"),
             ),
-            (
-                "GET",
-                "/v1/messages",
-                "fable5",
-                false,
-                Some("10000000-0000-4000-8000-000000000001"),
-            ),
-            (
-                "POST",
-                "/v1/messages",
-                "aio/00000000-0000-4000-8000-000000000001",
-                false,
-                Some("10000000-0000-4000-8000-000000000001"),
-            ),
-            (
-                "POST",
-                "/v1/messages",
-                "Fable5",
-                false,
-                Some("10000000-0000-4000-8000-000000000001"),
-            ),
+            ("GET", "/v1/messages", "aio/fable5", mode_uuid, false),
+            ("POST", "/v1/messages", "aio/Fable5", mode_uuid, false),
         ] {
-            assert!(resolve_cross_plan(CrossPlanRequest {
-                cli_key: "claude",
-                method,
-                path,
-                requested_model: Some(model),
-                source_reasoning_effort: None,
-                managed_model_route: managed,
-                effective_sort_mode_uuid: mode_uuid,
-                policy: Some(&policy),
-            })
-            .is_none());
+            assert_eq!(
+                resolve_cross_plan(CrossPlanRequest {
+                    cli_key: "claude",
+                    method,
+                    path,
+                    requested_model: Some(model),
+                    source_reasoning_effort: None,
+                    effective_sort_mode_uuid: mode_uuid,
+                    policy: Some(&policy),
+                })
+                .is_some(),
+                matches,
+            );
         }
     }
 
@@ -949,7 +912,6 @@ mod tests {
                 path,
                 Some("fable5"),
                 None,
-                false,
                 &global,
                 None,
                 7,

@@ -9,6 +9,8 @@ use super::*;
 use crate::app::gateway_runtime_access::app_gateway_status;
 use crate::gateway::proxy::protocol_bridge::{self, BridgeContext};
 
+const LOCAL_GATEWAY_PLACEHOLDER_KEY: &str = "aio-coding-hub";
+
 /// All CX2CC-related state produced by preparation.
 pub(super) struct Cx2ccResult {
     pub(super) cx2cc_active: bool,
@@ -176,7 +178,7 @@ pub(super) async fn prepare<R: tauri::Runtime>(args: Cx2ccPreparationInput<'_, R
             None,
             "codex".to_string(),
             "Codex".to_string(),
-            crate::infra::cli_proxy::PLACEHOLDER_KEY.to_string(),
+            LOCAL_GATEWAY_PLACEHOLDER_KEY.to_string(),
             format!("{}/v1", gateway_base_url.trim_end_matches('/')),
             false,
             None,

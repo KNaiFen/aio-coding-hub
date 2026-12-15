@@ -20,6 +20,7 @@ pub(super) struct ProviderGateInput<'a, R: tauri::Runtime = tauri::Wry> {
 
 pub(super) struct ProviderGateAllow {
     pub(super) circuit_after: circuit_breaker::CircuitSnapshot,
+    pub(super) oauth_version: Option<crate::domain::provider_oauth_limits::QuotaVersion>,
 }
 
 pub(super) fn gate_provider<R: tauri::Runtime>(
@@ -51,5 +52,8 @@ pub(super) fn gate_provider<R: tauri::Runtime>(
         skipped_cooldown,
         deny_snapshot,
     })
-    .map(|circuit_after| ProviderGateAllow { circuit_after })
+    .map(|circuit_after| ProviderGateAllow {
+        circuit_after,
+        oauth_version: None,
+    })
 }
