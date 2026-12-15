@@ -1248,6 +1248,7 @@ mod tests {
         crate::providers::upsert(
             db,
             crate::providers::ProviderUpsertParams {
+                custom_headers: None,
                 provider_id: None,
                 cli_key: "claude".to_string(),
                 name: name.to_string(),
@@ -1282,6 +1283,9 @@ mod tests {
                 upstream_retry_policy_override_specified: false,
                 model_routing_policy_override: None,
                 model_routing_policy_override_specified: false,
+                oauth_min_remaining_percent: None,
+                oauth_min_remaining_percent_specified: false,
+                oauth_use_credits: None,
             },
         )
         .expect("insert provider")

@@ -109,7 +109,6 @@ async fn route_request_observed(
     settings["upstream_retry_policy"]["enabled"] = json!(false);
     settings["enable_codex_session_id_completion"] = json!(false);
     fixtures::settings_set_json(&handle, settings).unwrap();
-    fixtures::cli_proxy_set_enabled_json(&handle, "codex", true, "http://127.0.0.1:37123").unwrap();
     let mut provider_ids = Vec::with_capacity(urls.len());
     for (index, url) in urls.iter().enumerate() {
         let saved = fixtures::provider_upsert_json(

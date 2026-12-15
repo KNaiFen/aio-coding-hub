@@ -11,8 +11,6 @@ const APP_STARTUP_STAGE_VALUES = [
   "initializing_db",
   "reading_settings",
   "starting_gateway",
-  "syncing_cli_proxy",
-  "finalizing_wsl",
   "ready",
   "failed",
 ] as const satisfies readonly AppStartupStage[];

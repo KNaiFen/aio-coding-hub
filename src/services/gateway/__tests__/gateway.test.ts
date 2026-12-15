@@ -190,13 +190,13 @@ describe("services/gateway/gateway", () => {
 
   it("maps one-time Gateway token lifecycle responses without persisting the token", async () => {
     const token = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
-    const reveal = { token, wsl_sync_error: "WSL_GATEWAY_TOKEN_SYNC_FAILED" };
+    const reveal = { token };
     vi.mocked(commands.gatewayBearerTokenReveal)
       .mockResolvedValueOnce({ status: "ok", data: reveal })
       .mockResolvedValueOnce({ status: "ok", data: null });
     vi.mocked(commands.gatewayBearerTokenRotate).mockResolvedValueOnce({
       status: "ok",
-      data: { token, wsl_sync_error: null },
+      data: { token },
     });
     vi.mocked(commands.gatewayBearerTokenAcknowledge).mockResolvedValueOnce({
       status: "ok",
@@ -205,17 +205,14 @@ describe("services/gateway/gateway", () => {
 
     await expect(gatewayBearerTokenReveal()).resolves.toEqual(reveal);
     await expect(gatewayBearerTokenReveal()).resolves.toBeNull();
-    await expect(gatewayBearerTokenRotate()).resolves.toEqual({
-      token,
-      wsl_sync_error: null,
-    });
+    await expect(gatewayBearerTokenRotate()).resolves.toEqual({ token });
     await expect(gatewayBearerTokenAcknowledge()).resolves.toBe(true);
   });
 
   it("rejects malformed Gateway token reveal responses without echoing their value", async () => {
     vi.mocked(commands.gatewayBearerTokenRotate).mockResolvedValueOnce({
       status: "ok",
-      data: { token: "raw-secret", wsl_sync_error: null },
+      data: { token: "raw-secret" },
     });
 
     await expect(gatewayBearerTokenRotate()).rejects.toThrow(

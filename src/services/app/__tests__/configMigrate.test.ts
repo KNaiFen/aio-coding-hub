@@ -59,12 +59,6 @@ describe("services/app/configMigrate", () => {
       data: {
         providers_imported: 1,
         sort_modes_imported: 0,
-        workspaces_imported: 0,
-        prompts_imported: 0,
-        mcp_servers_imported: 0,
-        skill_repos_imported: 0,
-        installed_skills_imported: 0,
-        local_skills_imported: 0,
       },
     });
 

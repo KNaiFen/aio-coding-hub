@@ -1,11 +1,12 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AIO_RELEASES_URL, AIO_REPO_URL } from "../../constants/urls";
+import type { GatewayMeta } from "../../hooks/useGatewayMeta";
 import { tauriOpenUrl } from "../../test/mocks/tauri";
 import { TitleBar } from "../TitleBar";
 
-const gatewayMetaRef = vi.hoisted(() => ({
-  current: { gatewayAvailable: "checking", gateway: null, preferredPort: 37123 } as any,
+const gatewayMetaRef = vi.hoisted<{ current: GatewayMeta }>(() => ({
+  current: { gatewayAvailable: "checking", gateway: null, preferredPort: 37123 },
 }));
 
 const updateMetaRef = vi.hoisted(() => ({
@@ -98,13 +99,15 @@ describe("ui/TitleBar", () => {
     const { rerender } = render(<TitleBar />);
 
     let gatewayStatus = screen.getByLabelText("网关状态：检查中，端口 —");
+    expect(gatewayStatus.tagName).toBe("DIV");
+    expect(gatewayStatus).toHaveAttribute("title", "网关状态：检查中，端口 —");
     expect(within(gatewayStatus).getByText("网关检查中")).toBeInTheDocument();
     expect(screen.getByText("Port: —")).toBeInTheDocument();
     expect(screen.queryByText("NEW")).not.toBeInTheDocument();
 
     gatewayMetaRef.current = {
       gatewayAvailable: "available",
-      gateway: { running: false, port: null },
+      gateway: { running: false, port: null, listen_addr: null, base_url: null },
       preferredPort: 37123,
     };
     rerender(<TitleBar />);
@@ -114,11 +117,12 @@ describe("ui/TitleBar", () => {
 
     gatewayMetaRef.current = {
       gatewayAvailable: "available",
-      gateway: { running: true, port: 37124 },
+      gateway: { running: true, port: 37124, listen_addr: "0.0.0.0:37124", base_url: null },
       preferredPort: 37123,
     };
     rerender(<TitleBar />);
     gatewayStatus = screen.getByLabelText("网关状态：运行中，端口 37124");
+    expect(gatewayStatus).toHaveAttribute("title", "网关状态：运行中（0.0.0.0:37124）");
     expect(within(gatewayStatus).getByText("网关已开启")).toBeInTheDocument();
     expect(screen.getByText("Port: 37124")).toBeInTheDocument();
 
@@ -130,6 +134,22 @@ describe("ui/TitleBar", () => {
     rerender(<TitleBar />);
     gatewayStatus = screen.getByLabelText("网关状态：不可用，端口 —");
     expect(within(gatewayStatus).getByText("网关不可用")).toBeInTheDocument();
+  });
+
+  it("opens gateway policy when the status pill is actionable", () => {
+    gatewayMetaRef.current = {
+      gatewayAvailable: "available",
+      gateway: { running: true, port: 37124, listen_addr: "[::]:37124", base_url: null },
+      preferredPort: 37123,
+    };
+    const onGatewayStatusClick = vi.fn();
+    render(<TitleBar onGatewayStatusClick={onGatewayStatusClick} />);
+
+    const button = screen.getByRole("button", { name: "网关状态：运行中，端口 37124" });
+    expect(button).toHaveAttribute("type", "button");
+    expect(button).toHaveAttribute("title", "网关状态：运行中（[::]:37124），点击打开网关策略");
+    fireEvent.click(button);
+    expect(onGatewayStatusClick).toHaveBeenCalledOnce();
   });
 
   it("switches theme across light, dark, and system modes", () => {

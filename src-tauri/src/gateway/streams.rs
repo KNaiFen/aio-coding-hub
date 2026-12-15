@@ -4,6 +4,8 @@ mod types;
 pub(super) use types::{StreamActivityTracker, StreamFinalizeCtx, UpstreamOutputTiming};
 
 mod finalize;
+mod first_output;
+pub(super) use first_output::{has_codex_first_output, FirstOutputDeadline};
 mod request_end;
 
 mod relay;

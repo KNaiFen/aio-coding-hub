@@ -5,7 +5,6 @@ import { GatewayErrorCodes } from "../../constants/gatewayErrorCodes";
 import type { ClaudeModelMapping } from "../../services/gateway/claudeModelMapping";
 import type { GatewayAttemptEvent } from "../../services/gateway/gatewayEvents";
 import { createRequestLogSummary } from "../../services/gateway/requestLogFixtures";
-import type { CliSessionsFolderLookupEntry } from "../../services/cli/cliSessions";
 import type { RequestLogSummary } from "../../services/gateway/requestLogs";
 import type { TraceSession } from "../../services/gateway/traceStore";
 
@@ -564,35 +563,6 @@ export function buildPreviewTraces(nowMs = Date.now()): TraceSession[] {
       first_seen_ms: nowMs - 7_000,
       last_seen_ms: nowMs - 2_500,
       attempts: [],
-    },
-  ];
-}
-
-export function buildPreviewSessionFolderLookups(): CliSessionsFolderLookupEntry[] {
-  return [
-    {
-      source: "claude",
-      session_id: "claude-preview-alpha",
-      folder_name: "workspace-alpha",
-      folder_path: "/Users/demo/workspace-alpha",
-    },
-    {
-      source: "claude",
-      session_id: "claude-preview-beta",
-      folder_name: "workspace-beta",
-      folder_path: "/Users/demo/workspace-beta",
-    },
-    {
-      source: "codex",
-      session_id: "codex-preview-main",
-      folder_name: "platform-core",
-      folder_path: "/Users/demo/platform-core",
-    },
-    {
-      source: "codex",
-      session_id: "codex-preview-worktree",
-      folder_name: "platform-worktree",
-      folder_path: "/Users/demo/platform-worktree",
     },
   ];
 }

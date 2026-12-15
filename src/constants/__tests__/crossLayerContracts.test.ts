@@ -16,9 +16,7 @@ import noticeSource from "../../../src-tauri/src/app/notice.rs?raw";
 import settingsServiceSource from "../../../src-tauri/src/app/settings_service.rs?raw";
 import startupStateSource from "../../../src-tauri/src/app/startup_state.rs?raw";
 import residentSource from "../../../src-tauri/src/app/resident.rs?raw";
-import promptsSource from "../../../src-tauri/src/domain/prompts.rs?raw";
 import providersValidationSource from "../../../src-tauri/src/domain/providers/validation.rs?raw";
-import workspacesSource from "../../../src-tauri/src/domain/workspaces.rs?raw";
 import providersTypesSource from "../../../src-tauri/src/domain/providers/types.rs?raw";
 import gatewayEventsSource from "../../../src-tauri/src/gateway/events.rs?raw";
 import codexRequestClassifierSource from "../../../src-tauri/src/gateway/proxy/handler/middleware/codex_request_classifier.rs?raw";
@@ -177,11 +175,8 @@ describe("cross-layer contracts", () => {
     // Frontend matches these codes (never message text); each must stay present
     // in the Rust module that owns the emission.
     const owners: Record<keyof typeof AppErrorCodes, string[]> = {
-      PROMPT_NAME_REQUIRED: [promptsSource],
-      PROMPT_NAME_CONFLICT: [promptsSource],
       SETTINGS_PERSISTENCE_FAILED: [settingsPersistenceSource],
       SETTINGS_RECOVERY_REQUIRED: [settingsServiceSource],
-      DB_CONSTRAINT: [workspacesSource],
       SEC_INVALID_INPUT: [providersValidationSource],
     };
 
@@ -318,8 +313,8 @@ describe("cross-layer contracts", () => {
   });
 
   it("keeps secret-safe upstream proxy fields in the generated settings contract", () => {
-    expect(bindingsSource).toContain("codex_oauth_compatible_proxy_mode");
-    expect(bindingsSource).toContain("codexOauthCompatibleProxyMode");
+    expect(bindingsSource).not.toContain("codex_oauth_compatible_proxy_mode");
+    expect(bindingsSource).not.toContain("codexOauthCompatibleProxyMode");
     expect(bindingsSource).toContain("upstream_proxy_enabled");
     expect(bindingsSource).toContain("upstream_proxy_url");
     expect(bindingsSource).toContain("upstream_proxy_username");

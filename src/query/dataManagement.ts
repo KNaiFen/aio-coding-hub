@@ -16,26 +16,20 @@ import {
 import type { GatewayStatus } from "../services/gateway/gateway";
 import type { RequestLogPage } from "../services/gateway/requestLogs";
 import {
-  cliProxyKeys,
-  codexManagedProfilesKeys,
   dataManagementKeys,
   gatewayKeys,
-  mcpKeys,
   modelPricesKeys,
   oauthLimitsKeys,
-  promptsKeys,
   providerModelsKeys,
   providerLimitUsageKeys,
   providersKeys,
   requestLogsKeys,
   settingsKeys,
-  skillsKeys,
   sortModesKeys,
   usageKeys,
-  workspacesKeys,
-  wslKeys,
 } from "./keys";
 import { advanceProviderModelsGlobalGeneration } from "./providerModels";
+import { advanceAllOAuthLimitsGenerations } from "./providers";
 
 export const APP_DATA_RESET_STOPPED_GATEWAY_STATUS: GatewayStatus = {
   running: false,
@@ -77,25 +71,19 @@ const APP_DATA_RESET_REMOVED_QUERY_KEYS: readonly QueryKey[] = [
   oauthLimitsKeys.all,
   providersKeys.all,
   providerModelsKeys.all,
-  codexManagedProfilesKeys.all,
   requestLogsKeys.all,
   sortModesKeys.all,
   usageKeys.all,
-  workspacesKeys.all,
-  promptsKeys.all,
-  mcpKeys.all,
-  skillsKeys.all,
   settingsKeys.all,
   modelPricesKeys.all,
   dataManagementKeys.all,
-  cliProxyKeys.all,
-  wslKeys.all,
   providerLimitUsageKeys.all,
   gatewayKeys.all,
 ];
 
 export async function resetAppDataQueryCaches(queryClient: QueryClient) {
   advanceProviderModelsGlobalGeneration(queryClient);
+  advanceAllOAuthLimitsGenerations(queryClient);
   // Destructive reset must not invalidate/refetch; that can recreate SQLite files before exit.
   await Promise.all(
     APP_DATA_RESET_REMOVED_QUERY_KEYS.map((queryKey) =>

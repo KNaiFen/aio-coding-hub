@@ -6,9 +6,15 @@ import { toast } from "sonner";
 import { CACHE_ANOMALY_MONITOR_GUIDE_COPY } from "../../../../services/gateway/cacheAnomalyMonitorConfig";
 import { DEFAULT_UPSTREAM_RETRY_POLICY } from "../../../../services/gateway/upstreamRetryPolicy";
 import { DEFAULT_MODEL_ROUTING_POLICY } from "../../../../services/gateway/modelRoutingPolicy";
-import type { GatewayRectifierSettingsPatch } from "../../../../services/settings/settingsGatewayRectifier";
-import { createTestAppSettings } from "../../../../test/fixtures/settings";
-import { CliManagerGeneralTab, type CliManagerGeneralTabProps } from "../GeneralTab";
+import {
+  createTestAppSettings,
+  createTestGatewayRectifierSettingsPatch,
+} from "../../../../test/fixtures/settings";
+import { GatewayPolicyGeneralTab, type GatewayPolicyGeneralTabProps } from "../GeneralTab";
+
+vi.mock("../../../../hooks/useGatewayMeta", () => ({
+  useGatewayMeta: () => ({ gatewayAvailable: "available", gateway: null, preferredPort: 37123 }),
+}));
 
 const navigateMock = vi.fn();
 
@@ -26,6 +32,7 @@ vi.mock("../../../../services/gateway/gateway", () => ({
 
 vi.mock("../../../../services/consoleLog", () => ({ logToConsole: vi.fn() }));
 vi.mock("../../../../services/providers/providers", () => ({
+  providerOAuthGetCachedLimits: vi.fn().mockResolvedValue(null),
   providersList: (...args: unknown[]) => mockProvidersList(...args),
 }));
 
@@ -35,8 +42,6 @@ vi.mock("../../NetworkSettingsCard", () => ({
     return <div>network-card</div>;
   },
 }));
-vi.mock("../../WslSettingsCard", () => ({ WslSettingsCard: () => <div>wsl-card</div> }));
-
 vi.mock("react-router-dom", async () => {
   const actual = await vi.importActual<typeof import("react-router-dom")>("react-router-dom");
   return { ...actual, useNavigate: () => navigateMock };
@@ -53,39 +58,22 @@ function renderTab(element: ReactElement) {
   return render(<MemoryRouter>{element}</MemoryRouter>);
 }
 
-function createRectifierPatch(): GatewayRectifierSettingsPatch {
-  return {
-    verbose_provider_error: true,
-    intercept_anthropic_warmup_requests: false,
-    enable_thinking_signature_rectifier: true,
-    enable_thinking_budget_rectifier: true,
-    enable_billing_header_rectifier: true,
-    enable_claude_metadata_user_id_injection: true,
-    enable_response_fixer: true,
-    response_fixer_fix_encoding: true,
-    response_fixer_fix_sse_format: true,
-    response_fixer_fix_truncated_json: true,
-    response_fixer_max_json_depth: 200,
-    response_fixer_max_fix_size: 1024,
-  };
-}
-
 type DefaultPropsOverrides = {
   appSettings?: ReturnType<typeof createTestAppSettings> | null;
-  onPersistCommonSettings?: CliManagerGeneralTabProps["commonSettings"]["persist"];
-  onGatewayListenSaved?: CliManagerGeneralTabProps["gatewayToken"]["onGatewayListenSaved"];
-  onRotateGatewayToken?: CliManagerGeneralTabProps["gatewayToken"]["onRotateGatewayToken"];
+  onPersistCommonSettings?: GatewayPolicyGeneralTabProps["commonSettings"]["persist"];
+  onGatewayListenSaved?: GatewayPolicyGeneralTabProps["gatewayToken"]["onGatewayListenSaved"];
+  onRotateGatewayToken?: GatewayPolicyGeneralTabProps["gatewayToken"]["onRotateGatewayToken"];
   gatewayTokenActionPending?: boolean;
-  policies?: CliManagerGeneralTabProps["policies"];
+  policies?: GatewayPolicyGeneralTabProps["policies"];
 };
 
-function createDefaultTabProps(overrides: DefaultPropsOverrides = {}): CliManagerGeneralTabProps {
+function createDefaultTabProps(overrides: DefaultPropsOverrides = {}): GatewayPolicyGeneralTabProps {
   return {
     availability: "available",
     settingsReadErrorMessage: null,
     settingsWriteBlocked: false,
     rectifier: {
-      draft: createRectifierPatch(),
+      draft: createTestGatewayRectifierSettingsPatch(),
       saving: false,
       persist: vi.fn(),
     },
@@ -157,11 +145,27 @@ function createDefaultTabProps(overrides: DefaultPropsOverrides = {}): CliManage
 }
 
 describe("cli-manager/GeneralTab", () => {
+  it.each([
+    ["Thinking Effort 冲突整流器", "enable_thinking_effort_conflict_rectifier", true],
+    ["Gemini Function ID 整流器", "enable_gemini_function_id_rectifier", false],
+    ["Responses Input 整流器", "enable_response_input_rectifier", true],
+  ] as const)("saves the %s switch independently", (label, field, enabled) => {
+    const props = createDefaultTabProps();
+    props.rectifier.draft[field] = enabled;
+    renderTab(<GatewayPolicyGeneralTab {...props} />);
+
+    const toggle = screen.getByRole("switch", { name: label, checked: enabled });
+    fireEvent.click(toggle);
+
+    expect(props.rectifier.persist).toHaveBeenCalledTimes(1);
+    expect(props.rectifier.persist).toHaveBeenCalledWith({ [field]: !enabled });
+  });
+
   it("forwards the page-level Gateway token controller to network settings", () => {
     const onGatewayListenSaved = vi.fn();
     const onRotateGatewayToken = vi.fn();
     renderTab(
-      <CliManagerGeneralTab
+      <GatewayPolicyGeneralTab
         {...createDefaultTabProps({
           onGatewayListenSaved,
           onRotateGatewayToken,
@@ -188,7 +192,7 @@ describe("cli-manager/GeneralTab", () => {
       })
     );
     renderTab(
-      <CliManagerGeneralTab {...createDefaultTabProps({ appSettings, onPersistCommonSettings })} />
+      <GatewayPolicyGeneralTab {...createDefaultTabProps({ appSettings, onPersistCommonSettings })} />
     );
 
     expect(screen.getByText("上游错误响应规则")).toBeInTheDocument();
@@ -232,7 +236,7 @@ describe("cli-manager/GeneralTab", () => {
         },
       ],
     });
-    renderTab(<CliManagerGeneralTab {...createDefaultTabProps({ appSettings })} />);
+    renderTab(<GatewayPolicyGeneralTab {...createDefaultTabProps({ appSettings })} />);
 
     fireEvent.click(screen.getByRole("button", { name: "展开上游错误响应规则" }));
     expect(screen.getByText(/供应商 #7$/u)).toBeInTheDocument();
@@ -246,7 +250,7 @@ describe("cli-manager/GeneralTab", () => {
 
   it("renders unavailable state", () => {
     renderTab(
-      <CliManagerGeneralTab
+      <GatewayPolicyGeneralTab
         {...createDefaultTabProps({ appSettings: null })}
         availability="unavailable"
       />
@@ -258,7 +262,7 @@ describe("cli-manager/GeneralTab", () => {
   it("wires switches, inputs and navigation actions when available", () => {
     navigateMock.mockClear();
 
-    const rectifier = createRectifierPatch();
+    const rectifier = createTestGatewayRectifierSettingsPatch();
     const onPersistRectifier = vi.fn();
     const onPersistCircuitBreakerNotice = vi.fn();
     const onPersistSessionReuse = vi.fn();
@@ -267,7 +271,7 @@ describe("cli-manager/GeneralTab", () => {
     const onPersistCommonSettings = vi
       .fn()
       .mockResolvedValue(
-        createTestAppSettings({ wsl_target_cli: { claude: true, codex: false, gemini: false } })
+        createTestAppSettings()
       );
 
     const setUpstreamFirstByteTimeoutSeconds = vi.fn();
@@ -281,13 +285,11 @@ describe("cli-manager/GeneralTab", () => {
     const blurOnEnter = vi.fn();
 
     const props = createDefaultTabProps({
-      appSettings: createTestAppSettings({
-        wsl_target_cli: { claude: true, codex: false, gemini: false },
-      }),
+      appSettings: createTestAppSettings(),
       onPersistCommonSettings,
     });
     renderTab(
-      <CliManagerGeneralTab
+      <GatewayPolicyGeneralTab
         {...props}
         rectifier={{ draft: rectifier, saving: false, persist: onPersistRectifier }}
         toggles={{
@@ -364,6 +366,12 @@ describe("cli-manager/GeneralTab", () => {
     expect(onPersistSessionReuse).toHaveBeenCalledWith(false);
     expect(onPersistCodexSessionIdCompletion).toHaveBeenCalled();
     expect(onPersistCacheAnomalyMonitor).toHaveBeenCalled();
+    expect(
+      screen.getByText(/仅为使用第三方 API Key.*官方 Anthropic 和 OAuth 请求会保留/)
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/独立搜索（alpha\/search）不参与补全，其兼容处理始终生效/)
+    ).toBeInTheDocument();
 
     // Copy is sourced from central config.
     expect(screen.getByText(CACHE_ANOMALY_MONITOR_GUIDE_COPY.overview)).toBeInTheDocument();
@@ -371,6 +379,9 @@ describe("cli-manager/GeneralTab", () => {
 
     // Inputs: change + blur should validate and persist (or toast on invalid)
     fireEvent.click(screen.getByRole("button", { name: /熔断与重试/ }));
+    expect(
+      screen.getByText(/Codex Responses SSE.*心跳和空状态事件不会延长等待/)
+    ).toBeInTheDocument();
     const inputs = screen.getAllByRole("spinbutton");
     expect(inputs.length).toBeGreaterThan(6);
 
@@ -437,7 +448,7 @@ describe("cli-manager/GeneralTab", () => {
     const setUpstreamRetryPolicy = vi.fn();
 
     renderTab(
-      <CliManagerGeneralTab
+      <GatewayPolicyGeneralTab
         {...createDefaultTabProps({
           appSettings: createTestAppSettings({ upstream_retry_policy: upstreamRetryPolicy }),
           onPersistCommonSettings,
@@ -468,7 +479,7 @@ describe("cli-manager/GeneralTab", () => {
 
   it("shows readonly banner and disables settings controls", () => {
     renderTab(
-      <CliManagerGeneralTab
+      <GatewayPolicyGeneralTab
         {...createDefaultTabProps({ appSettings: createTestAppSettings() })}
         settingsReadErrorMessage="设置文件读取失败"
         settingsWriteBlocked
@@ -481,7 +492,7 @@ describe("cli-manager/GeneralTab", () => {
   });
 
   it("tests proxy connectivity with the backend command", async () => {
-    renderTab(<CliManagerGeneralTab {...createDefaultTabProps()} />);
+    renderTab(<GatewayPolicyGeneralTab {...createDefaultTabProps()} />);
 
     expect(screen.getByText("上游代理")).toBeInTheDocument();
 
@@ -509,7 +520,7 @@ describe("cli-manager/GeneralTab", () => {
   });
 
   it("detects proxy exit ip with the backend command", async () => {
-    renderTab(<CliManagerGeneralTab {...createDefaultTabProps()} />);
+    renderTab(<GatewayPolicyGeneralTab {...createDefaultTabProps()} />);
 
     fireEvent.change(screen.getByPlaceholderText("http://127.0.0.1:7890"), {
       target: { value: "socks5://192.168.31.41:6153" },
@@ -534,7 +545,7 @@ describe("cli-manager/GeneralTab", () => {
   });
 
   it("shows error when enabling proxy without URL", async () => {
-    renderTab(<CliManagerGeneralTab {...createDefaultTabProps()} />);
+    renderTab(<GatewayPolicyGeneralTab {...createDefaultTabProps()} />);
 
     const switches = screen.getAllByRole("switch");
     const proxySwitch =
@@ -551,7 +562,7 @@ describe("cli-manager/GeneralTab", () => {
     const onPersistCommonSettings = vi.fn();
 
     renderTab(
-      <CliManagerGeneralTab
+      <GatewayPolicyGeneralTab
         {...createDefaultTabProps({
           appSettings: createTestAppSettings({
             upstream_proxy_enabled: false,
@@ -572,7 +583,7 @@ describe("cli-manager/GeneralTab", () => {
   });
 
   it("rejects invalid proxy protocol before running test command", async () => {
-    renderTab(<CliManagerGeneralTab {...createDefaultTabProps()} />);
+    renderTab(<GatewayPolicyGeneralTab {...createDefaultTabProps()} />);
 
     fireEvent.change(screen.getByPlaceholderText("http://127.0.0.1:7890"), {
       target: { value: "ftp://proxy.example.com:21" },
@@ -589,7 +600,7 @@ describe("cli-manager/GeneralTab", () => {
   it("handles proxy connectivity failure on test", async () => {
     mockGatewayUpstreamProxyTest.mockRejectedValue(new Error("connection refused"));
 
-    renderTab(<CliManagerGeneralTab {...createDefaultTabProps()} />);
+    renderTab(<GatewayPolicyGeneralTab {...createDefaultTabProps()} />);
 
     fireEvent.change(screen.getByPlaceholderText("http://127.0.0.1:7890"), {
       target: { value: "socks5://bad-proxy:1080" },
@@ -605,7 +616,7 @@ describe("cli-manager/GeneralTab", () => {
   it("handles proxy exit ip detection failure", async () => {
     mockGatewayUpstreamProxyDetectIp.mockRejectedValue(new Error("request timed out"));
 
-    renderTab(<CliManagerGeneralTab {...createDefaultTabProps()} />);
+    renderTab(<GatewayPolicyGeneralTab {...createDefaultTabProps()} />);
 
     fireEvent.change(screen.getByPlaceholderText("http://127.0.0.1:7890"), {
       target: { value: "socks5://bad-proxy:1080" },
@@ -627,7 +638,7 @@ describe("cli-manager/GeneralTab", () => {
     );
 
     renderTab(
-      <CliManagerGeneralTab
+      <GatewayPolicyGeneralTab
         {...createDefaultTabProps({
           appSettings: createTestAppSettings({
             upstream_proxy_enabled: true,
@@ -663,7 +674,7 @@ describe("cli-manager/GeneralTab", () => {
     );
 
     renderTab(
-      <CliManagerGeneralTab
+      <GatewayPolicyGeneralTab
         {...createDefaultTabProps({
           appSettings: createTestAppSettings({
             upstream_proxy_enabled: true,
@@ -698,7 +709,7 @@ describe("cli-manager/GeneralTab", () => {
     const onPersistCommonSettings = vi.fn();
 
     renderTab(
-      <CliManagerGeneralTab
+      <GatewayPolicyGeneralTab
         {...createDefaultTabProps({
           appSettings: createTestAppSettings({
             upstream_proxy_enabled: true,
@@ -721,7 +732,7 @@ describe("cli-manager/GeneralTab", () => {
 
   it("prevents clearing proxy URL when proxy is enabled", async () => {
     renderTab(
-      <CliManagerGeneralTab
+      <GatewayPolicyGeneralTab
         {...createDefaultTabProps({
           appSettings: createTestAppSettings({
             upstream_proxy_enabled: true,
@@ -749,7 +760,7 @@ describe("cli-manager/GeneralTab", () => {
     );
 
     renderTab(
-      <CliManagerGeneralTab
+      <GatewayPolicyGeneralTab
         {...createDefaultTabProps({
           appSettings: createTestAppSettings({
             upstream_proxy_enabled: false,
@@ -784,7 +795,7 @@ describe("cli-manager/GeneralTab", () => {
     );
 
     renderTab(
-      <CliManagerGeneralTab
+      <GatewayPolicyGeneralTab
         {...createDefaultTabProps({
           appSettings: createTestAppSettings({
             upstream_proxy_enabled: true,

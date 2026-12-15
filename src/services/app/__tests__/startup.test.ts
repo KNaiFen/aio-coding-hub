@@ -5,18 +5,12 @@ import {
   setLastModelPricesSync,
   type ModelPricesSyncReport,
 } from "../../usage/modelPrices";
-import { promptsDefaultSyncFromFiles, type DefaultPromptSyncReport } from "../../workspace/prompts";
 
 vi.mock("../../consoleLog", () => ({ logToConsole: vi.fn() }));
 vi.mock("../../usage/modelPrices", async () => {
   const actual =
     await vi.importActual<typeof import("../../usage/modelPrices")>("../../usage/modelPrices");
   return { ...actual, modelPricesSyncBasellm: vi.fn(), setLastModelPricesSync: vi.fn() };
-});
-vi.mock("../../workspace/prompts", async () => {
-  const actual =
-    await vi.importActual<typeof import("../../workspace/prompts")>("../../workspace/prompts");
-  return { ...actual, promptsDefaultSyncFromFiles: vi.fn() };
 });
 
 async function importFreshStartup() {
@@ -33,21 +27,6 @@ function makeModelPricesSyncReport(
     updated: 0,
     skipped: 0,
     total: 1,
-    ...overrides,
-  };
-}
-
-function makeDefaultPromptSyncReport(
-  overrides: Partial<DefaultPromptSyncReport> = {}
-): DefaultPromptSyncReport {
-  return {
-    items: [
-      {
-        cli_key: "claude",
-        action: "created",
-        message: null,
-      },
-    ],
     ...overrides,
   };
 }
@@ -108,42 +87,6 @@ describe("services/app/startup", () => {
     expect(setLastModelPricesSync).not.toHaveBeenCalled();
     expect(logToConsole).toHaveBeenCalledWith("error", "启动同步：模型定价同步失败", {
       error: "Error: boom",
-    });
-  });
-
-  it("startupSyncDefaultPromptsFromFilesOncePerSession dedupes and logs action summary", async () => {
-    const m = await importFreshStartup();
-
-    vi.mocked(promptsDefaultSyncFromFiles).mockResolvedValueOnce(
-      makeDefaultPromptSyncReport({
-        items: [
-          { cli_key: "claude", action: "created", message: null },
-          { cli_key: "claude", action: "error", message: "broken" },
-          { cli_key: "codex", action: "created", message: null },
-        ],
-      })
-    );
-
-    const p1 = m.startupSyncDefaultPromptsFromFilesOncePerSession();
-    const p2 = m.startupSyncDefaultPromptsFromFilesOncePerSession();
-    expect(p1).toBe(p2);
-
-    await p1;
-    expect(logToConsole).toHaveBeenCalledWith(
-      "error",
-      "初始化：default 提示词与本机文件同步完成",
-      expect.objectContaining({
-        summary: { created: 2, error: 1 },
-      })
-    );
-  });
-
-  it("startupSyncDefaultPromptsFromFilesOncePerSession logs errors when sync throws", async () => {
-    const m = await importFreshStartup();
-    vi.mocked(promptsDefaultSyncFromFiles).mockRejectedValueOnce(new Error("x"));
-    await m.startupSyncDefaultPromptsFromFilesOncePerSession();
-    expect(logToConsole).toHaveBeenCalledWith("error", "初始化：default 提示词与本机文件同步失败", {
-      error: "Error: x",
     });
   });
 });

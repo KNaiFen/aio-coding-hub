@@ -3,7 +3,12 @@
 use super::types::*;
 use super::validation::*;
 use crate::db;
+use crate::domain::provider_oauth_limits as oauth_limits;
 use crate::shared::error::db_err;
+use crate::shared::provider_headers::{
+    normalize_provider_custom_headers, parse_provider_custom_headers_json,
+    serialize_provider_custom_headers_json,
+};
 use crate::shared::sqlite::enabled_to_int;
 use crate::shared::time::now_unix_seconds;
 use rusqlite::{params, params_from_iter, Connection, OptionalExtension, TransactionBehavior};
@@ -128,6 +133,11 @@ fn decode_provider_row(
     let daily_reset_time_raw: String = row.get("daily_reset_time")?;
 
     Ok(DecodedProviderRow {
+        oauth_min_remaining_percent: row.get("oauth_min_remaining_percent")?,
+        oauth_use_credits: row.get("oauth_use_credits")?,
+        custom_headers: parse_provider_custom_headers_json(
+            &row.get::<_, String>("custom_headers_json")?,
+        )?,
         id: row.get("id")?,
         name: row.get("name")?,
         base_urls: base_urls_from_row(&base_url_fallback, &base_urls_json),
@@ -182,6 +192,9 @@ fn row_to_summary(row: &rusqlite::Row<'_>) -> Result<ProviderSummary, rusqlite::
     let decoded = decode_provider_row(row, &cli_key)?;
 
     Ok(ProviderSummary {
+        oauth_min_remaining_percent: decoded.oauth_min_remaining_percent,
+        oauth_use_credits: decoded.oauth_use_credits,
+        custom_headers: decoded.custom_headers,
         id: decoded.id,
         provider_uuid: row.get("provider_uuid")?,
         cli_key,
@@ -513,12 +526,15 @@ SELECT
   updated_at,
   auth_mode,
   oauth_provider_type,
+  oauth_min_remaining_percent,
+  oauth_use_credits,
   oauth_email,
   oauth_expires_at,
   oauth_last_error,
   source_provider_id,
   bridge_type,
   stream_idle_timeout_seconds,
+  custom_headers_json,
   upstream_retry_policy_json,
   model_routing_policy_json,
   CASE WHEN COALESCE(api_key_plaintext, '') = '' THEN 0 ELSE 1 END AS api_key_configured
@@ -809,12 +825,15 @@ SELECT
   updated_at,
   auth_mode,
   oauth_provider_type,
+  oauth_min_remaining_percent,
+  oauth_use_credits,
   oauth_email,
   oauth_expires_at,
   oauth_last_error,
   source_provider_id,
   bridge_type,
   stream_idle_timeout_seconds,
+  custom_headers_json,
   upstream_retry_policy_json,
   model_routing_policy_json,
   CASE WHEN COALESCE(api_key_plaintext, '') = '' THEN 0 ELSE 1 END AS api_key_configured,
@@ -890,6 +909,9 @@ fn map_gateway_provider_row(
         });
 
     Ok(ProviderForGateway {
+        oauth_min_remaining_percent: decoded.oauth_min_remaining_percent,
+        oauth_use_credits: decoded.oauth_use_credits,
+        custom_headers: decoded.custom_headers,
         id: decoded.id,
         provider_uuid: row.get("provider_uuid")?,
         session_reuse_priority,
@@ -952,9 +974,12 @@ SELECT
   p.limit_total_usd,
   p.auth_mode,
   p.oauth_provider_type,
+  p.oauth_min_remaining_percent,
+  p.oauth_use_credits,
   p.source_provider_id,
   p.bridge_type,
   p.stream_idle_timeout_seconds,
+  p.custom_headers_json,
   p.upstream_retry_policy_json,
   p.model_routing_policy_json,
   mp.cross_provider_model_routing_policy_json
@@ -1018,9 +1043,12 @@ SELECT
   p.limit_total_usd,
   p.auth_mode,
   p.oauth_provider_type,
+  p.oauth_min_remaining_percent,
+  p.oauth_use_credits,
   p.source_provider_id,
   p.bridge_type,
   p.stream_idle_timeout_seconds,
+  p.custom_headers_json,
   p.upstream_retry_policy_json,
   p.model_routing_policy_json
 FROM default_route_providers drp
@@ -1163,7 +1191,7 @@ pub(crate) fn list_enabled_gateway_provider_identities_using_active_mode(
     let (sql, mode_id) = if let Some(mode_id) = active_mode_id {
         (
             r#"
-SELECT p.id, p.name, p.auth_mode
+SELECT p.id, p.name, (p.auth_mode = 'oauth' OR p.source_provider_id IS NOT NULL)
 FROM sort_mode_providers mp
 JOIN providers p ON p.id = mp.provider_id
 WHERE mp.mode_id = ?1
@@ -1178,7 +1206,7 @@ ORDER BY mp.sort_order ASC
     } else {
         (
             r#"
-SELECT p.id, p.name, p.auth_mode
+SELECT p.id, p.name, (p.auth_mode = 'oauth' OR p.source_provider_id IS NOT NULL)
 FROM default_route_providers drp
 JOIN providers p ON p.id = drp.provider_id
 WHERE drp.cli_key = ?2
@@ -1197,7 +1225,7 @@ ORDER BY drp.sort_order ASC
             Ok(GatewayProviderIdentity {
                 id: row.get(0)?,
                 name: row.get(1)?,
-                auth_mode: row.get(2)?,
+                oauth_candidate: row.get(2)?,
             })
         })
         .map_err(|e| db_err!("failed to list observer providers: {e}"))?;
@@ -1425,9 +1453,12 @@ SELECT
   limit_total_usd,
   auth_mode,
   oauth_provider_type,
+  oauth_min_remaining_percent,
+  oauth_use_credits,
   source_provider_id,
   bridge_type,
   stream_idle_timeout_seconds,
+  custom_headers_json,
   upstream_retry_policy_json,
   model_routing_policy_json
 FROM providers
@@ -1468,62 +1499,6 @@ pub(crate) fn get_source_provider_for_availability(
     bridge_type: &str,
 ) -> crate::shared::error::AppResult<(ProviderForGateway, String)> {
     get_source_provider(db, source_provider_id, bridge_type, false)
-}
-
-pub(crate) fn get_enabled_direct_codex_for_gateway_by_identity(
-    db: &db::Db,
-    provider_id: i64,
-    provider_uuid: &str,
-) -> crate::shared::error::AppResult<Option<ProviderForGateway>> {
-    let conn = db.open_connection()?;
-    let mut provider = conn
-        .query_row(
-            r#"
-SELECT
-  id,
-  provider_uuid,
-  name,
-  base_url,
-  base_urls_json,
-  base_url_mode,
-  api_key_plaintext,
-  claude_models_json,
-  model_mapping_json,
-  availability_test_model,
-  availability_probe_enabled,
-  availability_probe_interval_minutes,
-  limit_5h_usd,
-  limit_daily_usd,
-  daily_reset_mode,
-  daily_reset_time,
-  limit_weekly_usd,
-  limit_monthly_usd,
-  limit_total_usd,
-  auth_mode,
-  oauth_provider_type,
-  source_provider_id,
-  bridge_type,
-  stream_idle_timeout_seconds,
-  upstream_retry_policy_json,
-  model_routing_policy_json
-FROM providers
-WHERE id = ?1
-  AND provider_uuid = ?2
-  AND cli_key = 'codex'
-  AND enabled = 1
-  AND source_provider_id IS NULL
-  AND bridge_type IS NULL
-"#,
-            params![provider_id, provider_uuid],
-            |row| map_gateway_provider_row(row, "codex", 0),
-        )
-        .optional()
-        .map_err(|e| db_err!("failed to query managed model provider: {e}"))?;
-
-    if let Some(provider) = provider.as_mut() {
-        fill_gateway_extension_values(&conn, provider)?;
-    }
-    Ok(provider)
 }
 
 #[derive(Default)]
@@ -1835,6 +1810,10 @@ pub fn upsert(
     input: ProviderUpsertParams,
 ) -> crate::shared::error::AppResult<ProviderSummary> {
     let ProviderUpsertParams {
+        oauth_min_remaining_percent,
+        oauth_min_remaining_percent_specified,
+        oauth_use_credits,
+        custom_headers,
         provider_id,
         cli_key,
         name,
@@ -1917,6 +1896,13 @@ pub fn upsert(
     let is_cx2cc = is_cx2cc_bridge(bridge_type.as_deref());
     let is_codex_bridge = bridge_type.as_deref().is_some_and(is_codex_bridge_type);
     let is_bridge_provider = is_cx2cc || is_codex_bridge;
+    let has_bridge_identity = source_provider_id.is_some() || bridge_type.is_some();
+    let custom_headers_json = custom_headers
+        .map(|headers| {
+            let headers = normalize_provider_custom_headers(headers, has_bridge_identity)?;
+            serialize_provider_custom_headers_json(&headers)
+        })
+        .transpose()?;
 
     // Validate source_provider_id constraints for bridge providers.
     if let Some(source_id) = source_provider_id {
@@ -2006,17 +1992,16 @@ pub fn upsert(
         );
     }
 
-    let base_urls = if is_oauth || is_bridge_provider {
-        // OAuth and bridge providers don't need base URLs; storing an empty list
-        // keeps stale or malicious transport values out of gateway selection.
-        Vec::new()
-    } else {
-        normalize_base_urls(base_urls)?
+    let encode_base_urls = |is_oauth: bool| -> crate::shared::error::AppResult<_> {
+        let base_urls = if is_oauth || is_bridge_provider {
+            Vec::new()
+        } else {
+            normalize_base_urls(base_urls)?
+        };
+        let primary = base_urls.first().cloned().unwrap_or_default();
+        let json = serde_json::to_string(&base_urls).map_err(|e| format!("SYSTEM_ERROR: {e}"))?;
+        Ok((primary, json))
     };
-    let base_url_primary = base_urls.first().cloned().unwrap_or_default();
-
-    let base_urls_json =
-        serde_json::to_string(&base_urls).map_err(|e| format!("SYSTEM_ERROR: {e}"))?;
     let stream_idle_timeout_seconds_specified = stream_idle_timeout_seconds.is_some();
     let stream_idle_timeout_seconds =
         normalize_stream_idle_timeout_seconds(stream_idle_timeout_seconds)?;
@@ -2065,6 +2050,15 @@ pub fn upsert(
 
     match provider_id {
         None => {
+            let direct_oauth = is_oauth && !has_bridge_identity;
+            let oauth_use_credits = oauth_use_credits.unwrap_or(false);
+            oauth_limits::validate_policy(
+                direct_oauth,
+                oauth_limits::policy_allows_credits(cli_key, None),
+                oauth_min_remaining_percent,
+                oauth_use_credits,
+            )?;
+            let (base_url_primary, base_urls_json) = encode_base_urls(is_oauth)?;
             let tx = conn
                 .transaction()
                 .map_err(|e| db_err!("failed to start transaction: {e}"))?;
@@ -2148,13 +2142,17 @@ INSERT INTO providers(
   source_provider_id,
   bridge_type,
   stream_idle_timeout_seconds,
+  custom_headers_json,
   upstream_retry_policy_json,
   model_routing_policy_json,
   availability_probe_enabled,
   availability_probe_interval_minutes,
   created_at,
-  updated_at
-) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, '{}', ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32, ?33)
+  updated_at,
+  oauth_min_remaining_percent,
+  oauth_use_credits,
+  oauth_cost_start_at
+) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, '{}', ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32, ?33, ?34, ?35, ?36, ?37)
 "#,
                 params![
                     provider_uuid,
@@ -2184,12 +2182,16 @@ INSERT INTO providers(
                     source_provider_id,
                     bridge_type,
                     stream_idle_timeout_seconds,
+                    custom_headers_json.as_deref().unwrap_or("[]"),
                     upstream_retry_policy_override_json,
                     model_routing_policy_override_json,
                     enabled_to_int(availability_probe_enabled),
                     i64::from(availability_probe_interval_minutes),
                     now,
-                    now
+                    now,
+                    oauth_min_remaining_percent,
+                    oauth_use_credits,
+                    direct_oauth.then(crate::shared::time::now_unix_millis),
                 ],
             )
             .map_err(|e| match e {
@@ -2249,12 +2251,16 @@ INSERT INTO providers(
                 String,
                 Option<i64>,
                 Option<String>,
+                String,
+                Option<String>,
+                Option<f64>,
+                bool,
             );
             let existing: Option<ExistingProviderRow> = tx
                 .query_row(
-                    "SELECT cli_key, api_key_plaintext, priority, claude_models_json, auth_mode, daily_reset_mode, daily_reset_time, tags_json, note, availability_test_model, stream_idle_timeout_seconds, upstream_retry_policy_json, model_routing_policy_json, model_mapping_json, base_urls_json, base_url_mode, source_provider_id, bridge_type FROM providers WHERE id = ?1",
+                    "SELECT cli_key, api_key_plaintext, priority, claude_models_json, auth_mode, daily_reset_mode, daily_reset_time, tags_json, note, availability_test_model, stream_idle_timeout_seconds, upstream_retry_policy_json, model_routing_policy_json, model_mapping_json, base_urls_json, base_url_mode, source_provider_id, bridge_type, custom_headers_json, oauth_provider_type, oauth_min_remaining_percent, oauth_use_credits FROM providers WHERE id = ?1",
                     params![id],
-                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?, row.get(6)?, row.get(7)?, row.get(8)?, row.get(9)?, row.get(10)?, row.get(11)?, row.get(12)?, row.get(13)?, row.get(14)?, row.get(15)?, row.get(16)?, row.get(17)?)),
+                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?, row.get(6)?, row.get(7)?, row.get(8)?, row.get(9)?, row.get(10)?, row.get(11)?, row.get(12)?, row.get(13)?, row.get(14)?, row.get(15)?, row.get(16)?, row.get(17)?, row.get(18)?, row.get(19)?, row.get(20)?, row.get(21)?)),
                 )
                 .optional()
                 .map_err(|e| db_err!("failed to query provider: {e}"))?;
@@ -2278,6 +2284,10 @@ INSERT INTO providers(
                 existing_base_url_mode,
                 existing_source_provider_id,
                 existing_bridge_type,
+                existing_custom_headers_json,
+                existing_oauth_adapter,
+                existing_oauth_threshold,
+                existing_oauth_use_credits,
             )) = existing
             else {
                 return Err("DB_NOT_FOUND: provider not found".to_string().into());
@@ -2292,6 +2302,30 @@ INSERT INTO providers(
                 .map(ProviderAuthMode::as_str)
                 .unwrap_or(existing_auth_mode_raw.as_str());
             let next_is_oauth = next_auth_mode == ProviderAuthMode::Oauth.as_str();
+            let next_direct_oauth = next_is_oauth && !has_bridge_identity;
+            let existing_direct_oauth = existing_auth_mode_raw == "oauth"
+                && existing_source_provider_id.is_none()
+                && existing_bridge_type.is_none();
+            let supports_credits =
+                oauth_limits::policy_allows_credits(cli_key, existing_oauth_adapter.as_deref());
+            oauth_limits::validate_policy(
+                next_direct_oauth,
+                supports_credits,
+                oauth_min_remaining_percent,
+                oauth_use_credits == Some(true),
+            )?;
+            let next_threshold = if !next_direct_oauth {
+                None
+            } else if oauth_min_remaining_percent_specified || oauth_min_remaining_percent.is_some()
+            {
+                oauth_min_remaining_percent
+            } else {
+                existing_oauth_threshold
+            };
+            let next_use_credits = next_direct_oauth
+                && supports_credits
+                && oauth_use_credits.unwrap_or(existing_oauth_use_credits);
+            let (base_url_primary, base_urls_json) = encode_base_urls(next_is_oauth)?;
 
             let next_api_key = if next_is_oauth || is_bridge_provider {
                 ""
@@ -2410,12 +2444,21 @@ INSERT INTO providers(
             } else {
                 existing_model_routing_policy_json
             };
+            let next_custom_headers_json = custom_headers_json
+                .as_deref()
+                .unwrap_or(&existing_custom_headers_json);
+            if has_bridge_identity && next_custom_headers_json != "[]" {
+                return Err(
+                    "SEC_INVALID_INPUT: bridge providers cannot have custom headers".into(),
+                );
+            }
             let connection_changed = existing_base_urls_json != base_urls_json
                 || existing_base_url_mode != base_url_mode.as_str()
                 || existing_auth_mode_raw != next_auth_mode
                 || existing_api_key != next_api_key
                 || existing_source_provider_id != source_provider_id
-                || existing_bridge_type != bridge_type;
+                || existing_bridge_type != bridge_type
+                || existing_custom_headers_json != next_custom_headers_json;
 
             tx.execute(
                 r#"
@@ -2450,7 +2493,10 @@ SET
   model_routing_policy_json = ?26,
   availability_probe_enabled = ?27,
   availability_probe_interval_minutes = ?28,
-  updated_at = ?29
+  updated_at = ?29,
+  custom_headers_json = ?31,
+  oauth_min_remaining_percent = ?32,
+  oauth_use_credits = ?33
 WHERE id = ?30
 "#,
                 params![
@@ -2483,7 +2529,10 @@ WHERE id = ?30
                     enabled_to_int(availability_probe_enabled),
                     i64::from(availability_probe_interval_minutes),
                     now,
-                    id
+                    id,
+                    next_custom_headers_json,
+                    next_threshold,
+                    next_use_credits,
                 ],
             )
             .map_err(|e| match e {
@@ -2500,6 +2549,9 @@ WHERE id = ?30
 
             if connection_changed {
                 mark_provider_discovery_stale(&tx, id, now)?;
+            }
+            if existing_direct_oauth != next_direct_oauth {
+                oauth_limits::invalidate_account(&tx, id)?;
             }
 
             crate::domain::provider_account_usage::ensure_account_usage_extension_owner_with_tx(
@@ -2584,61 +2636,11 @@ fn preserve_provider_usage_before_delete(
     }
 }
 
-fn managed_profile_reference_names(
-    conn: &Connection,
-    provider_id: i64,
-) -> crate::shared::error::AppResult<Vec<String>> {
-    let mut statement = conn
-        .prepare_cached(
-            r#"
-SELECT profile.profile_name
-FROM codex_managed_profiles profile
-JOIN provider_models model ON model.model_uuid = profile.model_uuid
-WHERE model.provider_id = ?1
-ORDER BY profile.profile_name_key ASC
-LIMIT 21
-"#,
-        )
-        .map_err(|e| db_err!("failed to prepare managed profile reference query: {e}"))?;
-    let rows = statement
-        .query_map(params![provider_id], |row| row.get::<_, String>(0))
-        .map_err(|e| db_err!("failed to query managed profile references: {e}"))?;
-    let mut names = Vec::new();
-    for row in rows {
-        names.push(row.map_err(|e| db_err!("failed to read managed profile reference: {e}"))?);
-    }
-    Ok(names)
-}
-
-fn ensure_provider_has_no_managed_profile_references(
-    conn: &Connection,
-    provider_id: i64,
-) -> crate::shared::error::AppResult<()> {
-    let profile_names = managed_profile_reference_names(conn, provider_id)?;
-    if profile_names.is_empty() {
-        return Ok(());
-    }
-
-    let truncated = profile_names.len() > 20;
-    let mut visible = profile_names
-        .into_iter()
-        .take(20)
-        .collect::<Vec<_>>()
-        .join(", ");
-    if truncated {
-        visible.push_str(", ...");
-    }
-    Err(crate::shared::error::AppError::new(
-        "PROVIDER_MANAGED_PROFILE_REFERENCED",
-        format!("provider is referenced by managed profiles: {visible}"),
-    ))
-}
-
 pub fn delete(
     db: &db::Db,
     provider_id: i64,
     clear_usage_stats: bool,
-) -> crate::shared::error::AppResult<()> {
+) -> crate::shared::error::AppResult<Vec<i64>> {
     if !clear_usage_stats {
         let conn = db.open_connection()?;
         let provider_exists = conn
@@ -2651,7 +2653,6 @@ pub fn delete(
         if !provider_exists {
             return Err("DB_NOT_FOUND: provider not found".to_string().into());
         }
-        ensure_provider_has_no_managed_profile_references(&conn, provider_id)?;
         drop(conn);
         preserve_provider_usage_before_delete(db, provider_id)?;
     }
@@ -2660,7 +2661,6 @@ pub fn delete(
     let tx = conn
         .transaction()
         .map_err(|e| db_err!("failed to start transaction: {e}"))?;
-    ensure_provider_has_no_managed_profile_references(&tx, provider_id)?;
     tx.execute(
         "DELETE FROM provider_model_catalogs WHERE provider_id = ?1",
         params![provider_id],
@@ -2671,6 +2671,7 @@ pub fn delete(
         params![provider_id],
     )
     .map_err(|e| db_err!("failed to delete provider models: {e}"))?;
+    let mut invalidated = Vec::new();
     if clear_usage_stats {
         tx.execute(
             r#"
@@ -2685,6 +2686,19 @@ WHERE final_provider_id = ?1
             params![provider_id],
         )
         .map_err(|e| db_err!("failed to delete provider request logs: {e}"))?;
+        let quota_sources = {
+            let mut stmt = tx
+                .prepare(
+                    "SELECT DISTINCT oauth_cost_source_provider_id FROM usage_ledger
+                 WHERE final_provider_id = ?1 AND oauth_cost_source_provider_id <> ?1",
+                )
+                .map_err(|e| db_err!("failed to prepare deleted OAuth usage sources: {e}"))?;
+            let rows = stmt
+                .query_map([provider_id], |row| row.get::<_, i64>(0))
+                .map_err(|e| db_err!("failed to query deleted OAuth usage sources: {e}"))?;
+            rows.collect::<Result<Vec<_>, _>>()
+                .map_err(|e| db_err!("failed to read deleted OAuth usage sources: {e}"))?
+        };
         tx.execute(
             "DELETE FROM usage_ledger WHERE final_provider_id = ?1",
             params![provider_id],
@@ -2695,6 +2709,11 @@ WHERE final_provider_id = ?1
             params![provider_id],
         )
         .map_err(|e| db_err!("failed to delete provider daily usage rollups: {e}"))?;
+        for source_id in quota_sources {
+            if oauth_limits::invalidate_sampling(&tx, source_id)? {
+                invalidated.push(source_id);
+            }
+        }
     }
 
     let changed = tx
@@ -2707,7 +2726,7 @@ WHERE final_provider_id = ?1
 
     tx.commit().map_err(|e| db_err!("failed to commit: {e}"))?;
 
-    Ok(())
+    Ok(invalidated)
 }
 
 pub fn reorder(
@@ -3017,8 +3036,9 @@ pub(crate) fn update_oauth_tokens(
         .transaction()
         .map_err(|e| db_err!("failed to start OAuth token update transaction: {e}"))?;
     let now = crate::shared::time::now_unix_seconds();
-    tx.execute(
-        r#"
+    let changed = tx
+        .execute(
+            r#"
 UPDATE providers SET
   auth_mode = ?1,
   oauth_provider_type = ?2,
@@ -3030,27 +3050,35 @@ UPDATE providers SET
   oauth_client_secret = ?8,
   oauth_expires_at = ?9,
   oauth_email = ?10,
-  oauth_last_refreshed_at = ?11,
+  oauth_last_refreshed_at = MAX(?11, COALESCE(oauth_last_refreshed_at + 1, ?11)),
   oauth_last_error = NULL,
+  oauth_min_remaining_percent = CASE WHEN ?1 = 'oauth' AND source_provider_id IS NULL
+    AND bridge_type IS NULL THEN oauth_min_remaining_percent END,
+  oauth_use_credits = CASE WHEN ?1 = 'oauth' AND cli_key = 'codex' AND ?2 = 'codex_oauth'
+    AND source_provider_id IS NULL AND bridge_type IS NULL THEN oauth_use_credits ELSE 0 END,
   updated_at = ?11
 WHERE id = ?12
 "#,
-        rusqlite::params![
-            auth_mode,
-            oauth_provider_type,
-            access_token,
-            refresh_token,
-            id_token,
-            token_uri,
-            client_id,
-            client_secret,
-            expires_at,
-            email,
-            now,
-            provider_id,
-        ],
-    )
-    .map_err(|e| crate::shared::error::db_err!("failed to update OAuth tokens: {e}"))?;
+            rusqlite::params![
+                auth_mode,
+                oauth_provider_type,
+                access_token,
+                refresh_token,
+                id_token,
+                token_uri,
+                client_id,
+                client_secret,
+                expires_at,
+                email,
+                now,
+                provider_id,
+            ],
+        )
+        .map_err(|e| crate::shared::error::db_err!("failed to update OAuth tokens: {e}"))?;
+    if changed == 0 {
+        return Err("DB_NOT_FOUND: provider not found".into());
+    }
+    oauth_limits::invalidate_account(&tx, provider_id)?;
     mark_provider_discovery_stale(&tx, provider_id, now)?;
     tx.commit()
         .map_err(|e| db_err!("failed to commit OAuth token update: {e}"))?;
@@ -3181,8 +3209,9 @@ pub(crate) fn clear_oauth(
         .transaction()
         .map_err(|e| db_err!("failed to start OAuth clear transaction: {e}"))?;
     let now = crate::shared::time::now_unix_seconds();
-    tx.execute(
-        r#"
+    let changed = tx
+        .execute(
+            r#"
 UPDATE providers SET
   auth_mode = 'api_key',
   oauth_provider_type = NULL,
@@ -3196,12 +3225,18 @@ UPDATE providers SET
   oauth_email = NULL,
   oauth_last_refreshed_at = NULL,
   oauth_last_error = NULL,
+  oauth_min_remaining_percent = NULL,
+  oauth_use_credits = 0,
   updated_at = ?1
 WHERE id = ?2
 "#,
-        rusqlite::params![now, provider_id],
-    )
-    .map_err(|e| crate::shared::error::db_err!("failed to clear OAuth: {e}"))?;
+            rusqlite::params![now, provider_id],
+        )
+        .map_err(|e| crate::shared::error::db_err!("failed to clear OAuth: {e}"))?;
+    if changed == 0 {
+        return Err("DB_NOT_FOUND: provider not found".into());
+    }
+    oauth_limits::invalidate_account(&tx, provider_id)?;
     mark_provider_discovery_stale(&tx, provider_id, now)?;
     tx.commit()
         .map_err(|e| db_err!("failed to commit OAuth clear: {e}"))?;

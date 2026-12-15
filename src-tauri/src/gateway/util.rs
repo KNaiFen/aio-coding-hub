@@ -310,8 +310,8 @@ pub(super) fn redacted_headers_for_debug(headers: &HeaderMap) -> String {
     let mut parts = Vec::with_capacity(headers.len());
     for (name, value) in headers.iter() {
         let name = name.as_str();
-        let value = if is_sensitive_header_name(name) {
-            "[redacted]".to_string()
+        let value = if value.is_sensitive() || is_sensitive_header_name(name) {
+            "[REDACTED]".to_string()
         } else {
             lossy_utf8_preview(value.as_bytes(), MAX_DEBUG_HEADER_VALUE_PREVIEW_BYTES)
         };
@@ -643,6 +643,9 @@ mod tests {
         );
         headers.insert("x-api-key", HeaderValue::from_static("sk-secret"));
         headers.insert("x-custom-token", HeaderValue::from_static("custom-secret"));
+        let mut protected = HeaderValue::from_static("synthetic-marked-tenant");
+        protected.set_sensitive(true);
+        headers.insert("x-tenant", protected);
         headers.insert(header::COOKIE, HeaderValue::from_static("sid=secret"));
         headers.insert(
             header::CONTENT_TYPE,
@@ -651,10 +654,12 @@ mod tests {
 
         let debug = redacted_headers_for_debug(&headers);
 
-        assert!(debug.contains("authorization: [redacted]"));
-        assert!(debug.contains("x-api-key: [redacted]"));
-        assert!(debug.contains("x-custom-token: [redacted]"));
-        assert!(debug.contains("cookie: [redacted]"));
+        assert!(debug.contains("authorization: [REDACTED]"));
+        assert!(debug.contains("x-api-key: [REDACTED]"));
+        assert!(debug.contains("x-custom-token: [REDACTED]"));
+        assert!(debug.contains("x-tenant: [REDACTED]"));
+        assert!(!debug.contains("synthetic-marked-tenant"));
+        assert!(debug.contains("cookie: [REDACTED]"));
         assert!(debug.contains("content-type: application/json"));
         assert!(!debug.contains("Bearer secret"));
         assert!(!debug.contains("sk-secret"));

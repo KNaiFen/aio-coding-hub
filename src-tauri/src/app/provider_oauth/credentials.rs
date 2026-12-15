@@ -128,12 +128,11 @@ pub(crate) async fn disconnect(
             .await;
     blocking::run("provider_oauth_disconnect", move || {
         let _probe_mutation_guard = probe_mutation_guard;
-        crate::providers::clear_oauth(&db, provider_id)?;
-        crate::domain::provider_oauth_limits::clear_snapshot(&db, provider_id)?;
-        Ok::<(), crate::shared::error::AppError>(())
+        crate::providers::clear_oauth(&db, provider_id)
     })
     .await
     .map_err(Into::<String>::into)?;
+    crate::domain::provider_oauth_limits::emit_updated(&app, vec![provider_id]);
     Ok(ProviderOAuthDisconnectResult { success: true })
 }
 

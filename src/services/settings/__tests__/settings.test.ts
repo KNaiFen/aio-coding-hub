@@ -70,10 +70,7 @@ describe("services/settings/settings", () => {
       failoverMaxProvidersToTry: 5,
       circuitBreakerFailureThreshold: 5,
       circuitBreakerOpenDurationMinutes: 30,
-      wslAutoConfig: true,
-      wslTargetCli: { claude: true, codex: false, gemini: true },
-      codexHomeOverride: "D:\\CodexHome",
-    } as any);
+    });
 
     expect(tauriInvoke).toHaveBeenCalledWith(
       "settings_set",
@@ -84,9 +81,6 @@ describe("services/settings/settings", () => {
           enableCacheAnomalyMonitor: true,
           cliPriorityOrder: ["gemini", "claude", "codex"],
           updateReleasesUrl: "https://example.invalid/releases.json",
-          wslAutoConfig: true,
-          wslTargetCli: { claude: true, codex: false, gemini: true },
-          codexHomeOverride: "D:\\CodexHome",
         }),
       })
     );
@@ -96,7 +90,7 @@ describe("services/settings/settings", () => {
     const { createSettingsSetInput } = await import("../settings");
 
     const input = createSettingsSetInput(createTestAppSettings(), {
-      codex_oauth_compatible_proxy_mode: true,
+      forward_codex_model_catalog: false,
       enable_codex_responses_overload_error_rewrite: true,
       upstream_error_response_rules: [
         {
@@ -120,8 +114,7 @@ describe("services/settings/settings", () => {
     expect(input).toMatchObject({
       preferredPort: 37123,
       gatewayListenMode: "localhost",
-      wslTargetCli: { claude: true, codex: true, gemini: true },
-      codexOauthCompatibleProxyMode: true,
+      forwardCodexModelCatalog: false,
       enableCodexResponsesOverloadErrorRewrite: true,
       cx2CcFallbackModelMain: "gpt-5.4",
       upstreamProxyPassword: { mode: "clear" },
@@ -130,7 +123,7 @@ describe("services/settings/settings", () => {
     expect(input).not.toHaveProperty("autoStart");
     expect(Object.keys(input).filter((key) => key.includes("ReasoningGuard"))).toEqual([]);
     expect(input).not.toHaveProperty("cx2ccFallbackModelMain");
-    expect(input).not.toHaveProperty("codex_oauth_compatible_proxy_mode");
+    expect(input).not.toHaveProperty("forward_codex_model_catalog");
   });
 
   it("only sends auto-start intent when the patch owns auto_start", async () => {

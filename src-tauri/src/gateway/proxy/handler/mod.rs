@@ -33,11 +33,11 @@ mod request_fingerprint;
 mod runtime_settings;
 
 use middleware::{
-    BillingHeaderRectifierMiddleware, BodyReaderMiddleware, CodexRequestClassifierMiddleware,
-    CodexSessionCompletionMiddleware, Cx2ccCountTokensInterceptorMiddleware,
-    ManagedModelRouteMiddleware, MiddlewareAction, ModelInferenceMiddleware,
+    BodyReaderMiddleware, CodexRequestClassifierMiddleware, CodexSessionCompletionMiddleware,
+    Cx2ccCountTokensInterceptorMiddleware, MiddlewareAction, ModelInferenceMiddleware,
     ProbeInterceptorMiddleware, ProviderResolutionMiddleware, ProxyContext,
-    RequestFingerprintMiddleware, RuntimeSettingsMiddleware, WarmupInterceptorMiddleware,
+    RequestFingerprintMiddleware, ResponseInputRectifierMiddleware, RuntimeSettingsMiddleware,
+    WarmupInterceptorMiddleware,
 };
 
 type SpecialSettings = Arc<Mutex<Vec<serde_json::Value>>>;
@@ -59,6 +59,7 @@ fn build_in_progress_request_log_args<R: tauri::Runtime>(
     }
 
     Some(super::RequestLogEnqueueArgs {
+        oauth_cost_source_provider_id: None,
         trace_id: ctx.trace_id.to_string(),
         cli_key: ctx.cli_key.to_string(),
         session_id: ctx.session_id.as_deref().map(str::to_string),
@@ -206,7 +207,6 @@ where
         provider_health_neutral: is_codex_model_discovery,
         requested_model: None,
         requested_model_location: None,
-        managed_model_route: None,
         is_compact_request: false,
         runtime_settings: None,
         session_id: None,
@@ -242,55 +242,49 @@ where
         MiddlewareAction::ShortCircuit(resp) => return resp,
     };
 
-    // 6. Managed model alias resolution.
-    let ctx = match ManagedModelRouteMiddleware::run(ctx).await {
-        MiddlewareAction::Continue(ctx) => *ctx,
-        MiddlewareAction::ShortCircuit(resp) => return resp,
-    };
-
-    // 7. Probe interceptor (Claude probe requests).
+    // 6. Probe interceptor (Claude probe requests).
     let ctx = match ProbeInterceptorMiddleware::run(ctx) {
         MiddlewareAction::Continue(ctx) => *ctx,
         MiddlewareAction::ShortCircuit(resp) => return resp,
     };
 
-    // 8. Runtime settings reader.
+    // 7. Runtime settings reader.
     let ctx = match RuntimeSettingsMiddleware::run(ctx) {
         MiddlewareAction::Continue(ctx) => *ctx,
         MiddlewareAction::ShortCircuit(resp) => return resp,
     };
 
-    // 9. Warmup interceptor (requires runtime_settings).
+    // 8. Warmup interceptor (requires runtime_settings).
     let ctx = match WarmupInterceptorMiddleware::run(ctx) {
         MiddlewareAction::Continue(ctx) => *ctx,
         MiddlewareAction::ShortCircuit(resp) => return resp,
     };
 
-    // 10. Codex session ID completion.
+    // 9. Codex session ID completion.
     let ctx = match CodexSessionCompletionMiddleware::run(ctx) {
         MiddlewareAction::Continue(ctx) => *ctx,
         MiddlewareAction::ShortCircuit(resp) => return resp,
     };
 
-    // 11. Billing header rectifier.
-    let ctx = match BillingHeaderRectifierMiddleware::run(ctx) {
+    // 10. Responses input normalization.
+    let ctx = match ResponseInputRectifierMiddleware::run(ctx) {
         MiddlewareAction::Continue(ctx) => *ctx,
         MiddlewareAction::ShortCircuit(resp) => return resp,
     };
 
-    // 12. Provider resolution (session routing + provider selection).
+    // 11. Provider resolution (session routing + provider selection).
     let ctx = match ProviderResolutionMiddleware::run(ctx).await {
         MiddlewareAction::Continue(ctx) => *ctx,
         MiddlewareAction::ShortCircuit(resp) => return resp,
     };
 
-    // 13. CX2CC count_tokens compatibility.
+    // 12. CX2CC count_tokens compatibility.
     let ctx = match Cx2ccCountTokensInterceptorMiddleware::run(ctx) {
         MiddlewareAction::Continue(ctx) => *ctx,
         MiddlewareAction::ShortCircuit(resp) => return resp,
     };
 
-    // 14. Request fingerprinting + recent error cache gate.
+    // 13. Request fingerprinting + recent error cache gate.
     let ctx = match RequestFingerprintMiddleware::run(ctx) {
         MiddlewareAction::Continue(ctx) => *ctx,
         MiddlewareAction::ShortCircuit(resp) => return resp,
@@ -386,6 +380,7 @@ mod tests {
 
     fn provider(id: i64) -> crate::providers::ProviderForGateway {
         crate::providers::ProviderForGateway {
+            custom_headers: Vec::new(),
             id,
             provider_uuid: format!("00000000-0000-4000-8000-{id:012}"),
             session_reuse_priority: 0,
@@ -411,6 +406,8 @@ mod tests {
             upstream_retry_policy_override: None,
             model_routing_policy_override: None,
             cross_provider_model_routing_policy: None,
+            oauth_min_remaining_percent: None,
+            oauth_use_credits: false,
         }
     }
 
@@ -482,7 +479,6 @@ mod tests {
             provider_health_neutral: false,
             requested_model: Some("claude-sonnet-4".to_string()),
             requested_model_location: None,
-            managed_model_route: None,
             is_compact_request: false,
             runtime_settings: None,
             session_id: Some("session-start".to_string()),
@@ -564,7 +560,6 @@ mod tests {
             provider_health_neutral: false,
             requested_model: Some("claude-sonnet-4".to_string()),
             requested_model_location: None,
-            managed_model_route: None,
             is_compact_request: false,
             runtime_settings: None,
             session_id: None,
@@ -622,7 +617,6 @@ mod tests {
             provider_health_neutral: false,
             requested_model: Some("claude-sonnet-4".to_string()),
             requested_model_location: None,
-            managed_model_route: None,
             is_compact_request: false,
             runtime_settings: None,
             session_id: Some("session-guard".to_string()),
@@ -1093,7 +1087,8 @@ mod tests {
             ]
         });
 
-        let decision = resolve_session_routing_decision(&headers, Some(&body), true);
+        let decision =
+            resolve_session_routing_decision("claude", &headers, Some(&body), true, false);
 
         assert_eq!(decision.session_id, None);
         assert!(!decision.allow_session_reuse);
@@ -1110,10 +1105,41 @@ mod tests {
             ]
         });
 
-        let decision = resolve_session_routing_decision(&headers, Some(&body), false);
+        let decision =
+            resolve_session_routing_decision("claude", &headers, Some(&body), false, false);
 
         assert_eq!(decision.session_id.as_deref(), Some("sess-normal-456"));
         assert!(decision.allow_session_reuse);
+    }
+
+    #[test]
+    fn alpha_search_uses_only_its_id_and_does_not_share_the_responses_namespace() {
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            "x-session-id",
+            HeaderValue::from_static("codex_alpha_search:search"),
+        );
+        for id in [
+            serde_json::Value::Null,
+            serde_json::json!(" "),
+            serde_json::json!(123),
+        ] {
+            let root = serde_json::json!({"id": id, "input": "search"});
+            let search =
+                resolve_session_routing_decision("codex", &headers, Some(&root), false, true);
+            assert!(search.session_id.is_none());
+            assert!(!search.allow_session_reuse);
+        }
+        let root = serde_json::json!({"id": " search ", "input": "search"});
+        let search = resolve_session_routing_decision("codex", &headers, Some(&root), false, true);
+        let conversation =
+            resolve_session_routing_decision("codex", &headers, Some(&root), false, false);
+        assert_eq!(
+            search.session_id.as_deref(),
+            Some("codex_alpha_search:search")
+        );
+        assert!(search.allow_session_reuse);
+        assert_ne!(search.session_id, conversation.session_id);
     }
 
     #[test]

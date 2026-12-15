@@ -1,8 +1,8 @@
 import { useCallback, useMemo, useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQueries, useQueryClient } from "@tanstack/react-query";
 import type { HomeOAuthQuotaRow } from "../../../components/home/homeOAuthQuotaTypes";
 import {
-  readProviderOAuthLimitsCache,
+  oauthLimitsQueryOptions,
   refreshProviderOAuthLimits,
   resetProviderOAuthCodexQuota,
   useProvidersListQuery,
@@ -31,18 +31,24 @@ type OAuthProviderSummary = {
   cliKey: CliKey;
   providerName: string;
   enabled: boolean;
+  oauthMinRemainingPercent: number | null;
+  oauthUseCredits: boolean;
 };
 
 function readOAuthProviders(rows: ProviderSummary[] | null | undefined): OAuthProviderSummary[] {
   if (!rows?.length) return [];
   const providers: OAuthProviderSummary[] = [];
   for (const row of rows) {
-    if (row.auth_mode !== "oauth") continue;
+    if (row.auth_mode !== "oauth" || row.bridge_type != null || row.source_provider_id != null) {
+      continue;
+    }
     providers.push({
       providerId: row.id,
       cliKey: row.cli_key,
       providerName: row.name,
       enabled: row.enabled,
+      oauthMinRemainingPercent: row.oauth_min_remaining_percent,
+      oauthUseCredits: row.oauth_use_credits,
     });
   }
   return providers;
@@ -170,63 +176,26 @@ export function useHomeOAuthQuota({
     recentUsedAtByProvider,
   ]);
 
-  const oauthQuotaRows = useMemo<HomeOAuthQuotaRow[]>(() => {
-    return oauthProviders.map((provider) => {
-      const error = providerErrors[provider.providerId] ?? null;
-      const resetError = resetErrors[provider.providerId] ?? null;
-      const resetting = resettingProviderIds.has(provider.providerId);
-      const limits = readProviderOAuthLimitsCache(queryClient, provider.providerId);
-
-      if (error) {
-        return {
-          ...provider,
-          state: "error",
-          limits,
-          error,
-          resetting,
-          resetError,
-        };
-      }
-
-      if (refreshingProviderIds.has(provider.providerId)) {
-        return {
-          ...provider,
-          state: "loading",
-          limits,
-          error: null,
-          resetting,
-          resetError,
-        };
-      }
-
-      if (limits) {
-        return {
-          ...provider,
-          state: "success",
-          limits,
-          error: null,
-          resetting,
-          resetError,
-        };
-      }
-
-      return {
-        ...provider,
-        state: "idle",
-        limits: null,
-        error: null,
-        resetting,
-        resetError,
-      };
-    });
-  }, [
-    oauthProviders,
-    providerErrors,
-    queryClient,
-    refreshingProviderIds,
-    resetErrors,
-    resettingProviderIds,
-  ]);
+  const limitsQueries = useQueries({
+    queries: oauthProviders.map((provider) => ({
+      ...oauthLimitsQueryOptions(provider.providerId),
+      enabled,
+    })),
+  });
+  const oauthQuotaRows = oauthProviders.map<HomeOAuthQuotaRow>((provider, index) => {
+    const { providerId } = provider;
+    const error = providerErrors[providerId] ?? null;
+    const limits = limitsQueries[index]?.data ?? null;
+    const refreshing = refreshingProviderIds.has(providerId);
+    return {
+      ...provider,
+      state: error ? "error" : refreshing ? "loading" : limits ? "success" : "idle",
+      limits,
+      error,
+      resetting: resettingProviderIds.has(providerId),
+      resetError: resetErrors[providerId] ?? null,
+    };
+  });
 
   const refreshOAuthProviders = useCallback(
     async (providers: OAuthProviderSummary[]) => {

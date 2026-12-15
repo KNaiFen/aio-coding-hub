@@ -1,6 +1,5 @@
 import {
   commands,
-  type CodexHomeMode,
   type GatewayListenMode,
   type HomeUsagePeriod,
   type ModelRoutingPolicy,
@@ -14,8 +13,6 @@ import {
   type UpstreamRetryPolicy,
   type UpstreamStreamInternalErrorPolicy,
   type UpstreamTransportRetryKind,
-  type WslHostAddressMode,
-  type WslTargetCli,
 } from "../../generated/bindings";
 import { invokeGeneratedIpc, type GeneratedCommandResult } from "../generatedIpc";
 import { type OptionalNullableGeneratedFields } from "../generatedTypeUtils";
@@ -28,7 +25,6 @@ import type {
 } from "../gateway/upstreamErrorResponseRules";
 
 export type {
-  CodexHomeMode,
   GatewayListenMode,
   HomeUsagePeriod,
   ModelRoutingPolicy,
@@ -38,8 +34,6 @@ export type {
   UpstreamRetryPolicy,
   UpstreamStreamInternalErrorPolicy,
   UpstreamTransportRetryKind,
-  WslHostAddressMode,
-  WslTargetCli,
 };
 export type {
   UpstreamErrorMessageBehavior,
@@ -91,7 +85,6 @@ const SETTINGS_VIEW_TO_UPDATE_FIELD_MAP = {
   autoStart: "auto_start",
   startMinimized: "start_minimized",
   trayEnabled: "tray_enabled",
-  enableCliProxyStartupRecovery: "enable_cli_proxy_startup_recovery",
   logRetentionDays: "log_retention_days",
   requestLogRetentionDays: "request_log_retention_days",
   providerCooldownSeconds: "provider_cooldown_seconds",
@@ -113,14 +106,7 @@ const SETTINGS_VIEW_TO_UPDATE_FIELD_MAP = {
   upstreamErrorResponseRules: "upstream_error_response_rules",
   circuitBreakerFailureThreshold: "circuit_breaker_failure_threshold",
   circuitBreakerOpenDurationMinutes: "circuit_breaker_open_duration_minutes",
-  wslAutoConfig: "wsl_auto_config",
-  wslTargetCli: "wsl_target_cli",
   cliPriorityOrder: "cli_priority_order",
-  wslHostAddressMode: "wsl_host_address_mode",
-  wslCustomHostAddress: "wsl_custom_host_address",
-  codexHomeMode: "codex_home_mode",
-  codexHomeOverride: "codex_home_override",
-  codexOauthCompatibleProxyMode: "codex_oauth_compatible_proxy_mode",
   forwardCodexModelCatalog: "forward_codex_model_catalog",
   codexProviderTestModel: "codex_provider_test_model",
   enableCodexResponsesOverloadErrorRewrite:
@@ -157,6 +143,9 @@ type SettingsViewKeysHandledOutsideCreateInput =
   | "intercept_anthropic_warmup_requests"
   | "enable_thinking_signature_rectifier"
   | "enable_thinking_budget_rectifier"
+  | "enable_thinking_effort_conflict_rectifier"
+  | "enable_gemini_function_id_rectifier"
+  | "enable_response_input_rectifier"
   | "enable_billing_header_rectifier"
   | "enable_claude_metadata_user_id_injection"
   | "enable_response_fixer"
@@ -224,7 +213,6 @@ function toGeneratedSettingsUpdate(input: SettingsSetInput): FrontendSettingsUpd
     autoStart: input.autoStart ?? null,
     startMinimized: input.startMinimized ?? null,
     trayEnabled: input.trayEnabled ?? null,
-    enableCliProxyStartupRecovery: input.enableCliProxyStartupRecovery ?? null,
     logRetentionDays: input.logRetentionDays,
     requestLogRetentionDays: input.requestLogRetentionDays ?? null,
     providerCooldownSeconds: input.providerCooldownSeconds ?? null,
@@ -247,14 +235,7 @@ function toGeneratedSettingsUpdate(input: SettingsSetInput): FrontendSettingsUpd
     circuitBreakerFailureThreshold: input.circuitBreakerFailureThreshold ?? null,
     circuitBreakerOpenDurationMinutes: input.circuitBreakerOpenDurationMinutes ?? null,
     updateReleasesUrl: input.updateReleasesUrl ?? null,
-    wslAutoConfig: input.wslAutoConfig ?? null,
-    wslTargetCli: input.wslTargetCli ?? null,
     cliPriorityOrder: input.cliPriorityOrder ?? null,
-    wslHostAddressMode: input.wslHostAddressMode ?? null,
-    wslCustomHostAddress: input.wslCustomHostAddress ?? null,
-    codexHomeMode: input.codexHomeMode ?? null,
-    codexHomeOverride: input.codexHomeOverride ?? null,
-    codexOauthCompatibleProxyMode: input.codexOauthCompatibleProxyMode ?? null,
     forwardCodexModelCatalog: input.forwardCodexModelCatalog ?? null,
     codexProviderTestModel: input.codexProviderTestModel ?? null,
     enableCodexResponsesOverloadErrorRewrite:

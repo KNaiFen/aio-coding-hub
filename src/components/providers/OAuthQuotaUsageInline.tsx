@@ -2,7 +2,7 @@ import type { CliKey, OAuthLimitsResult } from "../../services/providers/provide
 import { cn } from "../../utils/cn";
 
 export type OAuthQuotaUsageSegment = {
-  key: "short" | "weekly" | "resetCredit";
+  key: "short" | "weekly" | "shortEstimate" | "weeklyEstimate" | "credits" | "resetCredit";
   text: string;
   title: string;
   resetCreditCount?: number;
@@ -37,39 +37,64 @@ function buildOAuthQuotaUsageSegments({
   cliKey,
   limits,
   nowUnix,
+  oauthUseCredits,
 }: {
   cliKey: CliKey;
   limits: OAuthLimitsResult | null;
   nowUnix: number;
+  oauthUseCredits: boolean;
 }): OAuthQuotaUsageSegment[] {
   if (!limits) return [];
 
   const shortLabel = getOAuthShortWindowLabel(cliKey, limits);
   const segments: OAuthQuotaUsageSegment[] = [];
 
-  if (limits.limit_5h_text) {
-    const shortReset = formatOAuthQuotaResetCountdown(limits.limit_5h_reset_at, nowUnix);
-    segments.push({
-      key: "short",
-      text: shortReset
-        ? `${shortLabel}: ${limits.limit_5h_text}(重置时间: ${shortReset})`
-        : `${shortLabel}: ${limits.limit_5h_text}`,
-      title: shortReset
-        ? `${shortLabel} 用量: ${limits.limit_5h_text}，重置时间: ${shortReset}`
-        : `${shortLabel} 用量: ${limits.limit_5h_text}`,
-    });
+  const windows = [
+    ["short", shortLabel, limits.limit_5h_text, limits.limit_5h_reset_at],
+    ["weekly", "周", limits.limit_weekly_text, limits.limit_weekly_reset_at],
+  ] as const;
+  for (const [key, label, text, resetAt] of windows) {
+    if (text) {
+      const reset = formatOAuthQuotaResetCountdown(resetAt, nowUnix);
+      const usageTitle = key === "short" ? `${label} 用量` : "周用量";
+      segments.push({
+        key,
+        text: `${label}: ${text}${reset ? `(重置时间: ${reset})` : ""}`,
+        title: `${usageTitle}: ${text}${reset ? `，重置时间: ${reset}` : ""}`,
+      });
+    }
+    const estimate = limits.quota_estimates?.[key];
+    if (estimate && estimate.status !== "sampling" && estimate.remaining_percent != null) {
+      segments.push({
+        key: key === "short" ? "shortEstimate" : "weeklyEstimate",
+        text: `${text ? "" : `${label}: `}预估 ~${Math.round(estimate.remaining_percent)}%`,
+        title: [
+          `${label}剩余额度预估，采样 ${estimate.sample_count} 次`,
+          estimate.status === "partial" ? `含未定价请求（${estimate.unpriced_count} 次）` : null,
+          "预估仅供参考，不参与路由判定",
+        ]
+          .filter(Boolean)
+          .join("；"),
+      });
+    }
   }
 
-  if (limits.limit_weekly_text) {
-    const weeklyReset = formatOAuthQuotaResetCountdown(limits.limit_weekly_reset_at, nowUnix);
+  const credits = cliKey === "codex" ? limits.credits : null;
+  if (
+    credits &&
+    (credits.has_credits || credits.unlimited || credits.balance != null || oauthUseCredits)
+  ) {
+    const balance = credits.unlimited
+      ? "无限"
+      : credits.has_credits
+        ? credits.balance || "可用"
+        : "不可用";
     segments.push({
-      key: "weekly",
-      text: weeklyReset
-        ? `周: ${limits.limit_weekly_text}(重置时间: ${weeklyReset})`
-        : `周: ${limits.limit_weekly_text}`,
-      title: weeklyReset
-        ? `周用量: ${limits.limit_weekly_text}，重置时间: ${weeklyReset}`
-        : `周用量: ${limits.limit_weekly_text}`,
+      key: "credits",
+      text: `Credits: ${balance}`,
+      title: oauthUseCredits
+        ? "套餐耗尽且存在可用 Credits 时允许继续路由"
+        : "本地路由未启用 Credits 放行",
     });
   }
 
@@ -92,6 +117,7 @@ export function OAuthQuotaUsageInline({
   cliKey,
   limits,
   nowUnix,
+  oauthUseCredits = false,
   className,
   segmentClassName,
   resetCreditDisabled = false,
@@ -101,13 +127,14 @@ export function OAuthQuotaUsageInline({
   cliKey: CliKey;
   limits: OAuthLimitsResult | null;
   nowUnix: number;
+  oauthUseCredits?: boolean;
   className?: string;
   segmentClassName?: string;
   resetCreditDisabled?: boolean;
   resetCreditLoading?: boolean;
   onResetCreditClick?: () => void;
 }) {
-  const segments = buildOAuthQuotaUsageSegments({ cliKey, limits, nowUnix });
+  const segments = buildOAuthQuotaUsageSegments({ cliKey, limits, nowUnix, oauthUseCredits });
   if (segments.length === 0) return null;
 
   return (

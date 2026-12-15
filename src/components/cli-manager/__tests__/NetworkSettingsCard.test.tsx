@@ -1,24 +1,19 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { toast } from "sonner";
-import { useWslHostAddressQuery } from "../../../query/wsl";
+import type { GatewayMeta } from "../../../hooks/useGatewayMeta";
 import type { AppSettings } from "../../../services/settings/settings";
 import { createTestAppSettings } from "../../../test/fixtures/settings";
 import { createDeferred } from "../../../test/utils/deferred";
 import { NetworkSettingsCard, type NetworkSettingsCardProps } from "../NetworkSettingsCard";
 
-let gatewayMetaMock: any = { gatewayAvailable: "available", gateway: null, preferredPort: 37123 };
+let gatewayMetaMock: GatewayMeta;
 
 vi.mock("sonner", () => ({ toast: vi.fn() }));
 
 vi.mock("../../../hooks/useGatewayMeta", () => ({
   useGatewayMeta: () => gatewayMetaMock,
 }));
-
-vi.mock("../../../query/wsl", async () => {
-  const actual = await vi.importActual<typeof import("../../../query/wsl")>("../../../query/wsl");
-  return { ...actual, useWslHostAddressQuery: vi.fn() };
-});
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -45,8 +40,6 @@ const persistOutcomes = ["success", "null", "error"] as const;
 
 describe("components/cli-manager/NetworkSettingsCard", () => {
   it("shows applying state, commits canonical settings, and can switch LAN back to localhost", async () => {
-    vi.mocked(useWslHostAddressQuery).mockReturnValue({ data: null } as any);
-
     const settings = createTestAppSettings({
       preferred_port: 37123,
       gateway_listen_mode: "localhost",
@@ -88,18 +81,14 @@ describe("components/cli-manager/NetworkSettingsCard", () => {
     expect(onGatewayListenSaved).toHaveBeenCalledTimes(1);
   });
 
-  it("switches listen mode and validates custom address", async () => {
-    vi.mocked(useWslHostAddressQuery).mockReturnValue({ data: "172.20.0.1" } as any);
-
-    gatewayMetaMock = { gatewayAvailable: "available", gateway: null, preferredPort: 37123 };
-
-    const settings = {
+  it("resets the draft after invalid custom address input", async () => {
+    const settings = createTestAppSettings({
       preferred_port: 37123,
       gateway_listen_mode: "custom",
       gateway_custom_listen_address: "0.0.0.0:37123",
-    } as any;
+    });
 
-    const onPersistSettings = vi.fn(async (patch) => ({ ...settings, ...patch }));
+    const onPersistSettings = vi.fn(async () => null);
 
     render(
       <NetworkSettingsCard
@@ -113,16 +102,6 @@ describe("components/cli-manager/NetworkSettingsCard", () => {
 
     expect(screen.getByText("网络设置")).toBeInTheDocument();
 
-    // Switch to WSL auto mode -> should use host IP.
-    const modeSelect = screen.getByRole("combobox");
-    fireEvent.change(modeSelect, { target: { value: "wsl_auto" } });
-    await waitFor(() => {
-      expect(onPersistSettings).toHaveBeenCalledWith({ gateway_listen_mode: "wsl_auto" });
-    });
-    expect(screen.getByText("172.20.0.1:37123")).toBeInTheDocument();
-
-    // Switch back to custom and enter an invalid address -> input resets on blur.
-    fireEvent.change(modeSelect, { target: { value: "custom" } });
     const input = screen.getByPlaceholderText("0.0.0.0 或 0.0.0.0:37123");
     fireEvent.change(input, { target: { value: "http://bad" } });
     fireEvent.blur(input);
@@ -130,13 +109,13 @@ describe("components/cli-manager/NetworkSettingsCard", () => {
     await waitFor(() => {
       expect((input as HTMLInputElement).value).toBe("0.0.0.0:37123");
     });
+    expect(onPersistSettings).not.toHaveBeenCalled();
   });
 
   it("prefers live gateway listen_addr when running", () => {
-    vi.mocked(useWslHostAddressQuery).mockReturnValue({ data: null } as any);
     gatewayMetaMock = {
       gatewayAvailable: "available",
-      gateway: { running: true, listen_addr: "1.2.3.4:9999" },
+      gateway: { running: true, listen_addr: "1.2.3.4:9999", port: 9999, base_url: null },
       preferredPort: 37123,
     };
 
@@ -144,13 +123,7 @@ describe("components/cli-manager/NetworkSettingsCard", () => {
       <NetworkSettingsCard
         available={true}
         saving={false}
-        settings={
-          {
-            preferred_port: 37123,
-            gateway_listen_mode: "localhost",
-            gateway_custom_listen_address: "",
-          } as any
-        }
+        settings={createTestAppSettings()}
         onPersistSettings={vi.fn(async () => null)}
         {...createTokenControllerProps()}
       />
@@ -160,18 +133,17 @@ describe("components/cli-manager/NetworkSettingsCard", () => {
   });
 
   it("rolls listen mode back to the latest settings on null and error", async () => {
-    vi.mocked(useWslHostAddressQuery).mockReturnValue({ data: "172.20.0.1" } as any);
     gatewayMetaMock = {
       gatewayAvailable: "available",
-      gateway: { running: true, listen_addr: null },
+      gateway: { running: true, listen_addr: null, port: null, base_url: null },
       preferredPort: 37123,
     };
 
-    const settings = {
+    const settings = createTestAppSettings({
       preferred_port: 40000,
       gateway_listen_mode: "localhost",
       gateway_custom_listen_address: "",
-    } as any;
+    });
     const onPersistSettings = vi
       .fn()
       .mockResolvedValueOnce(null)
@@ -197,9 +169,9 @@ describe("components/cli-manager/NetworkSettingsCard", () => {
     );
 
     vi.mocked(toast).mockClear();
-    fireEvent.change(screen.getByRole("combobox"), { target: { value: "wsl_auto" } });
+    fireEvent.change(screen.getByRole("combobox"), { target: { value: "custom" } });
     await waitFor(() =>
-      expect(onPersistSettings).toHaveBeenCalledWith({ gateway_listen_mode: "wsl_auto" })
+      expect(onPersistSettings).toHaveBeenCalledWith({ gateway_listen_mode: "custom" })
     );
     await waitFor(() => expect(toast).toHaveBeenCalledWith("更新监听模式失败：请稍后重试"));
     await waitFor(() =>
@@ -209,7 +181,6 @@ describe("components/cli-manager/NetworkSettingsCard", () => {
   });
 
   it("syncs external settings in an effect and delegates token rotation", async () => {
-    vi.mocked(useWslHostAddressQuery).mockReturnValue({ data: null } as any);
     const settings = createTestAppSettings({
       preferred_port: 37123,
       gateway_listen_mode: "localhost",
@@ -247,12 +218,11 @@ describe("components/cli-manager/NetworkSettingsCard", () => {
   it.each(persistOutcomes)(
     "adopts an external listen mode that arrives while a %s save is applying",
     async (outcome) => {
-      vi.mocked(useWslHostAddressQuery).mockReturnValue({ data: "172.20.0.1" } as any);
       const settings = createTestAppSettings({
         gateway_listen_mode: "localhost",
         gateway_custom_listen_address: "",
       });
-      const externalSettings = { ...settings, gateway_listen_mode: "wsl_auto" } as AppSettings;
+      const externalSettings = createTestAppSettings({ gateway_listen_mode: "custom" });
       const save = createDeferred<AppSettings | null>();
       const onPersistSettings = vi.fn().mockReturnValue(save.promise);
       const controllerProps = createTokenControllerProps();
@@ -290,7 +260,7 @@ describe("components/cli-manager/NetworkSettingsCard", () => {
       });
 
       await waitFor(() =>
-        expect((screen.getByRole("combobox") as HTMLSelectElement).value).toBe("wsl_auto")
+        expect((screen.getByRole("combobox") as HTMLSelectElement).value).toBe("custom")
       );
     }
   );
@@ -298,7 +268,6 @@ describe("components/cli-manager/NetworkSettingsCard", () => {
   it.each(persistOutcomes)(
     "adopts an external custom address that arrives while a %s save is applying",
     async (outcome) => {
-      vi.mocked(useWslHostAddressQuery).mockReturnValue({ data: null } as any);
       const settings = createTestAppSettings({
         gateway_listen_mode: "custom",
         gateway_custom_listen_address: "0.0.0.0:37123",
@@ -355,14 +324,13 @@ describe("components/cli-manager/NetworkSettingsCard", () => {
   );
 
   it("validates IPv6 custom address and handles non-tauri persist failure", async () => {
-    vi.mocked(useWslHostAddressQuery).mockReturnValue({ data: null } as any);
     gatewayMetaMock = { gatewayAvailable: "available", gateway: null, preferredPort: 37123 };
 
-    const settings = {
+    const settings = createTestAppSettings({
       preferred_port: 37123,
       gateway_listen_mode: "custom",
       gateway_custom_listen_address: "0.0.0.0:37123",
-    } as any;
+    });
 
     const onPersistSettings = vi.fn(async () => null);
 

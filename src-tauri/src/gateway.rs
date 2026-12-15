@@ -9,20 +9,23 @@ mod codex_session_id;
 mod configured_model_route;
 pub(crate) mod control_service;
 pub(crate) mod events;
+mod gemini_function_id_rectifier;
 pub(crate) mod http_client;
 pub(crate) mod listen;
-mod managed_model_route;
 pub(crate) mod manager;
 mod model_route_mapping;
 pub(crate) mod oauth;
 pub(crate) mod observation;
 mod proxy;
+mod reactive_rectifier;
 mod response_fixer;
+mod response_input_rectifier;
 mod routes;
 pub(crate) mod runtime;
 pub(crate) mod session_manager;
 mod streams;
 mod thinking_budget_rectifier;
+mod thinking_effort_conflict_rectifier;
 mod thinking_signature_rectifier;
 mod upstream_fingerprint;
 mod upstream_identity;
@@ -90,12 +93,6 @@ pub struct GatewayProviderCircuitStatus {
     pub cooldown_until: Option<i64>,
 }
 
-pub(crate) fn planned_base_url(
-    cfg: &settings::AppSettings,
-) -> crate::shared::error::AppResult<String> {
-    binder::planned_base_url(cfg)
-}
-
 pub(crate) fn listen_rebind_required(
     previous: &settings::AppSettings,
     next: &settings::AppSettings,
@@ -120,12 +117,13 @@ pub(crate) fn build_translated_bridge_probe(
     bridge_type: &str,
     model_mapping: crate::providers::ModelMapping,
     source_model: &str,
+    prompt: &str,
 ) -> Result<(String, serde_json::Value), String> {
     let bridge = proxy::protocol_bridge::get_bridge(bridge_type)
         .ok_or_else(|| format!("BRIDGE_UNSUPPORTED_TYPE: unsupported bridge_type={bridge_type}"))?;
     let body = serde_json::json!({
         "model": source_model,
-        "input": "Reply with the single word OK.",
+        "input": prompt,
         "max_output_tokens": 100,
         "stream": false
     });

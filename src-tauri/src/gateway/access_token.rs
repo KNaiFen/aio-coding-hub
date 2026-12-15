@@ -96,7 +96,6 @@ impl PersistedGatewayBearerToken {
 struct PendingGatewayBearerToken {
     generation: u64,
     plaintext: String,
-    wsl_sync_error: Option<String>,
 }
 
 #[derive(Default)]
@@ -117,7 +116,6 @@ pub(crate) struct GatewayBearerTokenState {
 #[derive(Clone, Serialize, specta::Type)]
 pub(crate) struct GatewayBearerTokenReveal {
     pub token: String,
-    pub wsl_sync_error: Option<String>,
 }
 
 pub(crate) fn access_control<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> GatewayAccessControl {
@@ -176,7 +174,6 @@ pub(crate) fn reveal_pending<R: tauri::Runtime>(
     runtime.revealed_generation = Some(pending.generation);
     Ok(Some(GatewayBearerTokenReveal {
         token: pending.plaintext,
-        wsl_sync_error: pending.wsl_sync_error,
     }))
 }
 
@@ -206,33 +203,6 @@ pub(crate) fn acknowledge_reveal<R: tauri::Runtime>(
     runtime.revealed_generation = None;
     runtime.owned_unconfirmed_generation = None;
     Ok(true)
-}
-
-pub(crate) fn pending_plaintext_for_internal_sync<R: tauri::Runtime>(
-    app: &tauri::AppHandle<R>,
-) -> Option<String> {
-    app.state::<GatewayBearerTokenState>()
-        .runtime
-        .lock_or_recover()
-        .pending
-        .as_ref()
-        .map(|pending| pending.plaintext.clone())
-}
-
-#[cfg(windows)]
-pub(crate) fn record_wsl_sync_error<R: tauri::Runtime>(
-    app: &tauri::AppHandle<R>,
-    error: Option<String>,
-) {
-    if let Some(pending) = app
-        .state::<GatewayBearerTokenState>()
-        .runtime
-        .lock_or_recover()
-        .pending
-        .as_mut()
-    {
-        pending.wsl_sync_error = error;
-    }
 }
 
 fn initialize_locked(
@@ -303,7 +273,6 @@ fn rotate_locked(
     runtime.pending = Some(PendingGatewayBearerToken {
         generation,
         plaintext,
-        wsl_sync_error: None,
     });
     Ok(())
 }

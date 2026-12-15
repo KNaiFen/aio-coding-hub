@@ -7,7 +7,7 @@ use crate::gateway_control::{
     try_app_gateway_update_circuit_config,
 };
 use crate::gateway_runtime_access::app_gateway_status;
-use crate::{blocking, cli_proxy, resident, settings};
+use crate::{blocking, resident, settings};
 use tauri::Manager;
 
 fn write_settings_view<R, F>(
@@ -41,7 +41,6 @@ pub(crate) struct SettingsUpdate {
     pub auto_start: Option<bool>,
     pub start_minimized: Option<bool>,
     pub tray_enabled: Option<bool>,
-    pub enable_cli_proxy_startup_recovery: Option<bool>,
     pub log_retention_days: u32,
     // Option keeps older frontend payloads valid (0 = keep forever).
     pub request_log_retention_days: Option<u32>,
@@ -64,14 +63,7 @@ pub(crate) struct SettingsUpdate {
     pub circuit_breaker_failure_threshold: Option<u32>,
     pub circuit_breaker_open_duration_minutes: Option<u32>,
     pub update_releases_url: Option<String>,
-    pub wsl_auto_config: Option<bool>,
-    pub wsl_target_cli: Option<settings::WslTargetCli>,
     pub cli_priority_order: Option<Vec<String>>,
-    pub wsl_host_address_mode: Option<settings::WslHostAddressMode>,
-    pub wsl_custom_host_address: Option<String>,
-    pub codex_home_mode: Option<settings::CodexHomeMode>,
-    pub codex_home_override: Option<String>,
-    pub codex_oauth_compatible_proxy_mode: Option<bool>,
     pub forward_codex_model_catalog: Option<bool>,
     pub codex_provider_test_model: Option<String>,
     pub enable_codex_responses_overload_error_rewrite: Option<bool>,
@@ -125,7 +117,6 @@ struct SettingsServiceOwnedToken {
     gateway_custom_listen_address: String,
     start_minimized: bool,
     tray_enabled: bool,
-    enable_cli_proxy_startup_recovery: bool,
     log_retention_days: u32,
     request_log_retention_days: u32,
     provider_cooldown_seconds: u32,
@@ -147,14 +138,7 @@ struct SettingsServiceOwnedToken {
     circuit_breaker_failure_threshold: u32,
     circuit_breaker_open_duration_minutes: u32,
     update_releases_url: String,
-    wsl_auto_config: bool,
-    wsl_target_cli: settings::WslTargetCli,
     cli_priority_order: Vec<String>,
-    wsl_host_address_mode: settings::WslHostAddressMode,
-    wsl_custom_host_address: String,
-    codex_home_mode: settings::CodexHomeMode,
-    codex_home_override: String,
-    codex_oauth_compatible_proxy_mode: bool,
     forward_codex_model_catalog: bool,
     codex_provider_test_model: String,
     enable_codex_responses_overload_error_rewrite: bool,
@@ -186,7 +170,6 @@ impl SettingsServiceOwnedToken {
             gateway_custom_listen_address: settings.gateway_custom_listen_address.clone(),
             start_minimized: settings.start_minimized,
             tray_enabled: settings.tray_enabled,
-            enable_cli_proxy_startup_recovery: settings.enable_cli_proxy_startup_recovery,
             log_retention_days: settings.log_retention_days,
             request_log_retention_days: settings.request_log_retention_days,
             provider_cooldown_seconds: settings.provider_cooldown_seconds,
@@ -210,14 +193,7 @@ impl SettingsServiceOwnedToken {
             circuit_breaker_failure_threshold: settings.circuit_breaker_failure_threshold,
             circuit_breaker_open_duration_minutes: settings.circuit_breaker_open_duration_minutes,
             update_releases_url: settings.update_releases_url.clone(),
-            wsl_auto_config: settings.wsl_auto_config,
-            wsl_target_cli: settings.wsl_target_cli,
             cli_priority_order: settings.cli_priority_order.clone(),
-            wsl_host_address_mode: settings.wsl_host_address_mode,
-            wsl_custom_host_address: settings.wsl_custom_host_address.clone(),
-            codex_home_mode: settings.codex_home_mode,
-            codex_home_override: settings.codex_home_override.clone(),
-            codex_oauth_compatible_proxy_mode: settings.codex_oauth_compatible_proxy_mode,
             forward_codex_model_catalog: settings.forward_codex_model_catalog,
             codex_provider_test_model: settings.codex_provider_test_model.clone(),
             enable_codex_responses_overload_error_rewrite: settings
@@ -256,7 +232,6 @@ impl SettingsServiceOwnedToken {
         settings.gateway_custom_listen_address = self.gateway_custom_listen_address.clone();
         settings.start_minimized = self.start_minimized;
         settings.tray_enabled = self.tray_enabled;
-        settings.enable_cli_proxy_startup_recovery = self.enable_cli_proxy_startup_recovery;
         settings.log_retention_days = self.log_retention_days;
         settings.request_log_retention_days = self.request_log_retention_days;
         settings.provider_cooldown_seconds = self.provider_cooldown_seconds;
@@ -280,14 +255,7 @@ impl SettingsServiceOwnedToken {
         settings.circuit_breaker_failure_threshold = self.circuit_breaker_failure_threshold;
         settings.circuit_breaker_open_duration_minutes = self.circuit_breaker_open_duration_minutes;
         settings.update_releases_url = self.update_releases_url.clone();
-        settings.wsl_auto_config = self.wsl_auto_config;
-        settings.wsl_target_cli = self.wsl_target_cli;
         settings.cli_priority_order = self.cli_priority_order.clone();
-        settings.wsl_host_address_mode = self.wsl_host_address_mode;
-        settings.wsl_custom_host_address = self.wsl_custom_host_address.clone();
-        settings.codex_home_mode = self.codex_home_mode;
-        settings.codex_home_override = self.codex_home_override.clone();
-        settings.codex_oauth_compatible_proxy_mode = self.codex_oauth_compatible_proxy_mode;
         settings.forward_codex_model_catalog = self.forward_codex_model_catalog;
         settings.codex_provider_test_model = self.codex_provider_test_model.clone();
         settings.enable_codex_responses_overload_error_rewrite =
@@ -327,20 +295,12 @@ pub(crate) struct SettingsView {
     pub home_usage_period: settings::HomeUsagePeriod,
     pub gateway_listen_mode: settings::GatewayListenMode,
     pub gateway_custom_listen_address: String,
-    pub wsl_auto_config: bool,
-    pub wsl_target_cli: settings::WslTargetCli,
     pub cli_priority_order: Vec<String>,
-    pub wsl_host_address_mode: settings::WslHostAddressMode,
-    pub wsl_custom_host_address: String,
-    pub codex_home_mode: settings::CodexHomeMode,
-    pub codex_home_override: String,
-    pub codex_oauth_compatible_proxy_mode: bool,
     pub forward_codex_model_catalog: bool,
     pub codex_provider_test_model: String,
     pub auto_start: bool,
     pub start_minimized: bool,
     pub tray_enabled: bool,
-    pub enable_cli_proxy_startup_recovery: bool,
     pub log_retention_days: u32,
     pub request_log_retention_days: u32,
     pub provider_cooldown_seconds: u32,
@@ -363,6 +323,9 @@ pub(crate) struct SettingsView {
     pub intercept_anthropic_warmup_requests: bool,
     pub enable_thinking_signature_rectifier: bool,
     pub enable_thinking_budget_rectifier: bool,
+    pub enable_thinking_effort_conflict_rectifier: bool,
+    pub enable_gemini_function_id_rectifier: bool,
+    pub enable_response_input_rectifier: bool,
     pub enable_billing_header_rectifier: bool,
     pub enable_session_reuse: bool,
     pub enable_codex_session_id_completion: bool,
@@ -398,8 +361,6 @@ pub(crate) struct SettingsView {
 #[derive(Debug, Clone, serde::Serialize, specta::Type)]
 pub(crate) struct SettingsMutationRuntime {
     pub gateway_rebound: bool,
-    pub cli_proxy_synced: bool,
-    pub wsl_auto_sync_triggered: bool,
     pub gateway_status: crate::gateway::GatewayStatus,
 }
 
@@ -416,6 +377,9 @@ pub(crate) struct GatewayRectifierSettingsUpdate {
     pub intercept_anthropic_warmup_requests: bool,
     pub enable_thinking_signature_rectifier: bool,
     pub enable_thinking_budget_rectifier: bool,
+    pub enable_thinking_effort_conflict_rectifier: bool,
+    pub enable_gemini_function_id_rectifier: bool,
+    pub enable_response_input_rectifier: bool,
     pub enable_billing_header_rectifier: bool,
     pub enable_claude_metadata_user_id_injection: bool,
     pub enable_response_fixer: bool,
@@ -444,13 +408,6 @@ pub(crate) struct SessionReuseUpdate {
     pub enable_session_reuse: bool,
 }
 
-#[derive(Debug, Clone)]
-struct SettingsRuntimePlan {
-    cli_proxy_sync_required: bool,
-    #[cfg(windows)]
-    wsl_auto_sync_required: bool,
-}
-
 impl From<&settings::AppSettings> for SettingsView {
     fn from(value: &settings::AppSettings) -> Self {
         Self {
@@ -461,20 +418,12 @@ impl From<&settings::AppSettings> for SettingsView {
             home_usage_period: value.home_usage_period,
             gateway_listen_mode: value.gateway_listen_mode,
             gateway_custom_listen_address: value.gateway_custom_listen_address.clone(),
-            wsl_auto_config: value.wsl_auto_config,
-            wsl_target_cli: value.wsl_target_cli,
             cli_priority_order: value.cli_priority_order.clone(),
-            wsl_host_address_mode: value.wsl_host_address_mode,
-            wsl_custom_host_address: value.wsl_custom_host_address.clone(),
-            codex_home_mode: value.codex_home_mode,
-            codex_home_override: value.codex_home_override.clone(),
-            codex_oauth_compatible_proxy_mode: value.codex_oauth_compatible_proxy_mode,
             forward_codex_model_catalog: value.forward_codex_model_catalog,
             codex_provider_test_model: value.codex_provider_test_model.clone(),
             auto_start: value.auto_start,
             start_minimized: value.start_minimized,
             tray_enabled: value.tray_enabled,
-            enable_cli_proxy_startup_recovery: value.enable_cli_proxy_startup_recovery,
             log_retention_days: value.log_retention_days,
             request_log_retention_days: value.request_log_retention_days,
             provider_cooldown_seconds: value.provider_cooldown_seconds,
@@ -499,6 +448,10 @@ impl From<&settings::AppSettings> for SettingsView {
             intercept_anthropic_warmup_requests: value.intercept_anthropic_warmup_requests,
             enable_thinking_signature_rectifier: value.enable_thinking_signature_rectifier,
             enable_thinking_budget_rectifier: value.enable_thinking_budget_rectifier,
+            enable_thinking_effort_conflict_rectifier: value
+                .enable_thinking_effort_conflict_rectifier,
+            enable_gemini_function_id_rectifier: value.enable_gemini_function_id_rectifier,
+            enable_response_input_rectifier: value.enable_response_input_rectifier,
             enable_billing_header_rectifier: value.enable_billing_header_rectifier,
             enable_session_reuse: value.enable_session_reuse,
             enable_codex_session_id_completion: value.enable_codex_session_id_completion,
@@ -531,32 +484,6 @@ impl From<&settings::AppSettings> for SettingsView {
             upstream_proxy_url: value.upstream_proxy_url.clone(),
             upstream_proxy_username: value.upstream_proxy_username.clone(),
             upstream_proxy_password_configured: !value.upstream_proxy_password.is_empty(),
-        }
-    }
-}
-
-impl SettingsRuntimePlan {
-    fn from_settings(previous: &settings::AppSettings, next: &settings::AppSettings) -> Self {
-        let gateway_rebind_required = crate::gateway::listen_rebind_required(previous, next);
-        let codex_home_changed = previous.codex_home_mode != next.codex_home_mode
-            || previous.codex_home_override != next.codex_home_override;
-        let codex_proxy_mode_changed =
-            previous.codex_oauth_compatible_proxy_mode != next.codex_oauth_compatible_proxy_mode;
-        let cli_proxy_sync_required =
-            gateway_rebind_required || codex_home_changed || codex_proxy_mode_changed;
-        #[cfg(windows)]
-        let wsl_auto_sync_required = next.wsl_auto_config
-            && next.gateway_listen_mode != settings::GatewayListenMode::Localhost
-            && (previous.wsl_auto_config != next.wsl_auto_config
-                || previous.wsl_target_cli != next.wsl_target_cli
-                || previous.wsl_host_address_mode != next.wsl_host_address_mode
-                || previous.wsl_custom_host_address != next.wsl_custom_host_address
-                || codex_home_changed
-                || gateway_rebind_required);
-        Self {
-            cli_proxy_sync_required,
-            #[cfg(windows)]
-            wsl_auto_sync_required,
         }
     }
 }
@@ -744,9 +671,6 @@ fn apply_settings_update_owned_patch(
     let start_minimized = update
         .start_minimized
         .unwrap_or(previous_token.start_minimized);
-    let enable_cli_proxy_startup_recovery = update
-        .enable_cli_proxy_startup_recovery
-        .unwrap_or(previous_token.enable_cli_proxy_startup_recovery);
     let request_log_retention_days = update
         .request_log_retention_days
         .unwrap_or(previous_token.request_log_retention_days);
@@ -774,37 +698,10 @@ fn apply_settings_update_owned_patch(
         .unwrap_or_else(|| previous_token.gateway_custom_listen_address.clone())
         .trim()
         .to_string();
-    let wsl_auto_config = update
-        .wsl_auto_config
-        .unwrap_or(previous_token.wsl_auto_config);
-    let wsl_target_cli = update
-        .wsl_target_cli
-        .unwrap_or(previous_token.wsl_target_cli);
     let cli_priority_order = update
         .cli_priority_order
         .clone()
         .unwrap_or_else(|| previous_token.cli_priority_order.clone());
-    let wsl_host_address_mode = update
-        .wsl_host_address_mode
-        .unwrap_or(previous_token.wsl_host_address_mode);
-    let wsl_custom_host_address = update
-        .wsl_custom_host_address
-        .clone()
-        .unwrap_or_else(|| previous_token.wsl_custom_host_address.clone())
-        .trim()
-        .to_string();
-    let codex_home_mode = update
-        .codex_home_mode
-        .unwrap_or(previous_token.codex_home_mode);
-    let codex_home_override = update
-        .codex_home_override
-        .clone()
-        .unwrap_or_else(|| previous_token.codex_home_override.clone())
-        .trim()
-        .to_string();
-    let codex_oauth_compatible_proxy_mode = update
-        .codex_oauth_compatible_proxy_mode
-        .unwrap_or(previous_token.codex_oauth_compatible_proxy_mode);
     let forward_codex_model_catalog = update
         .forward_codex_model_catalog
         .unwrap_or(previous_token.forward_codex_model_catalog);
@@ -962,7 +859,6 @@ fn apply_settings_update_owned_patch(
         gateway_custom_listen_address,
         start_minimized,
         tray_enabled,
-        enable_cli_proxy_startup_recovery,
         log_retention_days: update.log_retention_days,
         request_log_retention_days,
         provider_cooldown_seconds,
@@ -984,14 +880,7 @@ fn apply_settings_update_owned_patch(
         circuit_breaker_failure_threshold,
         circuit_breaker_open_duration_minutes,
         update_releases_url,
-        wsl_auto_config,
-        wsl_target_cli,
         cli_priority_order,
-        wsl_host_address_mode,
-        wsl_custom_host_address,
-        codex_home_mode,
-        codex_home_override,
-        codex_oauth_compatible_proxy_mode,
         forward_codex_model_catalog,
         codex_provider_test_model,
         enable_codex_responses_overload_error_rewrite,
@@ -1213,84 +1102,6 @@ async fn rollback_settings_transaction(
                 "SETTINGS_RECOVERY_REQUIRED: settings rollback failed: {rollback_error}{detail}"
             ))
         }
-    }
-}
-
-async fn sync_cli_proxy_for_settings<R: tauri::Runtime>(
-    app: &tauri::AppHandle<R>,
-    base_origin: String,
-    apply_live: bool,
-) -> bool {
-    let _gateway_lifecycle = crate::app::gateway_lifecycle_lock::lock().await;
-    sync_cli_proxy_for_settings_unlocked(app, base_origin, apply_live).await
-}
-
-async fn sync_cli_proxy_for_settings_unlocked<R: tauri::Runtime>(
-    app: &tauri::AppHandle<R>,
-    base_origin: String,
-    apply_live: bool,
-) -> bool {
-    let status = crate::gateway_runtime_access::try_app_gateway_status(app).unwrap_or(
-        crate::gateway::GatewayStatus {
-            running: false,
-            port: None,
-            base_url: None,
-            listen_addr: None,
-        },
-    );
-    let (base_origin, apply_live) = if status.running {
-        (
-            status.base_url.unwrap_or_else(|| {
-                format!(
-                    "http://127.0.0.1:{}",
-                    status.port.unwrap_or(settings::DEFAULT_GATEWAY_PORT)
-                )
-            }),
-            true,
-        )
-    } else {
-        (base_origin, apply_live && status.running)
-    };
-
-    match blocking::run("settings_set_cli_proxy_sync", {
-        let app = app.clone();
-        move || cli_proxy::sync_enabled(&app, &base_origin, apply_live)
-    })
-    .await
-    {
-        Ok(results) => {
-            let failed_count = results.iter().filter(|row| !row.ok).count();
-            if failed_count > 0 {
-                tracing::warn!(
-                    failed_count,
-                    total = results.len(),
-                    apply_live,
-                    "settings update cli proxy sync completed with partial failures"
-                );
-            }
-            failed_count == 0
-        }
-        Err(err) => {
-            tracing::warn!(
-                error = %err,
-                apply_live,
-                "settings update cli proxy sync failed"
-            );
-            false
-        }
-    }
-}
-
-async fn sync_cli_proxy_for_settings_with_lifecycle_guard<R: tauri::Runtime>(
-    app: &tauri::AppHandle<R>,
-    base_origin: String,
-    apply_live: bool,
-    lifecycle_guard: Option<&crate::app::gateway_lifecycle_lock::GatewayLifecycleGuard>,
-) -> bool {
-    if lifecycle_guard.is_some() {
-        sync_cli_proxy_for_settings_unlocked(app, base_origin, apply_live).await
-    } else {
-        sync_cli_proxy_for_settings(app, base_origin, apply_live).await
     }
 }
 
@@ -1518,11 +1329,16 @@ pub(crate) async fn settings_set_impl_generic<R: tauri::Runtime>(
 
     // Explicit auto-start intent uses AUTO_START -> SETTINGS and syncs the OS.
     // Other updates commit under SETTINGS only and produce no auto-start token.
-    let (previous_settings, _committed_settings, previous_token, committed_token, auto_start_token) =
-        blocking::run("settings_set", move || {
-            commit_settings_update_owned(&app_for_work, update_for_work)
-        })
-        .await?;
+    let (
+        _previous_settings,
+        _committed_settings,
+        previous_token,
+        committed_token,
+        auto_start_token,
+    ) = blocking::run("settings_set", move || {
+        commit_settings_update_owned(&app_for_work, update_for_work)
+    })
+    .await?;
 
     let _ = (allow_gateway_rebind, db_state);
 
@@ -1551,27 +1367,11 @@ pub(crate) async fn settings_set_impl_generic<R: tauri::Runtime>(
             return Err(format!("保存设置失败：{sync_error}{recovery_suffix}"));
         }
     };
-    let runtime_plan = SettingsRuntimePlan::from_settings(&previous_settings, &canonical_settings);
-
-    let cli_proxy_synced = if runtime_plan.cli_proxy_sync_required {
-        let base_origin = crate::gateway::planned_base_url(&canonical_settings)?;
-        sync_cli_proxy_for_settings_with_lifecycle_guard(&app, base_origin, false, None).await
-    } else {
-        false
-    };
-
-    #[cfg(windows)]
-    let wsl_auto_sync_triggered = false;
-    #[cfg(not(windows))]
-    let wsl_auto_sync_triggered = false;
-
     tracing::info!(
         preferred_port = canonical_settings.preferred_port,
         auto_start = canonical_settings.auto_start,
         tray_enabled = canonical_settings.tray_enabled,
         gateway_rebound,
-        cli_proxy_synced,
-        wsl_auto_sync_triggered,
         "settings updated"
     );
 
@@ -1579,8 +1379,6 @@ pub(crate) async fn settings_set_impl_generic<R: tauri::Runtime>(
         settings: SettingsView::from(&canonical_settings),
         runtime: SettingsMutationRuntime {
             gateway_rebound,
-            cli_proxy_synced,
-            wsl_auto_sync_triggered,
             gateway_status,
         },
     })
@@ -1612,7 +1410,7 @@ async fn settings_set_impl_with_gateway(
         starts: 0,
         rebound: false,
     };
-    let gateway_lifecycle = if previous_gateway_status.running {
+    let _gateway_lifecycle = if previous_gateway_status.running {
         Some(crate::app::gateway_lifecycle_lock::lock().await)
     } else {
         None
@@ -1791,53 +1589,13 @@ async fn settings_set_impl_with_gateway(
     }
 
     let final_settings = committed_settings;
-    let runtime_plan = SettingsRuntimePlan::from_settings(&previous_settings, &final_settings);
     let gateway_rebound = convergence_state.rebound;
-
-    let cli_proxy_synced = if runtime_plan.cli_proxy_sync_required {
-        let base_origin = if gateway_status.running {
-            gateway_status.base_url.clone().unwrap_or_else(|| {
-                format!(
-                    "http://127.0.0.1:{}",
-                    gateway_status.port.unwrap_or(final_settings.preferred_port)
-                )
-            })
-        } else {
-            crate::gateway::planned_base_url(&final_settings)?
-        };
-        sync_cli_proxy_for_settings_with_lifecycle_guard(
-            &app,
-            base_origin,
-            gateway_status.running,
-            gateway_lifecycle.as_ref(),
-        )
-        .await
-    } else {
-        false
-    };
-
-    #[cfg(windows)]
-    let wsl_auto_sync_triggered = if runtime_plan.wsl_auto_sync_required {
-        match wsl_auto_sync_after_settings(&app).await {
-            Ok(()) => true,
-            Err(err) => {
-                tracing::warn!("WSL auto-sync after settings change failed: {}", err);
-                false
-            }
-        }
-    } else {
-        false
-    };
-    #[cfg(not(windows))]
-    let wsl_auto_sync_triggered = false;
 
     tracing::info!(
         preferred_port = final_settings.preferred_port,
         auto_start = final_settings.auto_start,
         tray_enabled = final_settings.tray_enabled,
         gateway_rebound,
-        cli_proxy_synced,
-        wsl_auto_sync_triggered,
         "settings updated"
     );
 
@@ -1845,8 +1603,6 @@ async fn settings_set_impl_with_gateway(
         settings: SettingsView::from(&final_settings),
         runtime: SettingsMutationRuntime {
             gateway_rebound,
-            cli_proxy_synced,
-            wsl_auto_sync_triggered,
             gateway_status,
         },
     })
@@ -2031,6 +1787,10 @@ pub(crate) fn settings_gateway_rectifier_set_sync<R: tauri::Runtime>(
         settings.intercept_anthropic_warmup_requests = update.intercept_anthropic_warmup_requests;
         settings.enable_thinking_signature_rectifier = update.enable_thinking_signature_rectifier;
         settings.enable_thinking_budget_rectifier = update.enable_thinking_budget_rectifier;
+        settings.enable_thinking_effort_conflict_rectifier =
+            update.enable_thinking_effort_conflict_rectifier;
+        settings.enable_gemini_function_id_rectifier = update.enable_gemini_function_id_rectifier;
+        settings.enable_response_input_rectifier = update.enable_response_input_rectifier;
         settings.enable_billing_header_rectifier = update.enable_billing_header_rectifier;
         settings.enable_claude_metadata_user_id_injection =
             update.enable_claude_metadata_user_id_injection;
@@ -2061,6 +1821,10 @@ pub(crate) async fn settings_gateway_rectifier_set<R: tauri::Runtime>(
         intercept_anthropic_warmup_requests = result.intercept_anthropic_warmup_requests,
         enable_thinking_signature_rectifier = result.enable_thinking_signature_rectifier,
         enable_thinking_budget_rectifier = result.enable_thinking_budget_rectifier,
+        enable_thinking_effort_conflict_rectifier =
+            result.enable_thinking_effort_conflict_rectifier,
+        enable_gemini_function_id_rectifier = result.enable_gemini_function_id_rectifier,
+        enable_response_input_rectifier = result.enable_response_input_rectifier,
         enable_billing_header_rectifier = result.enable_billing_header_rectifier,
         enable_claude_metadata_user_id_injection = result.enable_claude_metadata_user_id_injection,
         enable_response_fixer = result.enable_response_fixer,
@@ -2153,13 +1917,6 @@ pub(crate) async fn settings_codex_session_id_completion_set<R: tauri::Runtime>(
     })
     .await
     .map_err(Into::into)
-}
-
-/// Background WSL sync triggered after settings change.
-/// Delegates to the shared `wsl_auto_sync_core` which handles all precondition checks.
-#[cfg(windows)]
-async fn wsl_auto_sync_after_settings(app: &tauri::AppHandle) -> Result<(), String> {
-    crate::commands::wsl::wsl_auto_sync_core(app).await
 }
 
 #[cfg(test)]
@@ -2339,7 +2096,6 @@ mod tests {
             auto_start: Some(auto_start),
             start_minimized: Some(settings.start_minimized),
             tray_enabled: Some(settings.tray_enabled),
-            enable_cli_proxy_startup_recovery: Some(settings.enable_cli_proxy_startup_recovery),
             log_retention_days: settings.log_retention_days,
             request_log_retention_days: Some(settings.request_log_retention_days),
             provider_cooldown_seconds: Some(settings.provider_cooldown_seconds),
@@ -2369,14 +2125,7 @@ mod tests {
                 settings.circuit_breaker_open_duration_minutes,
             ),
             update_releases_url: Some(settings.update_releases_url.clone()),
-            wsl_auto_config: Some(settings.wsl_auto_config),
-            wsl_target_cli: Some(settings.wsl_target_cli),
             cli_priority_order: Some(settings.cli_priority_order.clone()),
-            wsl_host_address_mode: Some(settings.wsl_host_address_mode),
-            wsl_custom_host_address: Some(settings.wsl_custom_host_address.clone()),
-            codex_home_mode: Some(settings.codex_home_mode),
-            codex_home_override: Some(settings.codex_home_override.clone()),
-            codex_oauth_compatible_proxy_mode: Some(settings.codex_oauth_compatible_proxy_mode),
             forward_codex_model_catalog: Some(settings.forward_codex_model_catalog),
             codex_provider_test_model: Some(settings.codex_provider_test_model.clone()),
             enable_codex_responses_overload_error_rewrite: Some(
@@ -2675,11 +2424,6 @@ mod tests {
         let handle = app.handle().clone();
         let previous = settings::read(&handle).expect("previous");
 
-        // Real Image Gen production path needs a writable absolute dir + DB.
-        let img_root = tempfile::tempdir().expect("img root");
-        let img_path = img_root.path().to_path_buf();
-        let db = crate::db::init(&handle).expect("init db for image gen owner");
-
         // Hook only pauses A (ordinary save). B runs real dedicated production
         // writers from the test thread, then A is released.
         let barrier = std::sync::Arc::new(std::sync::Barrier::new(2));
@@ -2730,6 +2474,9 @@ mod tests {
                 intercept_anthropic_warmup_requests: true,
                 enable_thinking_signature_rectifier: false,
                 enable_thinking_budget_rectifier: true,
+                enable_thinking_effort_conflict_rectifier: false,
+                enable_gemini_function_id_rectifier: false,
+                enable_response_input_rectifier: false,
                 enable_billing_header_rectifier: false,
                 enable_claude_metadata_user_id_injection: true,
                 enable_response_fixer: false,
@@ -2742,24 +2489,14 @@ mod tests {
         )
         .expect("rectifier production command path");
 
-        crate::app::image_gen_service::commit_image_gen_storage_dir_settings(
-            &handle,
-            &db,
-            img_path.to_string_lossy().as_ref(),
-        )
-        .expect("image gen storage production API");
-
-        crate::grok_config::set(
-            &handle,
-            crate::grok_config::GrokProxyPreferences {
+        settings::update(&handle, |latest| {
+            latest.grok_proxy_preferences = Some(settings::GrokProxyPreferences {
                 model_id: "test-model".to_string(),
-                api_backend: crate::grok_config::GrokApiBackend::Responses,
-                context_window: Some(128000),
-                telemetry: Some(false),
-                supports_backend_search: Some(true),
-            },
-        )
-        .expect("grok production set");
+                ..Default::default()
+            });
+            Ok(())
+        })
+        .expect("persist Grok preferences");
 
         // Resume A so ordinary owned patch commits after dedicated winners.
         barrier.wait();
@@ -2777,6 +2514,9 @@ mod tests {
         assert!(canonical.intercept_anthropic_warmup_requests);
         assert!(!canonical.enable_thinking_signature_rectifier);
         assert!(canonical.enable_thinking_budget_rectifier);
+        assert!(!canonical.enable_thinking_effort_conflict_rectifier);
+        assert!(!canonical.enable_gemini_function_id_rectifier);
+        assert!(!canonical.enable_response_input_rectifier);
         assert!(!canonical.enable_billing_header_rectifier);
         assert!(canonical.enable_claude_metadata_user_id_injection);
         assert!(!canonical.enable_response_fixer);
@@ -2785,22 +2525,6 @@ mod tests {
         assert!(!canonical.response_fixer_fix_truncated_json);
         assert_eq!(canonical.response_fixer_max_json_depth, 9);
         assert_eq!(canonical.response_fixer_max_fix_size, 12345);
-        let expected_img = std::fs::canonicalize(&img_path)
-            .unwrap_or(img_path.clone())
-            .to_string_lossy()
-            .to_string();
-        assert_eq!(
-            canonical.image_gen_storage_dir.as_deref(),
-            Some(expected_img.as_str())
-        );
-        assert!(
-            canonical
-                .image_gen_storage_roots
-                .iter()
-                .any(|root| root == &expected_img),
-            "image gen roots must include production path: {:?}",
-            canonical.image_gen_storage_roots
-        );
         assert_eq!(
             canonical
                 .grok_proxy_preferences
@@ -3114,52 +2838,6 @@ mod tests {
         assert!(state.rebound);
 
         clear_after_settings_gateway_start_test_hook();
-    }
-
-    #[test]
-    fn listener_changes_sync_cli_proxy_with_held_lifecycle_lock_within_timeout() {
-        let _env = SettingsTestEnv::new();
-        let app = tauri::test::mock_app();
-        let handle = app.handle().clone();
-
-        tauri::async_runtime::block_on(async {
-            for (previous_mode, next_mode) in [
-                (
-                    settings::GatewayListenMode::Localhost,
-                    settings::GatewayListenMode::Lan,
-                ),
-                (
-                    settings::GatewayListenMode::Lan,
-                    settings::GatewayListenMode::Localhost,
-                ),
-            ] {
-                let previous = settings::AppSettings {
-                    gateway_listen_mode: previous_mode,
-                    ..settings::AppSettings::default()
-                };
-                let mut next = previous.clone();
-                next.gateway_listen_mode = next_mode;
-                assert!(
-                    SettingsRuntimePlan::from_settings(&previous, &next).cli_proxy_sync_required
-                );
-
-                let base_origin = crate::gateway::planned_base_url(&next)
-                    .expect("listen mode should produce a CLI proxy origin");
-                let gateway_lifecycle = crate::app::gateway_lifecycle_lock::lock().await;
-                let synced = tokio::time::timeout(
-                    std::time::Duration::from_secs(1),
-                    sync_cli_proxy_for_settings_with_lifecycle_guard(
-                        &handle,
-                        base_origin,
-                        true,
-                        Some(&gateway_lifecycle),
-                    ),
-                )
-                .await
-                .expect("caller-held lifecycle sync must not reacquire the same lock");
-                assert!(synced);
-            }
-        });
     }
 
     #[test]

@@ -26,7 +26,7 @@ fn read_config_import_bundle_with_max_len(
     let raw = String::from_utf8(bytes)
         .map_err(|err| format!("SEC_INVALID_INPUT: config import file must be UTF-8: {err}"))?;
     serde_json::from_str(&raw)
-        .map_err(|err| format!("SEC_INVALID_INPUT: invalid config import json: {err}"))
+        .map_err(|_| "SEC_INVALID_INPUT: invalid config import json".to_string())
 }
 
 pub(crate) fn read_config_import_bundle(
@@ -130,10 +130,6 @@ pub(crate) fn write_config_export_bundle_to_path(
         .map_err(|err| format!("SYSTEM_ERROR: failed to write config export file: {err}"))
 }
 
-/// Production export path used by the IPC command and end-to-end tests.
-/// Bundle extraction stays coupled to the real DB/Skill filesystem exporter;
-/// only serialization and atomic replacement are shared with the lower-level
-/// writer test.
 pub(crate) fn config_export_to_path<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     db: &crate::db::Db,
@@ -176,20 +172,13 @@ pub(crate) async fn config_import(
         return Err("SEC_INVALID_INPUT: file_path is required".to_string());
     }
     RiskyIpcConfirm::require(confirm, "config_import", file_path.clone())?;
-    #[cfg(windows)]
-    let app_for_wsl = app.clone();
     let db = ensure_db_ready(app.clone(), db_state.inner()).await?;
-    let result = blocking::run("config_import", move || {
+    blocking::run("config_import", move || {
         let bundle = read_config_import_bundle(&file_path)?;
         config_migrate::config_import(&app, &db, bundle)
     })
     .await
-    .map_err(|err| -> String { err.into() })?;
-
-    #[cfg(windows)]
-    super::wsl::wsl_sync_trigger::trigger(app_for_wsl);
-
-    Ok(result)
+    .map_err(Into::into)
 }
 
 #[cfg(test)]
@@ -212,12 +201,7 @@ mod tests {
             "settings": "{}",
             "providers": [],
             "sort_modes": [],
-            "sort_mode_active": {},
-            "workspaces": [],
-            "mcp_servers": [],
-            "skill_repos": [],
-            "installed_skills": [],
-            "local_skills": []
+            "sort_mode_active": {}
         })
         .to_string();
         let (_dir, path) = write_temp_file("config.json", raw.as_bytes());
@@ -228,6 +212,16 @@ mod tests {
             bundle.schema_version,
             config_migrate::CONFIG_BUNDLE_SCHEMA_VERSION
         );
+    }
+
+    #[test]
+    fn read_config_import_bundle_never_reports_malformed_header_values() {
+        let raw = br#"{"schema_version":5,"exported_at":"","app_version":"","settings":"{}",
+          "providers":[{"custom_headers":["synthetic-secret"]}],
+          "sort_modes":[],"sort_mode_active":{}}"#;
+        let (_dir, path) = write_temp_file("config.json", raw);
+        let error = read_config_import_bundle(&path).err().unwrap();
+        assert_eq!(error, "SEC_INVALID_INPUT: invalid config import json");
     }
 
     #[test]
@@ -263,146 +257,14 @@ mod tests {
             providers: Vec::new(),
             sort_modes: Vec::new(),
             sort_mode_active: std::collections::HashMap::new(),
-            workspaces: Vec::new(),
-            mcp_servers: Vec::new(),
-            skill_repos: Vec::new(),
-            installed_skills: Some(Vec::new()),
-            local_skills: Some(Vec::new()),
-            image_gen_configs: None,
         };
-        let exact = serialize_config_bundle_pretty_capped(&bundle, 10_000).expect("exact");
-        assert!(!exact.is_empty());
+        let expected = serde_json::to_string_pretty(&bundle).expect("serialize bundle");
+        let exact = serialize_config_bundle_pretty_capped(&bundle, expected.len()).expect("exact");
+        assert_eq!(exact, expected);
 
-        let overflow =
-            serialize_config_bundle_pretty_capped(&bundle, 16).expect_err("overflow fails");
+        let overflow = serialize_config_bundle_pretty_capped(&bundle, expected.len() - 1)
+            .expect_err("overflow fails");
         assert!(overflow.contains("SEC_INVALID_INPUT:"));
         assert!(overflow.contains("max encoded size"));
-    }
-
-    #[test]
-    fn production_export_path_preserves_sentinel_when_six_legal_skills_exceed_encoded_budget() {
-        use base64::engine::general_purpose::STANDARD as BASE64;
-        use base64::Engine;
-
-        let dir = tempfile::tempdir().expect("tempdir");
-        let path = dir.path().join("export.json");
-        std::fs::write(&path, b"SENTINEL-BYTES").expect("write sentinel");
-
-        // Six independently legal skills: each has SKILL.md + one large binary
-        // with decoded total <= 8 MiB. Standard Base64 expands ~4/3, so six
-        // near-8MiB payloads push pretty JSON past the shared 64 MiB budget.
-        let skill_md = b"---\nname: big\ndescription: legal\n---\n";
-        let large_raw = vec![b'x'; 8 * 1024 * 1024 - skill_md.len()];
-        let large_b64 = BASE64.encode(&large_raw);
-        let mut installed = Vec::new();
-        for index in 0..6 {
-            installed.push(config_migrate::InstalledSkillExport {
-                skill_key: format!("skill-{index}"),
-                name: format!("Skill {index}"),
-                description: "legal large skill".to_string(),
-                source_git_url: "https://example.invalid/repo".to_string(),
-                source_branch: "main".to_string(),
-                source_subdir: String::new(),
-                enabled_in_workspaces: Vec::new(),
-                files: vec![
-                    config_migrate::SkillFileExport {
-                        relative_path: "SKILL.md".to_string(),
-                        content_base64: BASE64.encode(skill_md),
-                    },
-                    config_migrate::SkillFileExport {
-                        relative_path: "blob.bin".to_string(),
-                        content_base64: large_b64.clone(),
-                    },
-                ],
-            });
-        }
-        let bundle = config_migrate::ConfigBundle {
-            schema_version: config_migrate::CONFIG_BUNDLE_SCHEMA_VERSION,
-            exported_at: "2026-07-17T00:00:00.000Z".to_string(),
-            app_version: "0.0.0-test".to_string(),
-            settings: "{}".to_string(),
-            providers: Vec::new(),
-            sort_modes: Vec::new(),
-            sort_mode_active: std::collections::HashMap::new(),
-            workspaces: Vec::new(),
-            mcp_servers: Vec::new(),
-            skill_repos: Vec::new(),
-            installed_skills: Some(installed),
-            local_skills: Some(Vec::new()),
-            image_gen_configs: None,
-        };
-
-        let err = write_config_export_bundle_to_path(&path, &bundle)
-            .expect_err("six legal large skills must exceed 64 MiB encoded budget");
-        assert!(err.contains("SEC_INVALID_INPUT:"), "unexpected: {err}");
-        assert_eq!(
-            std::fs::read(&path).expect("read sentinel"),
-            b"SENTINEL-BYTES"
-        );
-    }
-
-    #[test]
-    fn production_export_file_round_trips_through_bounded_import_reader() {
-        use base64::engine::general_purpose::STANDARD as BASE64;
-        use base64::Engine;
-
-        let dir = tempfile::tempdir().expect("tempdir");
-        let path = dir.path().join("export.json");
-        let payload = b"arbitrary-legal-bytes\x00\xffsecret";
-        let skill_md = b"---\nname: tiny\ndescription: roundtrip\n---\n";
-        let installed = vec![config_migrate::InstalledSkillExport {
-            skill_key: "tiny-skill".to_string(),
-            name: "Tiny".to_string(),
-            description: "roundtrip".to_string(),
-            source_git_url: "https://example.invalid/repo".to_string(),
-            source_branch: "main".to_string(),
-            source_subdir: String::new(),
-            enabled_in_workspaces: Vec::new(),
-            files: vec![
-                config_migrate::SkillFileExport {
-                    relative_path: "SKILL.md".to_string(),
-                    content_base64: BASE64.encode(skill_md),
-                },
-                config_migrate::SkillFileExport {
-                    relative_path: "data.bin".to_string(),
-                    content_base64: BASE64.encode(payload),
-                },
-            ],
-        }];
-        let bundle = config_migrate::ConfigBundle {
-            schema_version: config_migrate::CONFIG_BUNDLE_SCHEMA_VERSION,
-            exported_at: "2026-07-17T00:00:00.000Z".to_string(),
-            app_version: "0.0.0-test".to_string(),
-            settings: "{}".to_string(),
-            providers: Vec::new(),
-            sort_modes: Vec::new(),
-            sort_mode_active: std::collections::HashMap::new(),
-            workspaces: Vec::new(),
-            mcp_servers: Vec::new(),
-            skill_repos: Vec::new(),
-            installed_skills: Some(installed),
-            local_skills: Some(Vec::new()),
-            image_gen_configs: None,
-        };
-
-        write_config_export_bundle_to_path(&path, &bundle).expect("export succeeds");
-        let reloaded = read_config_import_bundle(path.to_str().expect("utf8 path"))
-            .expect("bounded import reader accepts production export");
-        let skill = reloaded
-            .installed_skills
-            .as_ref()
-            .expect("skills")
-            .iter()
-            .find(|s| s.skill_key == "tiny-skill")
-            .expect("skill present");
-        let data = skill
-            .files
-            .iter()
-            .find(|f| f.relative_path == "data.bin")
-            .expect("data file");
-        let decoded = BASE64
-            .decode(data.content_base64.as_bytes())
-            .expect("decode");
-        assert_eq!(decoded, payload);
     }
 }

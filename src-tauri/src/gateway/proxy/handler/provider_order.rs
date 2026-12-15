@@ -109,6 +109,7 @@ mod tests {
 
     fn provider(id: i64) -> providers::ProviderForGateway {
         providers::ProviderForGateway {
+            custom_headers: Vec::new(),
             id,
             provider_uuid: format!("00000000-0000-4000-8000-{id:012}"),
             session_reuse_priority: 0,
@@ -134,6 +135,8 @@ mod tests {
             upstream_retry_policy_override: None,
             model_routing_policy_override: None,
             cross_provider_model_routing_policy: None,
+            oauth_min_remaining_percent: None,
+            oauth_use_credits: false,
         }
     }
 

@@ -146,7 +146,7 @@ describe("pages/settings/SettingsDialogs", () => {
 
     expect(screen.getByText("确认导入配置")).toBeInTheDocument();
     expect(screen.getByText(/API Key 等敏感信息/)).toBeInTheDocument();
-    expect(screen.getByText(/导入将覆盖当前所有配置/)).toBeInTheDocument();
+    expect(screen.getByText(/导入将覆盖当前配置，包括供应商、网关策略和路由配置/)).toBeInTheDocument();
     expect(screen.getByText("/tmp/aio-config.json")).toBeInTheDocument();
   });
 });

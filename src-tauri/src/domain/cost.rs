@@ -494,6 +494,12 @@ pub fn calculate_cost_with_rule(
     let output_cost_above_200k = resolved.output_above_200k;
     let input_tokens = clamp_token_count(usage.input_tokens);
     let output_tokens = clamp_token_count(usage.output_tokens);
+    if output_tokens > 0
+        && !resolved.known[1]
+        && rule.is_none_or(|rule| rule.output.price.is_none())
+    {
+        return None;
+    }
     let cache_read_input_tokens = clamp_token_count(usage.cache_read_input_tokens);
     let cache_creation_5m_input_tokens = clamp_token_count(usage.cache_creation_5m_input_tokens);
     let cache_creation_1h_input_tokens = clamp_token_count(usage.cache_creation_1h_input_tokens);

@@ -1,9 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 import { commands } from "../../../generated/bindings";
+import { createTestAppSettings } from "../../../test/fixtures/settings";
 import { logToConsole } from "../../consoleLog";
 import {
   normalizeGatewayRectifierSettingsPatch,
   settingsGatewayRectifierSet,
+  type GatewayRectifierSettingsPatch,
 } from "../settingsGatewayRectifier";
 
 vi.mock("../../../generated/bindings", async () => {
@@ -28,11 +30,14 @@ vi.mock("../../consoleLog", async () => {
 });
 
 describe("services/settings/settingsGatewayRectifier", () => {
-  const input = {
+  const input: GatewayRectifierSettingsPatch = {
     verbose_provider_error: true,
     intercept_anthropic_warmup_requests: false,
     enable_thinking_signature_rectifier: true,
     enable_thinking_budget_rectifier: false,
+    enable_thinking_effort_conflict_rectifier: true,
+    enable_gemini_function_id_rectifier: false,
+    enable_response_input_rectifier: true,
     enable_billing_header_rectifier: true,
     enable_claude_metadata_user_id_injection: true,
     enable_response_fixer: true,
@@ -68,7 +73,7 @@ describe("services/settings/settingsGatewayRectifier", () => {
 
     vi.mocked(commands.settingsGatewayRectifierSet).mockResolvedValueOnce({
       status: "ok",
-      data: { schema_version: 1 } as any,
+      data: createTestAppSettings(),
     });
 
     await settingsGatewayRectifierSet(input);
@@ -77,6 +82,9 @@ describe("services/settings/settingsGatewayRectifier", () => {
       interceptAnthropicWarmupRequests: false,
       enableThinkingSignatureRectifier: true,
       enableThinkingBudgetRectifier: false,
+      enableThinkingEffortConflictRectifier: true,
+      enableGeminiFunctionIdRectifier: false,
+      enableResponseInputRectifier: true,
       enableBillingHeaderRectifier: true,
       enableClaudeMetadataUserIdInjection: true,
       enableResponseFixer: true,
@@ -86,6 +94,17 @@ describe("services/settings/settingsGatewayRectifier", () => {
       responseFixerMaxJsonDepth: 8,
       responseFixerMaxFixSize: 4096,
     });
+  });
+
+  it.each([
+    "enable_thinking_effort_conflict_rectifier",
+    "enable_gemini_function_id_rectifier",
+    "enable_response_input_rectifier",
+  ] as const)("rejects a malformed %s before invoking IPC", async (field) => {
+    await expect(
+      settingsGatewayRectifierSet({ ...input, [field]: "yes" as unknown as boolean })
+    ).rejects.toThrow(`${field} must be a boolean`);
+    expect(commands.settingsGatewayRectifierSet).not.toHaveBeenCalled();
   });
 
   it("rejects malformed booleans and out-of-range response fixer bounds before generated commands", async () => {

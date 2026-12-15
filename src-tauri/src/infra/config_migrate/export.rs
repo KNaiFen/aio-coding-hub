@@ -1,21 +1,13 @@
-//! Config export: read DB tables and skill files into a ConfigBundle.
+//! Config export: read proxy configuration tables into a ConfigBundle.
 
 use crate::shared::error::{db_err, AppResult};
 use rusqlite::{params, Connection, OptionalExtension};
 use std::collections::HashMap;
 
-use super::normalize_oauth_refresh_lead_seconds;
-use super::skill_fs::{
-    cli_skills_root, parse_skill_md_metadata_bytes, read_local_skill_source_metadata_bytes,
-    ssot_skills_root, SkillExportBudget, SkillExportRoot,
-};
 use super::{
-    ImageGenConfigExport, InstalledSkillExport, LocalSkillExport, McpServerExport, PromptExport,
-    ProviderAccountUsageCredentialsExport, ProviderExport, SkillRepoExport, SortModeExport,
-    SortModeProviderExport, WorkspaceExport,
+    normalize_oauth_refresh_lead_seconds, ProviderAccountUsageCredentialsExport, ProviderExport,
+    SortModeExport, SortModeProviderExport,
 };
-use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
-use base64::Engine as _;
 
 pub(super) fn query_exported_at(conn: &Connection) -> AppResult<String> {
     conn.query_row("SELECT strftime('%Y-%m-%dT%H:%M:%fZ', 'now')", [], |row| {
@@ -60,6 +52,8 @@ SELECT
   api_key_plaintext,
   auth_mode,
   oauth_provider_type,
+  oauth_min_remaining_percent,
+  oauth_use_credits,
   oauth_access_token,
   oauth_refresh_token,
   oauth_id_token,
@@ -90,6 +84,7 @@ SELECT
   (SELECT source.provider_uuid FROM providers source WHERE source.id = providers.source_provider_id)
     AS source_provider_uuid,
   bridge_type,
+  custom_headers_json,
   model_routing_policy_json
 FROM providers
 ORDER BY cli_key ASC, sort_order ASC, id ASC
@@ -109,6 +104,8 @@ ORDER BY cli_key ASC, sort_order ASC, id ASC
             }
 
             Ok(ProviderExport {
+                oauth_min_remaining_percent: row.get("oauth_min_remaining_percent")?,
+                oauth_use_credits: row.get("oauth_use_credits")?,
                 id: row.get("id")?,
                 provider_uuid: Some(row.get("provider_uuid")?),
                 cli_key: row.get("cli_key")?,
@@ -155,6 +152,10 @@ ORDER BY cli_key ASC, sort_order ASC, id ASC
                     .and_then(|source_id| provider_cli_key_by_id.get(&source_id).cloned()),
                 source_provider_uuid: row.get("source_provider_uuid")?,
                 bridge_type: row.get("bridge_type")?,
+                custom_headers:
+                    crate::shared::provider_headers::parse_provider_custom_headers_json(
+                        &row.get::<_, String>("custom_headers_json")?,
+                    )?,
                 model_routing_policy_override:
                     crate::providers::model_routing_policy_override_from_json(
                         row.get("model_routing_policy_json")?,
@@ -324,384 +325,5 @@ ORDER BY a.cli_key ASC
             row.map_err(|e| db_err!("failed to read sort_mode_active row: {e}"))?;
         items.insert(cli_key, mode_uuid);
     }
-    Ok(items)
-}
-
-pub(super) fn export_workspaces(conn: &Connection) -> AppResult<Vec<WorkspaceExport>> {
-    let active_by_cli = load_active_workspace_ids(conn)?;
-    let mut stmt = conn
-        .prepare_cached("SELECT id, cli_key, name FROM workspaces ORDER BY id ASC")
-        .map_err(|e| db_err!("failed to prepare workspaces export query: {e}"))?;
-    let rows = stmt
-        .query_map([], |row| {
-            Ok((
-                row.get::<_, i64>(0)?,
-                row.get::<_, String>(1)?,
-                row.get::<_, String>(2)?,
-            ))
-        })
-        .map_err(|e| db_err!("failed to query workspaces for export: {e}"))?;
-
-    let mut items = Vec::new();
-    for row in rows {
-        let (workspace_id, cli_key, name) =
-            row.map_err(|e| db_err!("failed to read workspace export row: {e}"))?;
-        items.push(WorkspaceExport {
-            cli_key: cli_key.clone(),
-            name,
-            is_active: active_by_cli.get(&cli_key).copied() == Some(workspace_id),
-            prompts: export_workspace_prompts(conn, workspace_id)?,
-            prompt: None,
-        });
-    }
-    Ok(items)
-}
-
-pub(super) fn load_active_workspace_ids(conn: &Connection) -> AppResult<HashMap<String, i64>> {
-    let mut stmt = conn
-        .prepare_cached(
-            "SELECT cli_key, workspace_id FROM workspace_active WHERE workspace_id IS NOT NULL",
-        )
-        .map_err(|e| db_err!("failed to prepare workspace_active export query: {e}"))?;
-    let rows = stmt
-        .query_map([], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
-        })
-        .map_err(|e| db_err!("failed to query workspace_active for export: {e}"))?;
-
-    let mut map = HashMap::new();
-    for row in rows {
-        let (cli_key, workspace_id) =
-            row.map_err(|e| db_err!("failed to read workspace_active row: {e}"))?;
-        map.insert(cli_key, workspace_id);
-    }
-    Ok(map)
-}
-
-fn export_workspace_prompts(conn: &Connection, workspace_id: i64) -> AppResult<Vec<PromptExport>> {
-    let mut stmt = conn
-        .prepare_cached(
-            r#"
-SELECT name, content, enabled
-FROM prompts
-WHERE workspace_id = ?1
-ORDER BY id ASC
-"#,
-        )
-        .map_err(|e| db_err!("failed to prepare workspace prompts export query: {e}"))?;
-    let rows = stmt
-        .query_map(params![workspace_id], |row| {
-            Ok(PromptExport {
-                name: row.get(0)?,
-                content: row.get(1)?,
-                enabled: row.get::<_, i64>(2)? != 0,
-            })
-        })
-        .map_err(|e| db_err!("failed to query workspace prompts for export: {e}"))?;
-
-    let mut prompts = Vec::new();
-    for row in rows {
-        prompts.push(row.map_err(|e| db_err!("failed to read workspace prompt row: {e}"))?);
-    }
-    Ok(prompts)
-}
-
-pub(super) fn export_mcp_servers(conn: &Connection) -> AppResult<Vec<McpServerExport>> {
-    let mut stmt = conn
-        .prepare_cached(
-            r#"
-SELECT
-  id,
-  server_key,
-  name,
-  transport,
-  command,
-  args_json,
-  env_json,
-  cwd,
-  url,
-  headers_json
-FROM mcp_servers
-ORDER BY id ASC
-"#,
-        )
-        .map_err(|e| db_err!("failed to prepare mcp_servers export query: {e}"))?;
-    let rows = stmt
-        .query_map([], |row| {
-            Ok((
-                row.get::<_, i64>(0)?,
-                row.get::<_, String>(1)?,
-                row.get::<_, String>(2)?,
-                row.get::<_, String>(3)?,
-                row.get::<_, Option<String>>(4)?,
-                row.get::<_, String>(5)?,
-                row.get::<_, String>(6)?,
-                row.get::<_, Option<String>>(7)?,
-                row.get::<_, Option<String>>(8)?,
-                row.get::<_, String>(9)?,
-            ))
-        })
-        .map_err(|e| db_err!("failed to query mcp_servers for export: {e}"))?;
-
-    let mut items = Vec::new();
-    for row in rows {
-        let (
-            server_id,
-            server_key,
-            name,
-            transport,
-            command,
-            args_json,
-            env_json,
-            cwd,
-            url,
-            headers_json,
-        ) = row.map_err(|e| db_err!("failed to read mcp_server export row: {e}"))?;
-        items.push(McpServerExport {
-            server_key,
-            name,
-            transport,
-            command,
-            args_json,
-            env_json,
-            cwd,
-            url,
-            headers_json: Some(headers_json),
-            enabled_in_workspaces: export_enabled_mcp_workspaces(conn, server_id)?,
-        });
-    }
-    Ok(items)
-}
-
-fn export_enabled_mcp_workspaces(
-    conn: &Connection,
-    server_id: i64,
-) -> AppResult<Vec<(String, String)>> {
-    let mut stmt = conn
-        .prepare_cached(
-            r#"
-SELECT w.cli_key, w.name
-FROM workspace_mcp_enabled e
-JOIN workspaces w ON w.id = e.workspace_id
-WHERE e.server_id = ?1
-ORDER BY w.cli_key ASC, w.name ASC, w.id ASC
-"#,
-        )
-        .map_err(|e| db_err!("failed to prepare workspace_mcp_enabled export query: {e}"))?;
-    let rows = stmt
-        .query_map(params![server_id], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-        })
-        .map_err(|e| db_err!("failed to query workspace_mcp_enabled for export: {e}"))?;
-
-    let mut items = Vec::new();
-    for row in rows {
-        items.push(row.map_err(|e| db_err!("failed to read enabled MCP workspace row: {e}"))?);
-    }
-    Ok(items)
-}
-
-pub(super) fn export_image_gen_configs(conn: &Connection) -> AppResult<Vec<ImageGenConfigExport>> {
-    let mut stmt = conn
-        .prepare_cached(
-            r#"
-SELECT adapter_id, base_url, model, api_key_plaintext
-FROM image_gen_configs
-ORDER BY adapter_id ASC
-"#,
-        )
-        .map_err(|e| db_err!("failed to prepare image_gen_configs export query: {e}"))?;
-    let rows = stmt
-        .query_map([], |row| {
-            Ok(ImageGenConfigExport {
-                adapter_id: row.get(0)?,
-                base_url: row.get(1)?,
-                model: row.get(2)?,
-                api_key_plaintext: row.get(3)?,
-            })
-        })
-        .map_err(|e| db_err!("failed to query image_gen_configs for export: {e}"))?;
-
-    let mut items = Vec::new();
-    for row in rows {
-        items.push(row.map_err(|e| db_err!("failed to read image_gen_config export row: {e}"))?);
-    }
-    Ok(items)
-}
-
-pub(super) fn export_skill_repos(conn: &Connection) -> AppResult<Vec<SkillRepoExport>> {
-    let mut stmt = conn
-        .prepare_cached("SELECT git_url, branch, enabled FROM skill_repos ORDER BY id ASC")
-        .map_err(|e| db_err!("failed to prepare skill_repos export query: {e}"))?;
-    let rows = stmt
-        .query_map([], |row| {
-            Ok(SkillRepoExport {
-                git_url: row.get(0)?,
-                branch: row.get(1)?,
-                enabled: row.get::<_, i64>(2)? != 0,
-            })
-        })
-        .map_err(|e| db_err!("failed to query skill_repos for export: {e}"))?;
-
-    let mut items = Vec::new();
-    for row in rows {
-        items.push(row.map_err(|e| db_err!("failed to read skill_repo export row: {e}"))?);
-    }
-    Ok(items)
-}
-
-pub(super) fn export_installed_skills<R: tauri::Runtime>(
-    app: &tauri::AppHandle<R>,
-    conn: &Connection,
-    export_budget: &mut SkillExportBudget,
-) -> AppResult<Vec<InstalledSkillExport>> {
-    let ssot_root = ssot_skills_root(app)?;
-    let trusted_root = SkillExportRoot::open_if_exists(&ssot_root)?;
-    let mut stmt = conn
-        .prepare_cached(
-            r#"
-SELECT id, skill_key, name, description, source_git_url, source_branch, source_subdir
-FROM skills
-ORDER BY id ASC
-"#,
-        )
-        .map_err(|e| db_err!("failed to prepare skills export query: {e}"))?;
-    let rows = stmt
-        .query_map([], |row| {
-            Ok((
-                row.get::<_, i64>(0)?,
-                row.get::<_, String>(1)?,
-                row.get::<_, String>(2)?,
-                row.get::<_, String>(3)?,
-                row.get::<_, String>(4)?,
-                row.get::<_, String>(5)?,
-                row.get::<_, String>(6)?,
-            ))
-        })
-        .map_err(|e| db_err!("failed to query skills for export: {e}"))?;
-
-    let mut items = Vec::new();
-    for row in rows {
-        let (skill_id, skill_key, name, description, source_git_url, source_branch, source_subdir) =
-            row.map_err(|e| db_err!("failed to read skill export row: {e}"))?;
-        let skill_key = super::skill_fs::validate_installed_skill_key(&skill_key)?;
-        let Some(skill_dir) = trusted_root
-            .as_ref()
-            .map(|root| root.capture_named(&skill_key))
-            .transpose()?
-            .flatten()
-        else {
-            return Err(format!(
-                "SKILL_EXPORT_MISSING_SSOT_DIR: missing installed skill dir {}",
-                ssot_root.join(&skill_key).display()
-            )
-            .into());
-        };
-        items.push(InstalledSkillExport {
-            skill_key,
-            name,
-            description,
-            source_git_url,
-            source_branch,
-            source_subdir,
-            enabled_in_workspaces: export_enabled_skill_workspaces(conn, skill_id)?,
-            files: skill_dir.export_files(true, export_budget)?,
-        });
-    }
-    Ok(items)
-}
-
-fn export_enabled_skill_workspaces(
-    conn: &Connection,
-    skill_id: i64,
-) -> AppResult<Vec<(String, String)>> {
-    let mut stmt = conn
-        .prepare_cached(
-            r#"
-SELECT w.cli_key, w.name
-FROM workspace_skill_enabled e
-JOIN workspaces w ON w.id = e.workspace_id
-WHERE e.skill_id = ?1
-ORDER BY w.cli_key ASC, w.name ASC, w.id ASC
-"#,
-        )
-        .map_err(|e| db_err!("failed to prepare workspace_skill_enabled export query: {e}"))?;
-    let rows = stmt
-        .query_map(params![skill_id], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-        })
-        .map_err(|e| db_err!("failed to query workspace_skill_enabled for export: {e}"))?;
-
-    let mut items = Vec::new();
-    for row in rows {
-        items.push(row.map_err(|e| db_err!("failed to read enabled skill workspace row: {e}"))?);
-    }
-    Ok(items)
-}
-
-pub(super) fn export_local_skills<R: tauri::Runtime>(
-    app: &tauri::AppHandle<R>,
-    export_budget: &mut SkillExportBudget,
-) -> AppResult<Vec<LocalSkillExport>> {
-    let mut items = Vec::new();
-
-    for cli_key in
-        crate::shared::cli_key::cli_keys_with(crate::shared::cli_key::CliCapability::Skills)
-    {
-        let root = cli_skills_root(app, cli_key)?;
-        let Some(trusted_root) = SkillExportRoot::open_if_exists(&root)? else {
-            continue;
-        };
-
-        for skill_dir in trusted_root.capture_local_skills()? {
-            let dir_name = skill_dir.dir_name().to_string();
-            let Some(mut files) = skill_dir.export_local_files(false, export_budget)? else {
-                continue;
-            };
-            let skill_md = files
-                .iter()
-                .find(|file| {
-                    super::skill_fs::platform_path_component_eq(&file.relative_path, "SKILL.md")
-                })
-                .ok_or_else(|| "SEC_INVALID_INPUT: local Skill is missing SKILL.md".to_string())?;
-            let skill_md_bytes = BASE64_STANDARD
-                .decode(&skill_md.content_base64)
-                .map_err(|e| format!("SEC_INVALID_INPUT: invalid exported SKILL.md Base64: {e}"))?;
-            let source_bytes = files
-                .iter()
-                .find(|file| {
-                    super::skill_fs::platform_path_component_eq(
-                        &file.relative_path,
-                        super::SKILL_SOURCE_MARKER_FILE,
-                    )
-                })
-                .map(|file| BASE64_STANDARD.decode(&file.content_base64))
-                .transpose()
-                .map_err(|e| {
-                    format!("SEC_INVALID_INPUT: invalid exported source metadata Base64: {e}")
-                })?;
-            let (name, description) = parse_skill_md_metadata_bytes(skill_md_bytes)?;
-            let source = read_local_skill_source_metadata_bytes(source_bytes.as_deref())?;
-            files.retain(|file| {
-                !super::skill_fs::platform_path_component_eq(
-                    &file.relative_path,
-                    super::SKILL_SOURCE_MARKER_FILE,
-                )
-            });
-
-            items.push(LocalSkillExport {
-                cli_key: cli_key.to_string(),
-                dir_name,
-                name,
-                description,
-                source_git_url: source.as_ref().map(|value| value.source_git_url.clone()),
-                source_branch: source.as_ref().map(|value| value.source_branch.clone()),
-                source_subdir: source.as_ref().map(|value| value.source_subdir.clone()),
-                files,
-            });
-        }
-    }
-
-    items.sort_by(|a, b| a.cli_key.cmp(&b.cli_key).then(a.dir_name.cmp(&b.dir_name)));
     Ok(items)
 }

@@ -1,13 +1,14 @@
 //! Usage: Handle Claude thinking rectifiers (signature/budget) 400 path inside `failover_loop::run`.
 
 use super::*;
-use crate::gateway::proxy::http_util::gunzip_bytes_with_limit;
 use crate::gateway::proxy::provider_router;
 use crate::gateway::proxy::upstream_client_error_rules;
 use crate::gateway::proxy::upstream_error_response_rules::{
     match_response_rule, supports_bounded_body_observation,
 };
-use crate::gateway::thinking_budget_rectifier;
+use crate::gateway::{
+    reactive_rectifier, thinking_budget_rectifier, thinking_effort_conflict_rectifier,
+};
 
 pub(super) struct HandleThinkingRectifiers400Input<'a, R: tauri::Runtime = tauri::Wry> {
     pub(super) ctx: CommonCtx<'a, R>,
@@ -16,6 +17,7 @@ pub(super) struct HandleThinkingRectifiers400Input<'a, R: tauri::Runtime = tauri
     pub(super) loop_state: LoopState<'a, R>,
     pub(super) enable_thinking_signature_rectifier: bool,
     pub(super) enable_thinking_budget_rectifier: bool,
+    pub(super) enable_thinking_effort_conflict_rectifier: bool,
     pub(super) provider_base_max_attempts: u32,
     pub(super) resp: reqwest::Response,
     pub(super) status: StatusCode,
@@ -33,6 +35,7 @@ pub(super) async fn handle_thinking_rectifiers_400<R: tauri::Runtime>(
         loop_state,
         enable_thinking_signature_rectifier,
         enable_thinking_budget_rectifier,
+        enable_thinking_effort_conflict_rectifier,
         provider_base_max_attempts,
         resp,
         status,
@@ -98,7 +101,9 @@ pub(super) async fn handle_thinking_rectifiers_400<R: tauri::Runtime>(
 
     if cli_key == "claude"
         && status.as_u16() == 400
-        && (enable_thinking_signature_rectifier || enable_thinking_budget_rectifier)
+        && (enable_thinking_signature_rectifier
+            || enable_thinking_budget_rectifier
+            || enable_thinking_effort_conflict_rectifier)
     {
         let gzip_encoded = has_gzip_content_encoding(&response_headers);
         let buffered_body = match super::upstream_error::read_response_body_for_rule_scan(
@@ -126,6 +131,7 @@ pub(super) async fn handle_thinking_rectifiers_400<R: tauri::Runtime>(
                 emit_request_event_and_enqueue_request_log(
                     RequestEndArgs::from_context(RequestEndContextArgs {
                         request_telemetry_json: abort_guard.telemetry_json(),
+                        oauth_cost_source_provider_id: abort_guard.oauth_cost_source_provider_id(),
                         deps: RequestEndDeps::new(
                             &state.app,
                             &state.db,
@@ -159,39 +165,38 @@ pub(super) async fn handle_thinking_rectifiers_400<R: tauri::Runtime>(
             }
         };
 
-        let (body_for_scan, mut response_rule_body) = if gzip_encoded {
-            let decoded = gunzip_bytes_prefix(
-                buffered_body.bytes.as_ref(),
-                super::upstream_error::error_body_scan_limit_usize(),
-            )
-            .filter(|decoded| {
-                !buffered_body.truncated
-                    || decoded.len() == super::upstream_error::error_body_scan_limit_usize()
-            });
-            let complete = if buffered_body.truncated {
-                None
-            } else {
-                gunzip_bytes_with_limit(
-                    buffered_body.bytes.as_ref(),
-                    super::upstream_error::error_body_scan_limit_usize(),
-                )
-                .ok()
-            };
-            (decoded.unwrap_or_default(), complete)
-        } else {
-            let complete = (!buffered_body.truncated).then(|| buffered_body.bytes.clone());
-            (buffered_body.bytes.clone(), complete)
-        };
-        if !supports_bounded_body_observation(&response_headers) {
-            response_rule_body = None;
-        }
-        let upstream_body_text = String::from_utf8_lossy(body_for_scan.as_ref()).to_string();
-        let signature_trigger = enable_thinking_signature_rectifier
-            .then(|| thinking_signature_rectifier::detect_trigger(&upstream_body_text))
+        let (decoded, complete) = buffered_body.decoded_for_scan(gzip_encoded);
+        let body_for_scan = decoded.unwrap_or_default();
+        let response_rule_body = (complete && supports_bounded_body_observation(&response_headers))
+            .then_some(body_for_scan.as_ref());
+        let messages = response_rule_body
+            .map(reactive_rectifier::error_messages)
+            .unwrap_or_default();
+        let effort_repair = (enable_thinking_effort_conflict_rectifier
+            && retry_index < provider_base_max_attempts
+            && !*upstream.reactive_400_rectifier_retried)
+            .then(|| {
+                let trigger = messages.iter().find_map(|message| {
+                    thinking_effort_conflict_rectifier::detect_trigger(message)
+                })?;
+                let mut root = serde_json::from_slice(upstream_body_bytes).ok()?;
+                let result = thinking_effort_conflict_rectifier::rectify(&mut root);
+                result.applied.then_some((trigger, root, result))
+            })
             .flatten();
-        let budget_trigger = signature_trigger
-            .is_none()
-            .then(|| thinking_budget_rectifier::detect_trigger(&upstream_body_text))
+        let signature_trigger = enable_thinking_signature_rectifier
+            .then(|| {
+                messages
+                    .iter()
+                    .find_map(|message| thinking_signature_rectifier::detect_trigger(message))
+            })
+            .flatten();
+        let budget_trigger = (signature_trigger.is_none() && enable_thinking_budget_rectifier)
+            .then(|| {
+                messages
+                    .iter()
+                    .find_map(|message| thinking_budget_rectifier::detect_trigger(message))
+            })
             .flatten();
 
         let mut rectified_applied = false;
@@ -208,7 +213,30 @@ pub(super) async fn handle_thinking_rectifiers_400<R: tauri::Runtime>(
         let mut configured_retry = false;
         let mut matched_http_retry_rule = None;
 
-        if let Some(trigger) = signature_trigger {
+        if let Some((trigger, root, result)) = effort_repair {
+            rectifier_kind = Some("thinking_effort_conflict_rectifier");
+            rectifier_trigger = Some(trigger);
+            *upstream_body_bytes = Bytes::from(root.to_string());
+            *strip_request_content_encoding = true;
+            *upstream.reactive_400_rectifier_retried = true;
+            rectified_applied = true;
+            should_record_circuit_failure = false;
+            decision = FailoverDecision::RetrySameProvider;
+            response_fixer::push_special_setting(
+                &special_settings,
+                serde_json::json!({
+                    "type": "thinking_effort_conflict_rectifier",
+                    "scope": "attempt",
+                    "hit": true,
+                    "providerId": provider_id,
+                    "trigger": trigger,
+                    "attemptNumber": retry_index,
+                    "retryAttemptNumber": retry_index + 1,
+                    "removedOutputConfigEffort": result.removed_output_config_effort,
+                    "removedReasoningEffort": result.removed_reasoning_effort,
+                }),
+            );
+        } else if let Some(trigger) = signature_trigger {
             rectifier_kind = Some("thinking_signature_rectifier");
             rectifier_trigger = Some(trigger);
 
@@ -263,7 +291,7 @@ pub(super) async fn handle_thinking_rectifiers_400<R: tauri::Runtime>(
                     decision = FailoverDecision::Abort;
                 }
             }
-        } else if let Some(trigger) = budget_trigger.filter(|_| enable_thinking_budget_rectifier) {
+        } else if let Some(trigger) = budget_trigger {
             rectifier_kind = Some("thinking_budget_rectifier");
             rectifier_trigger = Some(trigger);
 
@@ -531,7 +559,7 @@ pub(super) async fn handle_thinking_rectifiers_400<R: tauri::Runtime>(
             provider_id,
             provider_name_base.as_str(),
             status,
-            response_rule_body.as_deref(),
+            response_rule_body,
             &response_headers,
         );
         *last_outcome = Some(
@@ -574,6 +602,8 @@ pub(super) async fn handle_thinking_rectifiers_400<R: tauri::Runtime>(
                         emit_request_event_and_enqueue_request_log(
                             RequestEndArgs::from_context(RequestEndContextArgs {
                                 request_telemetry_json: abort_guard.telemetry_json(),
+                                oauth_cost_source_provider_id: abort_guard
+                                    .oauth_cost_source_provider_id(),
                                 deps: RequestEndDeps::new(
                                     &state.app,
                                     &state.db,
@@ -645,6 +675,7 @@ pub(super) async fn handle_thinking_rectifiers_400<R: tauri::Runtime>(
                 emit_request_event_and_enqueue_request_log(
                     RequestEndArgs::from_context(RequestEndContextArgs {
                         request_telemetry_json: abort_guard.telemetry_json(),
+                        oauth_cost_source_provider_id: abort_guard.oauth_cost_source_provider_id(),
                         deps: RequestEndDeps::new(
                             &state.app,
                             &state.db,

@@ -1049,9 +1049,13 @@ fn insert_batch_with_rules(
                 item.request_telemetry_json,
             ])
             .map_err(|e| DbWriteError::from_rusqlite("failed to insert request_log", e))?;
-            usage_ledger::project_trace(&tx, &item.trace_id).map_err(|e| {
-                DbWriteError::from_rusqlite("failed to project usage ledger row", e)
-            })?;
+            let oauth_source = item
+                .oauth_cost_source_provider_id
+                .filter(|_| item.status.is_some() || item.error_code.is_some());
+            usage_ledger::project_trace_with_oauth_source(&tx, &item.trace_id, oauth_source)
+                .map_err(|e| {
+                    DbWriteError::from_rusqlite("failed to project usage ledger row", e)
+                })?;
         }
     }
 
@@ -1168,6 +1172,7 @@ mod tests {
 
     fn request_log_insert(trace_id: &str) -> RequestLogInsert {
         RequestLogInsert {
+            oauth_cost_source_provider_id: None,
             trace_id: trace_id.to_string(),
             cli_key: "claude".to_string(),
             session_id: None,
@@ -1665,6 +1670,49 @@ WHERE trace_id = ?1
             .expect("read activity");
         assert_eq!(row.0, 1_770_000_090_000);
         assert_eq!(row.1.as_deref(), Some(r#"{"terminal_signal":"completed"}"#));
+    }
+
+    #[test]
+    fn terminal_oauth_attribution_survives_pending_and_reprojection() {
+        let (app, db, _dir) = init_test_db();
+        let mut cache = InsertBatchCache::default();
+        let trace = "trace-terminal-oauth-source";
+        let pending = RequestLogInsert {
+            status: None,
+            duration_ms: 0,
+            oauth_cost_source_provider_id: Some(19),
+            ..request_log_insert(trace)
+        };
+        let read_source =
+            || -> Option<i64> {
+                db.open_connection().unwrap().query_row(
+                "SELECT oauth_cost_source_provider_id FROM usage_ledger WHERE trace_id = ?1",
+                [trace],
+                |row| row.get(0),
+            ).unwrap()
+            };
+        insert_batch_once(
+            app.handle(),
+            &db,
+            std::slice::from_ref(&pending),
+            &mut cache,
+        )
+        .unwrap();
+        assert_eq!(read_source(), None);
+        let terminal = RequestLogInsert {
+            oauth_cost_source_provider_id: Some(42),
+            ..request_log_insert(trace)
+        };
+        insert_batch_once(app.handle(), &db, &[terminal], &mut cache).unwrap();
+        assert_eq!(read_source(), Some(42));
+        insert_batch_once(app.handle(), &db, &[pending], &mut cache).unwrap();
+        let conn = db.open_connection().unwrap();
+        crate::usage_ledger::update_missing_cost_usd_femto(&conn, trace, 7).unwrap();
+        crate::usage_ledger::project_expired_batch(&conn, 1_770_000_001, 10).unwrap();
+        drop(conn);
+        assert_eq!(read_source(), Some(42));
+        crate::infra::data_management::request_logs_clear_all(&db).unwrap();
+        assert_eq!(read_source(), Some(42));
     }
 
     #[test]

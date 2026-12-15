@@ -1,4 +1,4 @@
-//! Usage: Provider-scoped model catalog persistence, discovery, and managed alias lookup.
+//! Usage: Provider-scoped model catalog persistence and discovery.
 
 use crate::db;
 use crate::shared::error::{db_err, AppError, AppResult};
@@ -88,27 +88,10 @@ pub struct ProviderModelCapabilitiesInput {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct ProviderModelCapabilities {
+struct ProviderModelCapabilities {
     pub(crate) supported_reasoning_efforts: Vec<ProviderModelReasoningEffort>,
     pub(crate) default_reasoning_effort: Option<ProviderModelReasoningEffort>,
     pub(crate) context_window: Option<i64>,
-}
-
-impl ProviderModelCapabilities {
-    pub(crate) fn validate(&self) -> AppResult<()> {
-        let normalized = normalize_capabilities(&ProviderModelCapabilitiesInput {
-            supported_reasoning_efforts: self.supported_reasoning_efforts.clone(),
-            default_reasoning_effort: self.default_reasoning_effort,
-            context_window: self.context_window,
-        })?;
-        if normalized != *self {
-            return Err(AppError::new(
-                "DB_INVALID_DATA",
-                "provider model capabilities are not canonical",
-            ));
-        }
-        Ok(())
-    }
 }
 
 #[derive(Debug, Clone, Copy, Serialize, specta::Type, PartialEq, Eq)]
@@ -173,14 +156,6 @@ struct RawProviderModelEntry {
     context_window: Option<i64>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct ManagedModelBinding {
-    pub(crate) model_uuid: String,
-    pub(crate) provider_id: i64,
-    pub(crate) provider_uuid: String,
-    pub(crate) remote_model_id: String,
-}
-
 #[derive(Clone)]
 struct CatalogProvider {
     provider_id: i64,
@@ -192,6 +167,7 @@ struct CatalogProvider {
 
 #[derive(Clone, PartialEq, Eq)]
 struct ProviderConnectionSnapshot {
+    custom_headers: Vec<crate::providers::ProviderCustomHeader>,
     provider_id: i64,
     provider_uuid: String,
     cli_key: String,
@@ -231,6 +207,7 @@ impl ProviderConnectionSnapshot {
             && self.oauth_refresh_lead_s == other.oauth_refresh_lead_s
             && self.source_provider_id == other.source_provider_id
             && self.bridge_type == other.bridge_type
+            && self.custom_headers == other.custom_headers
     }
 
     fn matches_effective_credential(&self, credential: &str) -> bool {
@@ -393,7 +370,7 @@ fn normalize_capabilities(
     })
 }
 
-pub(crate) fn decode_stored_capabilities(
+fn decode_stored_capabilities(
     configured: bool,
     efforts_json: &str,
     default_effort: Option<&str>,
@@ -551,7 +528,8 @@ SELECT
   COALESCE(oauth_refresh_lead_s, 3600),
   oauth_last_refreshed_at,
   source_provider_id,
-  bridge_type
+  bridge_type,
+  custom_headers_json
 FROM providers
 WHERE id = ?1
 "#,
@@ -578,6 +556,10 @@ WHERE id = ?1
                 oauth_last_refreshed_at: row.get(17)?,
                 source_provider_id: row.get(18)?,
                 bridge_type: row.get(19)?,
+                custom_headers:
+                    crate::shared::provider_headers::parse_provider_custom_headers_json(
+                        &row.get::<_, String>(20)?,
+                    )?,
             })
         },
     )
@@ -595,6 +577,7 @@ fn discovery_transport(
         ));
     }
     Ok(crate::providers::ProviderTransportContext {
+        custom_headers: snapshot.custom_headers.clone(),
         provider_id: provider.provider_id,
         base_urls: provider.base_urls.clone(),
         api_key_plaintext: snapshot.api_key_plaintext.clone(),
@@ -837,19 +820,6 @@ pub fn manual_delete(
         provider_id,
         expected_provider_uuid,
     )?;
-    let referenced: bool = tx
-        .query_row(
-            "SELECT EXISTS(SELECT 1 FROM codex_managed_profiles WHERE model_uuid = ?1)",
-            params![model_uuid],
-            |row| row.get(0),
-        )
-        .map_err(|error| db_err!("failed to query managed profile model reference: {error}"))?;
-    if referenced {
-        return Err(AppError::new(
-            "PROVIDER_MODEL_MANAGED_PROFILE_REFERENCED",
-            "model is referenced by a managed Codex profile",
-        ));
-    }
     let changed = tx
         .execute(
             "DELETE FROM provider_models WHERE provider_id = ?1 AND model_uuid = ?2 AND source = 'manual'",
@@ -868,15 +838,13 @@ pub fn manual_delete(
     Ok(catalog)
 }
 
-pub fn update_capabilities<R: tauri::Runtime>(
-    app: &tauri::AppHandle<R>,
+pub fn update_capabilities(
     db: &db::Db,
     provider_id: i64,
     expected_provider_uuid: &str,
     model_uuid: &str,
     input: &ProviderModelCapabilitiesInput,
 ) -> AppResult<ProviderModelCatalog> {
-    let _guard = crate::codex_managed_profiles::lock_profile_lifecycle();
     let expected_provider_uuid = validate_expected_provider_uuid(expected_provider_uuid)?;
     if !crate::shared::uuid::is_canonical_uuid_v4(model_uuid) {
         return Err(AppError::new(
@@ -888,34 +856,6 @@ pub fn update_capabilities<R: tauri::Runtime>(
     let efforts_json = serialize_reasoning_efforts(&capabilities.supported_reasoning_efforts)?;
 
     let mut conn = db.open_connection()?;
-    direct_codex_provider_metadata_for_identity_from_conn(
-        &conn,
-        provider_id,
-        expected_provider_uuid,
-    )?;
-    let model_exists: bool = conn
-        .query_row(
-            "SELECT EXISTS(SELECT 1 FROM provider_models WHERE provider_id = ?1 AND model_uuid = ?2)",
-            params![provider_id, model_uuid],
-            |row| row.get(0),
-        )
-        .map_err(|error| db_err!("failed to query provider model capability target: {error}"))?;
-    if !model_exists {
-        return Err(AppError::new("DB_NOT_FOUND", "provider model not found"));
-    }
-
-    let mut catalog_profiles = crate::codex_model_catalog::managed::load_profiles(&conn)?;
-    let mut affects_active_catalog = false;
-    for profile in &mut catalog_profiles {
-        if profile.model_uuid == model_uuid {
-            profile.set_capabilities(capabilities.clone())?;
-            affects_active_catalog = true;
-        }
-    }
-    let catalog_plan = affects_active_catalog
-        .then(|| crate::codex_model_catalog::managed::prepare_for_profiles(app, &catalog_profiles))
-        .transpose()?;
-
     let now = now_unix_seconds();
     let tx = conn
         .transaction_with_behavior(TransactionBehavior::Immediate)
@@ -955,18 +895,8 @@ WHERE provider_id = ?5 AND model_uuid = ?6
     }
     let catalog = read_catalog_from_conn(&tx, provider_id, expected_provider_uuid)?;
 
-    let applied_catalog = match catalog_plan {
-        Some(plan) => Some(plan.apply(app)?),
-        None => None,
-    };
-    if let Err(error) = tx.commit() {
-        if let Some(applied) = applied_catalog {
-            applied.rollback()?;
-        }
-        return Err(db_err!(
-            "failed to commit provider model capabilities: {error}"
-        ));
-    }
+    tx.commit()
+        .map_err(|error| db_err!("failed to commit provider model capabilities: {error}"))?;
     Ok(catalog)
 }
 
@@ -1075,7 +1005,11 @@ async fn discover_from_provider_with_client(
     client: &reqwest::Client,
     provider: &CatalogProvider,
     effective_credential: &str,
+    custom_headers: &[crate::providers::ProviderCustomHeader],
 ) -> Result<Vec<String>, DiscoveryErrorCode> {
+    let mut headers = reqwest::header::HeaderMap::new();
+    crate::shared::provider_headers::inject_provider_custom_headers(&mut headers, custom_headers)
+        .map_err(|_| DiscoveryErrorCode::InvalidResponse)?;
     let mut last_error = DiscoveryErrorCode::Network;
     let mut seen_urls = HashSet::new();
     for base_url in &provider.base_urls {
@@ -1091,6 +1025,7 @@ async fn discover_from_provider_with_client(
         }
         let response = match client
             .get(url)
+            .headers(headers.clone())
             .bearer_auth(effective_credential)
             .send()
             .await
@@ -1375,6 +1310,7 @@ pub async fn refresh(
             &discovery_client,
             &request_context.provider,
             effective_credential.trim(),
+            &request_context.transport.custom_headers,
         ),
     )
     .await;
@@ -1390,67 +1326,6 @@ pub async fn refresh(
         attempt_at,
         result,
     )
-}
-
-pub(crate) fn resolve_managed_model_alias(
-    db: &db::Db,
-    canonical: &str,
-) -> AppResult<Option<ManagedModelBinding>> {
-    let Some(alias_key) = canonical.strip_prefix("aio/") else {
-        return Ok(None);
-    };
-    if alias_key.is_empty() || canonical.len() != "aio/".len() + alias_key.len() {
-        return Ok(None);
-    }
-
-    let conn = db.open_connection()?;
-    if crate::shared::uuid::is_canonical_uuid_v4(alias_key) && alias_key.len() == 36 {
-        return conn
-            .query_row(
-                r#"
-SELECT model.model_uuid, model.provider_id, provider.provider_uuid, model.remote_model_id
-FROM provider_models model
-JOIN providers provider ON provider.id = model.provider_id
-WHERE model.model_uuid = ?1
-  AND provider.cli_key = 'codex'
-  AND provider.source_provider_id IS NULL
-  AND provider.bridge_type IS NULL
-"#,
-                params![alias_key],
-                read_managed_model_binding,
-            )
-            .optional()
-            .map_err(|error| db_err!("failed to resolve managed model UUID alias: {error}"));
-    }
-    if !crate::codex_managed_profiles::is_valid_profile_name_key(alias_key) {
-        return Ok(None);
-    }
-
-    conn.query_row(
-        r#"
-SELECT model.model_uuid, model.provider_id, provider.provider_uuid, model.remote_model_id
-FROM codex_managed_profiles profile
-JOIN provider_models model ON model.model_uuid = profile.model_uuid
-JOIN providers provider ON provider.id = model.provider_id
-WHERE profile.profile_name_key = ?1
-  AND provider.cli_key = 'codex'
-  AND provider.source_provider_id IS NULL
-  AND provider.bridge_type IS NULL
-"#,
-        params![alias_key],
-        read_managed_model_binding,
-    )
-    .optional()
-    .map_err(|error| db_err!("failed to resolve managed model profile alias: {error}"))
-}
-
-fn read_managed_model_binding(row: &rusqlite::Row<'_>) -> rusqlite::Result<ManagedModelBinding> {
-    Ok(ManagedModelBinding {
-        model_uuid: row.get(0)?,
-        provider_id: row.get(1)?,
-        provider_uuid: row.get(2)?,
-        remote_model_id: row.get(3)?,
-    })
 }
 
 #[cfg(test)]
@@ -1508,10 +1383,6 @@ INSERT INTO providers(
             )
             .expect("insert provider");
             conn.last_insert_rowid()
-        }
-
-        fn handle(&self) -> tauri::AppHandle<tauri::test::MockRuntime> {
-            self._app.handle().clone()
         }
     }
 
@@ -1672,6 +1543,86 @@ INSERT INTO providers(
     }
 
     #[tokio::test]
+    async fn refresh_uses_saved_custom_headers_and_rejects_a_stale_header_snapshot() {
+        let test_app = ModelTestApp::new();
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .unwrap();
+        let base_url = format!("http://{}/v1", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move {
+            let upstream = axum::Router::new().route(
+                "/v1/models",
+                axum::routing::get(|headers: axum::http::HeaderMap| async move {
+                    assert_eq!(headers["authorization"], "Bearer synthetic-model-key");
+                    assert_eq!(headers["x-tenant"], "synthetic-model-directory");
+                    axum::Json(serde_json::json!({"data":[{"id":"tenant-model"}]}))
+                }),
+            );
+            axum::serve(listener, upstream).await.unwrap();
+        });
+        let mut input = crate::providers::ProviderUpsertParams {
+            custom_headers: Some(vec![crate::providers::ProviderCustomHeader {
+                name: "X-Tenant".into(),
+                value: "synthetic-model-directory".into(),
+            }]),
+            provider_id: None,
+            cli_key: "codex".into(),
+            name: "Tenant catalog".into(),
+            base_urls: vec![base_url],
+            base_url_mode: crate::providers::ProviderBaseUrlMode::Order,
+            auth_mode: Some(crate::providers::ProviderAuthMode::ApiKey),
+            api_key: Some("synthetic-model-key".into()),
+            enabled: true,
+            cost_multiplier: 1.0,
+            priority: None,
+            claude_models: None,
+            model_mapping: None,
+            availability_test_model: None,
+            availability_probe_enabled: false,
+            availability_probe_interval_minutes: 10,
+            limit_5h_usd: None,
+            limit_daily_usd: None,
+            daily_reset_mode: None,
+            daily_reset_time: None,
+            limit_weekly_usd: None,
+            limit_monthly_usd: None,
+            limit_total_usd: None,
+            tags: None,
+            note: None,
+            source_provider_id: None,
+            bridge_type: None,
+            stream_idle_timeout_seconds: None,
+            extension_values: None,
+            account_usage_credentials_patch: None,
+            account_usage_credentials_copy_from_provider_id: None,
+            upstream_retry_policy_override: None,
+            upstream_retry_policy_override_specified: false,
+            model_routing_policy_override: None,
+            model_routing_policy_override_specified: false,
+            oauth_min_remaining_percent: None,
+            oauth_min_remaining_percent_specified: false,
+            oauth_use_credits: None,
+        };
+        let db = &test_app.db;
+        let provider = crate::providers::upsert(db, input.clone()).unwrap();
+        let catalog = refresh(db, provider.id, &provider.provider_uuid, None)
+            .await
+            .unwrap();
+        assert!(!catalog.stale);
+        assert_eq!(catalog.models[0].remote_model_id, "tenant-model");
+        let previous = capture_refresh_context(db, provider.id).unwrap().snapshot;
+        input.provider_id = Some(provider.id);
+        input.custom_headers.as_mut().unwrap()[0].value = "synthetic-model-rotated".into();
+        crate::providers::upsert(db, input).unwrap();
+
+        let catalog = get(db, provider.id, &provider.provider_uuid).unwrap();
+        assert!(catalog.stale);
+        assert!(catalog.models[0].stale);
+        assert!(!record_refresh_success(db, &previous, 100, &["wrong-generation".into()]).unwrap());
+        server.abort();
+    }
+
+    #[tokio::test]
     async fn discovery_tries_next_base_url_after_malformed_success_response() {
         let (malformed_address, malformed_server) = spawn_raw_response_server(
             b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n{\"data\":\"not-an-array\"}",
@@ -1699,7 +1650,7 @@ INSERT INTO providers(
             .build()
             .expect("test client");
 
-        let models = discover_from_provider_with_client(&client, &provider, "test-key")
+        let models = discover_from_provider_with_client(&client, &provider, "test-key", &[])
             .await
             .expect("second Base URL should succeed");
         malformed_server.await.expect("malformed server task");
@@ -1824,7 +1775,6 @@ INSERT INTO providers(
         assert_eq!(model.context_window, None);
 
         let invalid_default = update_capabilities(
-            &test_app.handle(),
             &test_app.db,
             provider_id,
             &provider_uuid,
@@ -1839,7 +1789,6 @@ INSERT INTO providers(
         assert_eq!(invalid_default.code(), "SEC_INVALID_INPUT");
 
         let duplicate = update_capabilities(
-            &test_app.handle(),
             &test_app.db,
             provider_id,
             &provider_uuid,
@@ -1857,7 +1806,6 @@ INSERT INTO providers(
         assert_eq!(duplicate.code(), "SEC_INVALID_INPUT");
 
         let invalid_context = update_capabilities(
-            &test_app.handle(),
             &test_app.db,
             provider_id,
             &provider_uuid,
@@ -1872,7 +1820,6 @@ INSERT INTO providers(
         assert_eq!(invalid_context.code(), "SEC_INVALID_INPUT");
 
         let updated = update_capabilities(
-            &test_app.handle(),
             &test_app.db,
             provider_id,
             &provider_uuid,
@@ -1935,7 +1882,6 @@ INSERT INTO providers(
         }
 
         let no_reasoning = update_capabilities(
-            &test_app.handle(),
             &test_app.db,
             provider_id,
             &provider_uuid,
@@ -2444,89 +2390,6 @@ INSERT INTO providers(
         assert_eq!(refreshed.provider_uuid, provider_uuid);
         assert_eq!(refreshed.models.len(), 1);
         assert_eq!(refreshed.models[0].remote_model_id, "discovered-model");
-    }
-
-    #[test]
-    fn managed_profile_alias_and_legacy_uuid_alias_resolve_same_binding() {
-        let test_app = ModelTestApp::new();
-        let provider_id = test_app.seed_provider();
-        let provider_uuid = direct_codex_provider_metadata(&test_app.db, provider_id)
-            .expect("read provider")
-            .provider_uuid;
-        let catalog = manual_upsert(&test_app.db, provider_id, &provider_uuid, "grok-4.5")
-            .expect("create model");
-        let model_uuid = catalog.models[0].model_uuid.clone();
-        let conn = test_app.db.open_connection().expect("open db");
-        conn.execute(
-            r#"
-INSERT INTO codex_managed_profiles(
-  profile_uuid, profile_name, profile_name_key, model_uuid,
-  codex_home_path, content_sha256, created_at, updated_at
-) VALUES (?1, 'Grok', 'grok', ?2, 'C:\codex', ?3, 1, 1)
-"#,
-            params![
-                crate::shared::uuid::new_uuid_v4(),
-                model_uuid,
-                "a".repeat(64)
-            ],
-        )
-        .expect("insert profile");
-
-        let readable = resolve_managed_model_alias(&test_app.db, "aio/grok")
-            .expect("resolve readable alias")
-            .expect("readable binding");
-        let legacy = resolve_managed_model_alias(&test_app.db, &format!("aio/{model_uuid}"))
-            .expect("resolve legacy alias")
-            .expect("legacy binding");
-        assert_eq!(readable, legacy);
-        assert_eq!(readable.provider_id, provider_id);
-        assert_eq!(readable.remote_model_id, "grok-4.5");
-        assert!(resolve_managed_model_alias(&test_app.db, "aio/Grok")
-            .expect("reject non-canonical profile key")
-            .is_none());
-    }
-
-    #[test]
-    fn managed_binding_identity_rejects_a_reused_provider_id() {
-        let test_app = ModelTestApp::new();
-        let provider_id = test_app.seed_provider();
-        let initial_uuid = direct_codex_provider_metadata(&test_app.db, provider_id)
-            .expect("read initial provider")
-            .provider_uuid;
-        let catalog = manual_upsert(&test_app.db, provider_id, &initial_uuid, "grok-4.5")
-            .expect("create managed model binding");
-        let model_uuid = catalog.models[0].model_uuid.clone();
-        let binding = resolve_managed_model_alias(&test_app.db, &format!("aio/{model_uuid}"))
-            .expect("resolve alias")
-            .expect("binding exists");
-        assert_eq!(binding.provider_id, provider_id);
-        assert_eq!(binding.provider_uuid, initial_uuid);
-
-        let replacement_uuid = crate::shared::uuid::new_uuid_v4();
-        let conn = test_app.db.open_connection().expect("open db");
-        conn.execute("DELETE FROM providers WHERE id = ?1", params![provider_id])
-            .expect("delete initial provider");
-        conn.execute(
-            r#"
-INSERT INTO providers(
-  id, provider_uuid, cli_key, name, base_url, base_urls_json,
-  api_key_plaintext, enabled, created_at, updated_at
-) VALUES (?1, ?2, 'codex', 'Replacement', 'https://replacement.invalid/v1',
-          '["https://replacement.invalid/v1"]', 'replacement-key', 1, 2, 2)
-"#,
-            params![provider_id, replacement_uuid],
-        )
-        .expect("insert replacement provider with reused id");
-
-        assert!(
-            crate::providers::get_enabled_direct_codex_for_gateway_by_identity(
-                &test_app.db,
-                binding.provider_id,
-                &binding.provider_uuid,
-            )
-            .expect("load by stable identity")
-            .is_none()
-        );
     }
 
     #[tokio::test]

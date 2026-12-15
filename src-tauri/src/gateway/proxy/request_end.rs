@@ -221,6 +221,7 @@ impl RequestCompletion {
 }
 
 pub(super) struct RequestEndContextArgs<'a, R: tauri::Runtime = tauri::Wry> {
+    pub(super) oauth_cost_source_provider_id: Option<i64>,
     pub(super) request_telemetry_json: Option<String>,
     pub(super) deps: RequestEndDeps<'a, R>,
     pub(super) trace_id: &'a str,
@@ -240,6 +241,7 @@ pub(super) struct RequestEndContextArgs<'a, R: tauri::Runtime = tauri::Wry> {
 }
 
 pub(super) struct RequestEndArgs<'a, R: tauri::Runtime = tauri::Wry> {
+    oauth_cost_source_provider_id: Option<i64>,
     request_telemetry_json: Option<String>,
     deps: RequestEndDeps<'a, R>,
     trace_id: &'a str,
@@ -275,6 +277,7 @@ impl<'a, R: tauri::Runtime> RequestEndArgs<'a, R> {
     pub(super) fn from_context(context: RequestEndContextArgs<'a, R>) -> Self {
         Self {
             request_telemetry_json: context.request_telemetry_json,
+            oauth_cost_source_provider_id: context.oauth_cost_source_provider_id,
             deps: context.deps,
             trace_id: context.trace_id,
             cli_key: context.cli_key,
@@ -779,6 +782,7 @@ fn build_request_end_payload(
         attempts_json.unwrap_or_else(|| serialize_attempts(&attempts))
     };
     let log_args = RequestLogEnqueueArgs {
+        oauth_cost_source_provider_id: None,
         request_telemetry_json: None,
         trace_id,
         cli_key,
@@ -1030,6 +1034,7 @@ fn prepare_request_end<R: tauri::Runtime>(
         args.estimated_final_upstream_attempt_duration_ms,
     );
     log_args.request_telemetry_json = args.request_telemetry_json;
+    log_args.oauth_cost_source_provider_id = args.oauth_cost_source_provider_id;
 
     PreparedRequestEnd {
         deps: args.deps,
@@ -1294,6 +1299,7 @@ mod tests {
 
         emit_request_event_and_spawn_request_log(
             RequestEndArgs::from_context(RequestEndContextArgs {
+                oauth_cost_source_provider_id: None,
                 request_telemetry_json: None,
                 deps: RequestEndDeps::new(&app_handle, &db, &log_tx, &active_requests),
                 trace_id: "trace-active-end",

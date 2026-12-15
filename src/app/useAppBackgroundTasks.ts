@@ -1,8 +1,5 @@
 import { useEffect, useRef } from "react";
 import { useDocumentVisibility } from "../hooks/useDocumentVisibility";
-import { queryClient } from "../query/queryClient";
-import { cliProxyKeys } from "../query/keys";
-import { cliProxyStatusAll } from "../services/cli/cliProxy";
 import {
   type BackgroundTaskDefinition,
   registerBackgroundTask,
@@ -11,27 +8,7 @@ import {
   startBackgroundTaskScheduler,
 } from "../services/backgroundTasks";
 import { UPDATE_CHECK_INTERVAL_MS, updateCheckNow } from "../hooks/useUpdateMeta";
-import {
-  appBackgroundTaskIds,
-  backgroundTaskVisibilityTriggers,
-} from "../constants/backgroundTaskContracts";
-
-function buildCliProxyConsistencyTask(): BackgroundTaskDefinition {
-  return {
-    taskId: appBackgroundTaskIds.cliProxyConsistency,
-    intervalMs: 15_000,
-    runOnAppStart: true,
-    foregroundOnly: true,
-    visibilityTriggers: [backgroundTaskVisibilityTriggers.homeOverviewVisible],
-    run: async () => {
-      await queryClient.fetchQuery({
-        queryKey: cliProxyKeys.statusAll(),
-        queryFn: () => cliProxyStatusAll(),
-        staleTime: 0,
-      });
-    },
-  };
-}
+import { appBackgroundTaskIds } from "../constants/backgroundTaskContracts";
 
 function buildAppUpdateCheckTask(): BackgroundTaskDefinition {
   return {
@@ -53,15 +30,10 @@ export function useAppBackgroundTasks() {
   const wasVisible = useRef(documentVisible);
 
   useEffect(() => {
-    const unregisterCliProxyTask = registerBackgroundTask(buildCliProxyConsistencyTask());
     const unregisterUpdateTask = registerBackgroundTask(buildAppUpdateCheckTask());
 
     startBackgroundTaskScheduler();
-
-    return () => {
-      unregisterCliProxyTask();
-      unregisterUpdateTask();
-    };
+    return unregisterUpdateTask;
   }, []);
 
   useEffect(() => {

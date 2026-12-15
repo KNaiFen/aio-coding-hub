@@ -51,8 +51,6 @@ function createSettingsMutationResult(
     settings: createSettings(settingsOverrides),
     runtime: {
       gateway_rebound: false,
-      cli_proxy_synced: false,
-      wsl_auto_sync_triggered: false,
       gateway_status: createGatewayStatus(gatewayStatusOverrides),
       ...restRuntime,
     },
@@ -1011,12 +1009,7 @@ describe("settings/useSettingsPersistence", () => {
 
     const mutation = { mutateAsync: vi.fn() };
     mutation.mutateAsync.mockResolvedValue(
-      createSettingsMutationResult(
-        { preferred_port: 40000 },
-        {
-          cli_proxy_synced: true,
-        }
-      )
+      createSettingsMutationResult({ preferred_port: 40000 })
     );
     vi.mocked(useSettingsPatchMutation).mockReturnValue(mutation as any);
 
@@ -1047,10 +1040,8 @@ describe("settings/useSettingsPersistence", () => {
         from: 37123,
         to: 40000,
         gateway_rebound: false,
-        cli_proxy_synced: true,
       })
     );
-    expect(toast).toHaveBeenCalledWith("CLI 代理配置已同步");
   });
 
   it("toasts rebind and cli sync when backend reports a running gateway rebind", async () => {
@@ -1070,7 +1061,6 @@ describe("settings/useSettingsPersistence", () => {
         { preferred_port: 40001 },
         {
           gateway_rebound: true,
-          cli_proxy_synced: true,
           gateway_status: createGatewayStatus({
             running: true,
             port: 40001,
@@ -1111,7 +1101,6 @@ describe("settings/useSettingsPersistence", () => {
     await waitFor(() => expect(mutation.mutateAsync).toHaveBeenCalled());
     expect(result.current.port).toBe(40001);
     expect(toast).toHaveBeenCalledWith("网关已按新配置重绑");
-    expect(toast).toHaveBeenCalledWith("CLI 代理配置已同步");
     expect(toast).not.toHaveBeenCalledWith("端口被占用，已切换到 40001");
   });
 
@@ -1131,7 +1120,6 @@ describe("settings/useSettingsPersistence", () => {
         { preferred_port: 40000 },
         {
           gateway_rebound: true,
-          cli_proxy_synced: true,
           gateway_status: createGatewayStatus({
             running: true,
             port: 40002,
@@ -1170,7 +1158,6 @@ describe("settings/useSettingsPersistence", () => {
 
     await waitFor(() => expect(mutation.mutateAsync).toHaveBeenCalled());
     expect(toast).toHaveBeenCalledWith("端口被占用，已切换到 40002");
-    expect(toast).toHaveBeenCalledWith("CLI 代理配置已同步");
     expect(toast).not.toHaveBeenCalledWith("网关已按新配置重绑");
   });
 
@@ -1261,7 +1248,6 @@ describe("settings/useSettingsPersistence", () => {
     await waitFor(() => expect(mutation.mutateAsync).toHaveBeenCalled());
     expect(result.current.port).toBe(40000);
     expect(toast).not.toHaveBeenCalledWith("网关已按新配置重绑");
-    expect(toast).not.toHaveBeenCalledWith("CLI 代理配置已同步");
     expect(toast).not.toHaveBeenCalledWith("更新设置失败：请稍后重试");
   });
 

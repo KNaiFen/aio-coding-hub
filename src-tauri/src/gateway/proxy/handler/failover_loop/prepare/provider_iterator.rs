@@ -12,6 +12,13 @@ use std::collections::HashSet;
 /// retry loop (and later finalization) needs.
 #[derive(Clone)]
 pub(super) struct PreparedProvider {
+    pub(super) oauth_version: Option<crate::domain::provider_oauth_limits::QuotaVersion>,
+    pub(super) oauth_cost_source_provider_id: Option<i64>,
+    pub(super) custom_headers: HeaderMap,
+    pub(super) custom_headers_client: Option<(
+        reqwest::Client,
+        crate::gateway::http_client::ProxyPolicySnapshot,
+    )>,
     pub(super) provider_id: i64,
     pub(super) provider_name_base: String,
     pub(super) provider_base_url_base: String,
@@ -238,6 +245,30 @@ pub(super) async fn prepare_provider<R: tauri::Runtime>(
     let mut strip_request_content_encoding = input.strip_request_content_encoding_seed;
     let mut gemini_oauth_response_mode = None;
 
+    if input.cli_key == "claude" && input.enable_billing_header_rectifier && !provider_bridged {
+        if let Some((body, removed_count)) =
+            crate::gateway::billing_header_rectifier::rectify_for_provider(
+                &provider.auth_mode,
+                &provider_base_url_base,
+                &upstream_body_bytes,
+            )
+        {
+            upstream_body_bytes = Bytes::from(body);
+            strip_request_content_encoding = true;
+            response_fixer::push_special_setting(
+                ctx.special_settings,
+                serde_json::json!({
+                    "type": "billing_header_rectifier",
+                    "scope": "attempt",
+                    "hit": true,
+                    "providerId": provider_id,
+                    "providerName": provider_name_base,
+                    "removedCount": removed_count,
+                }),
+            );
+        }
+    }
+
     if let Some(adapter) = &oauth_adapter {
         if adapter.provider_type() == "gemini_oauth" {
             match provider_checks::prepare_gemini_oauth(
@@ -364,6 +395,41 @@ pub(super) async fn prepare_provider<R: tauri::Runtime>(
         }
     }
 
+    let transport_headers = bridge_source
+        .as_ref()
+        .map_or(provider.custom_headers.as_slice(), |(source, _)| {
+            source.custom_headers.as_slice()
+        });
+    let mut custom_headers = HeaderMap::new();
+    let custom_headers_client =
+        match crate::shared::provider_headers::inject_provider_custom_headers(
+            &mut custom_headers,
+            transport_headers,
+        )
+        .map_err(String::from)
+        .and_then(|()| {
+            (!custom_headers.is_empty())
+                .then(crate::gateway::http_client::get_gateway_client_for_custom_headers)
+                .transpose()
+        }) {
+            Ok(client) => client,
+            Err(error) => {
+                provider_checks::skip_with_reason(
+                    attempts,
+                    provider_id,
+                    &provider_name_base,
+                    &provider_base_url_display,
+                    input.started.elapsed().as_millis(),
+                    SkipReason {
+                        error_category: ErrorCategory::SystemError.as_str(),
+                        error_code: GatewayErrorCode::InternalError.as_str(),
+                        reason: error,
+                    },
+                );
+                return PreparationOutcome::Skipped;
+            }
+        };
+
     let circuit_snapshot = gate_allow.circuit_after;
     if counters.providers_tried >= counters.ready_limit {
         return PreparationOutcome::ReadyLimitReached;
@@ -399,7 +465,6 @@ pub(super) async fn prepare_provider<R: tauri::Runtime>(
                 &input.forwarded_path,
                 input.requested_model.as_deref(),
                 source_reasoning_effort.as_deref(),
-                input.managed_model_route.is_some(),
                 &input.model_routing_policy,
                 provider.model_routing_policy_override.as_ref(),
                 provider_id,
@@ -409,17 +474,12 @@ pub(super) async fn prepare_provider<R: tauri::Runtime>(
     if let Some(route) = configured_model_route.as_ref() {
         crate::gateway::configured_model_route::mark_pending(&input.special_settings, route);
     }
-    let active_requested_model = input
-        .managed_model_route
-        .as_ref()
-        .map(|route| route.remote_model_id.as_str())
-        .or(input.requested_model.as_deref());
+    let active_requested_model = input.requested_model.as_deref();
     let provider_ctx = ProviderCtx {
         provider_id,
         provider_name_base: &provider_name_base,
         provider_base_url_base: &provider_base_url_base,
         active_requested_model,
-        auth_mode: provider.auth_mode.as_str(),
         provider_index,
         provider_bridged,
         session_reuse,
@@ -461,18 +521,34 @@ pub(super) async fn prepare_provider<R: tauri::Runtime>(
     );
 
     if use_codex_chatgpt_backend {
-        maybe_apply_codex_chatgpt_request_compat(
-            &mut upstream_forwarded_path,
-            &mut upstream_body_bytes,
-            &mut strip_request_content_encoding,
-        );
+        if crate::gateway::proxy::codex_alpha_search::is_request(
+            &input.cli_key,
+            &input.req_method,
+            &input.forwarded_path,
+        ) {
+            upstream_forwarded_path = "/alpha/search".to_string();
+        } else {
+            maybe_apply_codex_chatgpt_request_compat(
+                &mut upstream_forwarded_path,
+                &mut upstream_body_bytes,
+                &mut strip_request_content_encoding,
+            );
+        }
     }
 
     let request_body_mutated_before_attempt = input.request_body_state.is_mutated()
         || upstream_body_bytes != input.request_body_state.decoded_clone()
         || strip_request_content_encoding;
 
+    let oauth_cost_source_provider_id = match bridge_source.as_ref() {
+        Some((source, _)) => (source.auth_mode == "oauth").then_some(source.id),
+        None => (bridge_type.is_none() && provider.auth_mode == "oauth").then_some(provider_id),
+    };
     PreparationOutcome::Ready(Box::new(PreparedProvider {
+        oauth_version: gate_allow.oauth_version,
+        oauth_cost_source_provider_id,
+        custom_headers,
+        custom_headers_client,
         provider_id,
         provider_name_base,
         provider_base_url_base,
@@ -512,7 +588,11 @@ pub(super) async fn prepare_provider<R: tauri::Runtime>(
 }
 
 fn codex_request_has_previous_response_id<R: tauri::Runtime>(input: &RequestContext<R>) -> bool {
-    codex_body_has_previous_response_id(&input.cli_key, &input.body_bytes)
+    !crate::gateway::proxy::codex_alpha_search::is_request(
+        &input.cli_key,
+        &input.req_method,
+        &input.forwarded_path,
+    ) && codex_body_has_previous_response_id(&input.cli_key, &input.body_bytes)
 }
 
 fn codex_body_has_previous_response_id(cli_key: &str, body: &[u8]) -> bool {

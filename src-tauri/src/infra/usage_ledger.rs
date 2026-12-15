@@ -86,12 +86,13 @@ INSERT INTO usage_ledger (
   upstream_stream_duration_ms,
   upstream_stream_timing_version,
   final_upstream_attempt_duration_ms,
-  final_upstream_attempt_timing_version
+  final_upstream_attempt_timing_version,
+  oauth_cost_source_provider_id
 ) VALUES (
   ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10,
   ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20,
   ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30,
-  ?31, ?32, ?33
+  ?31, ?32, ?33, ?34
 )
 ON CONFLICT(trace_id) DO UPDATE SET
   request_log_id = excluded.request_log_id,
@@ -128,7 +129,11 @@ ON CONFLICT(trace_id) DO UPDATE SET
   upstream_stream_duration_ms = excluded.upstream_stream_duration_ms,
   upstream_stream_timing_version = excluded.upstream_stream_timing_version,
   final_upstream_attempt_duration_ms = excluded.final_upstream_attempt_duration_ms,
-  final_upstream_attempt_timing_version = excluded.final_upstream_attempt_timing_version
+  final_upstream_attempt_timing_version = excluded.final_upstream_attempt_timing_version,
+  oauth_cost_source_provider_id = COALESCE(
+    excluded.oauth_cost_source_provider_id,
+    usage_ledger.oauth_cost_source_provider_id
+  )
 "#;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -411,7 +416,11 @@ WHERE trace_id = ?1
     .optional()
 }
 
-fn project_source_row(conn: &Connection, source: &SourceRow) -> rusqlite::Result<()> {
+fn project_source_row(
+    conn: &Connection,
+    source: &SourceRow,
+    oauth_cost_source_provider_id: Option<i64>,
+) -> rusqlite::Result<()> {
     let existing = existing_projection(conn, &source.trace_id)?;
     let (final_provider_id, provider_name_snapshot, legacy_provider_bridged) =
         provider_snapshot(conn, source, existing.as_ref())?;
@@ -495,6 +504,7 @@ fn project_source_row(conn: &Connection, source: &SourceRow) -> rusqlite::Result
             source.upstream_stream_timing_version,
             source.final_upstream_attempt_duration_ms,
             source.final_upstream_attempt_timing_version,
+            oauth_cost_source_provider_id,
         ],
     )?;
     Ok(())
@@ -516,9 +526,17 @@ fn load_source_rows<P: rusqlite::Params>(
 }
 
 pub(crate) fn project_trace(conn: &Connection, trace_id: &str) -> rusqlite::Result<usize> {
+    project_trace_with_oauth_source(conn, trace_id, None)
+}
+
+pub(crate) fn project_trace_with_oauth_source(
+    conn: &Connection,
+    trace_id: &str,
+    oauth_cost_source_provider_id: Option<i64>,
+) -> rusqlite::Result<usize> {
     let rows = load_source_rows(conn, "WHERE r.trace_id = ?1 LIMIT 1", [trace_id])?;
     for row in &rows {
-        project_source_row(conn, row)?;
+        project_source_row(conn, row, oauth_cost_source_provider_id)?;
     }
     Ok(rows.len())
 }
@@ -595,7 +613,7 @@ LIMIT ?3
     )?;
     let last_request_log_id = rows.last().map(|row| row.request_log_id).unwrap_or(target);
     for row in &rows {
-        project_source_row(conn, row)?;
+        project_source_row(conn, row, None)?;
     }
     Ok((rows.len(), last_request_log_id))
 }
@@ -617,7 +635,7 @@ LIMIT ?2
         params![target, BACKFILL_BATCH_SIZE],
     )?;
     for row in &rows {
-        project_source_row(conn, row)?;
+        project_source_row(conn, row, None)?;
     }
     Ok(rows.len())
 }
@@ -659,7 +677,7 @@ LIMIT ?2
     )?;
     let mut ids = Vec::with_capacity(rows.len());
     for row in &rows {
-        project_source_row(conn, row)?;
+        project_source_row(conn, row, None)?;
         ids.push(row.request_log_id);
     }
     Ok(ids)
@@ -714,7 +732,7 @@ LIMIT ?3
     let mut projected_rows = 0;
     for row in &rows {
         if normalized_final_provider_id(row) == Some(provider_id) {
-            project_source_row(conn, row)?;
+            project_source_row(conn, row, None)?;
             projected_rows += 1;
         }
     }

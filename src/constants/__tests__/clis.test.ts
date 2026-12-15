@@ -13,7 +13,6 @@ import {
   cliKeysWith,
   cliLongLabel,
   cliShortLabel,
-  enabledFlagForCli,
   isCliKey,
 } from "../clis";
 
@@ -33,45 +32,20 @@ describe("constants/clis", () => {
     expect(CLI_FILTER_SHORT_ITEMS.slice(1)).toEqual(CLI_SHORT_ITEMS);
   });
 
-  it("keeps Grok inside supported capabilities and outside excluded capabilities", () => {
-    const grok = CLI_REGISTRY.find((cli) => cli.key === "grok");
-    expect(grok?.capabilities).toEqual({
+  it("keeps all four CLIs in the gateway capabilities", () => {
+    const gatewayCapabilities = {
       gateway: true,
       provider: true,
       logs: true,
       usage: true,
       pricing: true,
-      cliProxy: true,
-      cliManager: true,
-      mcp: true,
-      skills: true,
-      prompts: true,
-      workspaces: true,
-      wsl: false,
-      managedUpdate: false,
-    });
-    const legacyCapabilities = {
-      gateway: true,
-      provider: true,
-      logs: true,
-      usage: true,
-      pricing: true,
-      cliProxy: true,
-      cliManager: true,
-      mcp: true,
-      skills: true,
-      prompts: true,
-      workspaces: true,
-      wsl: true,
-      managedUpdate: true,
     };
-    for (const cliKey of ["claude", "codex", "gemini"] as const) {
+    for (const cliKey of CLI_KEYS) {
       expect(CLI_REGISTRY.find((cli) => cli.key === cliKey)?.capabilities).toEqual(
-        legacyCapabilities
+        gatewayCapabilities
       );
     }
     expect(cliKeysWith("provider")).toEqual(["claude", "codex", "gemini", "grok"]);
-    expect(cliKeysWith("wsl")).toEqual(["claude", "codex", "gemini"]);
     expect(cliFilterItemsWith("usage").map((item) => item.key)).toEqual([
       "all",
       "claude",
@@ -94,13 +68,6 @@ describe("constants/clis", () => {
     expect(cliFromKeyOrDefault("not-a-cli").key).toBe("claude");
     expect(cliFromKeyOrDefault("gemini").key).toBe("gemini");
 
-    const row: any = { enabled_claude: true, enabled_codex: false, enabled_gemini: true };
-    expect(enabledFlagForCli(row, "claude" as any)).toBe(true);
-    expect(enabledFlagForCli(row, "codex" as any)).toBe(false);
-    if (false) {
-      // @ts-expect-error Grok uses workspace relations, not the legacy enabled_* columns.
-      enabledFlagForCli(row, "grok");
-    }
 
     expect(cliShortLabel("claude")).toBe("Claude");
     expect(cliShortLabel("codex")).toBe("Codex");

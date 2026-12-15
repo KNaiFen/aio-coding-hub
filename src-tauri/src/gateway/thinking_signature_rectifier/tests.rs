@@ -43,22 +43,29 @@ fn detect_trigger_missing_thinking_prefix() {
 }
 
 #[test]
-fn detect_trigger_invalid_request_with_thinking_context() {
+fn detect_trigger_requires_a_specific_signature_or_thinking_failure() {
     assert_eq!(
         detect_trigger("非法请求: thinking block signature mismatch"),
-        Some(TRIGGER_INVALID_REQUEST)
+        Some(TRIGGER_INVALID_SIGNATURE_IN_THINKING_BLOCK)
     );
     assert_eq!(
         detect_trigger("illegal request: invalid thinking parameter"),
-        Some(TRIGGER_INVALID_REQUEST)
+        None
     );
     assert_eq!(
         detect_trigger("invalid request: signature verification failed"),
-        Some(TRIGGER_INVALID_REQUEST)
+        None
     );
     assert_eq!(
         detect_trigger("invalid request: redacted block error"),
-        Some(TRIGGER_INVALID_REQUEST)
+        None
+    );
+    assert_eq!(detect_trigger("metadata.signature: Field required"), None);
+    assert_eq!(
+        detect_trigger(
+            "messages.0.content.0.signature: Unexpected value; max_tokens: Field required"
+        ),
+        None
     );
 }
 

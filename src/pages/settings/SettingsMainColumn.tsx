@@ -1,13 +1,9 @@
-import { useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { toast } from "sonner";
 import type { GatewayAvailability } from "../../hooks/useGatewayMeta";
 import { useTheme } from "../../hooks/useTheme";
 import { logToConsole } from "../../services/consoleLog";
 import type { GatewayStatus } from "../../services/gateway/gateway";
-import {
-  readHomeWorkspaceConfigShowAllFromStorage,
-  writeHomeWorkspaceConfigShowAllToStorage,
-} from "../../services/home/homeWorkspaceConfigDisplay";
 import type { HomeUsagePeriod } from "../../services/settings/settings";
 import { useGatewayStartMutation, useGatewayStopMutation } from "../../query/gateway";
 import { Button } from "../../ui/Button";
@@ -17,8 +13,6 @@ import { SettingsRow } from "../../ui/SettingsRow";
 import { Switch } from "../../ui/Switch";
 import { cn } from "../../utils/cn";
 import { CliPriorityOrderEditor } from "./CliPriorityOrderEditor";
-import { HomeOverviewTabOrderEditor } from "./HomeOverviewTabOrderEditor";
-import { HomeOverviewVisibilityEditor } from "./HomeOverviewVisibilityEditor";
 import type { NoticePermissionStatus } from "./useSystemNotification";
 import type { CliKey } from "../../services/providers/providers";
 import { ObserverLanSettings } from "./ObserverLanSettings";
@@ -608,8 +602,6 @@ function UiPreferencesPanel({
   setProviderAvailabilityHours,
   cliPriorityOrder,
   setCliPriorityOrder,
-  homeWorkspaceConfigShowAll,
-  setHomeWorkspaceConfigShowAll,
   settingsInputsDisabled,
   requestPersist,
 }: Pick<
@@ -626,8 +618,6 @@ function UiPreferencesPanel({
 > & {
   theme: (typeof THEME_OPTIONS)[number];
   setTheme: (value: (typeof THEME_OPTIONS)[number]) => void;
-  homeWorkspaceConfigShowAll: boolean;
-  setHomeWorkspaceConfigShowAll: (next: boolean) => void;
   settingsInputsDisabled: boolean;
 }) {
   return (
@@ -649,11 +639,6 @@ function UiPreferencesPanel({
           settingsInputsDisabled={settingsInputsDisabled}
           requestPersist={requestPersist}
         />
-        <SettingsRow label="首页概览排序">
-          <div className="w-full sm:w-auto sm:max-w-full">
-            <HomeOverviewTabOrderEditor />
-          </div>
-        </SettingsRow>
         <SettingsRow label="CLI 优先顺序">
           <div className="w-full sm:w-auto sm:max-w-full">
             <CliPriorityOrderEditor
@@ -665,12 +650,6 @@ function UiPreferencesPanel({
             />
           </div>
         </SettingsRow>
-        <SettingsRow label="首页信息面板">
-          <HomeOverviewVisibilityEditor kind="tabs" />
-        </SettingsRow>
-        <SettingsRow label="配置信息中显示的 CLI">
-          <HomeOverviewVisibilityEditor kind="clis" />
-        </SettingsRow>
         <BooleanSettingsSwitchRow
           label="显示首页用量统计"
           persistKey="show_home_usage"
@@ -679,18 +658,6 @@ function UiPreferencesPanel({
           disabled={settingsInputsDisabled}
           requestPersist={requestPersist}
         />
-        <SettingsRow
-          label="配置信息显示全部"
-          subtitle="关闭后只显示已启用配置；开启后显示全部并提供快捷开关"
-        >
-          <Switch
-            checked={homeWorkspaceConfigShowAll}
-            onCheckedChange={(next) => {
-              setHomeWorkspaceConfigShowAll(next);
-              writeHomeWorkspaceConfigShowAllToStorage(next);
-            }}
-          />
-        </SettingsRow>
       </div>
     </div>
   );
@@ -762,9 +729,6 @@ export function SettingsMainColumn({
   const { theme, setTheme } = useTheme();
   const gatewayStartMutation = useGatewayStartMutation();
   const gatewayStopMutation = useGatewayStopMutation();
-  const [homeWorkspaceConfigShowAll, setHomeWorkspaceConfigShowAll] = useState(() =>
-    readHomeWorkspaceConfigShowAllFromStorage()
-  );
   const settingsInputsDisabled = !settingsReady || settingsWriteBlocked || settingsSaving;
   const gatewayRestartDisabled =
     gatewayAvailable !== "available" || settingsWriteBlocked || settingsSaving;
@@ -832,8 +796,6 @@ export function SettingsMainColumn({
           setProviderAvailabilityHours,
           cliPriorityOrder,
           setCliPriorityOrder,
-          homeWorkspaceConfigShowAll,
-          setHomeWorkspaceConfigShowAll,
           settingsInputsDisabled,
           requestPersist,
         }}

@@ -5,7 +5,6 @@ import {
   usageAvailabilityTimelineV1,
   usageHourlySeries,
   usageDayDetailV1,
-  usageFolderOptionsV1,
   usageLeaderboardV2,
   usageProviderCacheRateTrendV1,
   usageProviderMetricTrendV1,
@@ -35,13 +34,18 @@ type UsageQueryOptions = {
 
 export type UsageV2QueryOptions = UsageQueryOptions & {
   refetchOnMount?: boolean | "always";
+  cacheScope?: "homeOverview";
+};
+
+const HOME_OVERVIEW_REFRESH_OPTIONS = {
+  refetchOnWindowFocus: false,
+  refetchOnReconnect: false,
 };
 
 type UsageLeaderboardV2QueryInput = UsageQueryInputV2 & {
   limit: number | null;
 };
-type UsageQueryInputV2WithoutFolderKeys = Omit<UsageQueryInputV2, "folderKeys">;
-type UsageProviderTrendQueryInput = Omit<UsageQueryInputV2, "folderKeys" | "dayStartHour"> & {
+type UsageProviderTrendQueryInput = Omit<UsageQueryInputV2, "dayStartHour"> & {
   limit: number | null;
 };
 type NormalizedUsageProviderTrendQueryInput = {
@@ -104,12 +108,13 @@ export function useUsageSummaryV2Query(
   const normalizedInput = normalizeUsageQueryInputV2(input);
 
   return useQuery({
-    queryKey: usageKeys.summaryV2(period, normalizedInput),
+    queryKey: usageKeys.summaryV2(period, normalizedInput, options?.cacheScope),
     queryFn: () => usageSummaryV2(period, normalizedInput),
     enabled: options?.enabled ?? true,
     placeholderData: keepPreviousData,
     refetchInterval: options?.refetchIntervalMs ?? false,
     refetchOnMount: options?.refetchOnMount,
+    ...(options?.cacheScope === "homeOverview" ? HOME_OVERVIEW_REFRESH_OPTIONS : undefined),
   });
 }
 
@@ -125,12 +130,13 @@ export function useUsageLeaderboardV2Query(
   };
 
   return useQuery({
-    queryKey: usageKeys.leaderboardV2(scope, period, normalizedInput),
+    queryKey: usageKeys.leaderboardV2(scope, period, normalizedInput, options?.cacheScope),
     queryFn: () => usageLeaderboardV2(scope, period, normalizedInput),
     enabled: options?.enabled ?? true,
     placeholderData: keepPreviousData,
     refetchInterval: options?.refetchIntervalMs ?? false,
     refetchOnMount: options?.refetchOnMount,
+    ...(options?.cacheScope === "homeOverview" ? HOME_OVERVIEW_REFRESH_OPTIONS : undefined),
   });
 }
 
@@ -149,8 +155,6 @@ export function useUsageDayDetailV1Query(input: UsageDayDetailInput, options?: U
           day: normalizedInput.day,
           cliKey: normalizedInput.cliKey ?? null,
           providerId: normalizedInput.providerId ?? null,
-          folderLimit: normalizedInput.folderLimit,
-          folderKeys: normalizedInput.folderKeys ?? null,
           dayStartHour: normalizedInput.dayStartHour ?? null,
           excludeCx2CcGatewayBridge: normalizedInput.excludeCx2CcGatewayBridge ?? null,
         })
@@ -167,29 +171,13 @@ export function useUsageDayDetailV1Query(input: UsageDayDetailInput, options?: U
   });
 }
 
-export function useUsageFolderOptionsV1Query(
-  period: UsagePeriod,
-  input: UsageQueryInputV2WithoutFolderKeys,
-  options?: UsageQueryOptions
-) {
-  const normalizedInput = normalizeUsageQueryInputV2({ ...input, folderKeys: null });
-
-  return useQuery({
-    queryKey: usageKeys.folderOptionsV1(period, normalizedInput),
-    queryFn: () => usageFolderOptionsV1(period, normalizedInput),
-    enabled: options?.enabled ?? true,
-    placeholderData: keepPreviousData,
-    refetchInterval: options?.refetchIntervalMs ?? false,
-  });
-}
-
 export function useUsageProviderCacheRateTrendV1Query(
   period: UsagePeriod,
   input: UsageProviderTrendQueryInput,
   options?: { enabled?: boolean }
 ) {
   const normalizedInput = {
-    ...normalizeUsageQueryInputV2({ ...input, folderKeys: null, dayStartHour: null }),
+    ...normalizeUsageQueryInputV2({ ...input, dayStartHour: null }),
     limit: normalizeUsageProviderTrendLimit(input.limit),
   };
   const queryInput: NormalizedUsageProviderTrendQueryInput = {
@@ -215,7 +203,7 @@ export function useUsageProviderMetricTrendV1Query(
   options?: { enabled?: boolean }
 ) {
   const normalizedInput = {
-    ...normalizeUsageQueryInputV2({ ...input, folderKeys: null, dayStartHour: null }),
+    ...normalizeUsageQueryInputV2({ ...input, dayStartHour: null }),
     limit: normalizeUsageProviderTrendLimit(input.limit),
   };
   const queryInput: NormalizedUsageProviderTrendQueryInput = {

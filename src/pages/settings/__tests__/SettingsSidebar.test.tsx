@@ -700,12 +700,6 @@ describe("pages/settings/SettingsSidebar", () => {
     configImportMutationRef.current.mutateAsync.mockResolvedValueOnce({
       providers_imported: 2,
       sort_modes_imported: 1,
-      workspaces_imported: 3,
-      prompts_imported: 4,
-      mcp_servers_imported: 5,
-      skill_repos_imported: 6,
-      installed_skills_imported: 7,
-      local_skills_imported: 8,
     });
 
     renderWithProviders(<SettingsSidebar updateMeta={createUpdateMeta()} />);
@@ -721,7 +715,7 @@ describe("pages/settings/SettingsSidebar", () => {
       });
     });
     expect(toast).toHaveBeenCalledWith(
-      "配置导入完成：供应商 2，排序模式 1，工作区 3，提示词 4，MCP 5，技能仓库 6，通用技能 7，本机技能 8"
+      "配置导入完成：供应商 2，排序模式 1"
     );
     expect(screen.getByText("configImportOpen:false")).toBeInTheDocument();
     expect(screen.getByText("configImportPath:none")).toBeInTheDocument();

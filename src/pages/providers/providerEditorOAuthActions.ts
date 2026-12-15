@@ -7,7 +7,6 @@ import {
   providerOAuthStartFlow,
   providerOAuthRefresh,
   providerOAuthDisconnect,
-  providerOAuthFetchLimits,
 } from "../../services/providers/providers";
 import type { OAuthActionContext } from "./providerEditorActionContext";
 import { presentProviderEditorPayloadBuildError } from "./providerEditorFeedback";
@@ -142,6 +141,7 @@ export async function handleOAuthLogin(ctx: OAuthActionContext) {
     );
     if (result.success) {
       shouldRollbackAutoSavedProvider = false;
+      ctx.clearOauthLimits(targetProviderId);
       ctx.invalidateProviderModels(targetProviderId, targetProviderUuid);
 
       let status: Awaited<ReturnType<OAuthActionContext["refreshOauthStatus"]>> = null;
@@ -181,10 +181,10 @@ export async function handleOAuthLogin(ctx: OAuthActionContext) {
         );
       }
 
-      let limits: Awaited<ReturnType<typeof providerOAuthFetchLimits>> = null;
+      let limits: Awaited<ReturnType<OAuthActionContext["refreshOauthLimits"]>> = null;
       try {
         limits = await whenOAuthAttemptCurrent(
-          providerOAuthFetchLimits(targetProviderId),
+          ctx.refreshOauthLimits(targetProviderId),
           isCurrentAttempt
         );
         if (!limits) {
@@ -367,21 +367,16 @@ export async function handleOAuthDeviceLogin(ctx: OAuthActionContext) {
       );
       if (result.completed) {
         shouldRollbackAutoSavedProvider = false;
+        ctx.clearOauthLimits(targetProviderId);
         ctx.invalidateProviderModels(targetProviderId, targetProviderUuid);
         ctx.clearActiveOAuthDeviceFlow(start.flow_id);
         ctx.setOauthDevicePolling(false);
         ctx.setOauthDeviceFlow(null);
         ctx.setOauthDeviceError(null);
 
-        const status = await whenOAuthAttemptCurrent(
-          ctx.refreshOauthStatus(targetProviderId),
-          isCurrentAttempt
-        );
-        ctx.setOauthStatus(status);
-
         try {
           await whenOAuthAttemptCurrent(
-            providerOAuthFetchLimits(targetProviderId),
+            ctx.refreshOauthLimits(targetProviderId),
             isCurrentAttempt
           );
         } catch (err) {
@@ -398,6 +393,12 @@ export async function handleOAuthDeviceLogin(ctx: OAuthActionContext) {
             }
           );
         }
+
+        const status = await whenOAuthAttemptCurrent(
+          ctx.refreshOauthStatus(targetProviderId),
+          isCurrentAttempt
+        );
+        ctx.setOauthStatus(status);
 
         toast("设备码登录成功");
         if (!ctx.editingProviderId) {
@@ -494,6 +495,7 @@ export async function handleOAuthDisconnect(ctx: OAuthActionContext) {
   try {
     const result = await providerOAuthDisconnect(ctx.editingProviderId);
     if (result.success) {
+      ctx.clearOauthLimits(ctx.editingProviderId);
       ctx.invalidateProviderModels(ctx.editingProviderId, ctx.editProvider.provider_uuid);
       ctx.setOauthStatus(null);
       ctx.writeOauthStatusCache(null, ctx.editingProviderId);

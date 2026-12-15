@@ -4,7 +4,6 @@ import { toast } from "sonner";
 import { HomeTokenCostPanel } from "../HomeTokenCostPanel";
 import {
   useUsageDayDetailV1Query,
-  useUsageFolderOptionsV1Query,
   useUsageLeaderboardV2Query,
   useUsageSummaryV2Query,
 } from "../../../query/usage";
@@ -21,7 +20,6 @@ vi.mock("../../../query/usage", async () => {
   return {
     ...actual,
     useUsageDayDetailV1Query: vi.fn(),
-    useUsageFolderOptionsV1Query: vi.fn(),
     useUsageSummaryV2Query: vi.fn(),
     useUsageLeaderboardV2Query: vi.fn(),
   };
@@ -44,94 +42,6 @@ vi.mock("../../../services/usage/usage", async () => {
 function makeDayDetail(day = "2026-04-16") {
   return {
     day,
-    folders: [
-      {
-        key: "/Users/demo/aio-coding-hub",
-        name: "aio-coding-hub",
-        folder_path: "/Users/demo/aio-coding-hub",
-        requests_total: 4,
-        requests_success: 4,
-        requests_failed: 0,
-        total_tokens: 4200,
-        io_total_tokens: 3600,
-        input_tokens: 2400,
-        output_tokens: 1200,
-        cache_creation_input_tokens: 200,
-        cache_read_input_tokens: 400,
-        avg_duration_ms: 900,
-        avg_ttfb_ms: 210,
-        avg_output_tokens_per_second: 102.4,
-        cost_usd: 0.42,
-      },
-    ],
-    hours: Array.from({ length: 24 }, (_, hour) => ({
-      hour,
-      requests_total: hour === 13 ? 4 : 0,
-      total_tokens: hour === 13 ? 4200 : 0,
-      io_total_tokens: hour === 13 ? 3600 : 0,
-    })),
-  };
-}
-
-function makeSortableDayDetail(day = "2026-04-16") {
-  return {
-    day,
-    folders: [
-      {
-        key: "/Users/demo/alpha",
-        name: "Alpha app",
-        folder_path: "/Users/demo/alpha",
-        requests_total: 2,
-        requests_success: 2,
-        requests_failed: 0,
-        total_tokens: 200,
-        io_total_tokens: 50,
-        input_tokens: 30,
-        output_tokens: 20,
-        cache_creation_input_tokens: 60,
-        cache_read_input_tokens: 90,
-        avg_duration_ms: 800,
-        avg_ttfb_ms: 180,
-        avg_output_tokens_per_second: 70,
-        cost_usd: 0.2,
-      },
-      {
-        key: "/Users/demo/bravo",
-        name: "Bravo app",
-        folder_path: "/Users/demo/bravo",
-        requests_total: 5,
-        requests_success: 4,
-        requests_failed: 1,
-        total_tokens: 500,
-        io_total_tokens: 450,
-        input_tokens: 250,
-        output_tokens: 200,
-        cache_creation_input_tokens: 20,
-        cache_read_input_tokens: 30,
-        avg_duration_ms: 1200,
-        avg_ttfb_ms: 250,
-        avg_output_tokens_per_second: 95,
-        cost_usd: 0.1,
-      },
-      {
-        key: "/Users/demo/charlie",
-        name: "Charlie app",
-        folder_path: "/Users/demo/charlie",
-        requests_total: 3,
-        requests_success: 3,
-        requests_failed: 0,
-        total_tokens: 300,
-        io_total_tokens: 100,
-        input_tokens: 60,
-        output_tokens: 40,
-        cache_creation_input_tokens: 120,
-        cache_read_input_tokens: 80,
-        avg_duration_ms: 900,
-        avg_ttfb_ms: 210,
-        avg_output_tokens_per_second: 80,
-        cost_usd: 0.4,
-      },
-    ],
     hours: Array.from({ length: 24 }, (_, hour) => ({
       hour,
       requests_total: hour === 13 ? 4 : 0,
@@ -231,28 +141,6 @@ describe("components/home/HomeTokenCostPanel", () => {
     vi.mocked(usageLeaderboardCsvExport).mockResolvedValue(true);
     vi.mocked(useUsageDayDetailV1Query).mockReturnValue({
       data: null,
-      isLoading: false,
-      isFetching: false,
-      error: null,
-      refetch: vi.fn(),
-    } as any);
-    vi.mocked(useUsageFolderOptionsV1Query).mockReturnValue({
-      data: [
-        {
-          key: "/Users/demo/aio-coding-hub",
-          name: "aio-coding-hub",
-          folder_path: "/Users/demo/aio-coding-hub",
-          requests_total: 6,
-          total_tokens: 6200,
-        },
-        {
-          key: "__unknown__",
-          name: "未知文件夹",
-          folder_path: null,
-          requests_total: 2,
-          total_tokens: 800,
-        },
-      ],
       isLoading: false,
       isFetching: false,
       error: null,
@@ -371,7 +259,7 @@ describe("components/home/HomeTokenCostPanel", () => {
     const settingLabels = Array.from(settingsGroup.querySelectorAll("button,input,select")).map(
       controlLabel
     );
-    expect(settingLabels).toEqual(["全部文件夹", "过滤转接重复用量", "统计日开始"]);
+    expect(settingLabels).toEqual(["过滤转接重复用量", "统计日开始"]);
     const dayStartSelect = screen.getByLabelText("统计日开始") as HTMLSelectElement;
     expect(dayStartSelect.value).toBe("0");
     expect(Array.from(dayStartSelect.options).map((option) => option.textContent)).toEqual([
@@ -600,11 +488,6 @@ describe("components/home/HomeTokenCostPanel", () => {
       "daily",
       expect.objectContaining({ dayStartHour: 7 }),
       undefined
-    );
-    expect(vi.mocked(useUsageFolderOptionsV1Query)).toHaveBeenLastCalledWith(
-      "daily",
-      expect.objectContaining({ dayStartHour: 7 }),
-      expect.objectContaining({ enabled: true })
     );
     expect(vi.mocked(useUsageDayDetailV1Query)).toHaveBeenLastCalledWith(
       expect.objectContaining({ day: "", dayStartHour: 7 }),
@@ -976,7 +859,7 @@ describe("components/home/HomeTokenCostPanel", () => {
     );
   });
 
-  it("expands a day row and fetches folder plus hourly detail", () => {
+  it("expands a day row and fetches hourly detail", () => {
     vi.mocked(useUsageSummaryV2Query).mockReturnValue({
       data: {
         requests_total: 6,
@@ -1050,33 +933,11 @@ describe("components/home/HomeTokenCostPanel", () => {
         day: "2026-04-16",
         cliKey: null,
         providerId: null,
-        folderLimit: 8,
-        folderKeys: null,
         dayStartHour: 0,
         excludeCx2CcGatewayBridge: true,
       },
       expect.objectContaining({ enabled: true })
     );
-    expect(screen.getByText("文件夹 Token 明细")).toBeInTheDocument();
-    expect(screen.getByText("aio-coding-hub")).toBeInTheDocument();
-    expect(screen.getByText("/Users/demo/aio-coding-hub")).toBeInTheDocument();
-    const detailTable = screen.getByRole("table", { name: "日期文件夹用量明细" });
-    const detailHeaders = within(detailTable)
-      .getAllByRole("columnheader")
-      .map((header) => header.textContent);
-    expect(detailHeaders).toEqual(["文件夹", "总Token", "输入+输出", "缓存情况", "花费"]);
-    expect(within(detailTable).getByText("4.2K")).toBeInTheDocument();
-    expect(within(detailTable).getByText("3.6K")).toBeInTheDocument();
-    expect(within(detailTable).getByLabelText("600/13.3%")).toBeInTheDocument();
-    expect(
-      within(detailTable).queryByRole("columnheader", { name: "请求数" })
-    ).not.toBeInTheDocument();
-    expect(
-      within(detailTable).queryByRole("columnheader", { name: "成功率" })
-    ).not.toBeInTheDocument();
-    expect(
-      within(detailTable).queryByRole("columnheader", { name: "平均耗时" })
-    ).not.toBeInTheDocument();
     expect(screen.getByText("24 小时分布")).toBeInTheDocument();
     expect(screen.getByText("最早 13:00 · 最晚 13:00")).toBeInTheDocument();
     expect(screen.getAllByTestId("day-hour-bar")).toHaveLength(24);
@@ -1145,7 +1006,6 @@ describe("components/home/HomeTokenCostPanel", () => {
     vi.mocked(useUsageDayDetailV1Query).mockReturnValue({
       data: {
         day: "2026-04-16",
-        folders: [],
         hours: Array.from({ length: 24 }, (_, hour) => ({
           hour,
           requests_total: hour === 2 || hour === 9 ? 1 : 0,
@@ -1173,238 +1033,6 @@ describe("components/home/HomeTokenCostPanel", () => {
     const hourBars = screen.getAllByTestId("day-hour-bar");
     expect(hourBars[4].parentElement).toHaveAttribute("title", "09:00 · 300 · 1 次请求");
     expect(hourBars[21].parentElement).toHaveAttribute("title", "次日02:00 · 100 · 1 次请求");
-  });
-
-  it("sorts day detail folders independently by clicked headers", () => {
-    vi.mocked(useUsageSummaryV2Query).mockReturnValue({
-      data: {
-        requests_total: 6,
-        requests_with_usage: 6,
-        requests_success: 6,
-        requests_failed: 0,
-        cost_covered_success: 6,
-        avg_duration_ms: 880,
-        avg_ttfb_ms: 210,
-        avg_output_tokens_per_second: 102.4,
-        input_tokens: 3400,
-        output_tokens: 1800,
-        io_total_tokens: 5200,
-        total_tokens: 6200,
-        cache_read_input_tokens: 800,
-        cache_creation_input_tokens: 200,
-        cache_creation_5m_input_tokens: 0,
-      },
-      isLoading: false,
-      isFetching: false,
-      error: null,
-      refetch: vi.fn(),
-    } as any);
-    vi.mocked(useUsageLeaderboardV2Query).mockImplementation(
-      (scope) =>
-        ({
-          data:
-            scope === "day"
-              ? [
-                  {
-                    key: "2026-04-16",
-                    name: "2026-04-16",
-                    requests_total: 6,
-                    requests_success: 6,
-                    requests_failed: 0,
-                    total_tokens: 6200,
-                    io_total_tokens: 5200,
-                    input_tokens: 3400,
-                    output_tokens: 1800,
-                    cache_creation_input_tokens: 200,
-                    cache_read_input_tokens: 800,
-                    avg_duration_ms: 880,
-                    avg_ttfb_ms: 210,
-                    avg_output_tokens_per_second: 102.4,
-                    cost_usd: 0.6,
-                  },
-                ]
-              : [],
-          isLoading: false,
-          isFetching: false,
-          error: null,
-          refetch: vi.fn(),
-        }) as any
-    );
-    vi.mocked(useUsageDayDetailV1Query).mockReturnValue({
-      data: makeSortableDayDetail("2026-04-16"),
-      isLoading: false,
-      isFetching: false,
-      error: null,
-      refetch: vi.fn(),
-    } as any);
-
-    render(<HomeTokenCostPanel />);
-
-    fireEvent.click(screen.getByRole("tab", { name: "日期" }));
-    fireEvent.click(screen.getByRole("button", { name: "展开 2026-04-16 日期详情" }));
-
-    const detailTable = screen.getByRole("table", { name: "日期文件夹用量明细" });
-    expectTableRowsInOrder(detailTable, ["Alpha app", "Bravo app", "Charlie app"]);
-
-    clickSortableHeader(detailTable, /总Token/);
-    expectTableRowsInOrder(detailTable, ["Bravo app", "Charlie app", "Alpha app"]);
-    expect(within(detailTable).getByRole("columnheader", { name: /总Token/ })).toHaveAttribute(
-      "aria-sort",
-      "descending"
-    );
-
-    clickSortableHeader(detailTable, /总Token/);
-    expectTableRowsInOrder(detailTable, ["Alpha app", "Charlie app", "Bravo app"]);
-    expect(within(detailTable).getByRole("columnheader", { name: /总Token/ })).toHaveAttribute(
-      "aria-sort",
-      "ascending"
-    );
-
-    clickSortableHeader(detailTable, /输入\+输出/);
-    expectTableRowsInOrder(detailTable, ["Bravo app", "Charlie app", "Alpha app"]);
-
-    clickSortableHeader(detailTable, /缓存情况/);
-    expectTableRowsInOrder(detailTable, ["Charlie app", "Alpha app", "Bravo app"]);
-    expect(within(detailTable).getByRole("columnheader", { name: /缓存情况/ })).toHaveAttribute(
-      "aria-sort",
-      "descending"
-    );
-    expect(within(detailTable).getByRole("columnheader", { name: /输入\+输出/ })).toHaveAttribute(
-      "aria-sort",
-      "none"
-    );
-
-    clickSortableHeader(detailTable, "花费");
-    expectTableRowsInOrder(detailTable, ["Charlie app", "Alpha app", "Bravo app"]);
-
-    clickSortableHeader(detailTable, "文件夹");
-    expectTableRowsInOrder(detailTable, ["Charlie app", "Bravo app", "Alpha app"]);
-  });
-
-  it("passes selected folder keys to home usage queries and day detail", () => {
-    vi.mocked(useUsageSummaryV2Query).mockReturnValue({
-      data: {
-        requests_total: 6,
-        requests_with_usage: 6,
-        requests_success: 6,
-        requests_failed: 0,
-        cost_covered_success: 6,
-        avg_duration_ms: 880,
-        avg_ttfb_ms: 210,
-        avg_output_tokens_per_second: 102.4,
-        input_tokens: 3400,
-        output_tokens: 1800,
-        io_total_tokens: 5200,
-        total_tokens: 6200,
-        cache_read_input_tokens: 800,
-        cache_creation_input_tokens: 200,
-        cache_creation_5m_input_tokens: 0,
-      },
-      isLoading: false,
-      isFetching: false,
-      error: null,
-      refetch: vi.fn(),
-    } as any);
-    vi.mocked(useUsageLeaderboardV2Query).mockImplementation(
-      (scope) =>
-        ({
-          data:
-            scope === "day"
-              ? [
-                  {
-                    key: "2026-04-16",
-                    name: "2026-04-16",
-                    requests_total: 6,
-                    requests_success: 6,
-                    requests_failed: 0,
-                    total_tokens: 6200,
-                    io_total_tokens: 5200,
-                    input_tokens: 3400,
-                    output_tokens: 1800,
-                    cache_creation_input_tokens: 200,
-                    cache_read_input_tokens: 800,
-                    avg_duration_ms: 880,
-                    avg_ttfb_ms: 210,
-                    avg_output_tokens_per_second: 102.4,
-                    cost_usd: 0.6,
-                  },
-                ]
-              : [
-                  {
-                    key: "provider-1",
-                    name: "OpenAI 主供应商",
-                    requests_total: 6,
-                    requests_success: 6,
-                    requests_failed: 0,
-                    total_tokens: 6200,
-                    io_total_tokens: 5200,
-                    input_tokens: 3400,
-                    output_tokens: 1800,
-                    cache_creation_input_tokens: 200,
-                    cache_read_input_tokens: 800,
-                    avg_duration_ms: 880,
-                    avg_ttfb_ms: 210,
-                    avg_output_tokens_per_second: 102.4,
-                    cost_usd: 0.6,
-                  },
-                ],
-          isLoading: false,
-          isFetching: false,
-          error: null,
-          refetch: vi.fn(),
-        }) as any
-    );
-
-    render(<HomeTokenCostPanel />);
-
-    expect(vi.mocked(useUsageFolderOptionsV1Query)).toHaveBeenLastCalledWith(
-      "daily",
-      {
-        startTs: null,
-        endTs: null,
-        cliKey: null,
-        providerId: null,
-        dayStartHour: 0,
-        excludeCx2CcGatewayBridge: true,
-      },
-      expect.objectContaining({ enabled: true })
-    );
-
-    fireEvent.click(screen.getByRole("button", { name: /全部文件夹/ }));
-    fireEvent.click(screen.getByRole("checkbox", { name: /aio-coding-hub/ }));
-
-    expect(vi.mocked(useUsageSummaryV2Query)).toHaveBeenLastCalledWith(
-      "daily",
-      expect.objectContaining({
-        folderKeys: ["/Users/demo/aio-coding-hub"],
-        dayStartHour: 0,
-        excludeCx2CcGatewayBridge: true,
-      }),
-      undefined
-    );
-    expect(vi.mocked(useUsageLeaderboardV2Query)).toHaveBeenLastCalledWith(
-      "provider",
-      "daily",
-      expect.objectContaining({
-        folderKeys: ["/Users/demo/aio-coding-hub"],
-        dayStartHour: 0,
-        excludeCx2CcGatewayBridge: true,
-      }),
-      undefined
-    );
-
-    fireEvent.click(screen.getByRole("tab", { name: "日期" }));
-    fireEvent.click(screen.getByRole("button", { name: "展开 2026-04-16 日期详情" }));
-
-    expect(vi.mocked(useUsageDayDetailV1Query)).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        day: "2026-04-16",
-        folderKeys: ["/Users/demo/aio-coding-hub"],
-        dayStartHour: 0,
-        excludeCx2CcGatewayBridge: true,
-      }),
-      expect.objectContaining({ enabled: true })
-    );
   });
 
   it("can include cx2cc gateway bridge usage when the filter is disabled", () => {
@@ -1509,14 +1137,6 @@ describe("components/home/HomeTokenCostPanel", () => {
       }),
       undefined
     );
-    expect(vi.mocked(useUsageFolderOptionsV1Query)).toHaveBeenLastCalledWith(
-      "daily",
-      expect.objectContaining({
-        excludeCx2CcGatewayBridge: false,
-        dayStartHour: 0,
-      }),
-      expect.objectContaining({ enabled: true })
-    );
 
     fireEvent.click(screen.getByRole("tab", { name: "日期" }));
     fireEvent.click(screen.getByRole("button", { name: "展开 2026-04-16 日期详情" }));
@@ -1596,14 +1216,7 @@ describe("components/home/HomeTokenCostPanel", () => {
     expect(screen.getByText("加载日期详情中…")).toBeInTheDocument();
   });
 
-  it("shows loading skeletons, disabled folder selector, and empty leaderboard copy", () => {
-    vi.mocked(useUsageFolderOptionsV1Query).mockReturnValue({
-      data: [],
-      isLoading: true,
-      isFetching: true,
-      error: null,
-      refetch: vi.fn(),
-    } as any);
+  it("shows loading skeletons and empty leaderboard copy", () => {
     vi.mocked(useUsageSummaryV2Query).mockReturnValue({
       data: null,
       isLoading: true,
@@ -1623,16 +1236,8 @@ describe("components/home/HomeTokenCostPanel", () => {
 
     expect(screen.queryByText("含缓存总 Token")).not.toBeInTheDocument();
     expect(screen.getByText("加载用量中…")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /全部文件夹/ })).not.toBeDisabled();
     expect(screen.getByRole("button", { name: "导出 CSV" })).toBeDisabled();
 
-    vi.mocked(useUsageFolderOptionsV1Query).mockReturnValue({
-      data: [],
-      isLoading: false,
-      isFetching: false,
-      error: null,
-      refetch: vi.fn(),
-    } as any);
     vi.mocked(useUsageSummaryV2Query).mockReturnValue({
       data: null,
       isLoading: false,
@@ -1650,7 +1255,6 @@ describe("components/home/HomeTokenCostPanel", () => {
 
     rerender(<HomeTokenCostPanel />);
 
-    expect(screen.getByRole("button", { name: /全部文件夹/ })).toBeDisabled();
     expect(screen.getByText("当前时间范围暂无用量数据。")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "导出 CSV" })).toBeDisabled();
   });
@@ -1906,7 +1510,6 @@ describe("components/home/HomeTokenCostPanel", () => {
         endTs: null,
         cliKey: null,
         providerId: null,
-        folderKeys: null,
         dayStartHour: 0,
         excludeCx2CcGatewayBridge: true,
       },
@@ -1922,7 +1525,6 @@ describe("components/home/HomeTokenCostPanel", () => {
         endTs: null,
         cliKey: null,
         providerId: null,
-        folderKeys: null,
         dayStartHour: 0,
         excludeCx2CcGatewayBridge: true,
       },
@@ -1993,22 +1595,11 @@ describe("components/home/HomeTokenCostPanel", () => {
     expect(
       vi.mocked(useUsageSummaryV2Query).mock.calls.some(([period]) => period === "custom")
     ).toBe(false);
-    expect(vi.mocked(useUsageFolderOptionsV1Query)).toHaveBeenLastCalledWith(
-      "daily",
-      expect.objectContaining({
-        startTs: null,
-        endTs: null,
-        dayStartHour: 0,
-        excludeCx2CcGatewayBridge: true,
-      }),
-      expect.objectContaining({ enabled: true })
-    );
     expect(vi.mocked(useUsageDayDetailV1Query)).toHaveBeenLastCalledWith(
       expect.objectContaining({
         day: "",
         cliKey: null,
         providerId: null,
-        folderLimit: 8,
         dayStartHour: 0,
         excludeCx2CcGatewayBridge: true,
       }),
@@ -2178,89 +1769,7 @@ describe("components/home/HomeTokenCostPanel", () => {
     );
   });
 
-  it("clears and toggles folder filters from the multi-select", () => {
-    vi.mocked(useUsageSummaryV2Query).mockReturnValue({
-      data: {
-        requests_total: 1,
-        requests_with_usage: 1,
-        requests_success: 1,
-        requests_failed: 0,
-        cost_covered_success: 1,
-        avg_duration_ms: 1000,
-        avg_ttfb_ms: 200,
-        avg_output_tokens_per_second: 100,
-        input_tokens: 1000,
-        output_tokens: 500,
-        io_total_tokens: 1500,
-        total_tokens: 1800,
-        cache_read_input_tokens: 300,
-        cache_creation_input_tokens: 0,
-        cache_creation_5m_input_tokens: 0,
-      },
-      isLoading: false,
-      isFetching: false,
-      error: null,
-      refetch: vi.fn(),
-    } as any);
-    vi.mocked(useUsageLeaderboardV2Query).mockReturnValue({
-      data: [
-        {
-          key: "provider-1",
-          name: "Provider",
-          requests_total: 1,
-          requests_success: 1,
-          requests_failed: 0,
-          total_tokens: 1800,
-          io_total_tokens: 1500,
-          input_tokens: 1000,
-          output_tokens: 500,
-          cache_creation_input_tokens: 0,
-          cache_read_input_tokens: 300,
-          avg_duration_ms: 1000,
-          avg_ttfb_ms: 200,
-          avg_output_tokens_per_second: 100,
-          cost_usd: 0.1,
-        },
-      ],
-      isLoading: false,
-      isFetching: false,
-      error: null,
-      refetch: vi.fn(),
-    } as any);
-
-    render(<HomeTokenCostPanel />);
-
-    fireEvent.click(screen.getByRole("button", { name: /全部文件夹/ }));
-    expect(screen.getByRole("button", { name: "清空文件夹筛选" })).toBeDisabled();
-
-    fireEvent.click(screen.getByRole("checkbox", { name: /aio-coding-hub/ }));
-    expect(vi.mocked(useUsageSummaryV2Query)).toHaveBeenLastCalledWith(
-      "daily",
-      expect.objectContaining({ folderKeys: ["/Users/demo/aio-coding-hub"] }),
-      undefined
-    );
-
-    fireEvent.click(screen.getByRole("checkbox", { name: /aio-coding-hub/ }));
-    expect(vi.mocked(useUsageSummaryV2Query)).toHaveBeenLastCalledWith(
-      "daily",
-      expect.objectContaining({ folderKeys: null }),
-      undefined
-    );
-
-    fireEvent.click(screen.getByRole("checkbox", { name: /aio-coding-hub/ }));
-    fireEvent.click(screen.getByRole("checkbox", { name: /未知文件夹/ }));
-    expect(screen.getByRole("button", { name: /2 个文件夹/ })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "清空文件夹筛选" })).toBeEnabled();
-
-    fireEvent.click(screen.getByRole("button", { name: "清空文件夹筛选" }));
-    expect(vi.mocked(useUsageSummaryV2Query)).toHaveBeenLastCalledWith(
-      "daily",
-      expect.objectContaining({ folderKeys: null }),
-      undefined
-    );
-  });
-
-  it("renders empty day detail folders and inactive hourly range", () => {
+  it("renders an inactive hourly range for a day without requests", () => {
     vi.mocked(useUsageSummaryV2Query).mockReturnValue({
       data: {
         requests_total: 1,
@@ -2318,7 +1827,6 @@ describe("components/home/HomeTokenCostPanel", () => {
     vi.mocked(useUsageDayDetailV1Query).mockReturnValue({
       data: {
         day: "2026-04-16",
-        folders: [],
         hours: Array.from({ length: 24 }, (_, hour) => ({
           hour,
           requests_total: 0,
@@ -2337,7 +1845,6 @@ describe("components/home/HomeTokenCostPanel", () => {
     fireEvent.click(screen.getByRole("tab", { name: "日期" }));
     fireEvent.click(screen.getByRole("button", { name: "展开 2026-04-16 日期详情" }));
 
-    expect(screen.getByText("当天暂无可展示的文件夹用量。")).toBeInTheDocument();
     expect(screen.getByText("最早 — · 最晚 —")).toBeInTheDocument();
     expect(screen.getAllByTestId("day-hour-bar")).toHaveLength(24);
   });
@@ -2411,14 +1918,11 @@ describe("components/home/HomeTokenCostPanel", () => {
       expect.objectContaining({
         cliKey: null,
         providerId: null,
-        folderLimit: 8,
         dayStartHour: 0,
         excludeCx2CcGatewayBridge: true,
       }),
       expect.objectContaining({ enabled: false })
     );
-    expect(screen.getByText("文件夹 Token 明细")).toBeInTheDocument();
-    expect(screen.getByText("aio-coding-hub")).toBeInTheDocument();
     expect(screen.getByText("24 小时分布")).toBeInTheDocument();
     expect(screen.getAllByTestId("day-hour-bar")).toHaveLength(24);
   });

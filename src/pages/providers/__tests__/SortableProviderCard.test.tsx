@@ -1,10 +1,12 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { tauriOpenUrl } from "../../../test/mocks/tauri";
+import { EMPTY_OAUTH_LIMITS_FIXTURE } from "../../../test/fixtures/oauthLimits";
 import { SortableProviderCard, type SortableProviderCardProps } from "../SortableProviderCard";
 import {
   providerAccountUsageFetch,
   providerOAuthFetchLimits,
+  providerOAuthGetCachedLimits,
   providerOAuthResetCodexQuota,
   type ProviderSummary,
 } from "../../../services/providers/providers";
@@ -20,6 +22,7 @@ vi.mock("../../../services/providers/providers", async () => {
   );
   return {
     ...actual,
+    providerOAuthGetCachedLimits: vi.fn().mockResolvedValue(null),
     providerAccountUsageFetch: vi.fn(),
     providerOAuthFetchLimits: vi.fn(),
     providerOAuthResetCodexQuota: vi.fn(),
@@ -80,6 +83,7 @@ function makeProvider(partial: Partial<ProviderSummary> = {}): ProviderSummary {
     bridge_type: null,
     availability_test_model: null,
     availability_probe_enabled: partial.availability_probe_enabled ?? false,
+    custom_headers: partial.custom_headers ?? [],
     availability_probe_interval_minutes: partial.availability_probe_interval_minutes ?? 10,
     api_key_configured: partial.api_key_configured ?? false,
     ...partial,
@@ -90,6 +94,8 @@ function makeProvider(partial: Partial<ProviderSummary> = {}): ProviderSummary {
     extension_values: partial.extension_values ?? [],
     upstream_retry_policy_override: partial.upstream_retry_policy_override ?? null,
     model_routing_policy_override: partial.model_routing_policy_override ?? null,
+    oauth_min_remaining_percent: partial.oauth_min_remaining_percent ?? null,
+    oauth_use_credits: partial.oauth_use_credits ?? false,
   };
 }
 
@@ -125,6 +131,7 @@ function renderCard(
 describe("pages/providers/SortableProviderCard", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(providerOAuthGetCachedLimits).mockResolvedValue(null);
   });
 
   it("binds sortable listeners to the provider name drag handle", () => {
@@ -617,8 +624,9 @@ describe("pages/providers/SortableProviderCard", () => {
     expect(oauthButton.tagName).toBe("BUTTON");
   });
 
-  it("auto-fetches OAuth limits on mount for oauth providers", async () => {
+  it("reads limits locally on mount and calls upstream on an OAuth click", async () => {
     vi.mocked(providerOAuthFetchLimits).mockResolvedValue({
+      ...EMPTY_OAUTH_LIMITS_FIXTURE,
       limit_short_label: null,
       limit_5h_text: "auto",
       limit_weekly_text: "200",
@@ -631,12 +639,67 @@ describe("pages/providers/SortableProviderCard", () => {
       auth_mode: "oauth",
     });
 
-    // React Query auto-fetches because enabled=true for OAuth providers
-    await waitFor(() => expect(vi.mocked(providerOAuthFetchLimits)).toHaveBeenCalled());
+    await waitFor(() => expect(providerOAuthGetCachedLimits).toHaveBeenCalled());
+    expect(providerOAuthFetchLimits).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "OAuth" }));
+
+    await waitFor(() => expect(screen.getByText("5h: auto")).toBeInTheDocument());
+    expect(providerOAuthFetchLimits).toHaveBeenCalledTimes(1);
   });
+
+  it.each(["estimated", "partial", "sampling"] as const)(
+    "shows the Codex routing policy and handles %s window estimates",
+    async (status) => {
+      vi.mocked(providerOAuthGetCachedLimits).mockResolvedValueOnce({
+        ...EMPTY_OAUTH_LIMITS_FIXTURE,
+        limit_5h_text: "75%",
+        limit_weekly_text: "90%",
+        credits: { has_credits: true, unlimited: false, balance: "4.25" },
+        quota_estimates: {
+          short: {
+            status,
+            used_percent: 30,
+            remaining_percent: 70,
+            window_end: 1_800_000_000,
+            sample_count: 8,
+            unpriced_count: status === "partial" ? 2 : 0,
+          },
+          weekly: null,
+        },
+      });
+      renderCard({
+        cli_key: "codex",
+        auth_mode: "oauth",
+        oauth_min_remaining_percent: 15,
+        oauth_use_credits: true,
+      });
+
+      expect(screen.getByText("阈值 <15%")).toBeInTheDocument();
+      expect(screen.getByText("Credits")).toHaveAttribute(
+        "title",
+        "套餐耗尽且存在可用 Credits 时允许继续路由"
+      );
+      expect(await screen.findByText("Credits: 4.25")).toBeInTheDocument();
+      expect(screen.getByText("5h: 75%")).toBeInTheDocument();
+      expect(screen.getByText("周: 90%")).toBeInTheDocument();
+
+      if (status === "sampling") {
+        expect(screen.queryByText(/预估 ~/)).not.toBeInTheDocument();
+        return;
+      }
+      const estimate = screen.getByText("预估 ~70%");
+      expect(estimate).toHaveAttribute("title", expect.stringContaining("采样 8 次"));
+      expect(estimate).toHaveAttribute("title", expect.stringContaining("不参与路由判定"));
+      if (status === "partial") {
+        expect(estimate).toHaveAttribute("title", expect.stringContaining("含未定价请求（2 次）"));
+      }
+    }
+  );
 
   it("renders provider-specific short-window labels for Gemini OAuth limits", async () => {
     vi.mocked(providerOAuthFetchLimits).mockResolvedValue({
+      ...EMPTY_OAUTH_LIMITS_FIXTURE,
       limit_short_label: "短窗",
       limit_5h_text: "88",
       limit_weekly_text: "300",
@@ -658,6 +721,7 @@ describe("pages/providers/SortableProviderCard", () => {
 
   it("forces Gemini OAuth limits to render with a generic short-window label", async () => {
     vi.mocked(providerOAuthFetchLimits).mockResolvedValue({
+      ...EMPTY_OAUTH_LIMITS_FIXTURE,
       limit_short_label: "1h",
       limit_5h_text: "88",
       limit_weekly_text: "300",
@@ -687,12 +751,13 @@ describe("pages/providers/SortableProviderCard", () => {
     fireEvent.click(screen.getByText("OAuth"));
 
     await waitFor(() => expect(vi.mocked(providerOAuthFetchLimits)).toHaveBeenCalled());
-    // React Query queryFn maps null to empty limits; no toast is shown
+    // A missing result has no quota display.
     expect(screen.queryByText(/5h:/)).not.toBeInTheDocument();
   });
 
   it("renders Codex OAuth reset count and confirms before resetting", async () => {
-    vi.mocked(providerOAuthFetchLimits).mockResolvedValue({
+    vi.mocked(providerOAuthGetCachedLimits).mockResolvedValue({
+      ...EMPTY_OAUTH_LIMITS_FIXTURE,
       limit_short_label: "5h",
       limit_5h_text: "0%",
       limit_weekly_text: "50%",
@@ -705,6 +770,7 @@ describe("pages/providers/SortableProviderCard", () => {
       code: "ok",
       windows_reset: 2,
       refreshed_limits: {
+        ...EMPTY_OAUTH_LIMITS_FIXTURE,
         limit_short_label: "5h",
         limit_5h_text: "100%",
         limit_weekly_text: "100%",
@@ -740,7 +806,8 @@ describe("pages/providers/SortableProviderCard", () => {
   });
 
   it("does not render reset action for non-Codex OAuth providers", async () => {
-    vi.mocked(providerOAuthFetchLimits).mockResolvedValue({
+    vi.mocked(providerOAuthGetCachedLimits).mockResolvedValue({
+      ...EMPTY_OAUTH_LIMITS_FIXTURE,
       limit_short_label: "短窗",
       limit_5h_text: "88",
       limit_weekly_text: "300",

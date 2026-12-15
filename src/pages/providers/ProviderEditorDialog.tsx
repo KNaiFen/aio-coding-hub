@@ -19,6 +19,7 @@ import { OAuthSection } from "./OAuthSection";
 import { Cx2ccSection } from "./Cx2ccSection";
 import { CodexBridgeSection } from "./CodexBridgeSection";
 import { ApiKeySection } from "./ApiKeySection";
+import { CustomHeadersField } from "./CustomHeadersField";
 import { ProviderAccountUsageSection } from "./ProviderAccountUsageSection";
 import { LimitsSection } from "./LimitsSection";
 import { ClaudeModelSection } from "./ClaudeModelSection";
@@ -123,6 +124,14 @@ export function ProviderEditorDialog(props: ProviderEditorDialogProps) {
           <ApiKeySection form={f} />
         )}
 
+        {f.customHeadersDisabled ? null : (
+          <CustomHeadersField
+            rows={f.customHeaders}
+            onChange={f.setCustomHeaders}
+            disabled={f.saving}
+          />
+        )}
+
         <FormField label="定时可用性测试" group>
           <div className="flex flex-wrap items-center gap-3">
             <Switch
@@ -152,7 +161,7 @@ export function ProviderEditorDialog(props: ProviderEditorDialogProps) {
 
         <FormField
           label="流式空闲超时覆盖（秒）"
-          hint="留空或 0 表示沿用全局设置；仅对当前 Provider 的流式请求生效。"
+          hint="留空或 0 表示沿用全局设置；仅对当前供应商的流式请求生效。原生（非桥接）Codex Responses SSE 也用此值限制首次有效输出的等待，按单次上游尝试计算，心跳和空状态事件不会延长等待。"
         >
           {(id, hintId) => (
             <Input

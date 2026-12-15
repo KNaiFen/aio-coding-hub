@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useState } from "react";
-import { Outlet } from "react-router-dom";
+import { Outlet, useNavigate } from "react-router-dom";
 import { AppStartupStatusBanner } from "../components/app/AppStartupStatusBanner";
 import { useUpdateDialogOpen } from "../hooks/useUpdateMeta";
 import { Sidebar } from "../ui/Sidebar";
@@ -39,6 +39,7 @@ function writeSidebarCollapsed(collapsed: boolean) {
 }
 
 export function AppLayout() {
+  const navigate = useNavigate();
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => readSidebarCollapsed());
 
   const toggleSidebarCollapsed = useCallback(() => {
@@ -58,7 +59,11 @@ export function AppLayout() {
         Skip to content
       </a>
 
-      <TitleBar sidebarCollapsed={sidebarCollapsed} onToggleSidebar={toggleSidebarCollapsed} />
+      <TitleBar
+        sidebarCollapsed={sidebarCollapsed}
+        onToggleSidebar={toggleSidebarCollapsed}
+        onGatewayStatusClick={() => navigate("/gateway")}
+      />
 
       <div className="flex min-h-0 flex-1 overflow-hidden">
         <Sidebar collapsed={sidebarCollapsed} />

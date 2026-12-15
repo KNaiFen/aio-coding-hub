@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone)]
 pub struct RequestLogInsert {
+    pub(crate) oauth_cost_source_provider_id: Option<i64>,
     pub trace_id: String,
     pub cli_key: String,
     pub session_id: Option<String>,

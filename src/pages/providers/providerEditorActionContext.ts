@@ -3,9 +3,11 @@ import type {
   CliKey,
   ModelMapping,
   ModelRoutingPolicy,
+  OAuthLimitsResult,
   ProviderOAuthDeviceCodeStartResult,
   ProviderOAuthStatusResult,
   ProviderExtensionValuesInput,
+  ProviderCustomHeader,
   ProviderUpsertInput,
   ProviderSummary,
   UpstreamRetryPolicy,
@@ -92,6 +94,7 @@ export type ProviderEditorPayloadContext = {
   baseUrlMode: ProviderBaseUrlMode;
   baseUrlRows: BaseUrlRow[];
   tags: string[];
+  customHeaders: ProviderCustomHeader[];
   claudeModels: ClaudeModels;
   modelMapping: ModelMapping;
   testModel: string;
@@ -165,6 +168,8 @@ export type OAuthActionContext = ProviderActionContext &
   > & {
     persistProvider: (input: ProviderUpsertInput) => Promise<ProviderSummary>;
     removeProvider: (providerId: number) => Promise<boolean>;
+    clearOauthLimits: (providerId: number) => void;
+    refreshOauthLimits: (providerId: number) => Promise<OAuthLimitsResult | null>;
     invalidateProviderModels: (providerId: number, providerUuid: string) => void;
     beginOAuthLoginAttempt: () => number;
     isOAuthLoginAttemptCurrent: (attemptId: number) => boolean;

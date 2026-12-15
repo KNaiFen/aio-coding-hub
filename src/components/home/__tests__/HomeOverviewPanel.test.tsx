@@ -1,14 +1,9 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { type ComponentProps, type ReactNode } from "react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import { type ComponentProps } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { CliKey } from "../../../constants/clis";
 import { HomeOverviewPanel } from "../HomeOverviewPanel";
 import type { HomeRequestLogsPanelProps } from "../HomeRequestLogsPanel";
-import type {
-  HomeCliWorkspaceConfig,
-  HomeWorkspaceConfigItem,
-  HomeWorkspaceConfigItemType,
-} from "../homeWorkspaceConfigTypes";
+import { PREVIEW_OAUTH_QUOTA_ROWS } from "../previewOverviewData";
 
 const { homeRequestLogsPanelMock } = vi.hoisted(() => ({
   homeRequestLogsPanelMock: vi.fn((_props: HomeRequestLogsPanelProps) => <div>request-logs</div>),
@@ -62,80 +57,9 @@ vi.mock("../HomeOAuthQuotaPanel", () => ({
   ),
 }));
 
-vi.mock("../HomeWorkspaceConfigPanel", () => ({
-  HomeWorkspaceConfigPanel: ({
-    configs,
-    selectedCliKey,
-    onSelectCliKey,
-    headerAddon,
-  }: {
-    configs: HomeCliWorkspaceConfig[];
-    selectedCliKey: CliKey | null;
-    onSelectCliKey: (cliKey: CliKey) => void;
-    headerAddon?: ReactNode;
-  }) => {
-    const selectedConfig =
-      configs.find((config) => config.cliKey === selectedCliKey) ?? configs[0] ?? null;
-
-    if (!selectedConfig) return <div>workspace-config:empty</div>;
-
-    return (
-      <div>
-        <div>
-          {configs.map((config) => (
-            <button key={config.cliKey} type="button" onClick={() => onSelectCliKey(config.cliKey)}>
-              {config.cliLabel}
-            </button>
-          ))}
-        </div>
-        <div>{`selected-workspace:${selectedConfig.workspaceName?.trim() || "默认"}`}</div>
-        {headerAddon}
-        {selectedConfig.items.map((item) => (
-          <div key={item.id}>{item.name}</div>
-        ))}
-      </div>
-    );
-  },
-}));
-
 vi.mock("../HomeRequestLogsPanel", () => ({
   HomeRequestLogsPanel: homeRequestLogsPanelMock,
 }));
-
-function makeWorkspaceItem(
-  id: number,
-  type: HomeWorkspaceConfigItemType,
-  label: string,
-  name: string,
-  enabled = true
-): HomeWorkspaceConfigItem {
-  const prefix = type === "prompts" ? "prompt" : type === "mcp" ? "mcp" : "skill";
-  return {
-    id: `${prefix}:${id}`,
-    resourceId: id,
-    type,
-    label,
-    name,
-    enabled,
-  };
-}
-
-function makeWorkspaceConfig(
-  cliKey: CliKey,
-  cliLabel: string,
-  workspaceId: number,
-  workspaceName: string
-): HomeCliWorkspaceConfig {
-  return {
-    cliKey,
-    cliLabel,
-    workspaceId,
-    workspaceName,
-    workspaces: [{ id: workspaceId, name: workspaceName, isActive: true }],
-    loading: false,
-    items: [makeWorkspaceItem(workspaceId, "prompts", "Prompt", `${cliLabel} Prompt`)],
-  };
-}
 
 type PanelProps = ComponentProps<typeof HomeOverviewPanel>;
 type PanelOverrides = Omit<Partial<PanelProps>, "displayOptions"> & {
@@ -148,30 +72,41 @@ function makePanelProps(overrides: PanelOverrides = {}): PanelProps {
     displayOptions: {
       customTooltip: false,
       usage: true,
-      workspaceConfigQuickToggle: false,
       ...displayOptions,
     },
-    devPreviewEnabled: false,
-    cliPriorityOrder: ["claude", "codex", "gemini", "grok"],
-    visibleTabKeys: ["workspaceConfig", "circuit", "sessions", "providerLimit", "oauthQuota"],
-    visibleCliKeys: ["claude", "codex", "gemini", "grok"],
+    stats: {
+      todayCostUsd: 0,
+      allTimeCostUsd: 0,
+      todayCacheHitRate: NaN,
+      allTimeCacheHitRate: NaN,
+      todayCacheRead: 0,
+      todayRequestsTotal: 0,
+      todayRequestsFailed: 0,
+      todayAvgTtfbMs: undefined,
+      rpm: 0,
+      tpm: 0,
+      detail: {
+        requests_total: 0,
+        requests_failed: 0,
+        input_tokens: 0,
+        output_tokens: 0,
+        cache_creation_input_tokens: 0,
+        cache_read_input_tokens: 0,
+        total_tokens: 0,
+        costUsd: 0,
+      },
+      detailLoading: false,
+      detailPeriod: "daily",
+      setDetailPeriod: vi.fn(),
+      platformRows: [],
+      refreshStats: vi.fn(),
+    },
     usageWindowDays: 15,
     usageHeatmapRows: [],
     usageHeatmapLoading: false,
-    sortModes: [],
-    sortModesLoading: false,
-    sortModesAvailable: true,
-    activeModeByCli: { claude: null, codex: null, gemini: null, grok: null },
-    activeModeToggling: { claude: false, codex: false, gemini: false, grok: false },
-    onSetCliActiveMode: vi.fn(),
     activeSessions: [],
     activeSessionsLoading: false,
     activeSessionsAvailable: true,
-    workspaceConfigs: [
-      makeWorkspaceConfig("claude", "Claude", 1, "Claude Workspace"),
-      makeWorkspaceConfig("codex", "Codex", 2, "Codex Workspace"),
-      makeWorkspaceConfig("gemini", "Gemini", 3, "Gemini Workspace"),
-    ],
     providerLimitRows: [],
     providerLimitLoading: false,
     providerLimitAvailable: true,
@@ -213,14 +148,15 @@ describe("components/home/HomeOverviewPanel", () => {
     homeRequestLogsPanelMock.mockClear();
   });
 
-  it("renders the compact usage and information column beside full-height request logs", () => {
+  it("shows overview statistics without reserving a circuit alert when healthy", () => {
     renderPanel();
 
-    const usage = screen.getByText("usage-section:15");
-    const requestLogs = screen.getByText("request-logs");
-    expect(usage.parentElement).toHaveClass("xl:col-span-5");
-    expect(requestLogs.parentElement).toHaveClass("xl:col-span-7");
-    expect(screen.getByRole("tab", { name: "配置信息" })).toBeInTheDocument();
+    expect(screen.getByText("usage-section:15")).toBeInTheDocument();
+    expect(screen.getByText("request-logs")).toBeInTheDocument();
+    expect(screen.getByText("今日消费")).toBeInTheDocument();
+    expect(screen.getByText("暂无平台用量记录")).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "熔断告警" })).not.toBeInTheDocument();
+    expect(screen.queryByText("路由策略")).not.toBeInTheDocument();
   });
 
   it("keeps request log controls available in the unified layout", () => {
@@ -239,106 +175,44 @@ describe("components/home/HomeOverviewPanel", () => {
     expect(latestCall).not.toHaveProperty("compactModeOverride");
   });
 
-  it("hides the usage card without affecting information tabs or request logs", () => {
+  it("hides the trend without affecting the runtime tray or request logs", () => {
     renderPanel({ displayOptions: { usage: false } });
 
     expect(screen.queryByText(/usage-section:/)).not.toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: "配置信息" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /活跃会话/ })).toHaveAttribute(
+      "aria-expanded",
+      "false"
+    );
     expect(screen.getByText("request-logs")).toBeInTheDocument();
   });
 
-  it("renders only the configured information tabs", () => {
-    renderPanel({ visibleTabKeys: ["workspaceConfig", "sessions"] });
-
-    expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
-      "配置信息",
-      "活跃 Session",
-    ]);
-    expect(screen.queryByRole("tab", { name: "熔断信息" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("tab", { name: "供应商限额" })).not.toBeInTheDocument();
-  });
-
-  it("falls back to all information tabs when an invalid caller hides every tab", () => {
-    renderPanel({ visibleTabKeys: [] });
-
-    expect(screen.getAllByRole("tab")).toHaveLength(5);
-  });
-
-  it("filters workspace CLI buttons while preserving CLI priority order", async () => {
+  it("shows loading marks across the detail card when the requested period is pending", () => {
+    const { stats } = makePanelProps();
     renderPanel({
-      cliPriorityOrder: ["gemini", "codex", "claude", "grok"],
-      visibleCliKeys: ["codex", "gemini"],
+      stats: { ...stats, detailPeriod: "monthly", detailLoading: true },
     });
 
-    expect(
-      (await screen.findAllByRole("button", { name: /Codex|Gemini/ })).map(
-        (button) => button.textContent
-      )
-    ).toEqual(["Gemini", "Codex"]);
-    expect(screen.queryByRole("button", { name: "Claude" })).not.toBeInTheDocument();
-    expect(screen.getByText("selected-workspace:Gemini Workspace")).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "本月" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getAllByText("…")).toHaveLength(6);
+    expect(screen.getByText("总计 …")).toBeInTheDocument();
   });
 
-  it("moves workspace selection to the first visible CLI after preferences change", async () => {
-    const props = makePanelProps({ visibleCliKeys: ["codex", "gemini"] });
-    const view = render(<HomeOverviewPanel {...props} />);
-
-    fireEvent.click(await screen.findByRole("button", { name: "Gemini" }));
-    expect(screen.getByText("selected-workspace:Gemini Workspace")).toBeInTheDocument();
-
-    view.rerender(<HomeOverviewPanel {...props} visibleCliKeys={["codex"]} />);
-    await waitFor(() => {
-      expect(screen.getByText("selected-workspace:Codex Workspace")).toBeInTheDocument();
-    });
-  });
-
-  it("moves tab selection to the first visible tab after preferences change", async () => {
-    const props = makePanelProps({ visibleTabKeys: ["workspaceConfig", "sessions"] });
-    const view = render(<HomeOverviewPanel {...props} />);
-
-    fireEvent.click(screen.getByRole("tab", { name: "活跃 Session" }));
-    expect(await screen.findByText("active-sessions:0")).toBeInTheDocument();
-
-    view.rerender(<HomeOverviewPanel {...props} visibleTabKeys={["workspaceConfig"]} />);
-    await waitFor(() => {
-      expect(screen.getByRole("tab", { name: "配置信息" })).toHaveAttribute(
-        "aria-selected",
-        "true"
-      );
-    });
-  });
-
-  it("renders route strategy for the selected visible CLI", async () => {
-    const onSetCliActiveMode = vi.fn();
-    renderPanel({
-      visibleCliKeys: ["codex"],
-      sortModes: [
-        {
-          id: 1,
-          mode_uuid: "11111111-1111-4111-8111-111111111111",
-          name: "工作策略",
-          created_at: 1,
-          updated_at: 1,
-        },
-      ],
-      onSetCliActiveMode,
-    });
-
-    const strategy = await screen.findByRole("combobox", { name: "Codex 路由策略" });
-    fireEvent.change(strategy, { target: { value: "1" } });
-    expect(onSetCliActiveMode).toHaveBeenCalledWith("codex", 1);
-  });
-
-  it("renders preview circuits without forwarding reset actions", () => {
+  it("shows two preview circuits, expands the rest and disables resets", () => {
     const onResetCircuitProvider = vi.fn();
     renderPanel({ devPreviewEnabled: true, onResetCircuitProvider });
 
-    fireEvent.click(screen.getByRole("tab", { name: "熔断信息" }));
-    expect(screen.getByText("Claude Main")).toBeInTheDocument();
-    const reset = screen.getAllByRole("button", { name: "解除熔断" })[0];
+    const alert = within(screen.getByRole("region", { name: "熔断告警" }));
+    expect(alert.getByText("Claude Main")).toBeInTheDocument();
+    expect(alert.queryByText("Gemini Mirror")).not.toBeInTheDocument();
+    const reset = alert.getAllByRole("button", { name: "解除熔断" })[0];
     expect(reset).toBeDisabled();
     fireEvent.click(reset);
     expect(onResetCircuitProvider).not.toHaveBeenCalled();
+    fireEvent.click(alert.getByRole("button", { name: "展开其余 1 项" }));
+    const halfOpen = alert.getByText("Gemini Mirror").parentElement!;
+    expect(halfOpen).toHaveTextContent("Gemini Mirror试探恢复中解除熔断");
+    fireEvent.click(alert.getByRole("button", { name: "收起" }));
+    expect(alert.queryByText("Gemini Mirror")).not.toBeInTheDocument();
   });
 
   it("uses real circuit rows and forwards reset actions", () => {
@@ -356,15 +230,14 @@ describe("components/home/HomeOverviewPanel", () => {
       onResetCircuitProvider,
     });
 
-    fireEvent.click(screen.getByRole("tab", { name: "熔断信息" }));
     fireEvent.click(screen.getByRole("button", { name: "解除熔断" }));
     expect(onResetCircuitProvider).toHaveBeenCalledWith(7);
   });
 
-  it("auto-switches to visible circuit information when a circuit opens", async () => {
+  it("surfaces new circuit alerts without closing an open runtime tray", async () => {
     const props = makePanelProps();
     const view = render(<HomeOverviewPanel {...props} />);
-    fireEvent.click(screen.getByRole("tab", { name: "供应商限额" }));
+    fireEvent.click(screen.getByRole("button", { name: /供应商限额/ }));
 
     view.rerender(
       <HomeOverviewPanel
@@ -382,46 +255,26 @@ describe("components/home/HomeOverviewPanel", () => {
     );
 
     expect(await screen.findByText("Codex Circuit")).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: "熔断信息" })).toHaveAttribute("aria-selected", "true");
-  });
-
-  it("does not auto-switch to circuit information when that tab is hidden", async () => {
-    const props = makePanelProps({ visibleTabKeys: ["workspaceConfig", "providerLimit"] });
-    const view = render(<HomeOverviewPanel {...props} />);
-    fireEvent.click(screen.getByRole("tab", { name: "供应商限额" }));
-
-    view.rerender(
-      <HomeOverviewPanel
-        {...props}
-        openCircuits={[
-          {
-            cli_key: "codex",
-            provider_id: 9,
-            provider_name: "Hidden Circuit",
-            displayState: "open",
-            open_until: Math.floor(Date.now() / 1000) + 60,
-          },
-        ]}
-      />
+    expect(screen.getByRole("button", { name: /供应商限额/ })).toHaveAttribute(
+      "aria-expanded",
+      "true"
     );
-
-    await waitFor(() => {
-      expect(screen.getByRole("tab", { name: "供应商限额" })).toHaveAttribute(
-        "aria-selected",
-        "true"
-      );
-    });
-    expect(screen.queryByText("Hidden Circuit")).not.toBeInTheDocument();
   });
 
   it("renders preview active sessions and provider limits", async () => {
     renderPanel({ devPreviewEnabled: true });
 
-    fireEvent.click(screen.getByRole("tab", { name: "活跃 Session" }));
+    const sessions = screen.getByRole("button", { name: "活跃会话 3" });
+    fireEvent.click(sessions);
     expect(await screen.findByText("active-sessions:3")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("tab", { name: "供应商限额" }));
+    const limit = screen.getByRole("button", { name: "供应商限额 3" });
+    expect(within(limit).getByTitle("有供应商限额已使用至少 80%")).toBeInTheDocument();
+    fireEvent.click(limit);
     expect(await screen.findByText("provider-limit:3")).toBeInTheDocument();
+    expect(sessions).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(limit);
+    expect(screen.queryByText("provider-limit:3")).not.toBeInTheDocument();
   });
 
   it("forwards OAuth quota refresh actions for real data", async () => {
@@ -429,13 +282,13 @@ describe("components/home/HomeOverviewPanel", () => {
     const onRefreshOAuthQuotaRow = vi.fn().mockResolvedValue(undefined);
     renderPanel({
       oauthQuotaVisible: true,
-      oauthQuotaRows: [{ providerId: 9 } as never],
+      oauthQuotaRows: [{ ...PREVIEW_OAUTH_QUOTA_ROWS[0], providerId: 9 }],
       oauthQuotaHasRefreshed: true,
       onRefreshOAuthQuota,
       onRefreshOAuthQuotaRow,
     });
 
-    fireEvent.click(screen.getByRole("tab", { name: "OAuth 配额" }));
+    fireEvent.click(screen.getByRole("button", { name: "OAuth 配额 1" }));
     expect(await screen.findByText("oauth-quota:1:true:true:false")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "refresh-oauth-quota" }));
     fireEvent.click(screen.getByRole("button", { name: "refresh-oauth-quota-row" }));
@@ -443,18 +296,4 @@ describe("components/home/HomeOverviewPanel", () => {
     expect(onRefreshOAuthQuotaRow).toHaveBeenCalledWith(9);
   });
 
-  it("restores persisted tab order before applying visibility", () => {
-    window.localStorage.setItem(
-      "aio-home-overview-tab-order",
-      JSON.stringify(["providerLimit", "sessions", "circuit", "workspaceConfig", "oauthQuota"])
-    );
-
-    renderPanel({ visibleTabKeys: ["workspaceConfig", "sessions", "providerLimit"] });
-
-    expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
-      "供应商限额",
-      "活跃 Session",
-      "配置信息",
-    ]);
-  });
 });

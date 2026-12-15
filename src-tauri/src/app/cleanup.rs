@@ -2,11 +2,7 @@
 
 use super::app_state::{ensure_db_ready, DbInitState};
 use super::gateway_control::app_take_running_gateway;
-use crate::blocking;
-use crate::cli_proxy;
 use crate::gateway::events::GATEWAY_STATUS_EVENT_NAME;
-#[cfg(windows)]
-use crate::infra::wsl;
 use crate::request_logs::{reconcile_unresolved_pending, RequestLogReconcileReason};
 use crate::shared::time::now_unix_millis;
 use std::sync::atomic::{AtomicU8, Ordering};
@@ -20,13 +16,10 @@ const CLEANUP_STATE_RUNNING: u8 = 1;
 const CLEANUP_STATE_DONE: u8 = 2;
 
 const CLEANUP_WAIT_TIMEOUT: Duration = Duration::from_secs(15);
-const CLI_PROXY_RESTORE_TIMEOUT: Duration = Duration::from_secs(3);
 const GATEWAY_SERVER_STOP_TIMEOUT: Duration = Duration::from_secs(3);
 const GATEWAY_BACKGROUND_DRAIN_TIMEOUT: Duration = Duration::from_secs(1);
 const GATEWAY_OAUTH_STOP_TIMEOUT: Duration = Duration::from_secs(1);
 const GATEWAY_TASK_ABORT_GRACE: Duration = Duration::from_secs(1);
-#[cfg(windows)]
-const WSL_RESTORE_TIMEOUT: Duration = Duration::from_secs(5);
 
 static CLEANUP_STATE: AtomicU8 = AtomicU8::new(CLEANUP_STATE_IDLE);
 static CLEANUP_NOTIFY: OnceLock<Notify> = OnceLock::new();
@@ -65,30 +58,6 @@ pub(crate) async fn cleanup_before_exit(app: &tauri::AppHandle) {
         Ok(_) => {
             crate::app::observer::stop_best_effort(app).await;
             stop_gateway_best_effort(app).await;
-            restore_cli_proxy_keep_state_best_effort(
-                app,
-                "cleanup_cli_proxy_restore_keep_state",
-                "退出清理",
-                true,
-            )
-            .await;
-
-            #[cfg(windows)]
-            {
-                let wsl_restore_app = app.clone();
-                let wsl_fut = blocking::run("cleanup_wsl_restore", move || {
-                    wsl::restore_wsl_clients(&wsl_restore_app)
-                });
-                match tokio::time::timeout(WSL_RESTORE_TIMEOUT, wsl_fut).await {
-                    Ok(Ok(())) => tracing::info!("WSL config restore completed"),
-                    Ok(Err(e)) => tracing::warn!("WSL config restore failed: {e}"),
-                    Err(_) => tracing::warn!(
-                        "WSL config restore timed out ({}s)",
-                        WSL_RESTORE_TIMEOUT.as_secs()
-                    ),
-                }
-            }
-
             CLEANUP_STATE.store(CLEANUP_STATE_DONE, Ordering::Release);
             notify.notify_waiters();
         }
@@ -124,53 +93,6 @@ async fn wait_for_cleanup_done(notify: &Notify) {
             "退出清理：等待清理完成超时（{}秒），将继续退出流程",
             CLEANUP_WAIT_TIMEOUT.as_secs()
         );
-    }
-}
-
-pub(crate) async fn restore_cli_proxy_keep_state_best_effort(
-    app: &tauri::AppHandle,
-    label: &'static str,
-    context: &'static str,
-    log_success: bool,
-) {
-    let app_for_restore = app.clone();
-    let fut = blocking::run(label, move || {
-        cli_proxy::restore_enabled_keep_state(&app_for_restore)
-    });
-
-    match tokio::time::timeout(CLI_PROXY_RESTORE_TIMEOUT, fut).await {
-        Ok(Ok(results)) => {
-            for result in results {
-                if result.ok {
-                    if log_success {
-                        tracing::info!(
-                            cli_key = %result.cli_key,
-                            trace_id = %result.trace_id,
-                            "{context}: restored cli_proxy direct config (keeping enabled state)"
-                        );
-                    }
-                    continue;
-                }
-
-                tracing::warn!(
-                    cli_key = %result.cli_key,
-                    trace_id = %result.trace_id,
-                    error_code = %result.error_code.unwrap_or_default(),
-                    "{context}: cli_proxy direct config restore failed: {}",
-                    result.message
-                );
-            }
-        }
-        Ok(Err(err)) => {
-            tracing::warn!(
-                "{context}: cli_proxy direct config restore task failed: {}",
-                err
-            );
-        }
-        Err(_) => tracing::warn!(
-            "{context}: cli_proxy direct config restore task timed out ({}s)",
-            CLI_PROXY_RESTORE_TIMEOUT.as_secs()
-        ),
     }
 }
 

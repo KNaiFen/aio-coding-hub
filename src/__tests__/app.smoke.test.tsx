@@ -26,7 +26,6 @@ vi.mock("../services/notification/noticeEvents", () => ({
 }));
 
 vi.mock(import("../services/app/startup"), () => ({
-  startupSyncDefaultPromptsFromFilesOncePerSession: async () => {},
   startupSyncModelPricesOnce: async () => {},
 }));
 

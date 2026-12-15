@@ -4,11 +4,13 @@ import type { RequestLogSummary } from "../../../../services/gateway/requestLogs
 import type { ProviderSummary } from "../../../../services/providers/providers";
 import {
   providerOAuthFetchLimits,
+  providerOAuthGetCachedLimits,
   providerOAuthResetCodexQuota,
   providersList,
 } from "../../../../services/providers/providers";
 import { gatewayCircuitResetProvider } from "../../../../services/gateway/gateway";
 import { oauthLimitsKeys } from "../../../../query/keys";
+import { EMPTY_OAUTH_LIMITS_FIXTURE } from "../../../../test/fixtures/oauthLimits";
 import { createQueryWrapper, createTestQueryClient } from "../../../../test/utils/reactQuery";
 import { useHomeOAuthQuota } from "../useHomeOAuthQuota";
 
@@ -18,6 +20,7 @@ vi.mock("../../../../services/providers/providers", async () => {
   );
   return {
     ...actual,
+    providerOAuthGetCachedLimits: vi.fn().mockResolvedValue(null),
     providersList: vi.fn(),
     providerOAuthFetchLimits: vi.fn(),
     providerOAuthResetCodexQuota: vi.fn(),
@@ -68,12 +71,15 @@ function makeProvider(
     bridge_type: partial.bridge_type ?? null,
     availability_test_model: partial.availability_test_model ?? null,
     availability_probe_enabled: partial.availability_probe_enabled ?? false,
+    custom_headers: partial.custom_headers ?? [],
     availability_probe_interval_minutes: partial.availability_probe_interval_minutes ?? 10,
     model_mapping: partial.model_mapping ?? { default_model: null, exact: {} },
     stream_idle_timeout_seconds: partial.stream_idle_timeout_seconds ?? null,
     extension_values: partial.extension_values ?? [],
     upstream_retry_policy_override: partial.upstream_retry_policy_override ?? null,
     model_routing_policy_override: partial.model_routing_policy_override ?? null,
+    oauth_min_remaining_percent: partial.oauth_min_remaining_percent ?? null,
+    oauth_use_credits: partial.oauth_use_credits ?? false,
     api_key_configured: partial.api_key_configured ?? false,
     newapi_account_user_id: partial.newapi_account_user_id ?? null,
     newapi_account_access_token_configured: partial.newapi_account_access_token_configured ?? false,
@@ -139,6 +145,7 @@ function makeRequestLog(
 describe("pages/home/hooks/useHomeOAuthQuota", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(providerOAuthGetCachedLimits).mockResolvedValue(null);
     vi.mocked(providersList).mockImplementation(async (cliKey) => {
       if (cliKey === "codex") {
         return [
@@ -154,7 +161,7 @@ describe("pages/home/hooks/useHomeOAuthQuota", () => {
     });
   });
 
-  it("does not fetch OAuth limits automatically", async () => {
+  it("reads only the local snapshot on mount and leaves a missing snapshot idle", async () => {
     const client = createTestQueryClient();
     const wrapper = createQueryWrapper(client);
 
@@ -164,6 +171,7 @@ describe("pages/home/hooks/useHomeOAuthQuota", () => {
     );
 
     await waitFor(() => expect(result.current.oauthQuotaVisible).toBe(true));
+    await waitFor(() => expect(providerOAuthGetCachedLimits).toHaveBeenCalledWith(11));
     expect(providerOAuthFetchLimits).not.toHaveBeenCalled();
     expect(result.current.oauthQuotaRows[0]?.state).toBe("idle");
   });
@@ -171,6 +179,7 @@ describe("pages/home/hooks/useHomeOAuthQuota", () => {
   it("reuses existing OAuth limit cache without issuing a new request", async () => {
     const client = createTestQueryClient();
     client.setQueryData(oauthLimitsKeys.detail(11), {
+      ...EMPTY_OAUTH_LIMITS_FIXTURE,
       limit_short_label: "5h",
       limit_5h_text: "61%",
       limit_weekly_text: "92%",
@@ -187,13 +196,33 @@ describe("pages/home/hooks/useHomeOAuthQuota", () => {
 
     await waitFor(() => expect(result.current.oauthQuotaRows[0]?.state).toBe("success"));
     expect(providerOAuthFetchLimits).not.toHaveBeenCalled();
+    expect(providerOAuthGetCachedLimits).not.toHaveBeenCalled();
     expect(result.current.oauthQuotaRows[0]?.limits?.limit_5h_text).toBe("61%");
+  });
+
+  it("reacts to a new local snapshot and subsequent shared cache writes", async () => {
+    const local = { ...EMPTY_OAUTH_LIMITS_FIXTURE, limit_5h_text: "25%" };
+    vi.mocked(providerOAuthGetCachedLimits).mockResolvedValueOnce(local);
+    const client = createTestQueryClient();
+    const { result } = renderHook(() => useHomeOAuthQuota({ cliPriorityOrder: ["codex"] }), {
+      wrapper: createQueryWrapper(client),
+    });
+
+    await waitFor(() => expect(result.current.oauthQuotaRows[0]?.limits).toEqual(local));
+    const updated = { ...local, limit_5h_text: "15%" };
+    act(() => {
+      client.setQueryData(oauthLimitsKeys.detail(11), updated);
+    });
+
+    await waitFor(() => expect(result.current.oauthQuotaRows[0]?.limits).toEqual(updated));
+    expect(providerOAuthFetchLimits).not.toHaveBeenCalled();
   });
 
   it("refreshes OAuth limits manually and writes the result into cache", async () => {
     const client = createTestQueryClient();
     const wrapper = createQueryWrapper(client);
     vi.mocked(providerOAuthFetchLimits).mockResolvedValue({
+      ...EMPTY_OAUTH_LIMITS_FIXTURE,
       limit_short_label: "5h",
       limit_5h_text: "44%",
       limit_weekly_text: "88%",
@@ -217,6 +246,7 @@ describe("pages/home/hooks/useHomeOAuthQuota", () => {
     expect(gatewayCircuitResetProvider).toHaveBeenCalledWith(11);
     expect(result.current.oauthQuotaHasRefreshed).toBe(true);
     expect(client.getQueryData(oauthLimitsKeys.detail(11))).toEqual({
+      ...EMPTY_OAUTH_LIMITS_FIXTURE,
       limit_short_label: "5h",
       limit_5h_text: "44%",
       limit_weekly_text: "88%",
@@ -254,6 +284,7 @@ describe("pages/home/hooks/useHomeOAuthQuota", () => {
     const client = createTestQueryClient();
     const wrapper = createQueryWrapper(client);
     vi.mocked(providerOAuthFetchLimits).mockImplementation(async (providerId) => ({
+      ...EMPTY_OAUTH_LIMITS_FIXTURE,
       limit_short_label: providerId === 11 ? "5h" : "短窗",
       limit_5h_text: providerId === 11 ? "44%" : "12%",
       limit_weekly_text: providerId === 11 ? "88%" : "63%",
@@ -276,8 +307,9 @@ describe("pages/home/hooks/useHomeOAuthQuota", () => {
     expect(providerOAuthFetchLimits).toHaveBeenCalledTimes(1);
     expect(providerOAuthFetchLimits).toHaveBeenCalledWith(22);
     expect(gatewayCircuitResetProvider).toHaveBeenCalledWith(22);
-    expect(client.getQueryData(oauthLimitsKeys.detail(11))).toBeUndefined();
+    expect(client.getQueryData(oauthLimitsKeys.detail(11))).toBeNull();
     expect(client.getQueryData(oauthLimitsKeys.detail(22))).toEqual({
+      ...EMPTY_OAUTH_LIMITS_FIXTURE,
       limit_short_label: "短窗",
       limit_5h_text: "12%",
       limit_weekly_text: "63%",
@@ -312,6 +344,7 @@ describe("pages/home/hooks/useHomeOAuthQuota", () => {
     const client = createTestQueryClient();
     const wrapper = createQueryWrapper(client);
     vi.mocked(providerOAuthFetchLimits).mockResolvedValue({
+      ...EMPTY_OAUTH_LIMITS_FIXTURE,
       limit_short_label: "5h",
       limit_5h_text: "44%",
       limit_weekly_text: "88%",
@@ -362,6 +395,7 @@ describe("pages/home/hooks/useHomeOAuthQuota", () => {
 
     const client = createTestQueryClient();
     const oldA = {
+      ...EMPTY_OAUTH_LIMITS_FIXTURE,
       limit_short_label: "5h",
       limit_5h_text: "0%",
       limit_weekly_text: "10%",
@@ -370,6 +404,7 @@ describe("pages/home/hooks/useHomeOAuthQuota", () => {
       reset_credit_available_count: 1,
     };
     const oldB = {
+      ...EMPTY_OAUTH_LIMITS_FIXTURE,
       limit_short_label: "5h",
       limit_5h_text: "40%",
       limit_weekly_text: "60%",
@@ -378,6 +413,7 @@ describe("pages/home/hooks/useHomeOAuthQuota", () => {
       reset_credit_available_count: 5,
     };
     const refreshedA = {
+      ...EMPTY_OAUTH_LIMITS_FIXTURE,
       limit_short_label: "5h",
       limit_5h_text: "100%",
       limit_weekly_text: "100%",

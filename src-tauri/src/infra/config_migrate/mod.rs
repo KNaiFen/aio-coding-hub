@@ -4,7 +4,6 @@ mod export;
 mod import;
 mod provider_local_state;
 mod rollback;
-pub(crate) mod skill_fs;
 
 #[cfg(test)]
 mod tests;
@@ -20,25 +19,12 @@ pub const CONFIG_BUNDLE_SCHEMA_VERSION_V1: u32 = 1;
 pub const CONFIG_BUNDLE_SCHEMA_VERSION_V2: u32 = 2;
 pub const CONFIG_BUNDLE_SCHEMA_VERSION_V3: u32 = 3;
 pub const CONFIG_BUNDLE_SCHEMA_VERSION_V4: u32 = 4;
-pub(crate) const CONFIG_BUNDLE_FULL_SKILL_PAYLOAD_MIN_VERSION: u32 = 2;
 pub(crate) const CONFIG_BUNDLE_ACCOUNT_USAGE_SNAPSHOT_MIN_VERSION: u32 = 3;
 pub(crate) const CONFIG_BUNDLE_PROVIDER_UUID_MIN_VERSION: u32 = 4;
 pub(crate) const CONFIG_BUNDLE_SORT_MODE_UUID_MIN_VERSION: u32 = 5;
 /// Shared encoded budget for config export serialization and import file reads.
 pub(crate) const CONFIG_BUNDLE_ENCODED_MAX_BYTES: usize = 64 * 1024 * 1024;
-/// Compatibility alias for the shared encoded budget.
-#[cfg(test)]
-pub(crate) const CONFIG_IMPORT_FILE_MAX_BYTES: usize = CONFIG_BUNDLE_ENCODED_MAX_BYTES;
-pub(crate) const CONFIG_SKILL_TOTAL_MAX_BYTES: usize = 8 * 1024 * 1024;
-pub(crate) const CONFIG_SKILL_FILE_MAX_BYTES: usize = CONFIG_SKILL_TOTAL_MAX_BYTES;
-pub(crate) const CONFIG_SKILL_FILE_COUNT_MAX: usize = 256;
-pub(crate) const CONFIG_SKILL_EXPORT_ENCODED_MAX_BYTES: usize = 56 * 1024 * 1024;
-pub(crate) const CONFIG_SKILL_EXPORT_FILE_COUNT_MAX: usize = 2048;
-pub(crate) const CONFIG_SKILL_RELATIVE_PATH_MAX_CHARS: usize = 512;
-pub(crate) const CONFIG_SKILL_SOURCE_METADATA_MAX_BYTES: usize = 64 * 1024;
-pub(crate) const CONFIG_SKILL_MD_MAX_BYTES: usize = 256 * 1024;
-const SKILL_MANAGED_MARKER_FILE: &str = ".aio-coding-hub.managed";
-const SKILL_SOURCE_MARKER_FILE: &str = ".aio-coding-hub.source.json";
+const LOCAL_SETTINGS_KEYS: [&str; 2] = ["image_gen_storage_dir", "image_gen_storage_roots"];
 
 fn default_empty_json_object() -> String {
     "{}".to_string()
@@ -57,21 +43,16 @@ pub struct ConfigBundle {
     pub providers: Vec<ProviderExport>,
     pub sort_modes: Vec<SortModeExport>,
     pub sort_mode_active: HashMap<String, String>,
-    pub workspaces: Vec<WorkspaceExport>,
-    pub mcp_servers: Vec<McpServerExport>,
-    pub skill_repos: Vec<SkillRepoExport>,
-    #[serde(default)]
-    pub installed_skills: Option<Vec<InstalledSkillExport>>,
-    #[serde(default)]
-    pub local_skills: Option<Vec<LocalSkillExport>>,
-    // Image gen connection configs. None (older bundles) leaves the current
-    // configs untouched on import; Some replaces them (providers posture).
-    #[serde(default)]
-    pub image_gen_configs: Option<Vec<ImageGenConfigExport>>,
 }
 
 #[derive(Serialize, Deserialize, specta::Type)]
 pub struct ProviderExport {
+    #[serde(default)]
+    pub oauth_min_remaining_percent: Option<f64>,
+    #[serde(default)]
+    pub oauth_use_credits: bool,
+    #[serde(default)]
+    pub custom_headers: Vec<crate::providers::ProviderCustomHeader>,
     pub id: Option<i64>,
     #[serde(default)]
     pub provider_uuid: Option<String>,
@@ -190,93 +171,10 @@ where
     }))
 }
 
-#[derive(Serialize, Deserialize, specta::Type)]
-pub struct WorkspaceExport {
-    pub cli_key: String,
-    pub name: String,
-    pub is_active: bool,
-    #[serde(default)]
-    pub prompts: Vec<PromptExport>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub prompt: Option<PromptExport>,
-}
-
-#[derive(Serialize, Deserialize, specta::Type)]
-pub struct PromptExport {
-    pub name: String,
-    pub content: String,
-    pub enabled: bool,
-}
-
-#[derive(Serialize, Deserialize, specta::Type)]
-pub struct McpServerExport {
-    pub server_key: String,
-    pub name: String,
-    pub transport: String,
-    pub command: Option<String>,
-    pub args_json: String,
-    pub env_json: String,
-    pub cwd: Option<String>,
-    pub url: Option<String>,
-    pub headers_json: Option<String>,
-    pub enabled_in_workspaces: Vec<(String, String)>,
-}
-
-#[derive(Serialize, Deserialize, specta::Type)]
-pub struct ImageGenConfigExport {
-    pub adapter_id: String,
-    pub base_url: String,
-    pub model: String,
-    pub api_key_plaintext: String,
-}
-
-#[derive(Serialize, Deserialize, specta::Type)]
-pub struct SkillRepoExport {
-    pub git_url: String,
-    pub branch: String,
-    pub enabled: bool,
-}
-
-#[derive(Serialize, Deserialize, specta::Type)]
-pub struct InstalledSkillExport {
-    pub skill_key: String,
-    pub name: String,
-    pub description: String,
-    pub source_git_url: String,
-    pub source_branch: String,
-    pub source_subdir: String,
-    pub enabled_in_workspaces: Vec<(String, String)>,
-    pub files: Vec<SkillFileExport>,
-}
-
-#[derive(Serialize, Deserialize, specta::Type)]
-pub struct LocalSkillExport {
-    pub cli_key: String,
-    pub dir_name: String,
-    pub name: String,
-    pub description: String,
-    pub source_git_url: Option<String>,
-    pub source_branch: Option<String>,
-    pub source_subdir: Option<String>,
-    pub files: Vec<SkillFileExport>,
-}
-
-#[derive(Debug, Serialize, Deserialize, specta::Type)]
-pub struct SkillFileExport {
-    pub relative_path: String,
-    pub content_base64: String,
-}
-
 #[derive(Debug, Serialize, Deserialize, specta::Type)]
 pub struct ConfigImportResult {
     pub providers_imported: u32,
     pub sort_modes_imported: u32,
-    pub workspaces_imported: u32,
-    pub prompts_imported: u32,
-    pub mcp_servers_imported: u32,
-    pub skill_repos_imported: u32,
-    pub installed_skills_imported: u32,
-    pub local_skills_imported: u32,
 }
 
 // --- Shared helpers used by multiple submodules ---
@@ -294,17 +192,6 @@ fn normalize_oauth_refresh_lead_seconds(value: i64) -> i64 {
         value
     } else {
         default_oauth_refresh_lead_seconds()
-    }
-}
-
-fn prompts_for_import(
-    prompts: Vec<PromptExport>,
-    prompt: Option<PromptExport>,
-) -> Vec<PromptExport> {
-    if prompts.is_empty() {
-        prompt.into_iter().collect()
-    } else {
-        prompts
     }
 }
 
@@ -506,31 +393,26 @@ pub fn config_export<R: tauri::Runtime>(
     db: &db::Db,
 ) -> AppResult<ConfigBundle> {
     let app_settings = settings::read(app)?;
-    let settings_string = serde_json::to_string(&app_settings)
+    let mut bundle_settings = serde_json::to_value(&app_settings)
         .map_err(|e| format!("SYSTEM_ERROR: failed to serialize settings: {e}"))?;
+    let settings_fields = bundle_settings
+        .as_object_mut()
+        .expect("AppSettings serializes as a JSON object");
+    for key in LOCAL_SETTINGS_KEYS {
+        settings_fields.remove(key);
+    }
 
     let conn = db.open_connection()?;
     let provider_cli_key_by_id = export::load_provider_cli_key_by_id(&conn)?;
-    let mut skill_export_budget = skill_fs::SkillExportBudget::default();
 
     Ok(ConfigBundle {
         schema_version: CONFIG_BUNDLE_SCHEMA_VERSION,
         exported_at: export::query_exported_at(&conn)?,
         app_version: app.package_info().version.to_string(),
-        settings: settings_string,
+        settings: bundle_settings.to_string(),
         providers: export::export_providers(&conn, &provider_cli_key_by_id)?,
         sort_modes: export::export_sort_modes(&conn)?,
         sort_mode_active: export::export_sort_mode_active(&conn)?,
-        workspaces: export::export_workspaces(&conn)?,
-        mcp_servers: export::export_mcp_servers(&conn)?,
-        skill_repos: export::export_skill_repos(&conn)?,
-        installed_skills: Some(export::export_installed_skills(
-            app,
-            &conn,
-            &mut skill_export_budget,
-        )?),
-        local_skills: Some(export::export_local_skills(app, &mut skill_export_budget)?),
-        image_gen_configs: Some(export::export_image_gen_configs(&conn)?),
     })
 }
 
@@ -544,10 +426,6 @@ static CONFIG_IMPORT_LOCK_ATTEMPTS: std::sync::atomic::AtomicUsize =
     std::sync::atomic::AtomicUsize::new(0);
 
 #[cfg(test)]
-static CONFIG_IMPORT_NOW_OVERRIDE: std::sync::atomic::AtomicI64 =
-    std::sync::atomic::AtomicI64::new(i64::MIN);
-
-#[cfg(test)]
 pub(crate) fn reset_config_import_lock_attempts_for_test() {
     CONFIG_IMPORT_LOCK_ATTEMPTS.store(0, std::sync::atomic::Ordering::SeqCst);
 }
@@ -557,31 +435,10 @@ pub(crate) fn config_import_lock_attempts_for_test() -> usize {
     CONFIG_IMPORT_LOCK_ATTEMPTS.load(std::sync::atomic::Ordering::SeqCst)
 }
 
-#[cfg(test)]
-pub(crate) fn set_config_import_now_override_for_test(value: Option<i64>) {
-    CONFIG_IMPORT_NOW_OVERRIDE.store(
-        value.unwrap_or(i64::MIN),
-        std::sync::atomic::Ordering::SeqCst,
-    );
-}
-
-fn config_import_timestamp() -> i64 {
-    #[cfg(test)]
-    {
-        let value = CONFIG_IMPORT_NOW_OVERRIDE.load(std::sync::atomic::Ordering::SeqCst);
-        if value != i64::MIN {
-            return value;
-        }
-    }
-    crate::shared::time::now_unix_seconds()
-}
-
 /// Pure payload preflight that does not read or mutate current process state.
 pub(crate) fn prepare_config_import(bundle: ConfigBundle) -> AppResult<PreparedConfigImport> {
     let bundle_schema_version = bundle.schema_version;
     validate_bundle_schema_version(bundle_schema_version)?;
-    let imports_full_skill_payload =
-        bundle_schema_version >= CONFIG_BUNDLE_FULL_SKILL_PAYLOAD_MIN_VERSION;
     let imports_account_usage_snapshot =
         bundle_schema_version >= CONFIG_BUNDLE_ACCOUNT_USAGE_SNAPSHOT_MIN_VERSION;
 
@@ -593,15 +450,28 @@ pub(crate) fn prepare_config_import(bundle: ConfigBundle) -> AppResult<PreparedC
         mut providers,
         mut sort_modes,
         sort_mode_active,
-        workspaces,
-        mcp_servers,
-        skill_repos,
-        installed_skills,
-        local_skills,
-        image_gen_configs,
     } = bundle;
 
     prepare_provider_identities(bundle_schema_version, &mut providers)?;
+    for provider in &mut providers {
+        let is_bridge = provider.source_provider_id.is_some()
+            || provider.source_provider_uuid.is_some()
+            || provider.bridge_type.is_some();
+        crate::domain::provider_oauth_limits::validate_policy(
+            provider.auth_mode == "oauth" && !is_bridge,
+            crate::domain::provider_oauth_limits::policy_allows_credits(
+                &provider.cli_key,
+                provider.oauth_provider_type.as_deref(),
+            ),
+            provider.oauth_min_remaining_percent,
+            provider.oauth_use_credits,
+        )?;
+        provider.custom_headers =
+            crate::shared::provider_headers::normalize_provider_custom_headers(
+                std::mem::take(&mut provider.custom_headers),
+                is_bridge,
+            )?;
+    }
     prepare_sort_mode_identities(
         bundle_schema_version,
         &providers,
@@ -623,58 +493,32 @@ pub(crate) fn prepare_config_import(bundle: ConfigBundle) -> AppResult<PreparedC
         }
     }
 
-    let (installed_skills, local_skills) = import::resolve_skill_payloads_for_import(
-        bundle_schema_version,
-        installed_skills,
-        local_skills,
-    )?;
-    import::validate_local_skills_for_import(&local_skills)?;
-    let prepared_skill_fs = if imports_full_skill_payload {
-        Some(rollback::prepare_skill_fs_import(
-            &installed_skills,
-            &local_skills,
-        )?)
-    } else {
-        None
-    };
-
-    let mut settings_to_write: settings::AppSettings = serde_json::from_str(&settings)
-        .map_err(|e| format!("SEC_INVALID_INPUT: invalid settings bundle: {e}"))?;
+    let mut settings_fields: serde_json::Map<String, serde_json::Value> =
+        serde_json::from_str(&settings)
+            .map_err(|_| "SEC_INVALID_INPUT: invalid settings bundle".to_string())?;
+    for key in LOCAL_SETTINGS_KEYS {
+        settings_fields.remove(key);
+    }
+    let mut settings_to_write: settings::AppSettings =
+        serde_json::from_value(serde_json::Value::Object(settings_fields))
+            .map_err(|_| "SEC_INVALID_INPUT: invalid settings bundle".to_string())?;
     settings_to_write.schema_version = settings::SCHEMA_VERSION;
 
     Ok(PreparedConfigImport {
         bundle_schema_version,
-        imports_full_skill_payload,
-        imports_account_usage_snapshot,
         settings_to_write,
         providers,
         sort_modes,
         sort_mode_active,
-        workspaces,
-        mcp_servers,
-        skill_repos,
-        installed_skills,
-        local_skills,
-        prepared_skill_fs,
-        image_gen_configs,
     })
 }
 
 pub(crate) struct PreparedConfigImport {
     bundle_schema_version: u32,
-    imports_full_skill_payload: bool,
-    imports_account_usage_snapshot: bool,
     settings_to_write: settings::AppSettings,
     providers: Vec<ProviderExport>,
     sort_modes: Vec<SortModeExport>,
     sort_mode_active: HashMap<String, String>,
-    workspaces: Vec<WorkspaceExport>,
-    mcp_servers: Vec<McpServerExport>,
-    skill_repos: Vec<SkillRepoExport>,
-    installed_skills: Vec<InstalledSkillExport>,
-    local_skills: Vec<LocalSkillExport>,
-    prepared_skill_fs: Option<rollback::PreparedSkillFsImport>,
-    image_gen_configs: Option<Vec<ImageGenConfigExport>>,
 }
 
 pub fn config_import<R: tauri::Runtime>(
@@ -682,7 +526,7 @@ pub fn config_import<R: tauri::Runtime>(
     db: &db::Db,
     bundle: ConfigBundle,
 ) -> AppResult<ConfigImportResult> {
-    // Pure schema/path/Base64/metadata preflight stays outside the process lock.
+    // Pure bundle preflight stays outside the process lock.
     let prepared = prepare_config_import(bundle)?;
 
     #[cfg(test)]
@@ -690,58 +534,36 @@ pub fn config_import<R: tauri::Runtime>(
     let _import_guard = config_import_lock()
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
-    // Global lock order is config import -> managed Profile lifecycle. Profile
-    // operations never acquire the import lock in the opposite direction.
-    let _profile_lifecycle_guard = crate::codex_managed_profiles::lock_profile_lifecycle();
     #[cfg(test)]
     run_after_config_import_lock_acquired_test_hook();
 
     let PreparedConfigImport {
         bundle_schema_version,
-        imports_full_skill_payload,
-        imports_account_usage_snapshot,
         mut settings_to_write,
         providers,
         sort_modes,
         sort_mode_active,
-        workspaces,
-        mcp_servers,
-        skill_repos,
-        installed_skills,
-        local_skills,
-        mut prepared_skill_fs,
-        image_gen_configs,
     } = prepared;
 
     let previous_settings = settings::read(app)?;
-    let runtime_backups = rollback::capture_cli_runtime_backups(app)?;
-    let imported_codex_home =
-        crate::codex_paths::codex_home_dir_for_settings(app, &settings_to_write)?;
-
+    settings_to_write
+        .image_gen_storage_dir
+        .clone_from(&previous_settings.image_gen_storage_dir);
+    settings_to_write
+        .image_gen_storage_roots
+        .clone_from(&previous_settings.image_gen_storage_roots);
     let mut conn = db.open_connection()?;
-    let now = config_import_timestamp();
+    let now = crate::shared::time::now_unix_seconds();
     let tx = conn
         .transaction()
         .map_err(|e| db_err!("failed to start transaction: {e}"))?;
 
-    let legacy_skill_state = if imports_full_skill_payload {
-        None
-    } else {
-        Some(import::capture_legacy_skill_state(&tx)?)
-    };
-
-    let local_provider_state = provider_local_state::LocalProviderState::capture(&tx)?;
-    local_provider_state.validate_rebind(
-        bundle_schema_version,
-        &providers,
-        &imported_codex_home,
-    )?;
+    let local_provider_state = (bundle_schema_version >= CONFIG_BUNDLE_PROVIDER_UUID_MIN_VERSION)
+        .then(|| provider_local_state::LocalProviderState::capture(&tx))
+        .transpose()?;
     let eligible_provider_uuids = provider_local_state::eligible_provider_uuids(&providers);
-    if bundle_schema_version >= CONFIG_BUNDLE_PROVIDER_UUID_MIN_VERSION {
-        provider_local_state::LocalProviderState::detach(&tx)?;
-    }
 
-    import::clear_existing_config_data(&tx, imports_full_skill_payload)?;
+    import::clear_existing_config_data(&tx)?;
 
     let imported = import::import_into_transaction(
         &tx,
@@ -749,18 +571,9 @@ pub fn config_import<R: tauri::Runtime>(
         providers,
         sort_modes,
         sort_mode_active,
-        workspaces,
-        mcp_servers,
-        skill_repos,
-        imports_full_skill_payload,
-        imports_account_usage_snapshot,
-        &installed_skills,
-        &local_skills,
-        legacy_skill_state.as_ref(),
-        bundle_schema_version >= CONFIG_BUNDLE_PROVIDER_UUID_MIN_VERSION,
-        bundle_schema_version >= CONFIG_BUNDLE_SORT_MODE_UUID_MIN_VERSION,
+        bundle_schema_version,
     )?;
-    if bundle_schema_version >= CONFIG_BUNDLE_PROVIDER_UUID_MIN_VERSION {
+    if let Some(local_provider_state) = local_provider_state {
         local_provider_state.restore(
             &tx,
             &eligible_provider_uuids,
@@ -768,22 +581,6 @@ pub fn config_import<R: tauri::Runtime>(
         )?;
     }
     let result = imported.result;
-
-    if let Some(image_gen_configs) = &image_gen_configs {
-        import::replace_image_gen_configs(&tx, now, image_gen_configs)?;
-    }
-
-    let mut skill_fs_guard = if imports_full_skill_payload {
-        let prepared_skill_fs = prepared_skill_fs
-            .take()
-            .ok_or_else(|| "SYSTEM_ERROR: prepared Skill FS payload missing".to_string())?;
-        Some(rollback::apply_prepared_skill_fs_import(
-            app,
-            prepared_skill_fs,
-        )?)
-    } else {
-        None
-    };
 
     #[cfg(test)]
     run_before_config_import_settings_cas_test_hook();
@@ -799,116 +596,43 @@ pub fn config_import<R: tauri::Runtime>(
             token
         }
         WholeSettingsCommitResult::ConcurrentUpdate => {
-            // No durable settings write; release DB tx before reopening for rollback.
-            drop(tx);
-            let recovery = rollback::rollback_after_failed_import(
-                app,
-                db,
-                &previous_settings,
-                None,
-                runtime_backups,
-                skill_fs_guard.as_mut(),
-            );
-            let base =
-                "SETTINGS_CONCURRENT_UPDATE: settings changed during config import".to_string();
-            return Err(match recovery {
-                Ok(()) => base.into(),
-                Err(fs_err) => format!("{base}; {fs_err}").into(),
-            });
+            return Err("SETTINGS_CONCURRENT_UPDATE: settings changed during config import".into());
         }
-        WholeSettingsCommitResult::Failed(error) => {
-            drop(tx);
-            let recovery = rollback::rollback_after_failed_import(
-                app,
-                db,
-                &previous_settings,
-                None,
-                runtime_backups,
-                skill_fs_guard.as_mut(),
-            );
-            return Err(match recovery {
-                Ok(()) => error.into(),
-                Err(fs_err) => format!("{error}; {fs_err}").into(),
-            });
-        }
+        WholeSettingsCommitResult::Failed(error) => return Err(error.into()),
         WholeSettingsCommitResult::CommitNeedsRollback {
             committed,
             token,
             error,
         } => {
-            // Durable settings already changed; must roll back with token + expected.
             drop(tx);
-            let recovery = rollback::rollback_after_failed_import_with_auto_start_token(
+            return Err(rollback::rollback_after_failed_import(
                 app,
-                db,
                 &previous_settings,
-                Some(&committed),
-                Some(token),
-                runtime_backups,
-                skill_fs_guard.as_mut(),
-            );
-            return Err(match recovery {
-                Ok(()) => error.into(),
-                Err(fs_err) => format!("{error}; {fs_err}").into(),
-            });
+                &committed,
+                token,
+                error.into(),
+            ));
         }
     };
 
-    let runtime_sync_error = {
-        #[cfg(test)]
-        {
-            take_config_import_cli_runtime_sync_error()
-                .map(|message| message.into())
-                .or_else(|| rollback::sync_all_cli_runtime(app, &tx).err())
-        }
-        #[cfg(not(test))]
-        {
-            rollback::sync_all_cli_runtime(app, &tx).err()
-        }
-    };
-    if let Some(err) = runtime_sync_error {
-        drop(tx);
-        let recovery = rollback::rollback_after_failed_import_with_auto_start_token(
+    #[cfg(test)]
+    let ready_to_commit =
+        take_config_import_db_commit_error().map_or(Ok(()), |error| Err(error.into()));
+    #[cfg(not(test))]
+    let ready_to_commit = Ok(());
+    if let Err(error) = ready_to_commit.and_then(|()| {
+        tx.commit()
+            .map_err(|error| db_err!("failed to commit transaction: {error}"))
+    }) {
+        return Err(rollback::rollback_after_failed_import(
             app,
-            db,
             &previous_settings,
-            Some(&settings_to_write),
-            Some(auto_start_token),
-            runtime_backups,
-            skill_fs_guard.as_mut(),
-        );
-        return Err(match recovery {
-            Ok(()) => err,
-            Err(fs_err) => format!("{err}; {fs_err}").into(),
-        });
+            &settings_to_write,
+            auto_start_token,
+            error,
+        ));
     }
 
-    if let Err(err) = tx.commit() {
-        // commit() already consumed the transaction on failure paths.
-        let recovery = rollback::rollback_after_failed_import_with_auto_start_token(
-            app,
-            db,
-            &previous_settings,
-            Some(&settings_to_write),
-            Some(auto_start_token),
-            runtime_backups,
-            skill_fs_guard.as_mut(),
-        );
-        let base = format!("failed to commit transaction: {err}");
-        return Err(match recovery {
-            Ok(()) => db_err!("{base}"),
-            Err(fs_err) => format!("{base}; {fs_err}").into(),
-        });
-    }
-
-    if let Some(guard) = skill_fs_guard.take() {
-        if let Err(err) = guard.finish() {
-            return Err(format!(
-                "CONFIG_IMPORT_RECOVERY_REQUIRED: config import committed but Skill FS backup cleanup failed: {err}"
-            )
-            .into());
-        }
-    }
     resident::sync_tray_enabled_from_canonical(app).map_err(|error| {
         format!(
             "CONFIG_IMPORT_RECOVERY_REQUIRED: config import committed but tray runtime convergence failed: {error}"
@@ -979,30 +703,30 @@ fn run_after_config_import_lock_acquired_test_hook() {
     }
 }
 
-/// Injected runtime sync failure for import rollback matrix tests.
+/// Injected database commit failure for import rollback tests.
 #[cfg(test)]
-type ConfigImportCliRuntimeSyncHook = Box<dyn FnMut() -> Option<String> + Send>;
+type ConfigImportDbCommitHook = Box<dyn FnMut() -> Option<String> + Send>;
 
 #[cfg(test)]
-fn config_import_cli_runtime_sync_test_hook(
-) -> &'static std::sync::Mutex<Option<ConfigImportCliRuntimeSyncHook>> {
-    static HOOK: std::sync::OnceLock<std::sync::Mutex<Option<ConfigImportCliRuntimeSyncHook>>> =
+fn config_import_db_commit_test_hook() -> &'static std::sync::Mutex<Option<ConfigImportDbCommitHook>>
+{
+    static HOOK: std::sync::OnceLock<std::sync::Mutex<Option<ConfigImportDbCommitHook>>> =
         std::sync::OnceLock::new();
     HOOK.get_or_init(|| std::sync::Mutex::new(None))
 }
 
 #[cfg(test)]
-pub(crate) fn set_config_import_cli_runtime_sync_test_hook(hook: ConfigImportCliRuntimeSyncHook) {
-    *config_import_cli_runtime_sync_test_hook()
+pub(crate) fn set_config_import_db_commit_test_hook(hook: ConfigImportDbCommitHook) {
+    *config_import_db_commit_test_hook()
         .lock()
-        .expect("cli runtime sync hook") = Some(hook);
+        .expect("database commit hook") = Some(hook);
 }
 
 #[cfg(test)]
-pub(super) fn take_config_import_cli_runtime_sync_error() -> Option<String> {
-    let mut guard = config_import_cli_runtime_sync_test_hook()
+fn take_config_import_db_commit_error() -> Option<String> {
+    let mut guard = config_import_db_commit_test_hook()
         .lock()
-        .expect("cli runtime sync hook");
+        .expect("database commit hook");
     if let Some(hook) = guard.as_mut() {
         return hook();
     }
@@ -1010,8 +734,8 @@ pub(super) fn take_config_import_cli_runtime_sync_error() -> Option<String> {
 }
 
 #[cfg(test)]
-pub(crate) fn clear_config_import_cli_runtime_sync_test_hook() {
-    *config_import_cli_runtime_sync_test_hook()
+pub(crate) fn clear_config_import_db_commit_test_hook() {
+    *config_import_db_commit_test_hook()
         .lock()
-        .expect("cli runtime sync hook") = None;
+        .expect("database commit hook") = None;
 }

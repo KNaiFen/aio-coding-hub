@@ -2,7 +2,6 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
-import type { CliSessionsFolderLookupEntry } from "../../../services/cli/cliSessions";
 import type { RequestLogSummary } from "../../../services/gateway/requestLogs";
 import type {
   ActiveRequestSnapshotItem,
@@ -15,15 +14,6 @@ import {
 import type { TraceSession } from "../../../services/gateway/traceStore";
 import { HomeRequestLogsPanel } from "../HomeRequestLogsPanel";
 
-const { useCliSessionsFolderLookupByIdsQueryMock } = vi.hoisted(() => ({
-  useCliSessionsFolderLookupByIdsQueryMock: vi.fn<
-    () => { data: CliSessionsFolderLookupEntry[]; isLoading: boolean }
-  >(() => ({ data: [], isLoading: false })),
-}));
-
-vi.mock("../../../query/cliSessions", () => ({
-  useCliSessionsFolderLookupByIdsQuery: useCliSessionsFolderLookupByIdsQueryMock,
-}));
 
 const TEST_CREATED_AT_SECONDS = 1_764_000_000;
 
@@ -59,8 +49,6 @@ describe("components/home/HomeRequestLogsPanel", () => {
   afterEach(() => {
     window.localStorage?.removeItem("home_request_logs_compact");
     vi.useRealTimers();
-    useCliSessionsFolderLookupByIdsQueryMock.mockReset();
-    useCliSessionsFolderLookupByIdsQueryMock.mockReturnValue({ data: [], isLoading: false });
   });
 
   it("shows truncation on Home and adds request diagnostics only in wide Logs", () => {
@@ -193,8 +181,9 @@ describe("components/home/HomeRequestLogsPanel", () => {
     expect(screen.queryByText("当前并发")).not.toBeInTheDocument();
   });
 
-  it("reports the reading position and lets buffered request updates return to the top", () => {
+  it("reports scroll metrics and preserves reading position controls without the list header", () => {
     const onRequestLogsTopChange = vi.fn();
+    const onRequestLogsScrollMetrics = vi.fn();
     const onShowNewRequestLogs = vi.fn();
     const virtualizedRequestLogs = makeRequestLogs(
       Array.from({ length: 35 }, (_, index) => ({
@@ -206,6 +195,8 @@ describe("components/home/HomeRequestLogsPanel", () => {
     const renderPanel = (presentationResetKey = 0) => (
       <MemoryRouter>
         <HomeRequestLogsPanel
+          displayOptions={{ header: false }}
+          showCurrentConcurrency
           traces={[]}
           activeRequests={[]}
           requestLogs={virtualizedRequestLogs}
@@ -214,6 +205,7 @@ describe("components/home/HomeRequestLogsPanel", () => {
           requestLogsAvailable={true}
           pendingNewRequestCount={3}
           onRequestLogsTopChange={onRequestLogsTopChange}
+          onRequestLogsScrollMetrics={onRequestLogsScrollMetrics}
           onShowNewRequestLogs={onShowNewRequestLogs}
           presentationResetKey={presentationResetKey}
           onRefreshRequestLogs={vi.fn()}
@@ -223,16 +215,25 @@ describe("components/home/HomeRequestLogsPanel", () => {
       </MemoryRouter>
     );
     const view = render(renderPanel());
+    expect(screen.queryByText("最近代理记录")).not.toBeInTheDocument();
+    expect(screen.queryByText("当前并发")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "刷新" })).not.toBeInTheDocument();
     const scrollContainer = screen.getByTestId("request-logs-scroll-container");
+    Object.defineProperties(scrollContainer, {
+      scrollHeight: { value: 900 },
+      clientHeight: { value: 500 },
+    });
     onRequestLogsTopChange.mockClear();
 
     scrollContainer.scrollTop = 5;
     fireEvent.scroll(scrollContainer);
     expect(onRequestLogsTopChange).toHaveBeenLastCalledWith(false);
+    expect(onRequestLogsScrollMetrics).toHaveBeenLastCalledWith({ scrollTop: 5, maxScrollTop: 400 });
 
     scrollContainer.scrollTop = 4;
     fireEvent.scroll(scrollContainer);
     expect(onRequestLogsTopChange).toHaveBeenLastCalledWith(true);
+    expect(onRequestLogsScrollMetrics).toHaveBeenLastCalledWith({ scrollTop: 4, maxScrollTop: 400 });
 
     scrollContainer.scrollTop = 12;
     fireEvent.scroll(scrollContainer);
@@ -450,23 +451,6 @@ describe("components/home/HomeRequestLogsPanel", () => {
   });
 
   it("renders traces + logs and supports refresh/select", () => {
-    useCliSessionsFolderLookupByIdsQueryMock.mockReturnValue({
-      data: [
-        {
-          source: "claude",
-          session_id: "claude-live-session",
-          folder_name: "workspace-live",
-          folder_path: "/Users/demo/workspace-live",
-        },
-        {
-          source: "claude",
-          session_id: "claude-log-session",
-          folder_name: "workspace-log",
-          folder_path: "/Users/demo/workspace-log",
-        },
-      ],
-      isLoading: false,
-    });
 
     const traces: TraceSession[] = [
       {
@@ -579,8 +563,6 @@ describe("components/home/HomeRequestLogsPanel", () => {
 
     expect(screen.getByText("最近代理记录")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /claude-3-opus.*P1/ })).toBeInTheDocument();
-    expect(screen.getByText("workspace-live")).toBeInTheDocument();
-    expect(screen.getByText("workspace-log")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("switch", { name: "最近使用记录简洁模式" }));
     expect(screen.getByRole("button", { name: /claude-3-opus.*P1/ })).toBeInTheDocument();
     expect(screen.getByText("$0.123456")).toBeInTheDocument();
@@ -1094,120 +1076,11 @@ describe("components/home/HomeRequestLogsPanel", () => {
     expect(screen.queryByText("当前没有最近使用记录")).not.toBeInTheDocument();
   });
 
-  it("hides folder labels for unsupported cli keys and missing session ids", () => {
-    useCliSessionsFolderLookupByIdsQueryMock.mockReturnValue({
-      data: [
-        {
-          source: "codex",
-          session_id: "codex-session-1",
-          folder_name: "platform-core",
-          folder_path: "/Users/demo/platform-core",
-        },
-      ],
-      isLoading: false,
-    });
-
-    const requestLogs = makeRequestLogs([
-      {
-        id: 21,
-        trace_id: "t-folder-codex",
-        cli_key: "codex",
-        session_id: "codex-session-1",
-        method: "POST",
-        path: "/v1/responses",
-        requested_model: "gpt-5.4",
-        status: 200,
-        error_code: null,
-        duration_ms: 800,
-        ttfb_ms: 100,
-        attempt_count: 1,
-        has_failover: false,
-        start_provider_id: 1,
-        start_provider_name: "P1",
-        final_provider_id: 1,
-        final_provider_name: "P1",
-        route: [],
-        session_reuse: false,
-        input_tokens: null,
-        output_tokens: null,
-        total_tokens: null,
-        cache_read_input_tokens: null,
-        cache_creation_input_tokens: null,
-        cache_creation_5m_input_tokens: null,
-        cache_creation_1h_input_tokens: null,
-        cost_usd: null,
-        cost_multiplier: 1,
-        created_at: Math.floor(Date.now() / 1000),
-      },
-      {
-        id: 22,
-        trace_id: "t-folder-gemini",
-        cli_key: "gemini",
-        session_id: "gemini-session-1",
-        method: "POST",
-        path: "/v1/chat/completions",
-        requested_model: "gemini-2.5-pro",
-        status: 200,
-        error_code: null,
-        duration_ms: 900,
-        ttfb_ms: 120,
-        attempt_count: 1,
-        has_failover: false,
-        start_provider_id: 1,
-        start_provider_name: "P2",
-        final_provider_id: 1,
-        final_provider_name: "P2",
-        route: [],
-        session_reuse: false,
-        input_tokens: null,
-        output_tokens: null,
-        total_tokens: null,
-        cache_read_input_tokens: null,
-        cache_creation_input_tokens: null,
-        cache_creation_5m_input_tokens: null,
-        cache_creation_1h_input_tokens: null,
-        cost_usd: null,
-        cost_multiplier: 1,
-        created_at: Math.floor(Date.now() / 1000),
-      },
-    ]);
-
-    render(
-      <MemoryRouter>
-        <HomeRequestLogsPanel
-          displayOptions={{ customTooltip: true }}
-          traces={[]}
-          requestLogs={requestLogs}
-          requestLogsLoading={false}
-          requestLogsRefreshing={false}
-          requestLogsAvailable={true}
-          onRefreshRequestLogs={vi.fn()}
-          selectedLogId={null}
-          onSelectLogId={vi.fn()}
-        />
-      </MemoryRouter>
-    );
-
-    expect(screen.getByText("platform-core")).toBeInTheDocument();
-    expect(screen.queryByText("gemini-session-1")).not.toBeInTheDocument();
-  });
-
   it("shows status-null logs without active registry entry as interrupted history rows", () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-03-29T12:00:00.000Z"));
     const setIntervalSpy = vi.spyOn(window, "setInterval");
 
-    useCliSessionsFolderLookupByIdsQueryMock.mockReturnValue({
-      data: [
-        {
-          source: "claude",
-          session_id: "claude-session-missing-live-event",
-          folder_name: "workspace-live-fallback",
-          folder_path: "/Users/demo/workspace-live-fallback",
-        },
-      ],
-      isLoading: false,
-    });
 
     const requestLogs = makeRequestLogs([
       {
@@ -1267,7 +1140,6 @@ describe("components/home/HomeRequestLogsPanel", () => {
     expect(screen.queryByText("当前阶段")).not.toBeInTheDocument();
     // The log renders as a clickable card in the list.
     expect(screen.getByRole("button", { name: /claude-3-opus/ })).toBeInTheDocument();
-    expect(screen.getAllByText("workspace-live-fallback")).toHaveLength(1);
     expect(setIntervalSpy).not.toHaveBeenCalled();
     setIntervalSpy.mockRestore();
   });

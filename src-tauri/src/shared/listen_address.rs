@@ -117,58 +117,6 @@ pub(crate) fn parse_custom_listen_address(
         .into())
 }
 
-pub(crate) fn parse_custom_host_address(
-    input: &str,
-) -> crate::shared::error::AppResult<Option<String>> {
-    let raw = input.trim();
-    if raw.is_empty() {
-        return Ok(None);
-    }
-    if raw.contains("://") || raw.contains('/') {
-        return Err(
-            "SEC_INVALID_INPUT: custom host address must be host without scheme, path, or port"
-                .to_string()
-                .into(),
-        );
-    }
-
-    if let Some(rest) = raw.strip_prefix('[') {
-        let idx = rest.find(']').ok_or_else(|| {
-            "SEC_INVALID_INPUT: invalid IPv6 host address: missing closing ']'".to_string()
-        })?;
-        let host = rest[..idx].trim();
-        if host.is_empty() {
-            return Err("SEC_INVALID_INPUT: custom host address missing host"
-                .to_string()
-                .into());
-        }
-        let tail = rest[idx + 1..].trim();
-        if !tail.is_empty() {
-            return Err(
-                "SEC_INVALID_INPUT: custom host address must not include a port"
-                    .to_string()
-                    .into(),
-            );
-        }
-        return Ok(Some(host.to_string()));
-    }
-
-    if raw.contains('[') || raw.contains(']') {
-        return Err("SEC_INVALID_INPUT: invalid custom host address brackets"
-            .to_string()
-            .into());
-    }
-
-    if raw.contains(':') {
-        raw.parse::<std::net::Ipv6Addr>().map_err(|_| {
-            "SEC_INVALID_INPUT: custom host address must be a hostname, IPv4, or IPv6 host without port"
-                .to_string()
-        })?;
-    }
-
-    Ok(Some(raw.to_string()))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -300,69 +248,5 @@ mod tests {
     fn parse_bare_ipv6_rejects_ambiguous_colons() {
         // Bare IPv6 without brackets should be rejected.
         assert!(parse_custom_listen_address("::1:8080:extra").is_err());
-    }
-
-    // -- parse_custom_host_address --
-
-    #[test]
-    fn parse_custom_host_empty_returns_none() {
-        assert_eq!(parse_custom_host_address("   ").unwrap(), None);
-    }
-
-    #[test]
-    fn parse_custom_host_accepts_hostname() {
-        assert_eq!(
-            parse_custom_host_address("devbox.internal").unwrap(),
-            Some("devbox.internal".to_string())
-        );
-    }
-
-    #[test]
-    fn parse_custom_host_accepts_ipv4() {
-        assert_eq!(
-            parse_custom_host_address("172.20.80.1").unwrap(),
-            Some("172.20.80.1".to_string())
-        );
-    }
-
-    #[test]
-    fn parse_custom_host_accepts_bare_ipv6() {
-        assert_eq!(
-            parse_custom_host_address("::1").unwrap(),
-            Some("::1".to_string())
-        );
-    }
-
-    #[test]
-    fn parse_custom_host_accepts_bracketed_ipv6() {
-        assert_eq!(
-            parse_custom_host_address("[::1]").unwrap(),
-            Some("::1".to_string())
-        );
-    }
-
-    #[test]
-    fn parse_custom_host_rejects_url() {
-        assert!(parse_custom_host_address("http://127.0.0.1").is_err());
-    }
-
-    #[test]
-    fn parse_custom_host_rejects_path() {
-        assert!(parse_custom_host_address("127.0.0.1/path").is_err());
-    }
-
-    #[test]
-    fn parse_custom_host_rejects_ipv4_port() {
-        assert!(parse_custom_host_address("127.0.0.1:37123").is_err());
-    }
-
-    #[test]
-    fn parse_custom_host_rejects_bracketed_ipv6_port() {
-        assert!(parse_custom_host_address("[::1]:37123").is_err());
-    }
-
-    #[test]
-    fn parse_custom_host_rejects_invalid_bare_ipv6() {
-        assert!(parse_custom_host_address("::1:8080:extra").is_err());
     }
 }

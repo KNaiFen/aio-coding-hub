@@ -34,8 +34,6 @@ pub(super) struct CommonCtxArgs<'a, R: tauri::Runtime = tauri::Wry> {
     pub(super) route_generation: SessionRouteGeneration,
     pub(super) enable_session_reuse: bool,
     pub(super) requested_model: &'a Option<String>,
-    pub(super) managed_model_route:
-        Option<&'a crate::gateway::managed_model_route::ManagedModelRoute>,
     pub(super) cx2cc_settings: &'a Cx2ccSettings,
     pub(super) effective_sort_mode_id: Option<i64>,
     pub(super) special_settings: &'a Arc<Mutex<Vec<serde_json::Value>>>,
@@ -72,8 +70,6 @@ pub(super) struct CommonCtx<'a, R: tauri::Runtime = tauri::Wry> {
     pub(super) route_generation: SessionRouteGeneration,
     pub(super) enable_session_reuse: bool,
     pub(super) requested_model: &'a Option<String>,
-    pub(super) managed_model_route:
-        Option<&'a crate::gateway::managed_model_route::ManagedModelRoute>,
     pub(super) cx2cc_settings: &'a Cx2ccSettings,
     pub(super) effective_sort_mode_id: Option<i64>,
     pub(super) special_settings: &'a Arc<Mutex<Vec<serde_json::Value>>>,
@@ -120,7 +116,6 @@ impl<'a, R: tauri::Runtime> CommonCtx<'a, R> {
             route_generation: args.route_generation,
             enable_session_reuse: args.enable_session_reuse,
             requested_model: args.requested_model,
-            managed_model_route: args.managed_model_route,
             cx2cc_settings: args.cx2cc_settings,
             effective_sort_mode_id: args.effective_sort_mode_id,
             special_settings: args.special_settings,
@@ -166,7 +161,6 @@ pub(super) struct CommonCtxOwned<'a, R: tauri::Runtime = tauri::Wry> {
     pub(super) route_generation: SessionRouteGeneration,
     pub(super) enable_session_reuse: bool,
     pub(super) requested_model: Option<String>,
-    pub(super) managed_model_route: Option<crate::gateway::managed_model_route::ManagedModelRoute>,
     pub(super) cx2cc_settings: Cx2ccSettings,
     pub(super) effective_sort_mode_id: Option<i64>,
     pub(super) special_settings: Arc<Mutex<Vec<serde_json::Value>>>,
@@ -203,7 +197,6 @@ impl<'a, R: tauri::Runtime> From<CommonCtx<'a, R>> for CommonCtxOwned<'a, R> {
             route_generation: ctx.route_generation,
             enable_session_reuse: ctx.enable_session_reuse,
             requested_model: ctx.requested_model.clone(),
-            managed_model_route: ctx.managed_model_route.cloned(),
             cx2cc_settings: ctx.cx2cc_settings.clone(),
             effective_sort_mode_id: ctx.effective_sort_mode_id,
             special_settings: Arc::clone(ctx.special_settings),
@@ -231,7 +224,6 @@ pub(super) struct ProviderCtx<'a> {
     pub(super) provider_name_base: &'a String,
     pub(super) provider_base_url_base: &'a String,
     pub(super) active_requested_model: Option<&'a str>,
-    pub(super) auth_mode: &'a str,
     pub(super) provider_index: u32,
     pub(super) provider_bridged: bool,
     pub(super) session_reuse: Option<bool>,
@@ -247,7 +239,6 @@ pub(super) struct ProviderCtxOwned {
     pub(super) provider_name_base: String,
     pub(super) provider_base_url_base: String,
     pub(super) active_requested_model: Option<String>,
-    pub(super) auth_mode: String,
     pub(super) provider_index: u32,
     pub(super) provider_bridged: bool,
     pub(super) session_reuse: Option<bool>,
@@ -264,7 +255,6 @@ impl<'a> From<ProviderCtx<'a>> for ProviderCtxOwned {
             provider_name_base: ctx.provider_name_base.clone(),
             provider_base_url_base: ctx.provider_base_url_base.clone(),
             active_requested_model: ctx.active_requested_model.map(str::to_string),
-            auth_mode: ctx.auth_mode.to_string(),
             provider_index: ctx.provider_index,
             provider_bridged: ctx.provider_bridged,
             session_reuse: ctx.session_reuse,
@@ -283,6 +273,7 @@ pub(super) fn build_stream_finalize_ctx<R: tauri::Runtime>(
     status: u16,
     attempt_started: Instant,
     detect_stream_internal_errors: bool,
+    has_custom_headers: bool,
 ) -> StreamFinalizeCtx<R> {
     let attempts_json = serde_json::to_string(attempts).unwrap_or_else(|_| "[]".to_string());
 
@@ -290,6 +281,7 @@ pub(super) fn build_stream_finalize_ctx<R: tauri::Runtime>(
         telemetry: ctx.telemetry.clone(),
         app: ctx.state.app.clone(),
         enable_debug_log: ctx.enable_debug_log,
+        has_custom_headers,
         db: ctx.state.db.clone(),
         log_tx: ctx.state.log_tx.clone(),
         circuit: ctx.state.circuit.clone(),
@@ -315,24 +307,21 @@ pub(super) fn build_stream_finalize_ctx<R: tauri::Runtime>(
         attempt_started,
         attempts: attempts.to_vec(),
         attempts_json,
-        requested_model:
-            crate::gateway::managed_model_route::ManagedModelRoute::audit_requested_model(
-                ctx.managed_model_route.as_ref(),
-                ctx.requested_model.as_deref(),
-                provider_ctx.active_requested_model.as_deref(),
-            ),
+        requested_model: provider_ctx
+            .active_requested_model
+            .clone()
+            .or_else(|| ctx.requested_model.clone()),
         requested_upstream_model: provider_ctx.active_requested_model.clone(),
-        managed_model_route: ctx.managed_model_route.is_some(),
         created_at_ms: ctx.created_at_ms,
         created_at: ctx.created_at,
         provider_cooldown_secs: ctx.provider_cooldown_secs,
         upstream_first_byte_timeout_secs: ctx.upstream_first_byte_timeout_secs,
         upstream_retry_policy: provider_ctx.upstream_retry_policy.clone(),
         detect_stream_internal_errors,
+        first_output_deadline: None,
         provider_id: provider_ctx.provider_id,
         provider_name: provider_ctx.provider_name_base.clone(),
         base_url: provider_ctx.provider_base_url_base.clone(),
-        auth_mode: provider_ctx.auth_mode.clone(),
         upstream_route_tracker: Arc::new(Mutex::new(crate::usage::SseUsageTracker::new(
             &ctx.cli_key,
         ))),
@@ -340,7 +329,7 @@ pub(super) fn build_stream_finalize_ctx<R: tauri::Runtime>(
         observed_upstream_conflicting_model: Arc::new(Mutex::new(None)),
         observed_upstream_reasoning_effort: Arc::new(Mutex::new(None)),
         fake_200_detected: false,
-        fake_200_quota_exhausted: false,
+        quota_failure: Default::default(),
         activity: Arc::new(Mutex::new(
             crate::gateway::streams::StreamActivityTracker::new(
                 &ctx.trace_id,
@@ -355,6 +344,7 @@ pub(super) fn build_stream_finalize_ctx<R: tauri::Runtime>(
 
 #[derive(Clone, Copy)]
 pub(super) struct AttemptCtx<'a> {
+    pub(super) has_custom_headers: bool,
     pub(super) send_timing: SendTiming,
     pub(super) upstream_request_id: Option<&'a str>,
     pub(super) attempt_index: u32,

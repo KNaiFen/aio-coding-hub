@@ -52,6 +52,16 @@ where
         )
         .await;
         let release_ready_slot = should_release_ready_slot(retry_index, &send_outcome);
+        if let AttemptSendOutcome::OAuthLimited(reset_at) = &send_outcome {
+            counters.limit_exclusions = counters.limit_exclusions.saturating_add(1);
+            if let Some(reset_at) = *reset_at {
+                counters.earliest_available_unix = Some(
+                    counters
+                        .earliest_available_unix
+                        .map_or(reset_at, |existing| existing.min(reset_at)),
+                );
+            }
+        }
 
         let ctrl = dispatch_outcome(
             ctx,
@@ -86,7 +96,11 @@ where
 }
 
 fn should_release_ready_slot(retry_index: u32, outcome: &AttemptSendOutcome) -> bool {
-    retry_index == 1 && matches!(outcome, AttemptSendOutcome::ProviderDisabled(_))
+    retry_index == 1
+        && matches!(
+            outcome,
+            AttemptSendOutcome::ProviderDisabled(_) | AttemptSendOutcome::OAuthLimited(_)
+        )
 }
 
 /// Dispatch one attempt outcome to the appropriate handler and return
@@ -107,78 +121,7 @@ where
     match send_outcome {
         AttemptSendOutcome::UrlBuildFailed(ctrl) => ctrl,
         AttemptSendOutcome::OAuthInjectFailed => LoopControl::BreakRetry,
-        AttemptSendOutcome::ManagedModelInvalid(reason) => {
-            let category = ErrorCategory::NonRetryableClientError;
-            let error_code = GatewayErrorCode::ManagedModelInvalid.as_str();
-            let attempt_started_ms = ctx.started.elapsed().as_millis();
-            loop_state.attempts.push(FailoverAttempt {
-                provider_id: prepared.provider_id,
-                provider_name: prepared.provider_name_base.clone(),
-                base_url: prepared.provider_base_url_base.clone(),
-                outcome: format!("managed_model_invalid: code={error_code}"),
-                upstream_sent: false,
-                status: Some(StatusCode::BAD_REQUEST.as_u16()),
-                provider_index: Some(prepared.provider_index),
-                retry_index: Some(indices.retry_index),
-                session_reuse: prepared.session_reuse,
-                provider_bridged: Some(prepared.provider_bridged),
-                error_category: Some(category.as_str()),
-                error_code: Some(error_code),
-                decision: Some(FailoverDecision::Abort.as_str()),
-                reason: Some(reason.clone()),
-                selection_method: dc::selection_method(
-                    prepared.provider_index,
-                    indices.retry_index,
-                    prepared.session_reuse,
-                ),
-                reason_code: Some(category.reason_code()),
-                attempt_started_ms: Some(attempt_started_ms),
-                connect_wait_ms: None,
-                upload_ms: None,
-                response_headers_ms: None,
-                upstream_request_id: None,
-                attempt_duration_ms: Some(0),
-                circuit_state_before: Some(prepared.circuit_snapshot.state.as_str()),
-                circuit_state_after: None,
-                circuit_failure_count: Some(prepared.circuit_snapshot.failure_count),
-                circuit_failure_threshold: Some(prepared.circuit_snapshot.failure_threshold),
-                circuit_recover_at_unix: None,
-                circuit_trigger_error_code: None,
-                timeout_secs: None,
-                stream_internal_error: None,
-                requested_upstream_model: prepared.active_requested_model.clone(),
-            });
-            let requested_model =
-                crate::gateway::managed_model_route::ManagedModelRoute::audit_requested_model(
-                    ctx.managed_model_route,
-                    ctx.requested_model.as_deref(),
-                    prepared.active_requested_model.as_deref(),
-                );
-            let response = finalize::terminal_request_error(finalize::TerminalRequestErrorInput {
-                state: ctx.state,
-                abort_guard: loop_state.abort_guard,
-                status: StatusCode::BAD_REQUEST,
-                observe: ctx.observe,
-                attempts: std::mem::take(loop_state.attempts),
-                cli_key: ctx.cli_key.clone(),
-                method_hint: ctx.method_hint.clone(),
-                forwarded_path: ctx.forwarded_path.clone(),
-                query: ctx.query.clone(),
-                trace_id: ctx.trace_id.clone(),
-                started: ctx.started,
-                created_at_ms: ctx.created_at_ms,
-                created_at: ctx.created_at,
-                session_id: ctx.session_id.clone(),
-                requested_model,
-                special_settings: std::sync::Arc::clone(ctx.special_settings),
-                verbose_provider_error: ctx.verbose_provider_error,
-                error_category: category.as_str(),
-                error_code,
-                reason,
-            })
-            .await;
-            LoopControl::Return(response)
-        }
+        AttemptSendOutcome::OAuthLimited(_) => LoopControl::BreakRetry,
         AttemptSendOutcome::ProviderDisabled(disabled_provider_id) => {
             push_skipped_provider_attempt(
                 loop_state.attempts,
@@ -258,6 +201,7 @@ fn build_error_contexts<'a, R: tauri::Runtime>(
     retry_index: u32,
 ) -> (AttemptCtx<'a>, ProviderCtx<'a>) {
     let attempt_ctx = AttemptCtx {
+        has_custom_headers: !prepared.custom_headers.is_empty(),
         attempt_index,
         retry_index,
         attempt_started_ms: timing.attempt_started_ms,
@@ -277,7 +221,6 @@ fn build_error_contexts<'a, R: tauri::Runtime>(
         provider_name_base: &prepared.provider_name_base,
         provider_base_url_base: &prepared.provider_base_url_base,
         active_requested_model: prepared.active_requested_model.as_deref(),
-        auth_mode: prepared.auth_mode.as_str(),
         provider_index: prepared.provider_index,
         provider_bridged: prepared.provider_bridged,
         session_reuse: prepared.session_reuse,

@@ -76,6 +76,14 @@ export function formatInteger(value: number | null | undefined) {
   }
 }
 
+export function formatCompactTokens(value: number | null | undefined) {
+  if (value == null || !Number.isFinite(value)) return "—";
+  if (value >= 1e9) return `${(value / 1e9).toFixed(2)}G`;
+  if (value >= 1e6) return `${(value / 1e6).toFixed(1)}M`;
+  if (value >= 1e3) return `${(value / 1e3).toFixed(1)}K`;
+  return formatInteger(value);
+}
+
 export function formatPercent(value: number | null | undefined, digits = 1) {
   if (value == null || !Number.isFinite(value)) return "—";
   const pct = value * 100;

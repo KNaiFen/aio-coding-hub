@@ -1,23 +1,15 @@
 use crate::db;
 use crate::shared::error::db_err;
 use chrono::{Duration, NaiveDate};
-use rusqlite::{params, Connection};
-use std::collections::HashMap;
+use rusqlite::{params, params_from_iter, Connection};
 
-use super::folders::{
-    filter_rows_by_folder_keys, folder_identity_for_row, resolved_folder_map, session_lookup_keys,
-    usage_event_rows, UsageEventAgg,
+use super::filters::{
+    build_optional_range_cli_provider_filters, sql_exclude_cx2cc_gateway_bridge_clause,
 };
 use super::input::{normalize_day, normalize_day_start_hour, normalize_provider_id_filter};
-use super::{
-    normalize_cli_filter, normalize_folder_keys, ProviderAgg, UsageDayDetailParams,
-    UsageDayDetailV1, UsageDayFolderRow, UsageDayHourRow,
-};
-
-pub use super::folders::{
-    UsageResolvedFolder as UsageDayResolvedFolder,
-    UsageSessionLookupKey as UsageDaySessionLookupKey,
-};
+use super::tokens::{sql_effective_input_tokens_expr, sql_effective_total_tokens_expr};
+use super::types::UsageDayHourRow;
+use super::{normalize_cli_filter, UsageDayDetailParams, UsageDayDetailV1};
 
 fn local_start_ts(conn: &Connection, day: &str, day_start_hour: i64) -> Result<i64, String> {
     let time = format!("{day_start_hour:02}:00:00");
@@ -53,67 +45,58 @@ fn local_day_bounds(
     Ok((normalized, start_ts, end_ts))
 }
 
-fn folder_rows(
-    rows: &[UsageEventAgg],
-    resolved: &HashMap<String, UsageDayResolvedFolder>,
-    folder_limit: Option<usize>,
-) -> Vec<UsageDayFolderRow> {
-    let mut by_folder: HashMap<String, (String, String, Option<String>, ProviderAgg)> =
-        HashMap::new();
-    for row in rows {
-        let identity = folder_identity_for_row(row, resolved);
-        let entry = by_folder.entry(identity.key.clone()).or_insert_with(|| {
-            (
-                identity.key.clone(),
-                identity.name.clone(),
-                identity.folder_path.clone(),
-                ProviderAgg::default(),
-            )
-        });
-        entry.3.merge(row.agg.clone());
-    }
-
-    let mut out: Vec<UsageDayFolderRow> = by_folder
-        .into_values()
-        .map(|(key, name, folder_path, agg)| {
-            let base = agg.into_leaderboard_row(key, name);
-            UsageDayFolderRow {
-                key: base.key,
-                name: base.name,
-                folder_path,
-                requests_total: base.requests_total,
-                requests_success: base.requests_success,
-                requests_failed: base.requests_failed,
-                total_tokens: base.total_tokens,
-                io_total_tokens: base.io_total_tokens,
-                input_tokens: base.input_tokens,
-                output_tokens: base.output_tokens,
-                cache_creation_input_tokens: base.cache_creation_input_tokens,
-                cache_read_input_tokens: base.cache_read_input_tokens,
-                avg_duration_ms: base.avg_duration_ms,
-                avg_ttfb_ms: base.avg_ttfb_ms,
-                avg_output_tokens_per_second: base.avg_output_tokens_per_second,
-                cost_usd: base.cost_usd,
-            }
+pub(super) fn day_detail_v1_with_conn(
+    conn: &Connection,
+    params: &UsageDayDetailParams,
+) -> Result<UsageDayDetailV1, String> {
+    let day_start_hour = normalize_day_start_hour(params.day_start_hour)?;
+    let (day, start_ts, end_ts) = local_day_bounds(conn, &params.day, day_start_hour)?;
+    let cli_key = normalize_cli_filter(params.cli_key.as_deref())?;
+    let provider_id = normalize_provider_id_filter(params.provider_id)?;
+    let (filters, values) = build_optional_range_cli_provider_filters(
+        "created_at",
+        "cli_key",
+        "final_provider_id",
+        Some(start_ts),
+        Some(end_ts),
+        cli_key,
+        provider_id,
+    );
+    let cx2cc_filter = sql_exclude_cx2cc_gateway_bridge_clause(
+        None,
+        params.exclude_cx2cc_gateway_bridge.unwrap_or(false),
+    );
+    let effective_input = sql_effective_input_tokens_expr();
+    let effective_total = sql_effective_total_tokens_expr();
+    let sql = format!(
+        r#"
+SELECT
+  CAST(strftime('%H', created_at, 'unixepoch', 'localtime') AS INTEGER) AS hour,
+  COUNT(*) AS requests_total,
+  SUM({effective_total}) AS total_tokens,
+  SUM(({effective_input}) + COALESCE(output_tokens, 0)) AS io_total_tokens
+FROM usage_events
+WHERE excluded_from_stats = 0
+{filters}
+{cx2cc_filter}
+GROUP BY hour
+"#
+    );
+    let mut stmt = conn
+        .prepare_cached(&sql)
+        .map_err(|e| db_err!("failed to prepare usage day detail query: {e}"))?;
+    let rows = stmt
+        .query_map(params_from_iter(values), |row| {
+            Ok(UsageDayHourRow {
+                hour: row.get("hour")?,
+                requests_total: row.get("requests_total")?,
+                total_tokens: row.get("total_tokens")?,
+                io_total_tokens: row.get("io_total_tokens")?,
+            })
         })
-        .collect();
+        .map_err(|e| db_err!("failed to query usage day detail: {e}"))?;
 
-    out.sort_by(|a, b| {
-        b.total_tokens
-            .cmp(&a.total_tokens)
-            .then_with(|| b.requests_total.cmp(&a.requests_total))
-            .then_with(|| a.name.cmp(&b.name))
-            .then_with(|| a.key.cmp(&b.key))
-    });
-
-    if let Some(limit) = folder_limit {
-        out.truncate(limit.clamp(1, 50));
-    }
-    out
-}
-
-fn hour_rows(rows: &[UsageEventAgg]) -> Vec<UsageDayHourRow> {
-    let mut hours: Vec<UsageDayHourRow> = (0..24)
+    let mut hours: Vec<_> = (0..24)
         .map(|hour| UsageDayHourRow {
             hour,
             requests_total: 0,
@@ -121,72 +104,18 @@ fn hour_rows(rows: &[UsageEventAgg]) -> Vec<UsageDayHourRow> {
             io_total_tokens: 0,
         })
         .collect();
-
     for row in rows {
-        let Some(hour) = row.hour else {
-            continue;
-        };
-        if !(0..24).contains(&hour) {
-            continue;
-        }
-        let bucket = &mut hours[hour as usize];
-        bucket.requests_total = bucket.requests_total.saturating_add(row.agg.requests_total);
-        bucket.total_tokens = bucket.total_tokens.saturating_add(row.agg.total_tokens);
-        bucket.io_total_tokens = bucket
-            .io_total_tokens
-            .saturating_add(row.agg.input_tokens.saturating_add(row.agg.output_tokens));
+        let bucket = row.map_err(|e| db_err!("failed to read usage day detail row: {e}"))?;
+        let hour = bucket.hour as usize;
+        hours[hour] = bucket;
     }
-
-    hours
+    Ok(UsageDayDetailV1 { day, hours })
 }
 
-pub(super) fn day_detail_v1_with_conn<F>(
-    conn: &Connection,
-    params: &UsageDayDetailParams,
-    folder_lookup: F,
-) -> Result<UsageDayDetailV1, String>
-where
-    F: FnOnce(&[UsageDaySessionLookupKey]) -> Vec<UsageDayResolvedFolder>,
-{
-    let day_start_hour = normalize_day_start_hour(params.day_start_hour)?;
-    let (day, start_ts, end_ts) = local_day_bounds(conn, &params.day, day_start_hour)?;
-    let cli_key = normalize_cli_filter(params.cli_key.as_deref())?;
-    let provider_id = normalize_provider_id_filter(params.provider_id)?;
-    let folder_limit = params.folder_limit.map(|value| value.clamp(1, 50) as usize);
-    let folder_keys = normalize_folder_keys(params.folder_keys.as_deref())?;
-    let exclude_cx2cc_gateway_bridge = params.exclude_cx2cc_gateway_bridge.unwrap_or(false);
-
-    let rows = usage_event_rows(
-        conn,
-        Some(start_ts),
-        Some(end_ts),
-        cli_key,
-        provider_id,
-        None,
-        true,
-        exclude_cx2cc_gateway_bridge,
-    )?;
-    let lookup_keys = session_lookup_keys(&rows);
-    let resolved = resolved_folder_map(folder_lookup(&lookup_keys));
-    let rows = filter_rows_by_folder_keys(rows, &resolved, folder_keys.as_deref());
-    let folders = folder_rows(&rows, &resolved, folder_limit);
-    let hours = hour_rows(&rows);
-
-    Ok(UsageDayDetailV1 {
-        day,
-        folders,
-        hours,
-    })
-}
-
-pub fn day_detail_v1<F>(
+pub fn day_detail_v1(
     db: &db::Db,
     params: &UsageDayDetailParams,
-    folder_lookup: F,
-) -> crate::shared::error::AppResult<UsageDayDetailV1>
-where
-    F: FnOnce(&[UsageDaySessionLookupKey]) -> Vec<UsageDayResolvedFolder>,
-{
+) -> crate::shared::error::AppResult<UsageDayDetailV1> {
     let conn = db.open_connection()?;
-    Ok(day_detail_v1_with_conn(&conn, params, folder_lookup)?)
+    Ok(day_detail_v1_with_conn(&conn, params)?)
 }

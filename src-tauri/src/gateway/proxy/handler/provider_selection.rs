@@ -1,4 +1,5 @@
 use super::provider_order;
+use crate::gateway::proxy::codex_alpha_search;
 use crate::gateway::proxy::failover::should_reuse_provider;
 use crate::gateway::runtime::GatewayAppState;
 use crate::providers;
@@ -96,17 +97,38 @@ pub(super) fn select_providers_with_session_binding<R: tauri::Runtime>(
 }
 
 pub(super) fn resolve_session_routing_decision(
+    cli_key: &str,
     headers: &axum::http::HeaderMap,
     introspection_json: Option<&serde_json::Value>,
     is_claude_count_tokens: bool,
+    is_codex_alpha_search: bool,
 ) -> SessionRoutingDecision {
+    if is_codex_alpha_search {
+        // SearchRequest.id is the Codex conversation ID, even for commands-only requests.
+        let session_id = codex_alpha_search::session_id(introspection_json);
+        return SessionRoutingDecision {
+            allow_session_reuse: session_id.is_some(),
+            session_id,
+        };
+    }
+
     let extracted_session_id =
         session_manager::SessionManager::extract_session_id_from_json(headers, introspection_json);
 
     let session_id = if is_claude_count_tokens {
         None
     } else {
-        extracted_session_id
+        extracted_session_id.map(|id| {
+            const CONVERSATION_ESCAPE: &str = "codex_responses:";
+            if cli_key == "codex"
+                && (id.starts_with(codex_alpha_search::SESSION_PREFIX)
+                    || id.starts_with(CONVERSATION_ESCAPE))
+            {
+                format!("{CONVERSATION_ESCAPE}{id}")
+            } else {
+                id
+            }
+        })
     };
 
     let allow_session_reuse = if is_claude_count_tokens {

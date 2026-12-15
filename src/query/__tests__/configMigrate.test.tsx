@@ -3,18 +3,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { configExport, configImport } from "../../services/app/configMigrate";
 import { createQueryWrapper, createTestQueryClient } from "../../test/utils/reactQuery";
 import {
-  cliProxyKeys,
-  codexManagedProfilesKeys,
   gatewayKeys,
-  mcpKeys,
-  promptsKeys,
   providerModelsKeys,
   providersKeys,
   settingsKeys,
-  skillsKeys,
   sortModesKeys,
-  workspacesKeys,
-  wslKeys,
 } from "../keys";
 import { useConfigExportMutation, useConfigImportMutation } from "../configMigrate";
 
@@ -54,12 +47,6 @@ describe("query/configMigrate", () => {
     vi.mocked(configImport).mockResolvedValue({
       providers_imported: 1,
       sort_modes_imported: 1,
-      workspaces_imported: 1,
-      prompts_imported: 1,
-      mcp_servers_imported: 1,
-      skill_repos_imported: 1,
-      installed_skills_imported: 1,
-      local_skills_imported: 1,
     });
 
     const client = createTestQueryClient();
@@ -67,7 +54,6 @@ describe("query/configMigrate", () => {
       providerId: 7,
       marker: "before-import",
     });
-    client.setQueryData(codexManagedProfilesKeys.list(), [{ providerId: 7 }]);
     const cancelSpy = vi.spyOn(client, "cancelQueries");
     const invalidateSpy = vi.spyOn(client, "invalidateQueries");
     const wrapper = createQueryWrapper(client);
@@ -79,24 +65,15 @@ describe("query/configMigrate", () => {
 
     expect(configImport).toHaveBeenCalledWith("/tmp/import.json");
     expect(cancelSpy).toHaveBeenCalledWith({ queryKey: providerModelsKeys.all });
-    expect(cancelSpy).toHaveBeenCalledWith({ queryKey: codexManagedProfilesKeys.all });
-    expect(invalidateSpy).toHaveBeenCalledTimes(12);
+    expect(invalidateSpy).toHaveBeenCalledTimes(5);
     expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: settingsKeys.all });
     expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: gatewayKeys.all });
     expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: providersKeys.all });
     expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: providerModelsKeys.all });
-    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: codexManagedProfilesKeys.all });
     expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: sortModesKeys.all });
-    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: workspacesKeys.all });
-    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: promptsKeys.all });
-    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: mcpKeys.all });
-    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: skillsKeys.all });
-    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: wslKeys.all });
-    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: cliProxyKeys.all });
     expect(client.getQueryState(providerModelsKeys.catalog(7, PROVIDER_UUID))?.isInvalidated).toBe(
       true
     );
-    expect(client.getQueryState(codexManagedProfilesKeys.list())?.isInvalidated).toBe(true);
   });
 
   it("prevents a pre-import model catalog read from committing after import", async () => {
@@ -107,12 +84,6 @@ describe("query/configMigrate", () => {
     vi.mocked(configImport).mockResolvedValue({
       providers_imported: 1,
       sort_modes_imported: 0,
-      workspaces_imported: 0,
-      prompts_imported: 0,
-      mcp_servers_imported: 0,
-      skill_repos_imported: 0,
-      installed_skills_imported: 0,
-      local_skills_imported: 0,
     });
     const client = createTestQueryClient();
     const lateRead = client

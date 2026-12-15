@@ -417,6 +417,8 @@ struct RequestTelemetry {
 }
 
 struct AttemptTelemetry {
+    oauth_cost_source_provider_id: Option<i64>,
+    oauth_quota_version: Option<crate::domain::provider_oauth_limits::QuotaVersion>,
     send_offset_ms: u64,
     wire_bytes: u64,
     encoding: &'static str,
@@ -450,6 +452,8 @@ impl RequestTelemetryState {
             let offset_ms = millis(offset_ms);
             state.gateway_prepare_ms.get_or_insert(offset_ms);
             state.final_attempt = Some(AttemptTelemetry {
+                oauth_cost_source_provider_id: None,
+                oauth_quota_version: None,
                 send_offset_ms: offset_ms,
                 wire_bytes: wire_bytes as u64,
                 encoding: request_encoding(headers),
@@ -466,6 +470,39 @@ impl RequestTelemetryState {
             });
         }
         upload
+    }
+
+    pub(super) fn set_oauth_transport(
+        &self,
+        source_provider_id: Option<i64>,
+        version: Option<crate::domain::provider_oauth_limits::QuotaVersion>,
+    ) {
+        if let Ok(mut state) = self.0.lock() {
+            if let Some(attempt) = state.final_attempt.as_mut() {
+                attempt.oauth_cost_source_provider_id = source_provider_id;
+                attempt.oauth_quota_version = version;
+            }
+        }
+    }
+
+    pub(in crate::gateway) fn oauth_cost_source_provider_id(&self) -> Option<i64> {
+        self.0
+            .lock()
+            .ok()?
+            .final_attempt
+            .as_ref()?
+            .oauth_cost_source_provider_id
+    }
+
+    pub(in crate::gateway) fn oauth_quota_version(
+        &self,
+    ) -> Option<crate::domain::provider_oauth_limits::QuotaVersion> {
+        self.0
+            .lock()
+            .ok()?
+            .final_attempt
+            .as_ref()?
+            .oauth_quota_version
     }
 
     pub(super) fn finish_send(&self, timing: SendTiming) {

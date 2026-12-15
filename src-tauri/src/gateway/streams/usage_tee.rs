@@ -1,5 +1,6 @@
 //! Usage: Streaming tee wrappers that emit usage/cost and enqueue request logs.
 
+use crate::domain::provider_oauth_limits::{self, QuotaFailure};
 use crate::gateway::response_fixer;
 use crate::usage;
 use axum::body::{Body, Bytes};
@@ -13,12 +14,11 @@ use std::time::{Duration, Instant};
 use super::super::events::{emit_gateway_debug_log, emit_gateway_debug_log_if_enabled};
 use super::super::model_route_mapping;
 use super::super::proxy::telemetry::ResponseBytes;
-use super::super::proxy::{
-    is_fake_200_non_stream_body, upstream_client_error_rules, GatewayErrorCode,
-};
+use super::super::proxy::{detect_fake_200_non_stream_body, Fake200Profile, GatewayErrorCode};
 use super::super::util::{
     lossy_utf8_preview, now_unix_millis, now_unix_seconds, MAX_DEBUG_BODY_PREVIEW_BYTES,
 };
+use super::first_output::{FirstOutputDeadline, FirstOutputWait};
 use super::request_end::{emit_request_event_and_spawn_request_log, StreamRequestCompletion};
 use super::{
     CodexResponsesOverloadErrorRewriter, RelayBodyStream, StreamFinalizeCtx, UpstreamOutputTiming,
@@ -189,7 +189,12 @@ where
         let mut semantics = usage::ResponseSemantics::default();
         let mut upstream_ended_normally = false;
         loop {
-            let Some(item) = next_item(&mut upstream).await else {
+            let item = tokio::select! {
+                biased;
+                _ = tx.closed() => break,
+                item = next_item(&mut upstream) => item,
+            };
+            let Some(item) = item else {
                 upstream_ended_normally = true;
                 break;
             };
@@ -529,7 +534,9 @@ where
                 // The relay owns finalization while draining after a downstream
                 // disconnect so it can persist complete client-abort evidence.
                 if !(defer_finalization
-                    || self.defer_terminal_error && self.tracker.terminal_error_seen())
+                    || self.defer_terminal_error
+                        && (self.tracker.terminal_error_seen()
+                            || self.ctx.first_output_deadline.is_some()))
                 {
                     self.finalize(self.ctx.error_code);
                 }
@@ -547,14 +554,17 @@ where
                         self.idle_sleep = Some(Box::pin(tokio::time::sleep(d)));
                     }
                 }
-                emit_gateway_debug_log_if_enabled(self.ctx.enable_debug_log, || {
-                    format!(
-                        "[SSE_CHUNK] trace_id={} len={}\n  {}",
-                        self.ctx.trace_id,
-                        chunk.as_ref().len(),
-                        lossy_utf8_preview(chunk.as_ref(), MAX_DEBUG_BODY_PREVIEW_BYTES),
-                    )
-                });
+                emit_gateway_debug_log_if_enabled(
+                    self.ctx.enable_debug_log && !self.ctx.has_custom_headers,
+                    || {
+                        format!(
+                            "[SSE_CHUNK] trace_id={} len={}\n  {}",
+                            self.ctx.trace_id,
+                            chunk.as_ref().len(),
+                            lossy_utf8_preview(chunk.as_ref(), MAX_DEBUG_BODY_PREVIEW_BYTES),
+                        )
+                    },
+                );
                 let was_terminal_error = self.tracker.terminal_error_seen();
                 self.tracker.ingest_chunk(chunk.as_ref());
                 if let Ok(mut activity) = self.ctx.activity.lock() {
@@ -604,13 +614,15 @@ where
                     completion_seen,
                 );
                 if codex_successish {
-                    emit_gateway_debug_log(
-                        &self.ctx.app,
-                        format!(
-                            "[SSE] tolerating late stream read error after completion trace_id={} cli_key={} path={} err={}",
-                            self.ctx.trace_id, self.ctx.cli_key, self.ctx.path, err
-                        ),
-                    );
+                    if !self.ctx.has_custom_headers {
+                        emit_gateway_debug_log(
+                            &self.ctx.app,
+                            format!(
+                                "[SSE] tolerating late stream read error after completion trace_id={} cli_key={} path={} err={}",
+                                self.ctx.trace_id, self.ctx.cli_key, self.ctx.path, err
+                            ),
+                        );
+                    }
                     self.finalize(None);
                     Poll::Ready(None)
                 } else {
@@ -622,19 +634,47 @@ where
     }
 
     fn finalize(&mut self, error_code: Option<&'static str>) {
+        self.finalize_with_signal(error_code, None);
+    }
+
+    fn finalize_with_signal(
+        &mut self,
+        error_code: Option<&'static str>,
+        terminal_signal: Option<&'static str>,
+    ) {
         if self.finalized {
             return;
         }
         self.finalized = true;
 
         let usage = self.tracker.finalize();
-        let terminal_signal = if error_code.is_some() {
-            Some("error")
-        } else if self.tracker.completion_seen() {
-            Some("completed")
-        } else {
-            None
-        };
+        if self.ctx.telemetry.oauth_cost_source_provider_id().is_some() {
+            let upstream_failure = self
+                .ctx
+                .upstream_route_tracker
+                .lock()
+                .ok()
+                .map_or(QuotaFailure::Unknown, |tracker| tracker.quota_failure());
+            self.ctx.quota_failure = if upstream_failure == QuotaFailure::Unknown {
+                self.tracker.quota_failure()
+            } else {
+                upstream_failure
+            };
+        }
+        let error_code = error_code.or_else(|| {
+            matches!(
+                self.ctx.quota_failure,
+                QuotaFailure::SubscriptionExhausted | QuotaFailure::CreditsUnavailable
+            )
+            .then_some(GatewayErrorCode::Fake200.as_str())
+        });
+        let terminal_signal = terminal_signal.or_else(|| {
+            if error_code.is_some() {
+                Some("error")
+            } else {
+                self.tracker.completion_seen().then_some("completed")
+            }
+        });
         if let Ok(activity) = self.ctx.activity.lock() {
             spawn_touch_activity(
                 &self.ctx,
@@ -644,7 +684,9 @@ where
         }
 
         // Propagate fake 200 detection from tracker to finalize context.
-        if self.tracker.fake_200_detected() {
+        if self.tracker.fake_200_detected()
+            || error_code == Some(GatewayErrorCode::Fake200.as_str())
+        {
             self.ctx.fake_200_detected = true;
         }
         let effective_error_code = if error_code.is_none()
@@ -657,12 +699,16 @@ where
             error_code
         };
         let usage_metrics = usage.as_ref().map(|u| u.metrics.clone());
-        let route_evidence = finalize_upstream_route_observation(
-            &self.ctx.upstream_route_tracker,
-            &self.ctx.observed_upstream_model,
-            &self.ctx.observed_upstream_conflicting_model,
-            &self.ctx.observed_upstream_reasoning_effort,
-        );
+        let route_evidence = if self.ctx.has_custom_headers {
+            usage::ModelRouteEvidence::default()
+        } else {
+            finalize_upstream_route_observation(
+                &self.ctx.upstream_route_tracker,
+                &self.ctx.observed_upstream_model,
+                &self.ctx.observed_upstream_conflicting_model,
+                &self.ctx.observed_upstream_reasoning_effort,
+            )
+        };
         if let Some(setting) = model_route_mapping::build_model_route_mapping_setting_from_shared(
             model_route_mapping::SharedModelRouteSettingInput {
                 cli_key: &self.ctx.cli_key,
@@ -686,8 +732,14 @@ where
             .clone()
             .or(route_evidence.first_model);
 
-        let stream_error_seen = self.tracker.terminal_error_seen()
-            || self.tracker.stream_internal_error_evidence().is_some();
+        let mut stream_internal_error = self.tracker.stream_internal_error_evidence().cloned();
+        let stream_error_seen =
+            self.tracker.terminal_error_seen() || stream_internal_error.is_some();
+        if self.ctx.has_custom_headers {
+            if let Some(evidence) = stream_internal_error.as_mut() {
+                evidence.redact_diagnostics();
+            }
+        }
         let upstream_stream_duration_ms = self.ctx.upstream_output_timing.duration_ms();
         let upstream_stream_timing_version = i64::from(
             effective_error_code.is_none()
@@ -728,7 +780,7 @@ where
                     .flatten(),
             )
             .with_terminal_signal(terminal_signal)
-            .with_stream_internal_error(self.tracker.stream_internal_error_evidence().cloned()),
+            .with_stream_internal_error(stream_internal_error),
         );
     }
 }
@@ -818,20 +870,42 @@ where
 
 const SSE_RELAY_BUFFER_CAPACITY: usize = 32;
 
-async fn send_sse_relay_chunk(
+enum SseRelaySend {
+    Sent,
+    Closed,
+    FirstOutputTimeout,
+}
+
+async fn wait_for_first_output_deadline(deadline: Option<FirstOutputDeadline>) {
+    match deadline {
+        Some(deadline) => tokio::time::sleep_until(deadline.deadline).await,
+        None => std::future::pending().await,
+    }
+}
+
+async fn send_sse_relay_item(
     tx: &tokio::sync::mpsc::Sender<Result<Bytes, reqwest::Error>>,
     timing: &UpstreamOutputTiming,
-    chunk: Bytes,
-) -> bool {
-    match tx.try_send(Ok(chunk)) {
-        Ok(()) => true,
+    item: Result<Bytes, reqwest::Error>,
+    first_output: Option<FirstOutputDeadline>,
+) -> SseRelaySend {
+    if first_output.is_some_and(FirstOutputDeadline::expired) && !tx.is_closed() {
+        return SseRelaySend::FirstOutputTimeout;
+    }
+    match tx.try_send(item) {
+        Ok(()) => SseRelaySend::Sent,
         Err(tokio::sync::mpsc::error::TrySendError::Full(item)) => {
             invalidate_for_downstream_backpressure(timing);
-            tx.send(item).await.is_ok()
+            tokio::select! {
+                biased;
+                _ = tx.closed() => SseRelaySend::Closed,
+                _ = wait_for_first_output_deadline(first_output) => SseRelaySend::FirstOutputTimeout,
+                result = tx.send(item) => if result.is_ok() { SseRelaySend::Sent } else { SseRelaySend::Closed },
+            }
         }
         Err(tokio::sync::mpsc::error::TrySendError::Closed(_)) => {
             timing.invalidate_output();
-            false
+            SseRelaySend::Closed
         }
     }
 }
@@ -855,6 +929,8 @@ where
         .with_defer_terminal_error();
 
     tokio::spawn(async move {
+        let mut first_output = tee.ctx.first_output_deadline.map(FirstOutputWait::new);
+        let mut expired_first_output = None;
         let mut forwarded_chunks: i64 = 0;
         let mut forwarded_bytes: i64 = 0;
         let mut drained_chunks: i64 = 0;
@@ -891,7 +967,7 @@ where
             }
         };
 
-        loop {
+        'relay: loop {
             if downstream_closed {
                 if !is_codex_responses {
                     break;
@@ -932,6 +1008,7 @@ where
                 continue;
             }
 
+            let deadline = first_output.as_ref().and_then(FirstOutputWait::deadline);
             tokio::select! {
                 biased;
                 // 如果客户端提前断开，但上游短时间没有新 chunk，就会卡在 next_item().await。
@@ -947,6 +1024,10 @@ where
                     }
                     break;
                 }
+                _ = wait_for_first_output_deadline(deadline) => {
+                    expired_first_output = deadline;
+                    break;
+                }
                 item = next_item(&mut tee) => {
                     let Some(item) = item else {
                         if let Some(tail) = overload_rewriter
@@ -954,17 +1035,23 @@ where
                             .and_then(CodexResponsesOverloadErrorRewriter::finish)
                         {
                             let tail_len = tail.len().min(i64::MAX as usize) as i64;
-                            if !send_sse_relay_chunk(
+                            match send_sse_relay_item(
                                 &tx,
                                 &tee.ctx.upstream_output_timing,
-                                tail,
+                                Ok(tail),
+                                deadline,
                             )
                             .await
                             {
-                                client_abort_detected_by = Some("send_failed");
-                            } else {
-                                forwarded_chunks = forwarded_chunks.saturating_add(1);
-                                forwarded_bytes = forwarded_bytes.saturating_add(tail_len);
+                                SseRelaySend::Sent => {
+                                    forwarded_chunks = forwarded_chunks.saturating_add(1);
+                                    forwarded_bytes = forwarded_bytes.saturating_add(tail_len);
+                                }
+                                SseRelaySend::Closed => client_abort_detected_by = Some("send_failed"),
+                                SseRelaySend::FirstOutputTimeout => {
+                                    expired_first_output = deadline;
+                                    break;
+                                }
                             }
                         }
                         upstream_ended_normally = true;
@@ -973,6 +1060,10 @@ where
 
                     match item {
                         Ok(chunk) => {
+                            if let Some(wait) = first_output.as_mut() {
+                                wait.ingest_chunk(&chunk);
+                            }
+                            let deadline = first_output.as_ref().and_then(FirstOutputWait::deadline);
                             let chunks = match overload_rewriter.as_mut() {
                                 Some(rewriter) => rewriter.ingest(chunk),
                                 None => vec![chunk],
@@ -980,17 +1071,25 @@ where
                             let mut send_failed = false;
                             for chunk in chunks {
                                 let chunk_len = chunk.len().min(i64::MAX as usize) as i64;
-                                if !send_sse_relay_chunk(
+                                match send_sse_relay_item(
                                     &tx,
                                     &tee.ctx.upstream_output_timing,
-                                    chunk,
+                                    Ok(chunk),
+                                    deadline,
                                 )
                                 .await
                                 {
-                                    client_abort_detected_by = Some("send_failed");
-                                    downstream_closed = true;
-                                    send_failed = true;
-                                    break;
+                                    SseRelaySend::Sent => {}
+                                    SseRelaySend::Closed => {
+                                        client_abort_detected_by = Some("send_failed");
+                                        downstream_closed = true;
+                                        send_failed = true;
+                                        break;
+                                    }
+                                    SseRelaySend::FirstOutputTimeout => {
+                                        expired_first_output = deadline;
+                                        break 'relay;
+                                    }
                                 }
                                 forwarded_chunks = forwarded_chunks.saturating_add(1);
                                 forwarded_bytes = forwarded_bytes.saturating_add(chunk_len);
@@ -1010,24 +1109,50 @@ where
                                 .and_then(CodexResponsesOverloadErrorRewriter::finish)
                             {
                                 let tail_len = tail.len().min(i64::MAX as usize) as i64;
-                                if send_sse_relay_chunk(
+                                if matches!(send_sse_relay_item(
                                     &tx,
                                     &tee.ctx.upstream_output_timing,
-                                    tail,
+                                    Ok(tail),
+                                    deadline,
                                 )
-                                .await
+                                .await, SseRelaySend::Sent)
                                 {
                                     forwarded_chunks = forwarded_chunks.saturating_add(1);
                                     forwarded_bytes = forwarded_bytes.saturating_add(tail_len);
                                 }
                             }
                             // 尽力把流错误透传给客户端
-                            let _ = tx.send(Err(err)).await;
+                            let _ = send_sse_relay_item(
+                                &tx,
+                                &tee.ctx.upstream_output_timing,
+                                Err(err),
+                                deadline,
+                            )
+                            .await;
                             break;
                         }
                     }
                 }
             }
+        }
+
+        if let Some(deadline) = expired_first_output {
+            tee.ctx.upstream_output_timing.invalidate_final_attempt();
+            response_fixer::push_special_setting(
+                &tee.ctx.special_settings,
+                deadline.setting("after_commit"),
+            );
+            if let Some(tail) = overload_rewriter
+                .as_mut()
+                .and_then(CodexResponsesOverloadErrorRewriter::finish)
+            {
+                let _ = tx.try_send(Ok(tail));
+            }
+            tee.finalize_with_signal(
+                Some(GatewayErrorCode::StreamIdleTimeout.as_str()),
+                Some("first_output_timeout"),
+            );
+            return;
         }
 
         // When the stream ended normally (no client abort) but the tracker
@@ -1125,6 +1250,8 @@ where
             } else {
                 tee.finalize(Some(GatewayErrorCode::StreamAborted.as_str()));
             }
+        } else if upstream_ended_normally && !tee.finalized {
+            tee.finalize(tee.ctx.error_code);
         }
     });
 
@@ -1182,19 +1309,40 @@ where
         }
         self.finalized = true;
 
-        let effective_error_code = if error_code.is_none()
-            && !self.truncated
-            && !self.buffer.is_empty()
-            && is_fake_200_non_stream_body(&self.buffer)
-        {
+        let detection = if error_code.is_none() && !self.truncated {
+            detect_fake_200_non_stream_body(
+                &self.buffer,
+                Fake200Profile::for_request(&self.ctx.cli_key, &self.ctx.path),
+                self.ctx.status,
+                &self.ctx.method,
+            )
+        } else {
+            None
+        };
+        let effective_error_code = if let Some(reason) = detection {
+            response_fixer::push_special_setting(
+                &self.ctx.special_settings,
+                serde_json::json!({
+                    "type": "fake_200",
+                    "scope": "attempt",
+                    "hit": true,
+                    "providerId": self.ctx.provider_id,
+                    "reason": reason.as_str(),
+                }),
+            );
             Some(GatewayErrorCode::Fake200.as_str())
         } else {
             error_code
         };
         if effective_error_code == Some(GatewayErrorCode::Fake200.as_str()) {
             self.ctx.fake_200_detected = true;
-            self.ctx.fake_200_quota_exhausted =
-                upstream_client_error_rules::match_quota_exhausted(&self.buffer);
+            if self.ctx.telemetry.oauth_cost_source_provider_id().is_some() {
+                self.ctx.quota_failure = provider_oauth_limits::classify_quota_response(
+                    self.ctx.status,
+                    &self.buffer,
+                    !self.truncated && error_code.is_none(),
+                );
+            }
         }
 
         let usage = if self.truncated || self.buffer.is_empty() {
@@ -1203,14 +1351,15 @@ where
             usage::parse_usage_from_json_or_sse_bytes(&self.ctx.cli_key, &self.buffer)
         };
         let usage_metrics = usage.as_ref().map(|u| u.metrics.clone());
-        let route_evidence = if self.truncated || self.buffer.is_empty() {
-            usage::ModelRouteEvidence::default()
-        } else {
-            usage::parse_model_route_evidence_from_json_or_sse_bytes(
-                &self.ctx.cli_key,
-                &self.buffer,
-            )
-        };
+        let route_evidence =
+            if self.ctx.has_custom_headers || self.truncated || self.buffer.is_empty() {
+                usage::ModelRouteEvidence::default()
+            } else {
+                usage::parse_model_route_evidence_from_json_or_sse_bytes(
+                    &self.ctx.cli_key,
+                    &self.buffer,
+                )
+            };
         if let Some(setting) = model_route_mapping::build_model_route_mapping_setting_from_shared(
             model_route_mapping::SharedModelRouteSettingInput {
                 cli_key: &self.ctx.cli_key,
@@ -1382,6 +1531,7 @@ mod tests {
         StreamFinalizeCtx {
             telemetry: Default::default(),
             enable_debug_log: false,
+            has_custom_headers: false,
             app,
             db,
             log_tx,
@@ -1414,7 +1564,6 @@ mod tests {
             attempts_json: "[]".to_string(),
             requested_model: None,
             requested_upstream_model: None,
-            managed_model_route: false,
             created_at_ms: 1_700_000_000_000,
             created_at: 1_700_000_000,
             provider_cooldown_secs: 0,
@@ -1424,13 +1573,13 @@ mod tests {
             provider_id: 1,
             provider_name: "test-provider".to_string(),
             base_url: "https://upstream.example".to_string(),
-            auth_mode: "api_key".to_string(),
             upstream_route_tracker: Arc::new(Mutex::new(usage::SseUsageTracker::new("codex"))),
             observed_upstream_model: Arc::new(Mutex::new(None)),
             observed_upstream_conflicting_model: Arc::new(Mutex::new(None)),
             observed_upstream_reasoning_effort: Arc::new(Mutex::new(None)),
             fake_200_detected: false,
-            fake_200_quota_exhausted: false,
+            first_output_deadline: None,
+            quota_failure: Default::default(),
             activity: Arc::new(Mutex::new(StreamActivityTracker::new(
                 "trace-usage-tee-drain",
                 "codex",
@@ -1463,6 +1612,68 @@ mod tests {
         assert!(is_codex_responses_path("codex", "/v1/codex/responses"));
         assert!(!is_codex_responses_path("claude", "/v1/responses"));
         assert!(!is_codex_responses_path("codex", "/v1/chat/completions"));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn first_output_deadline_finalizes_once_while_downstream_queue_is_full() {
+        struct Heartbeats(Arc<std::sync::atomic::AtomicUsize>);
+
+        impl futures_core::Stream for Heartbeats {
+            type Item = Result<Bytes, reqwest::Error>;
+
+            fn poll_next(
+                self: std::pin::Pin<&mut Self>,
+                _: &mut std::task::Context<'_>,
+            ) -> std::task::Poll<Option<Self::Item>> {
+                self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                std::task::Poll::Ready(Some(Ok(Bytes::from_static(b": keepalive\n\n"))))
+            }
+        }
+
+        let app = tauri::test::mock_app();
+        let db_dir = tempfile::tempdir().unwrap();
+        let db =
+            db::init_for_tests(&db_dir.path().join("first-output-backpressure.sqlite")).unwrap();
+        let (log_tx, mut log_rx) = tokio::sync::mpsc::channel(4);
+        let active = Arc::new(ActiveRequestRegistry::default());
+        active.register(active_request_start("trace-usage-tee-drain"));
+        let mut ctx = test_stream_finalize_ctx(app.handle().clone(), db, log_tx, active);
+        let budget = Duration::from_secs(1);
+        let deadline =
+            super::FirstOutputDeadline::new(tokio::time::Instant::now(), budget, "provider");
+        ctx.first_output_deadline = Some(deadline);
+
+        let polls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        // Keep the consumer idle until the relay has filled its queue with heartbeats.
+        let body = spawn_usage_sse_relay_body(
+            Heartbeats(Arc::clone(&polls)),
+            ctx,
+            Some(budget),
+            None,
+            true,
+        );
+        tokio::task::yield_now().await;
+        assert_eq!(
+            polls.load(std::sync::atomic::Ordering::SeqCst),
+            super::SSE_RELAY_BUFFER_CAPACITY + 1
+        );
+        tokio::time::advance(budget).await;
+        let log = log_rx
+            .recv()
+            .await
+            .expect("timeout while downstream remains blocked");
+        assert_eq!(log.error_code.as_deref(), Some("GW_STREAM_IDLE_TIMEOUT"));
+        let activity: serde_json::Value =
+            serde_json::from_str(log.activity_details_json.as_deref().unwrap()).unwrap();
+        assert_eq!(activity["terminal_signal"], "first_output_timeout");
+        let body = axum::body::to_bytes(body, 64 * 1024).await.unwrap();
+        assert_eq!(
+            body.as_ref(),
+            b": keepalive\n\n"
+                .repeat(super::SSE_RELAY_BUFFER_CAPACITY)
+                .as_slice()
+        );
+        assert!(log_rx.try_recv().is_err());
     }
 
     #[test]

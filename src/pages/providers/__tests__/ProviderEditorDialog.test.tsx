@@ -37,6 +37,7 @@ import {
 } from "../../../services/providers/providers";
 import { settingsGet, type UpstreamRetryPolicy } from "../../../services/settings/settings";
 import { createTestAppSettings } from "../../../test/fixtures/settings";
+import { EMPTY_OAUTH_LIMITS_FIXTURE } from "../../../test/fixtures/oauthLimits";
 import { createTestQueryClient } from "../../../test/utils/reactQuery";
 import type { ProviderEditorInitialValues } from "../providerDuplicate";
 import { providerLimitReset, providerLimitUsageV1, type ProviderLimitUsageRow } from "../../../services/providers/providerLimitUsage";
@@ -71,6 +72,7 @@ vi.mock("../../../services/providers/providers", async () => {
   );
   return {
     ...actual,
+    providerOAuthGetCachedLimits: vi.fn().mockResolvedValue(null),
     providerAccountUsageTestCustomScript: vi.fn(),
     providerUpsert: vi.fn(),
     providerDelete: vi.fn(),
@@ -120,6 +122,7 @@ function makeProvider(partial: Partial<ProviderSummary> = {}): ProviderSummary {
     bridge_type: null,
     availability_test_model: null,
     availability_probe_enabled: partial.availability_probe_enabled ?? false,
+    custom_headers: partial.custom_headers ?? [],
     availability_probe_interval_minutes: partial.availability_probe_interval_minutes ?? 10,
     api_key_configured: partial.api_key_configured ?? false,
     ...partial,
@@ -129,6 +132,8 @@ function makeProvider(partial: Partial<ProviderSummary> = {}): ProviderSummary {
     extension_values: partial.extension_values ?? [],
     upstream_retry_policy_override: partial.upstream_retry_policy_override ?? null,
     model_routing_policy_override: partial.model_routing_policy_override ?? null,
+    oauth_min_remaining_percent: partial.oauth_min_remaining_percent ?? null,
+    oauth_use_credits: partial.oauth_use_credits ?? false,
   };
 }
 
@@ -191,6 +196,8 @@ function makeInitialValues(
     stream_idle_timeout_seconds: partial.stream_idle_timeout_seconds ?? null,
     upstream_retry_policy_override: partial.upstream_retry_policy_override ?? null,
     model_routing_policy_override: partial.model_routing_policy_override ?? null,
+    oauth_min_remaining_percent: partial.oauth_min_remaining_percent ?? null,
+    oauth_use_credits: partial.oauth_use_credits ?? false,
   };
 }
 
@@ -642,6 +649,59 @@ describe("pages/providers/ProviderEditorDialog", () => {
     );
   });
 
+  it("loads custom headers, validates edited rows and clears the saved list after deletion", async () => {
+    const provider = makeProvider({
+      api_key_configured: true,
+      custom_headers: [{ name: "x-tenant", value: "synthetic-tenant" }],
+    });
+    vi.mocked(providerUpsert).mockResolvedValue(makeProvider());
+    render(
+      <ProviderEditorDialog
+        mode="edit"
+        open
+        provider={provider}
+        onSaved={vi.fn()}
+        onOpenChange={vi.fn()}
+      />
+    );
+
+    const dialog = within(screen.getByRole("dialog"));
+    expect(dialog.getByLabelText("请求头名称 1")).toHaveValue("x-tenant");
+    expect(dialog.getByLabelText("请求头值 1")).toHaveValue("synthetic-tenant");
+    fireEvent.click(dialog.getByRole("button", { name: "添加请求头" }));
+    fireEvent.change(dialog.getByLabelText("请求头名称 2"), { target: { value: "X-Tenant" } });
+    fireEvent.change(dialog.getByLabelText("请求头值 2"), { target: { value: "other-tenant" } });
+    const name = dialog.getByLabelText("请求头名称 2");
+    expect(name).toHaveAccessibleDescription("请求头名称重复");
+    fireEvent.click(dialog.getByRole("button", { name: "保存" }));
+    expect(providerUpsert).not.toHaveBeenCalled();
+
+    fireEvent.click(dialog.getByRole("button", { name: "删除请求头 1" }));
+    fireEvent.click(dialog.getByRole("button", { name: "删除请求头 1" }));
+    fireEvent.click(dialog.getByRole("button", { name: "保存" }));
+    await waitFor(() =>
+      expect(providerUpsert).toHaveBeenCalledWith(expect.objectContaining({ custom_headers: [] }))
+    );
+  });
+
+  it("hides custom headers after switching the draft to CX2CC", () => {
+    render(
+      <ProviderEditorDialog
+        mode="create"
+        open
+        cliKey="claude"
+        onSaved={vi.fn()}
+        onOpenChange={vi.fn()}
+      />
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "添加请求头" }));
+    expect(screen.getByLabelText("请求头名称 1")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("tab", { name: "CX2CC 转译" }));
+
+    expect(screen.queryByRole("group", { name: "自定义请求头" })).not.toBeInTheDocument();
+  });
+
   it("defaults scheduled availability probes off and saves enabled settings", async () => {
     vi.mocked(providerUpsert).mockResolvedValue(
       makeProvider({
@@ -824,6 +884,10 @@ describe("pages/providers/ProviderEditorDialog", () => {
 
     const dialog = within(screen.getByRole("dialog"));
 
+    const streamIdleTimeout = dialog.getByRole("spinbutton", { name: "流式空闲超时覆盖（秒）" });
+    expect(streamIdleTimeout).toHaveAccessibleDescription(
+      /留空或 0 表示沿用全局设置.*Codex Responses SSE.*心跳和空状态事件不会延长等待/
+    );
     fireEvent.change(dialog.getByPlaceholderText("default"), {
       target: { value: "Timeout Provider" },
     });
@@ -831,7 +895,7 @@ describe("pages/providers/ProviderEditorDialog", () => {
     fireEvent.change(dialog.getByPlaceholderText(/中转 endpoint/), {
       target: { value: "https://example.com/v1" },
     });
-    fireEvent.change(dialog.getByPlaceholderText("0"), {
+    fireEvent.change(streamIdleTimeout, {
       target: { value: "120" },
     });
 
@@ -1962,6 +2026,7 @@ describe("pages/providers/ProviderEditorDialog", () => {
       })
     );
     vi.mocked(providerOAuthFetchLimits).mockResolvedValueOnce({
+      ...EMPTY_OAUTH_LIMITS_FIXTURE,
       limit_short_label: null,
       limit_5h_text: "100 req",
       limit_weekly_text: "1000 req",
@@ -2041,6 +2106,7 @@ describe("pages/providers/ProviderEditorDialog", () => {
     );
     vi.mocked(providerOAuthStatus).mockRejectedValueOnce(new Error("status sync failed"));
     vi.mocked(providerOAuthFetchLimits).mockResolvedValueOnce({
+      ...EMPTY_OAUTH_LIMITS_FIXTURE,
       limit_short_label: null,
       limit_5h_text: "100 req",
       limit_weekly_text: "1000 req",
@@ -2158,6 +2224,8 @@ describe("pages/providers/ProviderEditorDialog", () => {
           auth_mode: "oauth",
           api_key: "",
           base_urls: [],
+          oauth_min_remaining_percent: 18,
+          oauth_use_credits: true,
         })}
         onSaved={vi.fn()}
         onOpenChange={vi.fn()}
@@ -2166,6 +2234,8 @@ describe("pages/providers/ProviderEditorDialog", () => {
 
     const dialog = within(screen.getByRole("dialog"));
     expect(dialog.getByText("未连接 OAuth")).toBeInTheDocument();
+    expect(dialog.getByRole("textbox", { name: "最低剩余额度阈值（%）" })).toHaveValue("18");
+    expect(dialog.getByRole("switch", { name: "套餐耗尽时允许使用 Credits 路由" })).toBeChecked();
 
     fireEvent.click(dialog.getByRole("button", { name: "保存" }));
 
@@ -2275,6 +2345,7 @@ describe("pages/providers/ProviderEditorDialog", () => {
       })
     );
     vi.mocked(providerOAuthFetchLimits).mockResolvedValueOnce({
+      ...EMPTY_OAUTH_LIMITS_FIXTURE,
       limit_short_label: null,
       limit_5h_text: "100 req",
       limit_weekly_text: "1000 req",
@@ -2544,6 +2615,7 @@ describe("pages/providers/ProviderEditorDialog", () => {
       })
     );
     vi.mocked(providerOAuthFetchLimits).mockResolvedValueOnce({
+      ...EMPTY_OAUTH_LIMITS_FIXTURE,
       limit_short_label: "1h",
       limit_5h_text: "60",
       limit_weekly_text: "300",
@@ -2900,7 +2972,10 @@ describe("pages/providers/ProviderEditorDialog", () => {
     expect(dialog.getByText("existing")).toBeInTheDocument();
 
     // Type a new tag and press Enter
-    const tagInput = dialog.getByPlaceholderText("");
+    const tagInput = dialog.getByRole("textbox", { name: "标签" });
+    expect(tagInput).toHaveAttribute("autocapitalize", "off");
+    expect(tagInput).toHaveAttribute("autocorrect", "off");
+    expect(tagInput).toHaveAttribute("spellcheck", "false");
     fireEvent.change(tagInput, { target: { value: "newtag" } });
     fireEvent.keyDown(tagInput, { key: "Enter" });
 
@@ -3074,6 +3149,10 @@ describe("pages/providers/ProviderEditorDialog", () => {
 
     // Click save
     const dialog = within(screen.getByRole("dialog"));
+    expect(dialog.getByRole("textbox", { name: "最低剩余额度阈值（%）" })).toHaveValue("");
+    expect(
+      dialog.queryByRole("switch", { name: "套餐耗尽时允许使用 Credits 路由" })
+    ).not.toBeInTheDocument();
     fireEvent.click(dialog.getByRole("button", { name: "保存" }));
 
     await waitFor(() =>
@@ -3087,6 +3166,46 @@ describe("pages/providers/ProviderEditorDialog", () => {
     );
 
     await waitFor(() => expect(onSaved).toHaveBeenCalledWith("claude"));
+  });
+
+  it("edits a Codex quota policy and validates the threshold before saving", async () => {
+    const provider = makeProvider({
+      cli_key: "codex",
+      auth_mode: "oauth",
+      oauth_min_remaining_percent: 12.5,
+      oauth_use_credits: true,
+    });
+    vi.mocked(providerOAuthStatus).mockResolvedValue(makeOAuthStatus({ connected: true }));
+    vi.mocked(providerUpsert).mockResolvedValueOnce(provider);
+    render(
+      <ProviderEditorDialog
+        mode="edit"
+        provider={provider}
+        open
+        onSaved={vi.fn()}
+        onOpenChange={vi.fn()}
+      />
+    );
+
+    const dialog = within(screen.getByRole("dialog"));
+    const threshold = dialog.getByRole("textbox", { name: "最低剩余额度阈值（%）" });
+    const credits = dialog.getByRole("switch", { name: "套餐耗尽时允许使用 Credits 路由" });
+    expect(threshold).toHaveValue("12.5");
+    expect(credits).toBeChecked();
+
+    fireEvent.change(threshold, { target: { value: "101" } });
+    fireEvent.click(dialog.getByRole("button", { name: "保存" }));
+    expect(toast).toHaveBeenCalledWith("最低剩余额度阈值必须在 0 到 100 之间");
+    expect(providerUpsert).not.toHaveBeenCalled();
+
+    fireEvent.change(threshold, { target: { value: "" } });
+    fireEvent.click(credits);
+    fireEvent.click(dialog.getByRole("button", { name: "保存" }));
+    await waitFor(() =>
+      expect(providerUpsert).toHaveBeenCalledWith(
+        expect.objectContaining({ oauthMinRemainingPercent: null, oauthUseCredits: false })
+      )
+    );
   });
 
   it("initializes edit form with all provider fields populated", () => {

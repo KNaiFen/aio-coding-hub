@@ -29,18 +29,31 @@ where
     R: tauri::Runtime,
     R::Handle: Unpin,
 {
-    let upstream_request_id = ctx
-        .telemetry
-        .observe_response_headers(resp.version(), resp.headers());
+    let has_custom_headers = !prepared.custom_headers.is_empty();
+    // Upstreams can echo request headers under arbitrary response names.
+    let diagnostic_headers = HeaderMap::new();
+    let upstream_request_id = ctx.telemetry.observe_response_headers(
+        resp.version(),
+        if has_custom_headers {
+            &diagnostic_headers
+        } else {
+            resp.headers()
+        },
+    );
     loop_state
         .abort_guard
         .set_in_flight_upstream_request_id(upstream_request_id.as_deref());
     let status = resp.status();
     let response_headers = resp.headers().clone();
-    let response_content_type = response_headers
-        .get(header::CONTENT_TYPE)
-        .and_then(|value| value.to_str().ok())
-        .unwrap_or("");
+    let response_content_type = if has_custom_headers {
+        "[REDACTED]"
+    } else {
+        response_headers
+            .get(header::CONTENT_TYPE)
+            .filter(|value| !value.is_sensitive())
+            .and_then(|value| value.to_str().ok())
+            .unwrap_or("")
+    };
     tracing::info!(
         trace_id = %input.trace_id,
         provider_id = prepared.provider_id,
@@ -64,6 +77,7 @@ where
 
     let circuit_before = prepared.circuit_snapshot.clone();
     let attempt_ctx = AttemptCtx {
+        has_custom_headers,
         attempt_index: indices.attempt_index,
         retry_index: indices.retry_index,
         attempt_started_ms: timing.attempt_started_ms,
@@ -83,7 +97,6 @@ where
         provider_name_base: &prepared.provider_name_base,
         provider_base_url_base: &prepared.provider_base_url_base,
         active_requested_model: prepared.active_requested_model.as_deref(),
-        auth_mode: prepared.auth_mode.as_str(),
         provider_index: prepared.provider_index,
         provider_bridged: prepared.provider_bridged,
         session_reuse: prepared.session_reuse,
@@ -101,7 +114,11 @@ where
             prepared.provider_name_base,
             prepared.provider_id,
             is_event_stream(&response_headers),
-            redacted_headers_for_debug(&response_headers),
+            if has_custom_headers {
+                "[REDACTED]".to_string()
+            } else {
+                redacted_headers_for_debug(&response_headers)
+            },
         )
     });
 
@@ -126,6 +143,7 @@ where
                 status,
                 response_headers,
                 timing.live_phase,
+                timing.send_finished_at,
             )
             .await;
         }
@@ -175,6 +193,7 @@ where
     // Rebuild contexts after mutable operations are done.
     let circuit_before = prepared.circuit_snapshot.clone();
     let attempt_ctx = AttemptCtx {
+        has_custom_headers,
         attempt_index: indices.attempt_index,
         retry_index: indices.retry_index,
         attempt_started_ms: timing.attempt_started_ms,
@@ -194,7 +213,6 @@ where
         provider_name_base: &prepared.provider_name_base,
         provider_base_url_base: &prepared.provider_base_url_base,
         active_requested_model: prepared.active_requested_model.as_deref(),
-        auth_mode: prepared.auth_mode.as_str(),
         provider_index: prepared.provider_index,
         provider_bridged: prepared.provider_bridged,
         session_reuse: prepared.session_reuse,
@@ -216,6 +234,10 @@ where
             loop_state: loop_state.reborrow(),
             enable_thinking_signature_rectifier: input.enable_thinking_signature_rectifier,
             enable_thinking_budget_rectifier: input.enable_thinking_budget_rectifier,
+            enable_thinking_effort_conflict_rectifier: input
+                .enable_thinking_effort_conflict_rectifier,
+            enable_gemini_function_id_rectifier: input.enable_gemini_function_id_rectifier,
+            request_method: &input.req_method,
             provider_base_max_attempts: prepared.provider_base_max_attempts,
             resp,
             upstream: upstream_error::UpstreamRequestState {
@@ -227,6 +249,7 @@ where
                     .thinking_signature_rectifier_retried,
                 thinking_budget_rectifier_retried: &mut retry_state
                     .thinking_budget_rectifier_retried,
+                reactive_400_rectifier_retried: &mut retry_state.reactive_400_rectifier_retried,
                 configured_transient_retries_used: &mut retry_state
                     .configured_transient_retries_used,
             },

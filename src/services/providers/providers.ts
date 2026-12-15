@@ -11,6 +11,7 @@ import {
   type ProviderAvailabilityResult,
   type ProviderAvailabilityTimeline,
   type ProviderBaseUrlMode as GeneratedProviderBaseUrlMode,
+  type ProviderCustomHeader,
   type ProviderExtensionValuesInput,
   type ProviderOAuthDeviceCodeCancelResult as GeneratedProviderOAuthDeviceCodeCancelResult,
   type ProviderOAuthDeviceCodePollResult as GeneratedProviderOAuthDeviceCodePollResult,
@@ -48,6 +49,7 @@ export type {
   ProviderAvailabilityTimeline,
   ProviderAccountUsageResult,
   ProviderAccountUsageCustomScriptDraft,
+  ProviderCustomHeader,
   ProviderExtensionValuesInput,
   GeneratedProviderOAuthDeviceCodePollResult as ProviderOAuthDeviceCodePollResult,
   GeneratedProviderOAuthDeviceCodeStartResult as ProviderOAuthDeviceCodeStartResult,
@@ -66,6 +68,12 @@ export type {
 };
 
 export type { CliKey } from "../../constants/clis";
+export type {
+  OAuthQuotaEstimate,
+  OAuthQuotaEstimateStatus,
+  ProviderOAuthCreditBalance,
+  ProviderOAuthQuotaEstimates,
+} from "../../generated/bindings";
 
 export type ClaudeModels = GeneratedClaudeModels;
 export type DailyResetMode = GeneratedDailyResetMode;
@@ -131,6 +139,10 @@ export type ProviderDeleteOptions = {
 };
 
 type ProviderUpsertFieldMap = {
+  oauthMinRemainingPercent: "oauthMinRemainingPercent";
+  oauthMinRemainingPercentSpecified: "oauthMinRemainingPercentSpecified";
+  oauthUseCredits: "oauthUseCredits";
+  customHeaders: "custom_headers";
   providerId: "providerId";
   cliKey: "cliKey";
   name: "name";
@@ -166,10 +178,16 @@ type ProviderUpsertFieldMap = {
   modelRoutingPolicyOverrideSpecified: "modelRoutingPolicyOverrideSpecified";
 };
 
-type ProviderUpsertAuthority = RemapGeneratedKeys<
-  GeneratedProviderUpsertInputWithProbe,
-  ProviderUpsertFieldMap &
-    Record<keyof GeneratedProviderUpsertInputWithProbe, keyof GeneratedProviderUpsertInputWithProbe>
+type ProviderUpsertAuthority = Omit<
+  RemapGeneratedKeys<
+    GeneratedProviderUpsertInputWithProbe,
+    ProviderUpsertFieldMap &
+      Record<
+        Exclude<keyof GeneratedProviderUpsertInputWithProbe, "customHeaders">,
+        keyof GeneratedProviderUpsertInputWithProbe
+      >
+  >,
+  "oauthMinRemainingPercentSpecified"
 >;
 
 type ProviderUpsertOptionalKeys =
@@ -257,6 +275,7 @@ function toProviderUpsertPayload(input: ProviderUpsertInput): ProviderUpsertTran
   }
 
   const payloadBase = {
+    customHeaders: input.custom_headers ?? null,
     providerId,
     cliKey,
     name: input.name,
@@ -283,6 +302,7 @@ function toProviderUpsertPayload(input: ProviderUpsertInput): ProviderUpsertTran
     note: input.note ?? null,
     sourceProviderId,
     bridgeType: input.bridgeType ?? null,
+    oauthUseCredits: input.oauthUseCredits ?? null,
     extensionValues: input.extensionValues ?? null,
     accountUsageCredentials: input.accountUsageCredentials ?? null,
     upstreamRetryPolicyOverride: null,
@@ -290,6 +310,17 @@ function toProviderUpsertPayload(input: ProviderUpsertInput): ProviderUpsertTran
   } satisfies Omit<GeneratedProviderUpsertTransportInputWithProbe, "streamIdleTimeoutSeconds">;
 
   const payload: ProviderUpsertTransportInput = { ...payloadBase };
+
+  if (Object.prototype.hasOwnProperty.call(input, "oauthMinRemainingPercent")) {
+    const threshold = input.oauthMinRemainingPercent;
+    if (threshold != null && (!Number.isFinite(threshold) || threshold < 0 || threshold > 100)) {
+      throw new FeValidationError(
+        "SEC_INVALID_INPUT: oauthMinRemainingPercent must be within [0, 100]"
+      );
+    }
+    payload.oauthMinRemainingPercent = threshold ?? null;
+    payload.oauthMinRemainingPercentSpecified = true;
+  }
 
   if (Object.prototype.hasOwnProperty.call(input, "streamIdleTimeoutSeconds")) {
     payload.streamIdleTimeoutSeconds = input.streamIdleTimeoutSeconds ?? 0;
@@ -673,11 +704,50 @@ export function isExhaustedOAuthQuotaText(value: string | null | undefined): boo
   return first === "%" || first === "/" || /\p{L}/u.test(first);
 }
 
-export function hasInsufficientOAuthQuota(limits: OAuthLimitsResult | null): boolean {
-  return (
-    isExhaustedOAuthQuotaText(limits?.limit_5h_text) ||
-    isExhaustedOAuthQuotaText(limits?.limit_weekly_text)
+export function hasInsufficientOAuthQuota(
+  limits: Partial<OAuthLimitsResult> | null,
+  options?: { minRemainingPercent?: number | null; useCredits?: boolean; nowUnix?: number }
+): boolean {
+  if (!limits) return false;
+  const now = options?.nowUnix ?? Math.floor(Date.now() / 1000);
+  const checkedAt = limits.checked_at ?? 0;
+  const fallback = checkedAt > 0 ? checkedAt + 300 : Infinity;
+  if (checkedAt > 0 && (now < checkedAt || now >= fallback)) return false;
+
+  const resets = [limits.limit_5h_reset_at, limits.limit_weekly_reset_at].filter(
+    (reset): reset is number => reset != null && (checkedAt === 0 || reset > checkedAt)
   );
+  const explicitReset = limits.quota_recheck_at ?? (resets.length ? Math.max(...resets) : fallback);
+  if (limits.hard_unavailable && explicitReset > now) return true;
+  if (options?.useCredits && (limits.credits?.has_credits || limits.credits?.unlimited)) {
+    return false;
+  }
+  if (limits.usage_limit_reached && explicitReset > now) return true;
+
+  const threshold = options?.minRemainingPercent ?? 0;
+  const windows = [
+    [limits.limit_5h_remaining_percent, limits.limit_5h_reset_at, limits.limit_5h_text],
+    [limits.limit_weekly_remaining_percent, limits.limit_weekly_reset_at, limits.limit_weekly_text],
+  ] as const;
+  return windows.some(([remaining, reset, text]) => {
+    if ((reset ?? fallback) <= now) return false;
+    if (remaining == null) return isExhaustedOAuthQuotaText(text);
+    return remaining >= 0 && remaining <= 100 && (remaining === 0 || remaining < threshold);
+  });
+}
+
+export async function providerOAuthGetCachedLimits(
+  providerId: number
+): Promise<OAuthLimitsResult | null> {
+  const normalizedProviderId = validateProviderId(providerId);
+  return invokeGeneratedIpc<OAuthLimitsResult, null>({
+    title: "读取本地 OAuth 额度失败",
+    cmd: "provider_oauth_get_cached_limits",
+    args: { providerId: normalizedProviderId },
+    nullResultBehavior: "return_fallback",
+    fallback: null,
+    invoke: () => commands.providerOauthGetCachedLimits(normalizedProviderId),
+  });
 }
 
 export async function providerOAuthFetchLimits(
@@ -750,19 +820,27 @@ export async function providerOAuthResetCodexQuota(
   });
 }
 
+export type ProviderAvailabilityOverrides = { model?: string | null; prompt?: string | null };
+
+export function normalizeProviderAvailabilityOverrides(options?: ProviderAvailabilityOverrides) {
+  return {
+    model: options?.model?.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, "") || null,
+    prompt: options?.prompt?.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, "") || null,
+  };
+}
+
 export async function providerTestAvailability(
-  providerId: number
+  providerId: number,
+  options?: ProviderAvailabilityOverrides
 ): Promise<ProviderAvailabilityResult | null> {
   const normalizedProviderId = validateProviderId(providerId);
+  const { model, prompt } = normalizeProviderAvailabilityOverrides(options);
 
   return invokeGeneratedIpc<ProviderAvailabilityResult>({
     title: "测试供应商可用性失败",
     cmd: "provider_test_availability",
-    args: { providerId: normalizedProviderId },
-    invoke: () =>
-      commands.providerTestAvailability(normalizedProviderId) as Promise<
-        GeneratedCommandResult<ProviderAvailabilityResult>
-      >,
+    args: { providerId: normalizedProviderId, model, prompt },
+    invoke: () => commands.providerTestAvailability(normalizedProviderId, model, prompt),
   });
 }
 

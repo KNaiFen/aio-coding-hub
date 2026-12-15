@@ -115,6 +115,7 @@ fn respond_warmup_intercept<R: tauri::Runtime>(
 
     emit_request_event_and_spawn_request_log(
         RequestEndArgs::from_context(RequestEndContextArgs {
+            oauth_cost_source_provider_id: None,
             request_telemetry_json: ctx.telemetry.json(None),
             deps: RequestEndDeps::new(
                 &ctx.state.app,

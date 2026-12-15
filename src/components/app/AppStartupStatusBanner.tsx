@@ -16,10 +16,6 @@ function startupStageLabel(stage: AppStartupStage | null): string {
       return "设置加载";
     case "starting_gateway":
       return "网关启动";
-    case "syncing_cli_proxy":
-      return "CLI 代理同步";
-    case "finalizing_wsl":
-      return "WSL 启动收尾";
     default:
       return "应用启动";
   }

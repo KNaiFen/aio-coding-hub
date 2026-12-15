@@ -266,6 +266,59 @@ fn empty_rule_preserves_existing_cost_and_partial_unknown_does_not_become_free()
 }
 
 #[test]
+fn positive_output_usage_requires_reference_or_explicit_output_price() {
+    let reference = r#"{"input_cost_per_token":0.000002}"#;
+    let options = CostCalculationOptions::default();
+    let mut usage = CostUsage {
+        input_tokens: 1_000,
+        output_tokens: 100,
+        ..Default::default()
+    };
+    let mut rule = crate::model_price_rules::ModelPriceRuleV1 {
+        enabled: true,
+        ..Default::default()
+    };
+    assert_eq!(
+        calculate_cost_usd_femto(&usage, reference, 1.0, "codex", "partial"),
+        None
+    );
+    rule.output.multiplier = Some(2.0);
+    assert_eq!(
+        calculate_cost_with_rule(
+            &usage,
+            Some(reference),
+            1.0,
+            "codex",
+            "partial",
+            &options,
+            Some(&rule)
+        ),
+        None
+    );
+    rule.output.multiplier = None;
+    for (price, expected) in [(10.0, 3_000_000_000_000), (0.0, 2_000_000_000_000)] {
+        rule.output.price = Some(price);
+        assert_eq!(
+            calculate_cost_with_rule(
+                &usage,
+                Some(reference),
+                1.0,
+                "codex",
+                "partial",
+                &options,
+                Some(&rule)
+            ),
+            Some(expected)
+        );
+    }
+    usage.output_tokens = 0;
+    assert_eq!(
+        calculate_cost_usd_femto(&usage, reference, 1.0, "codex", "partial"),
+        Some(2_000_000_000_000)
+    );
+}
+
+#[test]
 fn parses_decimal_with_exponent_to_femto() {
     let femto = parse_decimal_to_femto("1.5e-6").expect("parse");
     // 0.0000015 * 1e15 = 1.5e9

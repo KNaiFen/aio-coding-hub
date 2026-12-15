@@ -2,14 +2,12 @@ import { renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { UsageSummary } from "../../services/usage/usage";
 import {
-  USAGE_DAY_DETAIL_FOLDER_MAX_LIMIT,
   USAGE_HOURLY_SERIES_MAX_DAYS,
   USAGE_LEADERBOARD_V2_DEFAULT_LIMIT,
   USAGE_LEADERBOARD_V2_MAX_LIMIT,
   USAGE_PROVIDER_CACHE_RATE_TREND_MAX_LIMIT,
   USAGE_PROVIDER_TREND_MAX_LIMIT,
   usageDayDetailV1,
-  usageFolderOptionsV1,
   usageHourlySeries,
   usageLeaderboardV2,
   usageProviderCacheRateTrendV1,
@@ -23,7 +21,6 @@ import { usageKeys } from "../keys";
 import {
   useUsageHourlySeriesQuery,
   useUsageDayDetailV1Query,
-  useUsageFolderOptionsV1Query,
   useUsageLeaderboardV2Query,
   useUsageProviderCacheRateTrendV1Query,
   useUsageProviderMetricTrendV1Query,
@@ -46,7 +43,6 @@ vi.mock("../../services/usage/usage", async () => {
     ...actual,
     usageHourlySeries: vi.fn(),
     usageDayDetailV1: vi.fn(),
-    usageFolderOptionsV1: vi.fn(),
     usageSummary: vi.fn(),
     usageSummaryV2: vi.fn(),
     usageLeaderboardV2: vi.fn(),
@@ -224,7 +220,6 @@ describe("query/usage", () => {
       endTs: 2,
       cliKey: "claude" as const,
       providerId: 7,
-      folderKeys: ["/tmp/project"],
       dayStartHour: null,
       excludeCx2CcGatewayBridge: true,
     };
@@ -260,7 +255,6 @@ describe("query/usage", () => {
       endTs: 2,
       cliKey: " gemini ",
       providerId: 7,
-      folderKeys: [" /b ", "/a", "/a", " "],
       excludeCx2CcGatewayBridge: true,
     } as never;
     const normalizedInput = {
@@ -268,7 +262,6 @@ describe("query/usage", () => {
       endTs: 2,
       cliKey: "gemini" as const,
       providerId: 7,
-      folderKeys: ["/a", "/b"],
       dayStartHour: null,
       excludeCx2CcGatewayBridge: true,
     };
@@ -329,7 +322,6 @@ describe("query/usage", () => {
       cliKey: "claude" as const,
       providerId: 9,
       limit: null,
-      folderKeys: ["/tmp/project"],
       dayStartHour: null,
       excludeCx2CcGatewayBridge: true,
     };
@@ -369,7 +361,6 @@ describe("query/usage", () => {
       cliKey: " claude ",
       providerId: 9,
       limit: 999,
-      folderKeys: [" /tmp/project ", "/tmp/project"],
       excludeCx2CcGatewayBridge: true,
     } as never;
     const normalizedInput = {
@@ -378,7 +369,6 @@ describe("query/usage", () => {
       cliKey: "claude" as const,
       providerId: 9,
       limit: USAGE_LEADERBOARD_V2_MAX_LIMIT,
-      folderKeys: ["/tmp/project"],
       dayStartHour: null,
       excludeCx2CcGatewayBridge: true,
     };
@@ -432,7 +422,6 @@ describe("query/usage", () => {
 
     vi.mocked(usageDayDetailV1).mockResolvedValue({
       day: "2026-04-16",
-      folders: [],
       hours: Array.from({ length: 24 }, (_, hour) => ({
         hour,
         requests_total: 0,
@@ -447,8 +436,6 @@ describe("query/usage", () => {
       day: "2026-04-16",
       cliKey: null,
       providerId: null,
-      folderLimit: 8,
-      folderKeys: ["/tmp/project"],
       dayStartHour: null,
       excludeCx2CcGatewayBridge: true,
     };
@@ -464,12 +451,11 @@ describe("query/usage", () => {
     expect(options.refetchInterval).toBe(false);
   });
 
-  it("normalizes usage day detail folderLimit for fetch and cache key", async () => {
+  it("normalizes usage day detail filters for fetch and cache key", async () => {
     setTauriRuntime();
 
     vi.mocked(usageDayDetailV1).mockResolvedValue({
       day: "2026-04-16",
-      folders: [],
       hours: [],
     });
 
@@ -479,16 +465,12 @@ describe("query/usage", () => {
       day: " 2026-04-16 ",
       cliKey: " codex ",
       providerId: 7,
-      folderLimit: 999,
-      folderKeys: [" /tmp/project ", "/tmp/project"],
       excludeCx2CcGatewayBridge: true,
     } as never;
     const normalizedInput = {
       day: "2026-04-16",
       cliKey: "codex" as const,
       providerId: 7,
-      folderLimit: USAGE_DAY_DETAIL_FOLDER_MAX_LIMIT,
-      folderKeys: ["/tmp/project"],
       dayStartHour: null,
       excludeCx2CcGatewayBridge: true,
     };
@@ -517,8 +499,6 @@ describe("query/usage", () => {
             day: "2026-04-16",
             cliKey: "claude",
             providerId: 9,
-            folderLimit: 8,
-            folderKeys: ["/tmp/project"],
             excludeCx2CcGatewayBridge: true,
           },
           { enabled: false }
@@ -544,8 +524,6 @@ describe("query/usage", () => {
               day: "",
               cliKey: null,
               providerId: null,
-              folderLimit: 8,
-              folderKeys: null,
               excludeCx2CcGatewayBridge: true,
             },
             { enabled: false }
@@ -557,70 +535,6 @@ describe("query/usage", () => {
 
     expect(usageDayDetailV1).not.toHaveBeenCalled();
     expect(client.getQueryState(usageKeys.dayDetailV1Disabled())).toBeTruthy();
-  });
-
-  it("calls usageFolderOptionsV1 with tauri runtime", async () => {
-    setTauriRuntime();
-
-    vi.mocked(usageFolderOptionsV1).mockResolvedValue([]);
-
-    const client = createTestQueryClient();
-    const wrapper = createQueryWrapper(client);
-    const input = {
-      startTs: 1,
-      endTs: 2,
-      cliKey: "claude" as const,
-      providerId: 11,
-      excludeCx2CcGatewayBridge: true,
-    };
-    const normalizedInput = { ...input, folderKeys: null, dayStartHour: null };
-
-    renderHook(() => useUsageFolderOptionsV1Query("daily", input), { wrapper });
-
-    await waitFor(() => {
-      expect(usageFolderOptionsV1).toHaveBeenCalledWith("daily", normalizedInput);
-    });
-
-    const query = client
-      .getQueryCache()
-      .find({ queryKey: usageKeys.folderOptionsV1("daily", normalizedInput) });
-    const options = queryRefreshOptions(query);
-    expect(options.refetchInterval).toBe(false);
-  });
-
-  it("normalizes usage folder options filters before cache key and service call", async () => {
-    setTauriRuntime();
-
-    vi.mocked(usageFolderOptionsV1).mockResolvedValue([]);
-
-    const client = createTestQueryClient();
-    const wrapper = createQueryWrapper(client);
-    const input = {
-      startTs: 1,
-      endTs: 2,
-      cliKey: " claude ",
-      providerId: 11,
-      excludeCx2CcGatewayBridge: true,
-    } as never;
-    const normalizedInput = {
-      startTs: 1,
-      endTs: 2,
-      cliKey: "claude" as const,
-      providerId: 11,
-      folderKeys: null,
-      dayStartHour: null,
-      excludeCx2CcGatewayBridge: true,
-    };
-
-    const { result } = renderHook(() => useUsageFolderOptionsV1Query("daily", input), { wrapper });
-
-    await waitFor(() => {
-      expect(result.current.isSuccess).toBe(true);
-    });
-
-    expect(usageFolderOptionsV1).toHaveBeenCalledWith("daily", normalizedInput);
-    expect(client.getQueryState(usageKeys.folderOptionsV1("daily", normalizedInput))).toBeTruthy();
-    expect(client.getQueryState(usageKeys.folderOptionsV1("daily", input))).toBeUndefined();
   });
 
   it("calls usageProviderCacheRateTrendV1 with tauri runtime", async () => {

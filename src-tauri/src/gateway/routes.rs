@@ -350,7 +350,7 @@ mod tests {
     use crate::{circuit_breaker, db, providers, request_logs, session_manager, settings};
     use axum::body::HttpBody;
     use axum::body::{to_bytes, Body};
-    use axum::http::{header, Method, Request, StatusCode};
+    use axum::http::{header, HeaderMap, Method, Request, StatusCode};
     use flate2::write::GzEncoder;
     use flate2::Compression;
     use futures_core::Stream;
@@ -362,6 +362,8 @@ mod tests {
     use std::time::Duration;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tower::ServiceExt;
+
+    mod protocol_regressions;
 
     #[derive(Default)]
     struct EnvRestore {
@@ -379,11 +381,6 @@ mod tests {
         fn set_var(&mut self, key: &'static str, value: impl Into<OsString>) {
             self.save_once(key);
             std::env::set_var(key, value.into());
-        }
-
-        fn remove_var(&mut self, key: &'static str) {
-            self.save_once(key);
-            std::env::remove_var(key);
         }
     }
 
@@ -406,7 +403,6 @@ mod tests {
         env.set_var("AIO_CODING_HUB_HOME_DIR", home_os.clone());
         env.set_var("USERPROFILE", home_os);
         env.set_var("AIO_CODING_HUB_DOTDIR_NAME", ".aio-coding-hub-route-test");
-        env.remove_var("CODEX_HOME");
         settings::clear_cache();
         env
     }
@@ -1185,6 +1181,7 @@ mod tests {
         let provider_id = providers::upsert(
             db,
             providers::ProviderUpsertParams {
+                custom_headers: None,
                 provider_id: None,
                 cli_key: cli_key.to_string(),
                 name: name.to_string(),
@@ -1219,6 +1216,9 @@ mod tests {
                 upstream_retry_policy_override_specified: false,
                 model_routing_policy_override: None,
                 model_routing_policy_override_specified: false,
+                oauth_min_remaining_percent: None,
+                oauth_min_remaining_percent_specified: false,
+                oauth_use_credits: None,
             },
         )
         .expect("insert provider")
@@ -1363,55 +1363,6 @@ WHERE mode_id = ?1 AND cli_key = ?2 AND provider_id = ?3
         insert_codex_provider_with_priority(db, "Timeout Stub", base_url, 0)
     }
 
-    fn insert_managed_codex_model(db: &db::Db, provider_id: i64, remote_model_id: &str) -> String {
-        let conn = db.open_connection().expect("open provider db");
-        let provider = crate::providers::get_by_id(&conn, provider_id).expect("load provider");
-        drop(conn);
-        let catalog = crate::domain::provider_models::manual_upsert(
-            db,
-            provider_id,
-            &provider.provider_uuid,
-            remote_model_id,
-        )
-        .expect("insert managed Codex model");
-        let model = catalog
-            .models
-            .iter()
-            .find(|model| model.remote_model_id == remote_model_id)
-            .expect("managed model catalog entry");
-        format!("aio/{}", model.model_uuid)
-    }
-
-    fn insert_managed_codex_profile_alias(
-        db: &db::Db,
-        provider_id: i64,
-        remote_model_id: &str,
-        profile_name_key: &str,
-    ) -> String {
-        let legacy_alias = insert_managed_codex_model(db, provider_id, remote_model_id);
-        let model_uuid = legacy_alias
-            .strip_prefix("aio/")
-            .expect("legacy managed alias");
-        let conn = db.open_connection().expect("open provider db");
-        conn.execute(
-            r#"
-INSERT INTO codex_managed_profiles(
-  profile_uuid, profile_name, profile_name_key, model_uuid,
-  codex_home_path, content_sha256, created_at, updated_at
-) VALUES (?1, ?2, ?3, ?4, 'C:\codex', ?5, 1, 1)
-"#,
-            rusqlite::params![
-                crate::shared::uuid::new_uuid_v4(),
-                profile_name_key,
-                profile_name_key,
-                model_uuid,
-                "a".repeat(64)
-            ],
-        )
-        .expect("insert managed Codex profile alias");
-        format!("aio/{profile_name_key}")
-    }
-
     fn disable_upstream_retry_policy(settings: &mut settings::AppSettings) {
         settings.upstream_retry_policy.enabled = false;
     }
@@ -1429,6 +1380,7 @@ INSERT INTO codex_managed_profiles(
         let provider_id = providers::upsert(
             db,
             providers::ProviderUpsertParams {
+                custom_headers: None,
                 provider_id: None,
                 cli_key: "codex".to_string(),
                 name: name.to_string(),
@@ -1463,6 +1415,9 @@ INSERT INTO codex_managed_profiles(
                 upstream_retry_policy_override_specified: false,
                 model_routing_policy_override: None,
                 model_routing_policy_override_specified: false,
+                oauth_min_remaining_percent: None,
+                oauth_min_remaining_percent_specified: false,
+                oauth_use_credits: None,
             },
         )
         .expect("insert oauth provider")
@@ -1490,6 +1445,7 @@ INSERT INTO codex_managed_profiles(
         let provider_id = providers::upsert(
             db,
             providers::ProviderUpsertParams {
+                custom_headers: None,
                 provider_id: None,
                 cli_key: "claude".to_string(),
                 name: "CX2CC Bridge Stub".to_string(),
@@ -1524,6 +1480,9 @@ INSERT INTO codex_managed_profiles(
                 upstream_retry_policy_override_specified: false,
                 model_routing_policy_override: None,
                 model_routing_policy_override_specified: false,
+                oauth_min_remaining_percent: None,
+                oauth_min_remaining_percent_specified: false,
+                oauth_use_credits: None,
             },
         )
         .expect("insert cx2cc bridge provider")
@@ -1548,21 +1507,22 @@ INSERT INTO codex_managed_profiles(
     }
 
     #[tokio::test]
-    async fn codex_routes_forward_with_cli_takeover_disabled() {
+    async fn codex_routes_forward_on_both_public_paths() {
         let _env_lock = crate::test_support::test_env_lock();
         let home = tempfile::tempdir().expect("home dir");
         let _env = isolate_app_env(home.path());
         let app = tauri::test::mock_app();
         let app_handle = app.handle().clone();
         settings::write(&app_handle, &settings::AppSettings::default()).expect("write settings");
-        assert!(!crate::cli_proxy::is_enabled(&app_handle, "codex").expect("cli proxy state"));
 
         let db_dir = tempfile::tempdir().expect("db dir");
-        let db = db::init_for_tests(&db_dir.path().join("gateway-cli-takeover-off.sqlite"))
+        let db = db::init_for_tests(&db_dir.path().join("gateway-codex-public-paths.sqlite"))
             .expect("init test db");
-        let (upstream_base_url, call_count, upstream_task) =
-            spawn_counting_status_upstream(StatusCode::OK, r#"{"id":"gateway-without-takeover"}"#)
-                .await;
+        let (upstream_base_url, call_count, upstream_task) = spawn_counting_status_upstream(
+            StatusCode::OK,
+            r#"{"id":"gateway-codex-public-paths"}"#,
+        )
+        .await;
         insert_codex_provider(&db, upstream_base_url);
         let (log_tx, mut log_rx) = tokio::sync::mpsc::channel(8);
         let router = build_router(gateway_state(app_handle.clone(), db, log_tx));
@@ -1584,7 +1544,7 @@ INSERT INTO codex_managed_profiles(
                 .await
                 .expect("body");
             let body: Value = serde_json::from_slice(&body).expect("response JSON");
-            assert_eq!(body["id"], "gateway-without-takeover");
+            assert_eq!(body["id"], "gateway-codex-public-paths");
             assert_eq!(
                 recv_terminal_request_log(&mut log_rx).await.status,
                 Some(200)
@@ -1592,7 +1552,6 @@ INSERT INTO codex_managed_profiles(
         }
 
         assert_eq!(call_count.load(std::sync::atomic::Ordering::SeqCst), 2);
-        assert!(!crate::cli_proxy::is_enabled(&app_handle, "codex").expect("cli proxy state"));
         upstream_task.abort();
     }
 
@@ -1613,8 +1572,6 @@ INSERT INTO codex_managed_profiles(
         app_settings.failover_max_providers_to_try = 1;
         app_settings.enable_codex_session_id_completion = false;
         settings::write(&app_handle, &app_settings).expect("write settings");
-        crate::cli_proxy::set_enabled(&app_handle, "codex", true, "http://127.0.0.1:37123")
-            .expect("enable codex cli proxy");
 
         let db_dir = tempfile::tempdir().expect("db dir");
         let db = db::init_for_tests(&db_dir.path().join(db_name)).expect("init test db");
@@ -1669,8 +1626,6 @@ INSERT INTO codex_managed_profiles(
         app_settings.failover_max_attempts_per_provider = 1;
         app_settings.failover_max_providers_to_try = 1;
         settings::write(&app_handle, &app_settings).expect("write settings");
-        crate::cli_proxy::set_enabled(&app_handle, "codex", true, "http://127.0.0.1:37123")
-            .expect("enable codex cli proxy");
 
         let db_dir = tempfile::tempdir().expect("db dir");
         let db = db::init_for_tests(&db_dir.path().join(db_name)).expect("init test db");
@@ -1777,8 +1732,6 @@ INSERT INTO codex_managed_profiles(
         app_settings.upstream_error_response_rules = vec![rule];
         disable_upstream_retry_policy(&mut app_settings);
         settings::write(&app_handle, &app_settings).expect("write settings");
-        crate::cli_proxy::set_enabled(&app_handle, "codex", true, "http://127.0.0.1:37123")
-            .expect("enable codex cli proxy");
 
         let db_dir = tempfile::tempdir().expect("db dir");
         let db = db::init_for_tests(
@@ -1825,84 +1778,6 @@ INSERT INTO codex_managed_profiles(
             log,
             provider_id,
         }
-    }
-
-    fn assert_managed_codex_matched_route_log(
-        log: &request_logs::RequestLogInsert,
-        canonical_model: &str,
-        provider_id: i64,
-        remote_model_id: &str,
-    ) {
-        assert_eq!(log.requested_model.as_deref(), Some(canonical_model));
-
-        let attempts: Value = serde_json::from_str(&log.attempts_json).expect("attempts json");
-        let attempts = attempts.as_array().expect("attempt array");
-        assert_eq!(attempts.len(), 1);
-        assert_eq!(
-            attempts[0].get("provider_id").and_then(Value::as_i64),
-            Some(provider_id)
-        );
-        assert_eq!(
-            attempts[0]
-                .get("requested_upstream_model")
-                .and_then(Value::as_str),
-            Some(remote_model_id)
-        );
-
-        let special_settings = parse_special_settings(log);
-        assert!(!special_settings.iter().any(|setting| {
-            setting.get("type").and_then(Value::as_str) == Some("model_route_mapping")
-        }));
-        let managed_route = special_settings
-            .iter()
-            .find(|setting| {
-                setting.get("type").and_then(Value::as_str) == Some("aio_managed_model_route")
-            })
-            .expect("managed route setting");
-        assert_eq!(
-            managed_route.get("canonicalModel").and_then(Value::as_str),
-            Some(canonical_model)
-        );
-        assert_eq!(
-            managed_route.get("providerId").and_then(Value::as_i64),
-            Some(provider_id)
-        );
-        assert_eq!(
-            managed_route.get("remoteModelId").and_then(Value::as_str),
-            Some(remote_model_id)
-        );
-        assert_eq!(
-            managed_route
-                .get("requestedUpstreamModel")
-                .and_then(Value::as_str),
-            Some(remote_model_id)
-        );
-        assert_eq!(
-            managed_route.get("applied").and_then(Value::as_bool),
-            Some(true)
-        );
-        assert_eq!(
-            managed_route.get("observation").and_then(Value::as_str),
-            Some("matched")
-        );
-    }
-
-    async fn assert_no_additional_terminal_request_log(
-        log_rx: &mut tokio::sync::mpsc::Receiver<request_logs::RequestLogInsert>,
-    ) {
-        let duplicate_terminal = tokio::time::timeout(Duration::from_millis(100), async {
-            while let Some(item) = log_rx.recv().await {
-                if item.status.is_some() {
-                    return Some(item);
-                }
-            }
-            None
-        })
-        .await;
-        assert!(
-            !matches!(duplicate_terminal, Ok(Some(_))),
-            "managed route must emit exactly one terminal request log"
-        );
     }
 
     fn gateway_state(
@@ -1977,10 +1852,6 @@ INSERT INTO codex_managed_profiles(
         let app = tauri::test::mock_app();
         let app_handle = app.handle().clone();
         settings::write(&app_handle, &settings::AppSettings::default()).expect("write settings");
-        let proxy_result =
-            crate::cli_proxy::set_enabled(&app_handle, "grok", true, "http://127.0.0.1:37123")
-                .expect("enable Grok CLI proxy");
-        assert!(proxy_result.ok, "{}", proxy_result.message);
 
         let db_dir = tempfile::tempdir().expect("db dir");
         let db = db::init_for_tests(&db_dir.path().join("gateway-route-grok-json.sqlite"))
@@ -2039,10 +1910,6 @@ INSERT INTO codex_managed_profiles(
         app_settings.circuit_breaker_failure_threshold = 1;
         disable_upstream_retry_policy(&mut app_settings);
         settings::write(&app_handle, &app_settings).expect("write settings");
-        let proxy_result =
-            crate::cli_proxy::set_enabled(&app_handle, "grok", true, "http://127.0.0.1:37123")
-                .expect("enable Grok CLI proxy");
-        assert!(proxy_result.ok, "{}", proxy_result.message);
         assert_eq!(
             settings::read(&app_handle)
                 .expect("read settings after enabling Grok proxy")
@@ -2162,10 +2029,6 @@ INSERT INTO codex_managed_profiles(
         let app = tauri::test::mock_app();
         let app_handle = app.handle().clone();
         settings::write(&app_handle, &settings::AppSettings::default()).expect("write settings");
-        let proxy_result =
-            crate::cli_proxy::set_enabled(&app_handle, "grok", true, "http://127.0.0.1:37123")
-                .expect("enable Grok CLI proxy");
-        assert!(proxy_result.ok, "{}", proxy_result.message);
 
         let db_dir = tempfile::tempdir().expect("db dir");
         let db = db::init_for_tests(&db_dir.path().join("gateway-route-grok-sse.sqlite"))
@@ -2217,7 +2080,7 @@ INSERT INTO codex_managed_profiles(
     }
 
     #[tokio::test(flavor = "current_thread")]
-    async fn mock_runtime_router_grok_responses_json_is_transparent_and_logged() {
+    async fn mock_runtime_router_grok_responses_normalizes_string_input_and_logs_usage() {
         let request_body =
             r#"{"model":"grok-json-responses","input":"hello","store":false,"stream":false}"#;
         let response_body = r#"{"id":"resp-grok-json","object":"response","model":"grok-json-responses","output":[],"usage":{"input_tokens":11,"output_tokens":7,"total_tokens":18}}"#;
@@ -2246,10 +2109,20 @@ INSERT INTO codex_managed_profiles(
         assert!(observation
             .captured
             .has_header_line("x-grok-req-id: grok-request-route"));
+        let mut expected =
+            serde_json::from_str::<Value>(request_body).expect("expected request JSON");
+        expected["input"] =
+            serde_json::json!([{"role":"user","content":[{"type":"input_text","text":"hello"}]}]);
         assert_eq!(
             serde_json::from_slice::<Value>(&observation.captured.body).expect("request JSON"),
-            serde_json::from_str::<Value>(request_body).expect("expected request JSON")
+            expected
         );
+        assert!(parse_special_settings(&observation.log)
+            .iter()
+            .any(|setting| {
+                setting["type"] == "response_input_rectifier"
+                    && setting["action"] == "string_to_array"
+            }));
         assert_eq!(
             observation.response.get("id").and_then(Value::as_str),
             Some("resp-grok-json")
@@ -2284,8 +2157,6 @@ INSERT INTO codex_managed_profiles(
         app_settings.failover_max_providers_to_try = 1;
         disable_upstream_retry_policy(&mut app_settings);
         settings::write(&app_handle, &app_settings).expect("write settings");
-        crate::cli_proxy::set_enabled(&app_handle, "grok", true, "http://127.0.0.1:37123")
-            .expect("enable Grok CLI proxy");
 
         let success_body = r#"{"id":"resp-grok-after-retry","object":"response","model":"grok-continuation","output":[],"usage":{"input_tokens":13,"output_tokens":5,"total_tokens":18}}"#;
         let (upstream_base_url, mut captured_rx, upstream_task) =
@@ -2443,10 +2314,6 @@ INSERT INTO codex_managed_profiles(
         app_settings.failover_max_attempts_per_provider = 1;
         app_settings.failover_max_providers_to_try = 1;
         settings::write(&app_handle, &app_settings).expect("write settings");
-        let proxy_result =
-            crate::cli_proxy::set_enabled(&app_handle, "grok", true, "http://127.0.0.1:37123")
-                .expect("enable Grok CLI proxy");
-        assert!(proxy_result.ok, "{}", proxy_result.message);
 
         let db_dir = tempfile::tempdir().expect("db dir");
         let db = db::init_for_tests(&db_dir.path().join("gateway-route-grok-error.sqlite"))
@@ -2565,10 +2432,6 @@ INSERT INTO codex_managed_profiles(
         app_settings.circuit_breaker_failure_threshold = 1;
         app_settings.provider_cooldown_seconds = 0;
         settings::write(&app_handle, &app_settings).expect("write settings");
-        let proxy_result =
-            crate::cli_proxy::set_enabled(&app_handle, "grok", true, "http://127.0.0.1:37123")
-                .expect("enable Grok CLI proxy");
-        assert!(proxy_result.ok, "{}", proxy_result.message);
 
         let db_dir = tempfile::tempdir().expect("db dir");
         let db = db::init_for_tests(&db_dir.path().join("gateway-route-grok-failover.sqlite"))
@@ -2667,8 +2530,6 @@ INSERT INTO codex_managed_profiles(
         app_settings.failover_max_providers_to_try = 1;
         app_settings.provider_cooldown_seconds = 0;
         settings::write(&app_handle, &app_settings).expect("write settings");
-        crate::cli_proxy::set_enabled(&app_handle, "grok", true, "http://127.0.0.1:37123")
-            .expect("enable Grok CLI proxy");
 
         let db_dir = tempfile::tempdir().expect("db dir");
         let db = db::init_for_tests(&db_dir.path().join("cross-provider-success.sqlite"))
@@ -2792,8 +2653,6 @@ INSERT INTO codex_managed_profiles(
         app_settings.failover_max_providers_to_try = 1;
         app_settings.provider_cooldown_seconds = 0;
         settings::write(&app_handle, &app_settings).expect("write settings");
-        crate::cli_proxy::set_enabled(&app_handle, "grok", true, "http://127.0.0.1:37123")
-            .expect("enable Grok CLI proxy");
 
         let db_dir = tempfile::tempdir().expect("db dir");
         let db = db::init_for_tests(&db_dir.path().join("cross-provider-toggle.sqlite"))
@@ -2884,8 +2743,6 @@ INSERT INTO codex_managed_profiles(
         app_settings.failover_max_providers_to_try = 1;
         app_settings.provider_cooldown_seconds = 0;
         settings::write(&app_handle, &app_settings).expect("write settings");
-        crate::cli_proxy::set_enabled(&app_handle, "grok", true, "http://127.0.0.1:37123")
-            .expect("enable Grok CLI proxy");
 
         let db_dir = tempfile::tempdir().expect("db dir");
         let db = db::init_for_tests(&db_dir.path().join("cross-provider-sse.sqlite"))
@@ -3005,8 +2862,6 @@ INSERT INTO codex_managed_profiles(
         app_settings.provider_cooldown_seconds = 0;
         disable_upstream_retry_policy(&mut app_settings);
         settings::write(&app_handle, &app_settings).expect("write settings");
-        crate::cli_proxy::set_enabled(&app_handle, "grok", true, "http://127.0.0.1:37123")
-            .expect("enable Grok CLI proxy");
 
         let db_dir = tempfile::tempdir().expect("db dir");
         let db = db::init_for_tests(&db_dir.path().join("cross-provider-fallback.sqlite"))
@@ -3137,8 +2992,6 @@ INSERT INTO codex_managed_profiles(
         app_settings.provider_cooldown_seconds = 0;
         disable_upstream_retry_policy(&mut app_settings);
         settings::write(&app_handle, &app_settings).expect("write settings");
-        crate::cli_proxy::set_enabled(&app_handle, "codex", true, "http://127.0.0.1:37123")
-            .expect("enable Codex CLI proxy");
 
         let db_dir = tempfile::tempdir().expect("db dir");
         let db = db::init_for_tests(&db_dir.path().join("cross-bridge-prepare-fallback.sqlite"))
@@ -3158,6 +3011,7 @@ INSERT INTO codex_managed_profiles(
         let bridge_target_id = providers::upsert(
             &db,
             providers::ProviderUpsertParams {
+                custom_headers: None,
                 provider_id: None,
                 cli_key: "codex".to_string(),
                 name: "Broken Cross Bridge".to_string(),
@@ -3194,6 +3048,9 @@ INSERT INTO codex_managed_profiles(
                 upstream_retry_policy_override_specified: false,
                 model_routing_policy_override: None,
                 model_routing_policy_override_specified: false,
+                oauth_min_remaining_percent: None,
+                oauth_min_remaining_percent_specified: false,
+                oauth_use_credits: None,
             },
         )
         .expect("insert bridge target")
@@ -3282,10 +3139,6 @@ INSERT INTO codex_managed_profiles(
         app_settings.failover_max_providers_to_try = 1;
         app_settings.provider_cooldown_seconds = 0;
         settings::write(&app_handle, &app_settings).expect("write settings");
-        let proxy_result =
-            crate::cli_proxy::set_enabled(&app_handle, "grok", true, "http://127.0.0.1:37123")
-                .expect("enable Grok CLI proxy");
-        assert!(proxy_result.ok, "{}", proxy_result.message);
 
         let db_dir = tempfile::tempdir().expect("db dir");
         let db = db::init_for_tests(&db_dir.path().join("route-switch-default.sqlite"))
@@ -3421,10 +3274,6 @@ INSERT INTO codex_managed_profiles(
         app_settings.failover_max_providers_to_try = 1;
         app_settings.provider_cooldown_seconds = 0;
         settings::write(&app_handle, &app_settings).expect("write settings");
-        let proxy_result =
-            crate::cli_proxy::set_enabled(&app_handle, "grok", true, "http://127.0.0.1:37123")
-                .expect("enable Grok CLI proxy");
-        assert!(proxy_result.ok, "{}", proxy_result.message);
 
         let mode_a_first = concat!(
             "event: response.output_text.delta\n",
@@ -3577,8 +3426,6 @@ INSERT INTO codex_managed_profiles(
         app_settings.failover_max_providers_to_try = 1;
         disable_upstream_retry_policy(&mut app_settings);
         settings::write(&app_handle, &app_settings).expect("write settings");
-        crate::cli_proxy::set_enabled(&app_handle, "codex", true, "http://127.0.0.1:37123")
-            .expect("enable codex cli proxy");
 
         let db_dir = tempfile::tempdir().expect("db dir");
         let db = db::init_for_tests(&db_dir.path().join("gateway-route-test.sqlite"))
@@ -3678,8 +3525,6 @@ INSERT INTO codex_managed_profiles(
         app_settings.failover_max_providers_to_try = 1;
         app_settings.enable_codex_session_id_completion = false;
         settings::write(&app_handle, &app_settings).expect("write settings");
-        crate::cli_proxy::set_enabled(&app_handle, "codex", true, "http://127.0.0.1:37123")
-            .expect("enable codex cli proxy");
 
         let db_dir = tempfile::tempdir().expect("db dir");
         let db = db::init_for_tests(&db_dir.path().join("gateway-gzip-normalization-test.sqlite"))
@@ -3742,8 +3587,6 @@ INSERT INTO codex_managed_profiles(
         app_settings.failover_max_providers_to_try = 1;
         app_settings.enable_codex_session_id_completion = true;
         settings::write(&app_handle, &app_settings).expect("write settings");
-        crate::cli_proxy::set_enabled(&app_handle, "codex", true, "http://127.0.0.1:37123")
-            .expect("enable codex cli proxy");
 
         let db_dir = tempfile::tempdir().expect("db dir");
         let db = db::init_for_tests(&db_dir.path().join("gateway-zstd-normalization-test.sqlite"))
@@ -3992,8 +3835,6 @@ INSERT INTO codex_managed_profiles(
         app_settings.failover_max_attempts_per_provider = 1;
         app_settings.failover_max_providers_to_try = 1;
         settings::write(&app_handle, &app_settings).expect("write settings");
-        crate::cli_proxy::set_enabled(&app_handle, "grok", true, "http://127.0.0.1:37123")
-            .expect("enable grok cli proxy");
 
         let db_dir = tempfile::tempdir().expect("db dir");
         let db = db::init_for_tests(&db_dir.path().join("gateway-grok-gzip-passthrough.sqlite"))
@@ -4030,615 +3871,6 @@ INSERT INTO codex_managed_profiles(
     }
 
     #[tokio::test(flavor = "current_thread")]
-    async fn managed_codex_alias_routes_only_to_its_bound_provider() {
-        let _env_lock = crate::test_support::test_env_lock();
-        let home = tempfile::tempdir().expect("home dir");
-        let _env = isolate_app_env(home.path());
-        let app = tauri::test::mock_app();
-        let app_handle = app.handle().clone();
-
-        let mut app_settings = settings::AppSettings::default();
-        app_settings.failover_max_attempts_per_provider = 1;
-        app_settings.failover_max_providers_to_try = 2;
-        disable_upstream_retry_policy(&mut app_settings);
-        settings::write(&app_handle, &app_settings).expect("write settings");
-        crate::cli_proxy::set_enabled(&app_handle, "codex", true, "http://127.0.0.1:37123")
-            .expect("enable codex cli proxy");
-
-        let db_dir = tempfile::tempdir().expect("db dir");
-        let db = db::init_for_tests(&db_dir.path().join("managed-codex-alias-route.sqlite"))
-            .expect("init test db");
-        let response_body = r#"{"id":"resp-managed","object":"response","model":"grok-4.5","output":[{"type":"message","content":[{"type":"output_text","text":"ok"}]}],"usage":{"input_tokens":3,"output_tokens":1,"total_tokens":4}}"#;
-        let (bound_url, captured_rx, bound_task) =
-            spawn_capturing_json_upstream(response_body).await;
-        let (other_url, other_calls, other_task) =
-            spawn_counting_status_upstream(StatusCode::OK, response_body).await;
-        let bound_provider_id =
-            insert_codex_provider_with_priority(&db, "Managed Bound", bound_url, 0);
-        let other_provider_id =
-            insert_codex_provider_with_priority(&db, "Managed Other", other_url, 1);
-        let canonical_model =
-            insert_managed_codex_profile_alias(&db, bound_provider_id, "grok-4.5", "grok-profile");
-        let _other_canonical = insert_managed_codex_model(&db, other_provider_id, "grok-4.5");
-        let bound_provider_uuid = {
-            let conn = db.open_connection().expect("open db");
-            providers::get_by_id(&conn, bound_provider_id)
-                .expect("read bound provider")
-                .provider_uuid
-        };
-
-        let (log_tx, mut log_rx) = tokio::sync::mpsc::channel(8);
-        let router = build_router(gateway_state(app_handle, db, log_tx));
-        let request = Request::builder()
-            .method(Method::POST)
-            .uri("/v1/responses")
-            .header(header::CONTENT_TYPE, "application/json")
-            .body(Body::from(
-                serde_json::json!({
-                    "model": canonical_model,
-                    "stream": false,
-                    "input": "hello"
-                })
-                .to_string(),
-            ))
-            .expect("request");
-
-        let response = router.oneshot(request).await.expect("route response");
-        assert_eq!(response.status(), StatusCode::OK);
-        let captured_body = tokio::time::timeout(Duration::from_secs(2), captured_rx)
-            .await
-            .expect("bound upstream request")
-            .expect("captured request body");
-        let captured_json: Value =
-            serde_json::from_str(&captured_body).expect("captured JSON body");
-        assert_eq!(
-            captured_json.get("model").and_then(Value::as_str),
-            Some("grok-4.5")
-        );
-        assert_eq!(
-            other_calls.load(std::sync::atomic::Ordering::SeqCst),
-            0,
-            "same-name model on another provider must not be called"
-        );
-
-        let log = recv_terminal_request_log(&mut log_rx).await;
-        assert_eq!(log.status, Some(200));
-        assert_eq!(
-            log.requested_model.as_deref(),
-            Some(canonical_model.as_str())
-        );
-        let attempts: Value = serde_json::from_str(&log.attempts_json).expect("attempts json");
-        let attempts = attempts.as_array().expect("attempt array");
-        assert_eq!(attempts.len(), 1);
-        assert_eq!(
-            attempts[0].get("provider_id").and_then(Value::as_i64),
-            Some(bound_provider_id)
-        );
-        assert_eq!(
-            attempts[0]
-                .get("requested_upstream_model")
-                .and_then(Value::as_str),
-            Some("grok-4.5")
-        );
-        let special_settings = parse_special_settings(&log);
-        assert!(!special_settings.iter().any(|setting| {
-            setting.get("type").and_then(Value::as_str) == Some("model_route_mapping")
-        }));
-        let managed_route = special_settings
-            .iter()
-            .find(|setting| {
-                setting.get("type").and_then(Value::as_str) == Some("aio_managed_model_route")
-            })
-            .expect("managed route setting");
-        assert_eq!(
-            managed_route.get("providerId").and_then(Value::as_i64),
-            Some(bound_provider_id)
-        );
-        assert_eq!(
-            managed_route.get("providerUuid").and_then(Value::as_str),
-            Some(bound_provider_uuid.as_str())
-        );
-        assert_eq!(
-            managed_route.get("observation").and_then(Value::as_str),
-            Some("matched")
-        );
-
-        bound_task.abort();
-        other_task.abort();
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn managed_codex_alias_accepts_256_byte_model_id_at_utf8_boundary() {
-        let _env_lock = crate::test_support::test_env_lock();
-        let home = tempfile::tempdir().expect("home dir");
-        let _env = isolate_app_env(home.path());
-        let app = tauri::test::mock_app();
-        let app_handle = app.handle().clone();
-
-        let mut app_settings = settings::AppSettings::default();
-        app_settings.failover_max_attempts_per_provider = 1;
-        app_settings.failover_max_providers_to_try = 1;
-        disable_upstream_retry_policy(&mut app_settings);
-        settings::write(&app_handle, &app_settings).expect("write settings");
-        crate::cli_proxy::set_enabled(&app_handle, "codex", true, "http://127.0.0.1:37123")
-            .expect("enable codex cli proxy");
-
-        // The byte cap lies inside this character at byte 200. This is a
-        // valid 256-byte catalog entry, so final wire validation must keep it
-        // intact instead of slicing it or treating it as a mutation.
-        let remote_model_id = format!("{}模{}", "a".repeat(199), "b".repeat(54));
-        assert_eq!(remote_model_id.len(), 256);
-        let response_body = serde_json::json!({
-            "id": "resp-managed-256",
-            "object": "response",
-            "model": remote_model_id.clone(),
-            "output": [{
-                "type": "message",
-                "content": [{ "type": "output_text", "text": "ok" }]
-            }],
-            "usage": { "input_tokens": 3, "output_tokens": 1, "total_tokens": 4 }
-        })
-        .to_string();
-
-        let db_dir = tempfile::tempdir().expect("db dir");
-        let db = db::init_for_tests(&db_dir.path().join("managed-codex-256-model.sqlite"))
-            .expect("init test db");
-        let (upstream_url, captured_rx, upstream_task) =
-            spawn_capturing_json_upstream(response_body).await;
-        let provider_id = insert_codex_provider(&db, upstream_url);
-        let canonical_model = insert_managed_codex_model(&db, provider_id, &remote_model_id);
-
-        let (log_tx, mut log_rx) = tokio::sync::mpsc::channel(8);
-        let router = build_router(gateway_state(app_handle, db, log_tx));
-        let request = Request::builder()
-            .method(Method::POST)
-            .uri("/v1/responses")
-            .header(header::CONTENT_TYPE, "application/json")
-            .body(Body::from(
-                serde_json::json!({
-                    "model": canonical_model,
-                    "stream": false,
-                    "input": "hello"
-                })
-                .to_string(),
-            ))
-            .expect("request");
-
-        let response = router.oneshot(request).await.expect("route response");
-        assert_eq!(response.status(), StatusCode::OK);
-        let captured_body = tokio::time::timeout(Duration::from_secs(2), captured_rx)
-            .await
-            .expect("upstream request")
-            .expect("captured request body");
-        let captured_json: Value = serde_json::from_str(&captured_body).expect("captured JSON");
-        assert_eq!(
-            captured_json.get("model").and_then(Value::as_str),
-            Some(remote_model_id.as_str())
-        );
-
-        let log = recv_terminal_request_log(&mut log_rx).await;
-        assert_eq!(log.status, Some(200));
-        let special_settings = parse_special_settings(&log);
-        assert!(!special_settings.iter().any(|setting| {
-            setting.get("type").and_then(Value::as_str) == Some("model_route_mapping")
-        }));
-        let managed_route = special_settings
-            .iter()
-            .find(|setting| {
-                setting.get("type").and_then(Value::as_str) == Some("aio_managed_model_route")
-            })
-            .expect("managed route setting");
-        assert_eq!(
-            managed_route.get("remoteModelId").and_then(Value::as_str),
-            Some(remote_model_id.as_str())
-        );
-        assert_eq!(
-            managed_route
-                .get("requestedUpstreamModel")
-                .and_then(Value::as_str),
-            Some(remote_model_id.as_str())
-        );
-        assert_eq!(
-            managed_route.get("observation").and_then(Value::as_str),
-            Some("matched")
-        );
-
-        upstream_task.abort();
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn managed_codex_alias_failure_never_fails_over_to_another_provider() {
-        let _env_lock = crate::test_support::test_env_lock();
-        let home = tempfile::tempdir().expect("home dir");
-        let _env = isolate_app_env(home.path());
-        let app = tauri::test::mock_app();
-        let app_handle = app.handle().clone();
-
-        let mut app_settings = settings::AppSettings::default();
-        app_settings.failover_max_attempts_per_provider = 1;
-        app_settings.failover_max_providers_to_try = 2;
-        disable_upstream_retry_policy(&mut app_settings);
-        settings::write(&app_handle, &app_settings).expect("write settings");
-        crate::cli_proxy::set_enabled(&app_handle, "codex", true, "http://127.0.0.1:37123")
-            .expect("enable codex cli proxy");
-
-        let db_dir = tempfile::tempdir().expect("db dir");
-        let db = db::init_for_tests(&db_dir.path().join("managed-codex-no-failover.sqlite"))
-            .expect("init test db");
-        let (bound_url, bound_calls, bound_task) = spawn_counting_status_upstream(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            r#"{"error":{"message":"synthetic failure"}}"#,
-        )
-        .await;
-        let (other_url, other_calls, other_task) = spawn_counting_status_upstream(
-            StatusCode::OK,
-            r#"{"id":"must-not-run","object":"response","model":"grok-4.5","output":[]}"#,
-        )
-        .await;
-        let bound_provider_id =
-            insert_codex_provider_with_priority(&db, "Managed Failing", bound_url, 0);
-        let other_provider_id =
-            insert_codex_provider_with_priority(&db, "Managed Success", other_url, 1);
-        let canonical_model = insert_managed_codex_model(&db, bound_provider_id, "grok-4.5");
-        let _other_canonical = insert_managed_codex_model(&db, other_provider_id, "grok-4.5");
-
-        let (log_tx, mut log_rx) = tokio::sync::mpsc::channel(8);
-        let router = build_router(gateway_state(app_handle, db, log_tx));
-        let request = Request::builder()
-            .method(Method::POST)
-            .uri("/v1/responses")
-            .header(header::CONTENT_TYPE, "application/json")
-            .body(Body::from(
-                serde_json::json!({
-                    "model": canonical_model,
-                    "stream": false,
-                    "input": "hello"
-                })
-                .to_string(),
-            ))
-            .expect("request");
-
-        let response = router.oneshot(request).await.expect("route response");
-        assert_eq!(response.status(), StatusCode::BAD_GATEWAY);
-        assert_eq!(bound_calls.load(std::sync::atomic::Ordering::SeqCst), 1);
-        assert_eq!(
-            other_calls.load(std::sync::atomic::Ordering::SeqCst),
-            0,
-            "managed route must not cross provider boundaries"
-        );
-        let log = recv_terminal_request_log(&mut log_rx).await;
-        assert_eq!(log.status, Some(502));
-        assert_eq!(
-            log.requested_model.as_deref(),
-            Some(canonical_model.as_str())
-        );
-        let attempts: Value = serde_json::from_str(&log.attempts_json).expect("attempts json");
-        let attempts = attempts.as_array().expect("attempt array");
-        assert_eq!(attempts.len(), 1);
-        assert_eq!(
-            attempts[0].get("provider_id").and_then(Value::as_i64),
-            Some(bound_provider_id)
-        );
-
-        bound_task.abort();
-        other_task.abort();
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn managed_codex_alias_with_exhausted_limit_is_no_enabled_provider() {
-        let _env_lock = crate::test_support::test_env_lock();
-        let home = tempfile::tempdir().expect("home dir");
-        let _env = isolate_app_env(home.path());
-        let app = tauri::test::mock_app();
-        let app_handle = app.handle().clone();
-
-        settings::write(&app_handle, &settings::AppSettings::default()).expect("write settings");
-        crate::cli_proxy::set_enabled(&app_handle, "codex", true, "http://127.0.0.1:37123")
-            .expect("enable codex cli proxy");
-
-        let db_dir = tempfile::tempdir().expect("db dir");
-        let db = db::init_for_tests(&db_dir.path().join("managed-codex-limited.sqlite"))
-            .expect("init test db");
-        let response_body =
-            r#"{"id":"must-not-run","object":"response","model":"grok-4.5","output":[]}"#;
-        let (bound_url, bound_calls, bound_task) =
-            spawn_counting_status_upstream(StatusCode::OK, response_body).await;
-        let (other_url, other_calls, other_task) =
-            spawn_counting_status_upstream(StatusCode::OK, response_body).await;
-        let bound_provider_id =
-            insert_codex_provider_with_priority(&db, "Managed Limited", bound_url, 0);
-        let other_provider_id =
-            insert_codex_provider_with_priority(&db, "Managed Other", other_url, 1);
-        let canonical_model = insert_managed_codex_model(&db, bound_provider_id, "grok-4.5");
-        let _other_canonical = insert_managed_codex_model(&db, other_provider_id, "grok-4.5");
-        db.open_connection()
-            .expect("open database")
-            .execute(
-                "UPDATE providers SET limit_total_usd = 0.0 WHERE id = ?1",
-                rusqlite::params![bound_provider_id],
-            )
-            .expect("set exhausted total spend limit");
-
-        let (log_tx, mut log_rx) = tokio::sync::mpsc::channel(8);
-        let router = build_router(gateway_state(app_handle, db, log_tx));
-        let request = Request::builder()
-            .method(Method::POST)
-            .uri("/v1/responses")
-            .header(header::CONTENT_TYPE, "application/json")
-            .body(Body::from(
-                serde_json::json!({
-                    "model": canonical_model,
-                    "stream": false,
-                    "input": "hello"
-                })
-                .to_string(),
-            ))
-            .expect("request");
-
-        let response = router.oneshot(request).await.expect("route response");
-        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
-        let body = to_bytes(response.into_body(), usize::MAX)
-            .await
-            .expect("response body");
-        let payload: Value = serde_json::from_slice(&body).expect("response JSON");
-        assert_eq!(
-            payload.get("error_code").and_then(Value::as_str),
-            Some(crate::gateway::proxy::GatewayErrorCode::NoEnabledProvider.as_str())
-        );
-        assert_eq!(bound_calls.load(std::sync::atomic::Ordering::SeqCst), 0);
-        assert_eq!(other_calls.load(std::sync::atomic::Ordering::SeqCst), 0);
-
-        let log = recv_terminal_request_log(&mut log_rx).await;
-        assert_eq!(log.attempts_json, "[]");
-        assert_eq!(
-            log.requested_model.as_deref(),
-            Some(canonical_model.as_str())
-        );
-
-        bound_task.abort();
-        other_task.abort();
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn managed_codex_alias_body_buffer_fake_200_keeps_matched_route_observation() {
-        let _env_lock = crate::test_support::test_env_lock();
-        let home = tempfile::tempdir().expect("home dir");
-        let _env = isolate_app_env(home.path());
-        let app = tauri::test::mock_app();
-        let app_handle = app.handle().clone();
-
-        let mut app_settings = settings::AppSettings::default();
-        app_settings.failover_max_attempts_per_provider = 1;
-        app_settings.failover_max_providers_to_try = 1;
-        disable_upstream_retry_policy(&mut app_settings);
-        settings::write(&app_handle, &app_settings).expect("write settings");
-        crate::cli_proxy::set_enabled(&app_handle, "codex", true, "http://127.0.0.1:37123")
-            .expect("enable codex cli proxy");
-
-        let db_dir = tempfile::tempdir().expect("db dir");
-        let db = db::init_for_tests(&db_dir.path().join("managed-body-fake-200.sqlite"))
-            .expect("init test db");
-        let fake_200_body = r#"{"model":"grok-4.5","error":{"message":"synthetic failure","type":"synthetic_error"}}"#;
-        let (upstream_url, captured_rx, upstream_task) =
-            spawn_capturing_json_upstream(fake_200_body).await;
-        let provider_id = insert_codex_provider(&db, upstream_url);
-        let canonical_model = insert_managed_codex_model(&db, provider_id, "grok-4.5");
-
-        let (log_tx, mut log_rx) = tokio::sync::mpsc::channel(8);
-        let router = build_router(gateway_state(app_handle, db, log_tx));
-        let request = Request::builder()
-            .method(Method::POST)
-            .uri("/v1/responses")
-            .header(header::CONTENT_TYPE, "application/json")
-            .body(Body::from(
-                serde_json::json!({
-                    "model": canonical_model,
-                    "stream": false,
-                    "input": "hello"
-                })
-                .to_string(),
-            ))
-            .expect("request");
-
-        let response = router.oneshot(request).await.expect("route response");
-        assert_eq!(response.status(), StatusCode::BAD_GATEWAY);
-        let body = to_bytes(response.into_body(), usize::MAX)
-            .await
-            .expect("response body");
-        let payload: Value = serde_json::from_slice(&body).expect("response JSON");
-        assert_eq!(
-            payload.get("model").and_then(Value::as_str),
-            Some("grok-4.5")
-        );
-        assert_eq!(
-            payload.pointer("/error/type").and_then(Value::as_str),
-            Some("synthetic_error")
-        );
-
-        let captured_body = tokio::time::timeout(Duration::from_secs(2), captured_rx)
-            .await
-            .expect("upstream request")
-            .expect("captured request body");
-        let captured_json: Value =
-            serde_json::from_str(&captured_body).expect("captured JSON body");
-        assert_eq!(
-            captured_json.get("model").and_then(Value::as_str),
-            Some("grok-4.5")
-        );
-
-        let log = recv_terminal_request_log(&mut log_rx).await;
-        assert_eq!(log.status, Some(502));
-        assert_eq!(log.error_code.as_deref(), Some("GW_FAKE_200"));
-        assert_managed_codex_matched_route_log(
-            &log,
-            canonical_model.as_str(),
-            provider_id,
-            "grok-4.5",
-        );
-        let attempts: Value = serde_json::from_str(&log.attempts_json).expect("attempts json");
-        assert_eq!(
-            attempts[0].get("outcome").and_then(Value::as_str),
-            Some("body_error: code=GW_FAKE_200")
-        );
-        assert_no_additional_terminal_request_log(&mut log_rx).await;
-
-        upstream_task.abort();
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn managed_codex_alias_completed_sse_keeps_matched_route_observation() {
-        let _env_lock = crate::test_support::test_env_lock();
-        let home = tempfile::tempdir().expect("home dir");
-        let _env = isolate_app_env(home.path());
-        let app = tauri::test::mock_app();
-        let app_handle = app.handle().clone();
-
-        let mut app_settings = settings::AppSettings::default();
-        app_settings.failover_max_attempts_per_provider = 1;
-        app_settings.failover_max_providers_to_try = 1;
-        disable_upstream_retry_policy(&mut app_settings);
-        settings::write(&app_handle, &app_settings).expect("write settings");
-        crate::cli_proxy::set_enabled(&app_handle, "codex", true, "http://127.0.0.1:37123")
-            .expect("enable codex cli proxy");
-
-        let db_dir = tempfile::tempdir().expect("db dir");
-        let db = db::init_for_tests(&db_dir.path().join("managed-completed-sse.sqlite"))
-            .expect("init test db");
-        let sse_body = concat!(
-            "event: response.output_text.delta\n",
-            "data: {\"type\":\"response.output_text.delta\",\"delta\":\"ok\"}\n\n",
-            "event: response.completed\n",
-            "data: {\"type\":\"response.completed\",\"response\":{\"id\":\"resp-managed-sse\",\"status\":\"completed\",\"model\":\"grok-4.5\",\"output\":[{\"type\":\"message\",\"content\":[{\"type\":\"output_text\",\"text\":\"ok\"}]}],\"usage\":{\"input_tokens\":1,\"output_tokens\":1,\"total_tokens\":2}}}\n\n"
-        );
-        let (upstream_url, upstream_task) = spawn_sse_upstream(sse_body).await;
-        let provider_id = insert_codex_provider(&db, upstream_url);
-        let canonical_model = insert_managed_codex_model(&db, provider_id, "grok-4.5");
-
-        let (log_tx, mut log_rx) = tokio::sync::mpsc::channel(8);
-        let router = build_router(gateway_state(app_handle, db, log_tx));
-        let request = Request::builder()
-            .method(Method::POST)
-            .uri("/v1/responses")
-            .header(header::CONTENT_TYPE, "application/json")
-            .body(Body::from(
-                serde_json::json!({
-                    "model": canonical_model,
-                    "stream": true,
-                    "input": "hello"
-                })
-                .to_string(),
-            ))
-            .expect("request");
-
-        let response = router.oneshot(request).await.expect("route response");
-        assert_eq!(response.status(), StatusCode::OK);
-        let body = to_bytes(response.into_body(), usize::MAX)
-            .await
-            .expect("response body");
-        let body_text = String::from_utf8_lossy(&body);
-        assert!(body_text.contains("response.output_text.delta"));
-        assert!(body_text.contains("response.completed"));
-        assert!(body_text.contains("resp-managed-sse"));
-
-        let log = recv_terminal_request_log(&mut log_rx).await;
-        assert_eq!(log.status, Some(200));
-        assert_eq!(log.error_code, None);
-        assert_managed_codex_matched_route_log(
-            &log,
-            canonical_model.as_str(),
-            provider_id,
-            "grok-4.5",
-        );
-        let attempts: Value = serde_json::from_str(&log.attempts_json).expect("attempts json");
-        assert_eq!(
-            attempts[0].get("outcome").and_then(Value::as_str),
-            Some("success")
-        );
-        assert_no_additional_terminal_request_log(&mut log_rx).await;
-
-        upstream_task.abort();
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn managed_codex_alias_disabled_incomplete_sse_forwards_and_keeps_route_observation() {
-        let _env_lock = crate::test_support::test_env_lock();
-        let home = tempfile::tempdir().expect("home dir");
-        let _env = isolate_app_env(home.path());
-        let app = tauri::test::mock_app();
-        let app_handle = app.handle().clone();
-
-        let mut app_settings = settings::AppSettings::default();
-        app_settings.failover_max_attempts_per_provider = 1;
-        app_settings.failover_max_providers_to_try = 1;
-        disable_upstream_retry_policy(&mut app_settings);
-        settings::write(&app_handle, &app_settings).expect("write settings");
-        crate::cli_proxy::set_enabled(&app_handle, "codex", true, "http://127.0.0.1:37123")
-            .expect("enable codex cli proxy");
-
-        let db_dir = tempfile::tempdir().expect("db dir");
-        let db = db::init_for_tests(&db_dir.path().join("managed-incomplete-sse.sqlite"))
-            .expect("init test db");
-        let incomplete_sse_body = concat!(
-            "event: response.incomplete\n",
-            "data: {\"type\":\"response.incomplete\",\"response\":{\"id\":\"resp-managed-incomplete\",\"status\":\"incomplete\",\"model\":\"grok-4.5\",\"output\":[]}}\n\n"
-        );
-        let (upstream_url, upstream_task) = spawn_sse_upstream(incomplete_sse_body).await;
-        let provider_id = insert_codex_provider(&db, upstream_url);
-        let canonical_model = insert_managed_codex_model(&db, provider_id, "grok-4.5");
-
-        let (log_tx, mut log_rx) = tokio::sync::mpsc::channel(8);
-        let router = build_router(gateway_state(app_handle, db, log_tx));
-        let request = Request::builder()
-            .method(Method::POST)
-            .uri("/v1/responses")
-            .header(header::CONTENT_TYPE, "application/json")
-            .body(Body::from(
-                serde_json::json!({
-                    "model": canonical_model,
-                    "stream": true,
-                    "input": "hello"
-                })
-                .to_string(),
-            ))
-            .expect("request");
-
-        let response = router.oneshot(request).await.expect("route response");
-        assert_eq!(response.status(), StatusCode::OK);
-        let body = to_bytes(response.into_body(), usize::MAX)
-            .await
-            .expect("response body");
-        let body_text = String::from_utf8_lossy(&body);
-        assert!(body_text.contains("response.incomplete"));
-        assert!(body_text.contains("resp-managed-incomplete"));
-
-        let log = recv_terminal_request_log(&mut log_rx).await;
-        assert_eq!(log.status, Some(502));
-        assert_eq!(log.error_code.as_deref(), Some("GW_FAKE_200"));
-        assert_managed_codex_matched_route_log(
-            &log,
-            canonical_model.as_str(),
-            provider_id,
-            "grok-4.5",
-        );
-        let attempts: Value = serde_json::from_str(&log.attempts_json).expect("attempts json");
-        assert_eq!(
-            attempts[0].get("outcome").and_then(Value::as_str),
-            Some("stream_error: code=GW_FAKE_200")
-        );
-        assert_eq!(
-            attempts[0]["stream_internal_error"]["classification"],
-            "disabled"
-        );
-        assert_eq!(
-            attempts[0]["stream_internal_error"]["disposition"],
-            "forwarded_after_commit"
-        );
-        assert_no_additional_terminal_request_log(&mut log_rx).await;
-
-        upstream_task.abort();
-    }
-
-    #[tokio::test(flavor = "current_thread")]
     async fn mock_runtime_router_fails_over_from_timeout_to_second_provider_success() {
         let _env_lock = crate::test_support::test_env_lock();
         let home = tempfile::tempdir().expect("home dir");
@@ -4653,8 +3885,6 @@ INSERT INTO codex_managed_profiles(
         app_settings.provider_cooldown_seconds = 0;
         disable_upstream_retry_policy(&mut app_settings);
         settings::write(&app_handle, &app_settings).expect("write settings");
-        crate::cli_proxy::set_enabled(&app_handle, "codex", true, "http://127.0.0.1:37123")
-            .expect("enable codex cli proxy");
 
         let db_dir = tempfile::tempdir().expect("db dir");
         let db = db::init_for_tests(&db_dir.path().join("gateway-route-failover-test.sqlite"))
@@ -4739,6 +3969,216 @@ INSERT INTO codex_managed_profiles(
     }
 
     #[tokio::test(flavor = "current_thread")]
+    async fn cx2cc_gateway_attempt_uses_custom_headers_from_its_transport_source() {
+        assert_cx2cc_uses_transport_source(false).await;
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn cx2cc_applies_oauth_source_gate_and_attributes_terminal_usage_to_source() {
+        assert_cx2cc_uses_transport_source(true).await;
+    }
+
+    async fn assert_cx2cc_uses_transport_source(oauth: bool) {
+        let _lock = crate::test_support::test_env_lock();
+        let home = tempfile::tempdir().unwrap();
+        let mut env = isolate_app_env(home.path());
+        let app = tauri::test::mock_app();
+        let mut app_settings = settings::AppSettings::default();
+        app_settings.failover_max_attempts_per_provider = 1;
+        disable_upstream_retry_policy(&mut app_settings);
+        settings::write(app.handle(), &app_settings).unwrap();
+        let db = db::init_for_tests(&home.path().join("bridge-tenant.sqlite")).unwrap();
+        let (upstream, capture, server) = spawn_capturing_raw_upstream(
+            r#"{"id":"response","object":"response","model":"source-model","status":"completed","output":[{"id":"msg","type":"message","role":"assistant","content":[{"type":"output_text","text":"OK"}]}]}"#,
+        )
+        .await;
+        let source = if oauth {
+            env.set_var("AIO_CODING_HUB_TEST_CODEX_OAUTH_BASE_URL", upstream);
+            insert_codex_oauth_provider_with_priority(&db, "Transport", 0)
+        } else {
+            insert_codex_provider_with_priority(&db, "Transport", upstream, 0)
+        };
+        let bridge = insert_cx2cc_bridge_provider(&db, source, 0);
+        db.open_connection()
+            .unwrap()
+            .execute(
+                "UPDATE providers SET custom_headers_json = ?1 WHERE id = ?2",
+                rusqlite::params![
+                    r#"[{"name":"x-tenant","value":"synthetic-bridge-tenant"}]"#,
+                    source
+                ],
+            )
+            .unwrap();
+        let (log_tx, mut log_rx) = tokio::sync::mpsc::channel(4);
+        let router = build_router(gateway_state(app.handle().clone(), db.clone(), log_tx));
+        let request = || {
+            Request::builder()
+            .method(Method::POST)
+            .uri("/claude/v1/messages")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                r#"{"model":"claude-sonnet-4-6","max_tokens":100,"messages":[{"role":"user","content":"hi"}]}"#,
+            ))
+            .unwrap()
+        };
+        if oauth {
+            crate::domain::provider_oauth_limits::save_exhausted_snapshot(&db, source, None)
+                .unwrap();
+            let blocked = router.clone().oneshot(request()).await.unwrap();
+            assert_eq!(blocked.status(), StatusCode::SERVICE_UNAVAILABLE);
+            let log = recv_terminal_request_log(&mut log_rx).await;
+            assert_eq!(log.attempts_json, "[]");
+            assert_eq!(log.oauth_cost_source_provider_id, None);
+            db.open_connection().unwrap().execute(
+                "UPDATE provider_oauth_limit_snapshots SET checked_at = 1 WHERE provider_id = ?1",
+                [source],
+            ).unwrap();
+        }
+        let response = router.oneshot(request()).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        assert!(String::from_utf8_lossy(&body).contains("OK"));
+        let capture = capture.await.unwrap();
+        assert!(capture.has_header_line("x-tenant: synthetic-bridge-tenant"));
+        let expected_auth = if oauth {
+            "authorization: Bearer access-token"
+        } else {
+            "authorization: Bearer sk-test"
+        };
+        assert!(capture.has_header_line(expected_auth));
+        assert!(!capture.has_header_line("x-api-key:"));
+        let log = recv_terminal_request_log(&mut log_rx).await;
+        assert_single_success_attempt(&log, bridge);
+        assert_eq!(log.oauth_cost_source_provider_id, oauth.then_some(source));
+        assert!(!log.attempts_json.contains("synthetic-bridge-tenant"));
+        server.abort();
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn provider_custom_headers_follow_each_failover_attempt_and_stay_out_of_diagnostics() {
+        let _lock = crate::test_support::test_env_lock();
+        let home = tempfile::tempdir().unwrap();
+        let _env = isolate_app_env(home.path());
+        let app = tauri::test::mock_app();
+        let mut app_settings = settings::AppSettings::default();
+        app_settings.enable_debug_log = true;
+        app_settings.failover_max_attempts_per_provider = 1;
+        app_settings.failover_max_providers_to_try = 2;
+        disable_upstream_retry_policy(&mut app_settings);
+        settings::write(app.handle(), &app_settings).unwrap();
+        let debug_log_path = home.path().join("gateway-debug.log");
+        let debug_log_file = std::fs::File::create(&debug_log_path).unwrap();
+        let _subscriber = tracing::subscriber::set_default(
+            tracing_subscriber::fmt()
+                .without_time()
+                .with_ansi(false)
+                .with_writer(move || debug_log_file.try_clone().unwrap())
+                .finish(),
+        );
+
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .unwrap();
+        let base_url = format!("http://{}", listener.local_addr().unwrap());
+        let (capture, mut captured) = tokio::sync::mpsc::unbounded_channel();
+        let upstream = axum::Router::new()
+            .route("/first/v1/chat/completions", axum::routing::post({
+                let capture = capture.clone();
+                move |headers: HeaderMap| {
+                    capture.send(headers).unwrap();
+                    async {
+                        (
+                            StatusCode::SERVICE_UNAVAILABLE,
+                            [("x-request-id", "synthetic-first-tenant")],
+                            axum::Json(serde_json::json!({"error":{"message":"synthetic-first-tenant"}})),
+                        )
+                    }
+                }
+            }))
+            .route("/second/v1/chat/completions", axum::routing::post(move |headers: HeaderMap| {
+                capture.send(headers).unwrap();
+                async {
+                    (
+                        [("x-request-id", "synthetic-second-tenant")],
+                        axum::Json(serde_json::json!({
+                            "object":"chat.completion", "id":"ok", "model":"synthetic-second-tenant",
+                            "choices":[{"message":{"role":"assistant","content":"synthetic-second-tenant"},"finish_reason":"stop"}]
+                        })),
+                    )
+                }
+            }));
+        let server = tokio::spawn(async move { axum::serve(listener, upstream).await.unwrap() });
+
+        let db = db::init_for_tests(&home.path().join("tenant-failover.sqlite")).unwrap();
+        let first =
+            insert_codex_provider_with_priority(&db, "First", format!("{base_url}/first"), 0);
+        let second =
+            insert_codex_provider_with_priority(&db, "Second", format!("{base_url}/second"), 1);
+        let conn = db.open_connection().unwrap();
+        for (id, headers) in [
+            (
+                first,
+                r#"[{"name":"x-tenant","value":"synthetic-first-tenant"},{"name":"x-first-only","value":"synthetic-first-only"}]"#,
+            ),
+            (
+                second,
+                r#"[{"name":"x-tenant","value":"synthetic-second-tenant"}]"#,
+            ),
+        ] {
+            conn.execute(
+                "UPDATE providers SET custom_headers_json = ?1 WHERE id = ?2",
+                rusqlite::params![headers, id],
+            )
+            .unwrap();
+        }
+        drop(conn);
+        let (log_tx, mut log_rx) = tokio::sync::mpsc::channel(4);
+        let router = build_router(gateway_state(app.handle().clone(), db, log_tx));
+        let request = Request::builder()
+            .method(Method::POST)
+            .uri("/v1/chat/completions")
+            .header(header::CONTENT_TYPE, "application/json")
+            .header("x-tenant", "client-tenant")
+            .body(Body::from(
+                r#"{"model":"test-model","messages":[{"role":"user","content":"hello"}]}"#,
+            ))
+            .unwrap();
+        let response = router.oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(
+            response.headers()["x-request-id"],
+            "synthetic-second-tenant"
+        );
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        assert!(String::from_utf8_lossy(&body).contains("synthetic-second-tenant"));
+
+        let first = captured.try_recv().unwrap();
+        let second = captured.try_recv().unwrap();
+        assert_eq!(first["x-tenant"], "synthetic-first-tenant");
+        assert_eq!(first["x-first-only"], "synthetic-first-only");
+        assert_eq!(second["x-tenant"], "synthetic-second-tenant");
+        assert!(!second.contains_key("x-first-only"));
+        for headers in [first, second] {
+            assert_eq!(headers[header::AUTHORIZATION], "Bearer sk-test");
+            assert_eq!(headers[header::CONTENT_TYPE], "application/json");
+        }
+        let log = recv_terminal_request_log(&mut log_rx).await;
+        assert!(!log.attempts_json.contains("synthetic-"));
+        assert!(!log
+            .special_settings_json
+            .as_deref()
+            .unwrap_or("")
+            .contains("synthetic-"));
+        let debug_logs = std::fs::read_to_string(debug_log_path).unwrap();
+        assert!(debug_logs.contains("[UPSTREAM_FP]"));
+        assert!(debug_logs.contains("x-tenant=[REDACTED]"));
+        assert!(debug_logs.contains("headers=[REDACTED]"));
+        assert!(!debug_logs.contains("synthetic-first-tenant"));
+        assert!(!debug_logs.contains("synthetic-second-tenant"));
+        server.abort();
+    }
+
+    #[tokio::test(flavor = "current_thread")]
     async fn mock_runtime_router_429_quota_fails_over_without_same_provider_retry() {
         let _env_lock = crate::test_support::test_env_lock();
         let home = tempfile::tempdir().expect("home dir");
@@ -4758,8 +4198,6 @@ INSERT INTO codex_managed_profiles(
             },
         )];
         settings::write(&app_handle, &app_settings).expect("write settings");
-        crate::cli_proxy::set_enabled(&app_handle, "codex", true, "http://127.0.0.1:37123")
-            .expect("enable codex cli proxy");
 
         let db_dir = tempfile::tempdir().expect("db dir");
         let db = db::init_for_tests(&db_dir.path().join("gateway-route-429-quota-test.sqlite"))
@@ -4952,8 +4390,6 @@ INSERT INTO codex_managed_profiles(
             counts_toward_circuit_breaker: false,
         };
         settings::write(&app_handle, &app_settings).expect("write settings");
-        crate::cli_proxy::set_enabled(&app_handle, "codex", true, "http://127.0.0.1:37123")
-            .expect("enable codex cli proxy");
 
         let db_dir = tempfile::tempdir().expect("db dir");
         let db = db::init_for_tests(&db_dir.path().join("gateway-retry-rule-gzip.sqlite"))
@@ -5030,8 +4466,6 @@ INSERT INTO codex_managed_profiles(
             counts_toward_circuit_breaker: false,
         };
         settings::write(&app_handle, &app_settings).expect("write settings");
-        crate::cli_proxy::set_enabled(&app_handle, "codex", true, "http://127.0.0.1:37123")
-            .expect("enable codex cli proxy");
 
         let db_dir = tempfile::tempdir().expect("db dir");
         let db = db::init_for_tests(&db_dir.path().join("gateway-retry-rule-unmatched.sqlite"))
@@ -5101,8 +4535,6 @@ INSERT INTO codex_managed_profiles(
             counts_toward_circuit_breaker: false,
         };
         settings::write(&app_handle, &app_settings).expect("write settings");
-        crate::cli_proxy::set_enabled(&app_handle, "codex", true, "http://127.0.0.1:37123")
-            .expect("enable codex cli proxy");
 
         let db_dir = tempfile::tempdir().expect("db dir");
         let db = db::init_for_tests(&db_dir.path().join("gateway-retry-rule-auth.sqlite"))
@@ -5164,8 +4596,6 @@ INSERT INTO codex_managed_profiles(
             counts_toward_circuit_breaker: false,
         };
         settings::write(&app_handle, &app_settings).expect("write settings");
-        crate::cli_proxy::set_enabled(&app_handle, "codex", true, "http://127.0.0.1:37123")
-            .expect("enable codex cli proxy");
 
         let success_body =
             r#"{"id":"configured-retry-after-repair","object":"response","output":[]}"#;
@@ -5260,8 +4690,6 @@ INSERT INTO codex_managed_profiles(
             counts_toward_circuit_breaker: false,
         };
         settings::write(&app_handle, &app_settings).expect("write settings");
-        crate::cli_proxy::set_enabled(&app_handle, "codex", true, "http://127.0.0.1:37123")
-            .expect("enable codex cli proxy");
 
         let db_dir = tempfile::tempdir().expect("db dir");
         let db = db::init_for_tests(&db_dir.path().join("gateway-retry-rule-gzip-prefix.sqlite"))
@@ -5319,8 +4747,6 @@ INSERT INTO codex_managed_profiles(
             counts_toward_circuit_breaker: false,
         };
         settings::write(&app_handle, &app_settings).expect("write settings");
-        crate::cli_proxy::set_enabled(&app_handle, "codex", true, "http://127.0.0.1:37123")
-            .expect("enable codex cli proxy");
 
         let db_dir = tempfile::tempdir().expect("db dir");
         let db = db::init_for_tests(&db_dir.path().join("gateway-retry-rule-exhausted.sqlite"))
@@ -5420,8 +4846,6 @@ INSERT INTO codex_managed_profiles(
             counts_toward_circuit_breaker: true,
         };
         settings::write(&app_handle, &app_settings).expect("write settings");
-        crate::cli_proxy::set_enabled(&app_handle, "codex", true, "http://127.0.0.1:37123")
-            .expect("enable codex cli proxy");
 
         let db_dir = tempfile::tempdir().expect("db dir");
         let db = db::init_for_tests(&db_dir.path().join("gateway-retry-rule-circuit-open.sqlite"))
@@ -5499,8 +4923,6 @@ INSERT INTO codex_managed_profiles(
         app_settings.provider_cooldown_seconds = 30;
         app_settings.enable_session_reuse = true;
         settings::write(&app_handle, &app_settings).expect("write settings");
-        crate::cli_proxy::set_enabled(&app_handle, "codex", true, "http://127.0.0.1:37123")
-            .expect("enable codex cli proxy");
 
         let db_dir = tempfile::tempdir().expect("db dir");
         let db = db::init_for_tests(&db_dir.path().join("gateway-route-oauth-quota-test.sqlite"))
@@ -5615,8 +5037,6 @@ INSERT INTO codex_managed_profiles(
         let mut app_settings = settings::AppSettings::default();
         app_settings.enable_session_reuse = true;
         settings::write(&app_handle, &app_settings).expect("write settings");
-        crate::cli_proxy::set_enabled(&app_handle, "codex", true, "http://127.0.0.1:37123")
-            .expect("enable codex cli proxy");
 
         let db_dir = tempfile::tempdir().expect("db dir");
         let db = db::init_for_tests(&db_dir.path().join("gateway-route-all-limited.sqlite"))
@@ -5712,8 +5132,6 @@ INSERT INTO codex_managed_profiles(
         let app_handle = app.handle().clone();
 
         settings::write(&app_handle, &settings::AppSettings::default()).expect("write settings");
-        crate::cli_proxy::set_enabled(&app_handle, "codex", true, "http://127.0.0.1:37123")
-            .expect("enable codex cli proxy");
 
         let db_dir = tempfile::tempdir().expect("db dir");
         let db = db::init_for_tests(&db_dir.path().join("gateway-route-limit-circuit.sqlite"))
@@ -5803,8 +5221,6 @@ INSERT INTO codex_managed_profiles(
         app_settings.failover_max_attempts_per_provider = 1;
         app_settings.failover_max_providers_to_try = 2;
         settings::write(&app_handle, &app_settings).expect("write settings");
-        crate::cli_proxy::set_enabled(&app_handle, "codex", true, "http://127.0.0.1:37123")
-            .expect("enable codex cli proxy");
 
         let db_dir = tempfile::tempdir().expect("db dir");
         let db = db::init_for_tests(&db_dir.path().join("gateway-route-spend-limit.sqlite"))
@@ -5880,8 +5296,6 @@ INSERT INTO codex_managed_profiles(
         let app_handle = app.handle().clone();
 
         settings::write(&app_handle, &settings::AppSettings::default()).expect("write settings");
-        crate::cli_proxy::set_enabled(&app_handle, "codex", true, "http://127.0.0.1:37123")
-            .expect("enable codex cli proxy");
 
         let db_dir = tempfile::tempdir().expect("db dir");
         let db = db::init_for_tests(&db_dir.path().join("gateway-route-forced-limited.sqlite"))
@@ -5944,8 +5358,6 @@ INSERT INTO codex_managed_profiles(
         app_settings.failover_max_providers_to_try = 2;
         disable_upstream_retry_policy(&mut app_settings);
         settings::write(&app_handle, &app_settings).expect("write settings");
-        crate::cli_proxy::set_enabled(&app_handle, "codex", true, "http://127.0.0.1:37123")
-            .expect("enable codex cli proxy");
 
         let db_dir = tempfile::tempdir().expect("db dir");
         let db = db::init_for_tests(&db_dir.path().join("gateway-route-all-gate-skips.sqlite"))
@@ -6060,8 +5472,6 @@ INSERT INTO codex_managed_profiles(
         app_settings.failover_max_providers_to_try = 2;
         disable_upstream_retry_policy(&mut app_settings);
         settings::write(&app_handle, &app_settings).expect("write settings");
-        crate::cli_proxy::set_enabled(&app_handle, "codex", true, "http://127.0.0.1:37123")
-            .expect("enable codex cli proxy");
 
         let db_dir = tempfile::tempdir().expect("db dir");
         let db = db::init_for_tests(&db_dir.path().join("gateway-route-skips-ready-cap.sqlite"))
@@ -6172,8 +5582,6 @@ INSERT INTO codex_managed_profiles(
         app_settings.failover_max_providers_to_try = 2;
         disable_upstream_retry_policy(&mut app_settings);
         settings::write(&app_handle, &app_settings).expect("write settings");
-        crate::cli_proxy::set_enabled(&app_handle, "codex", true, "http://127.0.0.1:37123")
-            .expect("enable codex cli proxy");
 
         let db_dir = tempfile::tempdir().expect("db dir");
         let db = db::init_for_tests(
@@ -6286,8 +5694,6 @@ INSERT INTO codex_managed_profiles(
         )];
         disable_upstream_retry_policy(&mut app_settings);
         settings::write(&app_handle, &app_settings).expect("write settings");
-        crate::cli_proxy::set_enabled(&app_handle, "codex", true, "http://127.0.0.1:37123")
-            .expect("enable codex cli proxy");
 
         let db_dir = tempfile::tempdir().expect("db dir");
         let db = db::init_for_tests(
@@ -6358,8 +5764,6 @@ INSERT INTO codex_managed_profiles(
         app_settings.provider_cooldown_seconds = 0;
         disable_upstream_retry_policy(&mut app_settings);
         settings::write(&app_handle, &app_settings).expect("write settings");
-        crate::cli_proxy::set_enabled(&app_handle, "codex", true, "http://127.0.0.1:37123")
-            .expect("enable codex cli proxy");
 
         let db_dir = tempfile::tempdir().expect("db dir");
         let db = db::init_for_tests(&db_dir.path().join("gateway-route-large-5xx-test.sqlite"))
@@ -6470,8 +5874,6 @@ INSERT INTO codex_managed_profiles(
         app_settings.failover_max_providers_to_try = 1;
         app_settings.provider_cooldown_seconds = 0;
         settings::write(&app_handle, &app_settings).expect("write settings");
-        crate::cli_proxy::set_enabled(&app_handle, "claude", true, "http://127.0.0.1:37123")
-            .expect("enable claude cli proxy");
 
         let db_dir = tempfile::tempdir().expect("db dir");
         let db = db::init_for_tests(
@@ -6556,8 +5958,6 @@ INSERT INTO codex_managed_profiles(
         app_settings.failover_max_providers_to_try = 1;
         app_settings.provider_cooldown_seconds = 0;
         settings::write(&app_handle, &app_settings).expect("write settings");
-        crate::cli_proxy::set_enabled(&app_handle, "claude", true, "http://127.0.0.1:37123")
-            .expect("enable claude cli proxy");
 
         let db_dir = tempfile::tempdir().expect("db dir");
         let db = db::init_for_tests(
@@ -6641,8 +6041,6 @@ INSERT INTO codex_managed_profiles(
 
         let app_settings = settings::AppSettings::default();
         settings::write(&app_handle, &app_settings).expect("write settings");
-        crate::cli_proxy::set_enabled(&app_handle, "codex", true, "http://127.0.0.1:37123")
-            .expect("enable codex cli proxy");
 
         let db_dir = tempfile::tempdir().expect("db dir");
         let db = db::init_for_tests(&db_dir.path().join("gateway-route-writer-test.sqlite"))
@@ -6724,8 +6122,6 @@ INSERT INTO codex_managed_profiles(
 
         let app_settings = settings::AppSettings::default();
         settings::write(&app_handle, &app_settings).expect("write settings");
-        crate::cli_proxy::set_enabled(&app_handle, "codex", true, "http://127.0.0.1:37123")
-            .expect("enable codex cli proxy");
 
         let db_dir = tempfile::tempdir().expect("db dir");
         let db = db::init_for_tests(
@@ -6781,8 +6177,6 @@ INSERT INTO codex_managed_profiles(
         let mut app_settings = settings::AppSettings::default();
         app_settings.forward_codex_model_catalog = false;
         settings::write(&app_handle, &app_settings).expect("write settings");
-        crate::cli_proxy::set_enabled(&app_handle, "codex", true, "http://127.0.0.1:37123")
-            .expect("enable codex cli proxy");
 
         let db_dir = tempfile::tempdir().expect("db dir");
         let db = db::init_for_tests(&db_dir.path().join("model-forwarding-switch.sqlite"))
@@ -6846,8 +6240,6 @@ INSERT INTO codex_managed_profiles(
 
         let app_settings = settings::AppSettings::default();
         settings::write(&app_handle, &app_settings).expect("write settings");
-        crate::cli_proxy::set_enabled(&app_handle, "codex", true, "http://127.0.0.1:37123")
-            .expect("enable codex cli proxy");
 
         let db_dir = tempfile::tempdir().expect("db dir");
         let db = db::init_for_tests(&db_dir.path().join("gateway-route-codex-models-test.sqlite"))
@@ -6899,8 +6291,6 @@ INSERT INTO codex_managed_profiles(
         app_settings.failover_max_providers_to_try = 1;
         app_settings.circuit_breaker_failure_threshold = 5;
         settings::write(&app_handle, &app_settings).expect("write settings");
-        crate::cli_proxy::set_enabled(&app_handle, "codex", true, "http://127.0.0.1:37123")
-            .expect("enable codex cli proxy");
 
         let db_dir = tempfile::tempdir().expect("db dir");
         let db = db::init_for_tests(
@@ -6977,8 +6367,6 @@ INSERT INTO codex_managed_profiles(
         app_settings.failover_max_providers_to_try = 2;
         app_settings.circuit_breaker_failure_threshold = 2;
         settings::write(&app_handle, &app_settings).expect("write settings");
-        crate::cli_proxy::set_enabled(&app_handle, "codex", true, "http://127.0.0.1:37123")
-            .expect("enable codex cli proxy");
 
         let db_dir = tempfile::tempdir().expect("db dir");
         let db = db::init_for_tests(
@@ -7074,8 +6462,6 @@ INSERT INTO codex_managed_profiles(
 
         let app_settings = settings::AppSettings::default();
         settings::write(&app_handle, &app_settings).expect("write settings");
-        crate::cli_proxy::set_enabled(&app_handle, "codex", true, "http://127.0.0.1:37123")
-            .expect("enable codex cli proxy");
 
         let db_dir = tempfile::tempdir().expect("db dir");
         let db = db::init_for_tests(&db_dir.path().join("gateway-route-sse-test.sqlite"))
@@ -7159,8 +6545,6 @@ INSERT INTO codex_managed_profiles(
 
         let app_settings = settings::AppSettings::default();
         settings::write(&app_handle, &app_settings).expect("write settings");
-        crate::cli_proxy::set_enabled(&app_handle, "codex", true, "http://127.0.0.1:37123")
-            .expect("enable codex cli proxy");
 
         let db_dir = tempfile::tempdir().expect("db dir");
         let db = db::init_for_tests(&db_dir.path().join("gateway-route-sse-abort-test.sqlite"))
@@ -7326,8 +6710,6 @@ INSERT INTO codex_managed_profiles(
         let app_handle = app.handle().clone();
 
         settings::write(&app_handle, &settings::AppSettings::default()).expect("write settings");
-        crate::cli_proxy::set_enabled(&app_handle, "grok", true, "http://127.0.0.1:37123")
-            .expect("enable Grok CLI proxy");
 
         let db_dir = tempfile::tempdir().expect("db dir");
         let db = db::init_for_tests(
@@ -7482,8 +6864,6 @@ INSERT INTO codex_managed_profiles(
 
         let app_settings = settings::AppSettings::default();
         settings::write(&app_handle, &app_settings).expect("write settings");
-        crate::cli_proxy::set_enabled(&app_handle, "codex", true, "http://127.0.0.1:37123")
-            .expect("enable codex cli proxy");
 
         let db_dir = tempfile::tempdir().expect("db dir");
         let db = db::init_for_tests(
@@ -7617,8 +6997,6 @@ INSERT INTO codex_managed_profiles(
 
         let app_settings = settings::AppSettings::default();
         settings::write(&app_handle, &app_settings).expect("write settings");
-        crate::cli_proxy::set_enabled(&app_handle, "codex", true, "http://127.0.0.1:37123")
-            .expect("enable codex cli proxy");
 
         let db_dir = tempfile::tempdir().expect("db dir");
         let db = db::init_for_tests(&db_dir.path().join("gateway-route-sse-fake-200-test.sqlite"))
@@ -7766,8 +7144,6 @@ INSERT INTO codex_managed_profiles(
         let mut app_settings = settings::AppSettings::default();
         disable_upstream_retry_policy(&mut app_settings);
         settings::write(&app_handle, &app_settings).expect("write settings");
-        crate::cli_proxy::set_enabled(&app_handle, "codex", true, "http://127.0.0.1:37123")
-            .expect("enable codex cli proxy");
 
         let db_dir = tempfile::tempdir().expect("db dir");
         let db = db::init_for_tests(
@@ -7925,8 +7301,6 @@ INSERT INTO codex_managed_profiles(
         app_settings.provider_cooldown_seconds = 30;
         disable_upstream_retry_policy(&mut app_settings);
         settings::write(&app_handle, &app_settings).expect("write settings");
-        crate::cli_proxy::set_enabled(&app_handle, "codex", true, "http://127.0.0.1:37123")
-            .expect("enable codex cli proxy");
 
         let db_dir = tempfile::tempdir().expect("db dir");
         let db = db::init_for_tests(
@@ -8035,8 +7409,6 @@ INSERT INTO codex_managed_profiles(
         let mut app_settings = settings::AppSettings::default();
         disable_upstream_retry_policy(&mut app_settings);
         settings::write(&app_handle, &app_settings).expect("write settings");
-        crate::cli_proxy::set_enabled(&app_handle, "codex", true, "http://127.0.0.1:37123")
-            .expect("enable codex cli proxy");
 
         let db_dir = tempfile::tempdir().expect("db dir");
         let db = db::init_for_tests(
@@ -8170,8 +7542,6 @@ INSERT INTO codex_managed_profiles(
         app_settings.failover_max_attempts_per_provider = 1;
         app_settings.failover_max_providers_to_try = 1;
         settings::write(&app_handle, &app_settings).expect("write settings");
-        crate::cli_proxy::set_enabled(&app_handle, "claude", true, "http://127.0.0.1:37123")
-            .expect("enable claude cli proxy");
 
         let db_dir = tempfile::tempdir().expect("db dir");
         let db = db::init_for_tests(
@@ -8272,8 +7642,6 @@ INSERT INTO codex_managed_profiles(
 
         let app_settings = settings::AppSettings::default();
         settings::write(&app_handle, &app_settings).expect("write settings");
-        crate::cli_proxy::set_enabled(&app_handle, "claude", true, "http://127.0.0.1:37123")
-            .expect("enable claude cli proxy");
 
         let db_dir = tempfile::tempdir().expect("db dir");
         let db = db::init_for_tests(&db_dir.path().join("gateway-route-compact-kind-test.sqlite"))
@@ -8358,8 +7726,6 @@ INSERT INTO codex_managed_profiles(
         app_settings.failover_max_attempts_per_provider = 1;
         app_settings.failover_max_providers_to_try = 1;
         settings::write(&app_handle, &app_settings).expect("write settings");
-        crate::cli_proxy::set_enabled(&app_handle, "claude", true, "http://127.0.0.1:37123")
-            .expect("enable claude cli proxy");
 
         let db_dir = tempfile::tempdir().expect("db dir");
         let db = db::init_for_tests(
@@ -8409,8 +7775,6 @@ INSERT INTO codex_managed_profiles(
         app_settings.failover_max_attempts_per_provider = 1;
         app_settings.failover_max_providers_to_try = 1;
         settings::write(&app_handle, &app_settings).expect("write settings");
-        crate::cli_proxy::set_enabled(&app_handle, "codex", true, "http://127.0.0.1:37123")
-            .expect("enable codex cli proxy");
 
         let db_dir = tempfile::tempdir().expect("db dir");
         let db = db::init_for_tests(&db_dir.path().join("codex-disabled-responses-stream.sqlite"))
@@ -8500,8 +7864,6 @@ INSERT INTO codex_managed_profiles(
         app_settings.failover_max_providers_to_try = 1;
         disable_upstream_retry_policy(&mut app_settings);
         settings::write(&app_handle, &app_settings).expect("write settings");
-        crate::cli_proxy::set_enabled(&app_handle, "codex", true, "http://127.0.0.1:37123")
-            .expect("enable codex cli proxy");
 
         let db_dir = tempfile::tempdir().expect("db dir");
         let db = db::init_for_tests(
@@ -8574,8 +7936,6 @@ INSERT INTO codex_managed_profiles(
         app_settings.failover_max_attempts_per_provider = 1;
         app_settings.failover_max_providers_to_try = 1;
         settings::write(&app_handle, &app_settings).expect("write settings");
-        crate::cli_proxy::set_enabled(&app_handle, "codex", true, "http://127.0.0.1:37123")
-            .expect("enable codex cli proxy");
 
         let db_dir = tempfile::tempdir().expect("db dir");
         let db = db::init_for_tests(&db_dir.path().join("codex-empty-success-stream.sqlite"))
@@ -8672,8 +8032,6 @@ INSERT INTO codex_managed_profiles(
         app_settings.failover_max_attempts_per_provider = 1;
         app_settings.failover_max_providers_to_try = 2;
         settings::write(&app_handle, &app_settings).expect("write settings");
-        crate::cli_proxy::set_enabled(&app_handle, "codex", true, "http://127.0.0.1:37123")
-            .expect("enable codex cli proxy");
 
         let db_dir = tempfile::tempdir().expect("db dir");
         let db = db::init_for_tests(&db_dir.path().join("codex-empty-success-failover.sqlite"))
@@ -8758,8 +8116,6 @@ INSERT INTO codex_managed_profiles(
         app_settings.provider_cooldown_seconds = 0;
         app_settings.upstream_retry_policy.backoff_ms = 0;
         settings::write(&app_handle, &app_settings).expect("write settings");
-        crate::cli_proxy::set_enabled(&app_handle, "codex", true, "http://127.0.0.1:37123")
-            .expect("enable codex cli proxy");
 
         let metadata = concat!(
             "event: response.created\n",
@@ -8854,8 +8210,6 @@ INSERT INTO codex_managed_profiles(
         app_settings.provider_cooldown_seconds = 0;
         app_settings.upstream_retry_policy.backoff_ms = 0;
         settings::write(&app_handle, &app_settings).expect("write settings");
-        crate::cli_proxy::set_enabled(&app_handle, "codex", true, "http://127.0.0.1:37123")
-            .expect("enable codex cli proxy");
 
         let first_body = concat!(
             "event: response.created\n",
@@ -8926,8 +8280,6 @@ INSERT INTO codex_managed_profiles(
         app_settings.failover_max_attempts_per_provider = 1;
         app_settings.failover_max_providers_to_try = 1;
         settings::write(&app_handle, &app_settings).expect("write settings");
-        crate::cli_proxy::set_enabled(&app_handle, "codex", true, "http://127.0.0.1:37123")
-            .expect("enable codex cli proxy");
 
         let unknown_body = concat!(
             "event: response.error\n",
@@ -8995,8 +8347,6 @@ INSERT INTO codex_managed_profiles(
         app_settings.enable_response_fixer = false;
         app_settings.enable_codex_responses_overload_error_rewrite = true;
         settings::write(&app_handle, &app_settings).expect("write settings");
-        crate::cli_proxy::set_enabled(&app_handle, "codex", true, "http://127.0.0.1:37123")
-            .expect("enable codex cli proxy");
 
         let upstream_body = concat!(
             "event: response.failed\n",
@@ -9055,8 +8405,6 @@ INSERT INTO codex_managed_profiles(
         app_settings.failover_max_providers_to_try = 1;
         app_settings.enable_response_fixer = false;
         settings::write(&app_handle, &app_settings).expect("write settings");
-        crate::cli_proxy::set_enabled(&app_handle, "codex", true, "http://127.0.0.1:37123")
-            .expect("enable codex cli proxy");
 
         let upstream_body = concat!(
             "event: response.failed\n",
@@ -9107,8 +8455,6 @@ INSERT INTO codex_managed_profiles(
         app_settings.failover_max_providers_to_try = 1;
         app_settings.upstream_retry_policy.max_retries = 0;
         settings::write(&app_handle, &app_settings).expect("write settings");
-        crate::cli_proxy::set_enabled(&app_handle, "codex", true, "http://127.0.0.1:37123")
-            .expect("enable codex cli proxy");
 
         let db_dir = tempfile::tempdir().expect("db dir");
         let db = db::init_for_tests(&db_dir.path().join("codex-responses-sse-fake-200.sqlite"))
@@ -9215,8 +8561,6 @@ INSERT INTO codex_managed_profiles(
             .retry_keywords
             .push("quota exhausted".to_string());
         settings::write(&app_handle, &app_settings).expect("write settings");
-        crate::cli_proxy::set_enabled(&app_handle, "codex", true, "http://127.0.0.1:37123")
-            .expect("enable codex cli proxy");
 
         let db_dir = tempfile::tempdir().expect("db dir");
         let db = db::init_for_tests(
@@ -9319,8 +8663,6 @@ INSERT INTO codex_managed_profiles(
         app_settings.failover_max_attempts_per_provider = 1;
         app_settings.failover_max_providers_to_try = 1;
         settings::write(&app_handle, &app_settings).expect("write settings");
-        crate::cli_proxy::set_enabled(&app_handle, "codex", true, "http://127.0.0.1:37123")
-            .expect("enable codex cli proxy");
 
         let db_dir = tempfile::tempdir().expect("db dir");
         let db = db::init_for_tests(&db_dir.path().join("codex-v1-codex-empty-success.sqlite"))
@@ -9395,8 +8737,6 @@ INSERT INTO codex_managed_profiles(
         app_settings.failover_max_attempts_per_provider = 1;
         app_settings.failover_max_providers_to_try = 1;
         settings::write(&app_handle, &app_settings).expect("write settings");
-        crate::cli_proxy::set_enabled(&app_handle, "codex", true, "http://127.0.0.1:37123")
-            .expect("enable codex cli proxy");
 
         let db_dir = tempfile::tempdir().expect("db dir");
         let db = db::init_for_tests(&db_dir.path().join("codex-function-call-only-stream.sqlite"))

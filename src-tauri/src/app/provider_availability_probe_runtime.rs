@@ -2461,6 +2461,126 @@ INSERT INTO providers(
         assert!(clock_driver.await.unwrap_err().is_cancelled());
     }
 
+    #[test]
+    fn isolated_probe_overlaps_shared_manual_without_committing_health_evidence() {
+        let _env_lock = crate::test_support::test_env_lock();
+        let temp = tempfile::tempdir().unwrap();
+        let _home =
+            crate::test_support::ScopedTestEnvVar::set("AIO_CODING_HUB_TEST_HOME", temp.path());
+        crate::test_support::clear_settings_cache();
+        let clock = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let gateway = crate::gateway::runtime::GatewayRuntime::for_probe_tests(&clock);
+        let circuit = gateway.availability_probe_circuit();
+        let app = tauri::test::mock_app();
+        app.manage(gateway_state::GatewayState::default());
+        gateway_state::with_app_running_gateway_slot_mut(app.handle(), |slot| {
+            *slot = Some(gateway)
+        });
+        clock.block_on(async {
+            const MARKER: &str = "synthetic-probe-tenant";
+            let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+            let url = format!("http://{}", listener.local_addr().unwrap());
+            let entered = Arc::new(tokio::sync::Notify::new());
+            let release = Arc::new(tokio::sync::Notify::new());
+            let upstream = axum::Router::new().route("/v1/messages", axum::routing::post({
+                let entered = entered.clone();
+                let release = release.clone();
+                move |headers: axum::http::HeaderMap, axum::Json(body): axum::Json<serde_json::Value>| {
+                    let entered = entered.clone();
+                    let release = release.clone();
+                    async move {
+                        assert_eq!(headers["x-tenant"], MARKER);
+                        assert_eq!(headers["anthropic-version"], "2023-06-01");
+                        assert_eq!(headers["x-api-key"], "synthetic-key");
+                        if body["model"] == "claude-sonnet-4-6" {
+                            assert_eq!(body["messages"][0]["content"], "Reply with the single word OK.");
+                            entered.notify_one();
+                            release.notified().await;
+                            (axum::http::StatusCode::OK, axum::Json(serde_json::json!({
+                                "type":"message","role":"assistant","stop_reason":"end_turn",
+                                "content":[{"type":"text","text":"OK"}]
+                            })))
+                        } else {
+                            assert_eq!(body["model"], "claude-isolated");
+                            assert_eq!(body["messages"][0]["content"], "isolated input");
+                            (axum::http::StatusCode::SERVICE_UNAVAILABLE, axum::Json(serde_json::json!({
+                                "error":{"message":format!("invalid api key: {MARKER}")}
+                            })))
+                        }
+                    }
+                }
+            }));
+            let server = tokio::spawn(async move { axum::serve(listener, upstream).await.unwrap() });
+            let db = crate::db::init_for_tests(&temp.path().join("isolated-probe.db")).unwrap();
+            let conn = db.open_connection().unwrap();
+            conn.execute(
+                "INSERT INTO providers(provider_uuid, cli_key, name, base_url, api_key_plaintext, created_at, updated_at, custom_headers_json)
+                 VALUES (?1, 'claude', 'tenant probe', ?2, 'synthetic-key', 1, 1, ?3)",
+                params![
+                    crate::shared::uuid::new_uuid_v4(),
+                    url,
+                    serde_json::json!([{"name":"x-tenant","value":MARKER}]).to_string()
+                ],
+            )
+            .unwrap();
+            let provider_id = conn.last_insert_rowid();
+            drop(conn);
+            circuit.update_config(crate::circuit_breaker::CircuitBreakerConfig {
+                failure_threshold: 1,
+                open_duration_secs: 60,
+            });
+            let now = crate::shared::time::now_unix_seconds();
+            let before = circuit.snapshot(provider_id, now);
+            let state = ProviderAvailabilityProbeRuntimeState::default();
+            let normal = tokio::spawn({
+                let app = app.handle().clone();
+                let db = db.clone();
+                async move { state.probe_manual(app, db, provider_id).await.unwrap() }
+            });
+            tokio::time::timeout(Duration::from_secs(5), entered.notified()).await.unwrap();
+            let overrides = provider_availability::ProbeOverrides::parse(
+                Some("claude-isolated".into()),
+                Some("isolated input".into()),
+            )
+            .unwrap()
+            .unwrap();
+            let isolated = tokio::time::timeout(
+                Duration::from_secs(5),
+                provider_availability::test_provider_availability_isolated(
+                    app.handle(), db.clone(), provider_id, overrides,
+                ),
+            )
+            .await
+            .unwrap()
+            .unwrap();
+            assert!(!isolated.ok);
+            assert_eq!(isolated.status, Some(503));
+            assert_eq!(isolated.tested_model.as_deref(), Some("claude-isolated"));
+            assert!(isolated.error.as_deref().unwrap().starts_with("PROBE_AUTH"));
+            assert!(isolated.response_preview.is_none());
+            let after = circuit.snapshot(provider_id, now);
+            assert_eq!(after.state, before.state);
+            assert_eq!(after.failure_count, before.failure_count);
+            let count = || {
+                db.open_connection().unwrap().query_row(
+                    "SELECT COUNT(*) FROM provider_availability_observations WHERE provider_id = ?1",
+                    [provider_id],
+                    |row| row.get::<_, i64>(0),
+                ).unwrap()
+            };
+            assert_eq!(count(), 0);
+            release.notify_one();
+            let normal = normal.await.unwrap();
+            assert!(normal.ok);
+            assert_eq!(normal.tested_model.as_deref(), Some("claude-sonnet-4-6"));
+            assert_eq!(count(), 1);
+            server.abort();
+        });
+    }
+
     #[allow(clippy::await_holding_lock)]
     #[tokio::test(start_paused = true)]
     async fn repeated_completion_timeouts_leave_blocking_slots_for_other_providers() {

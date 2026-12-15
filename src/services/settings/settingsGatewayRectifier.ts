@@ -11,6 +11,9 @@ export type GatewayRectifierSettingsPatch = {
   intercept_anthropic_warmup_requests: boolean;
   enable_thinking_signature_rectifier: boolean;
   enable_thinking_budget_rectifier: boolean;
+  enable_thinking_effort_conflict_rectifier: boolean;
+  enable_gemini_function_id_rectifier: boolean;
+  enable_response_input_rectifier: boolean;
   enable_billing_header_rectifier: boolean;
   enable_claude_metadata_user_id_injection: boolean;
   enable_response_fixer: boolean;
@@ -43,6 +46,18 @@ export function normalizeGatewayRectifierSettingsPatch(
     enable_thinking_budget_rectifier: normalizeBooleanSetting(
       input.enable_thinking_budget_rectifier,
       "enable_thinking_budget_rectifier"
+    ),
+    enable_thinking_effort_conflict_rectifier: normalizeBooleanSetting(
+      input.enable_thinking_effort_conflict_rectifier,
+      "enable_thinking_effort_conflict_rectifier"
+    ),
+    enable_gemini_function_id_rectifier: normalizeBooleanSetting(
+      input.enable_gemini_function_id_rectifier,
+      "enable_gemini_function_id_rectifier"
+    ),
+    enable_response_input_rectifier: normalizeBooleanSetting(
+      input.enable_response_input_rectifier,
+      "enable_response_input_rectifier"
     ),
     enable_billing_header_rectifier: normalizeBooleanSetting(
       input.enable_billing_header_rectifier,
@@ -88,6 +103,9 @@ export async function settingsGatewayRectifierSet(input: GatewayRectifierSetting
     interceptAnthropicWarmupRequests: normalizedInput.intercept_anthropic_warmup_requests,
     enableThinkingSignatureRectifier: normalizedInput.enable_thinking_signature_rectifier,
     enableThinkingBudgetRectifier: normalizedInput.enable_thinking_budget_rectifier,
+    enableThinkingEffortConflictRectifier: normalizedInput.enable_thinking_effort_conflict_rectifier,
+    enableGeminiFunctionIdRectifier: normalizedInput.enable_gemini_function_id_rectifier,
+    enableResponseInputRectifier: normalizedInput.enable_response_input_rectifier,
     enableBillingHeaderRectifier: normalizedInput.enable_billing_header_rectifier,
     enableClaudeMetadataUserIdInjection: normalizedInput.enable_claude_metadata_user_id_injection,
     enableResponseFixer: normalizedInput.enable_response_fixer,

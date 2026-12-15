@@ -10,7 +10,6 @@ pub struct UsageQueryParams {
     pub end_ts: Option<i64>,
     pub cli_key: Option<String>,
     pub provider_id: Option<i64>,
-    pub folder_keys: Option<Vec<String>>,
     pub day_start_hour: Option<i64>,
     #[serde(
         rename = "excludeCx2CcGatewayBridge",
@@ -26,8 +25,6 @@ pub struct UsageDayDetailParams {
     pub day: String,
     pub cli_key: Option<String>,
     pub provider_id: Option<i64>,
-    pub folder_limit: Option<u32>,
-    pub folder_keys: Option<Vec<String>>,
     pub day_start_hour: Option<i64>,
     #[serde(
         rename = "excludeCx2CcGatewayBridge",
@@ -128,31 +125,6 @@ pub(super) fn normalize_day(input: &str) -> crate::shared::error::AppResult<Stri
     Ok(day.format("%Y-%m-%d").to_string())
 }
 
-pub(super) fn normalize_folder_keys(
-    folder_keys: Option<&[String]>,
-) -> crate::shared::error::AppResult<Option<Vec<String>>> {
-    let Some(folder_keys) = folder_keys else {
-        return Ok(None);
-    };
-
-    let mut out = Vec::new();
-    let mut seen = std::collections::HashSet::new();
-    for raw in folder_keys {
-        let key = raw.trim();
-        if key.is_empty() {
-            continue;
-        }
-        if seen.insert(key.to_string()) {
-            out.push(key.to_string());
-        }
-    }
-
-    if out.is_empty() {
-        return Ok(None);
-    }
-    Ok(Some(out))
-}
-
 pub(super) fn normalize_day_start_hour(value: Option<i64>) -> crate::shared::error::AppResult<i64> {
     let Some(hour) = value else {
         return Ok(0);
@@ -169,7 +141,6 @@ pub(super) struct ResolvedQueryParams<'a> {
     pub end_ts: Option<i64>,
     pub cli_key: Option<&'a str>,
     pub provider_id: Option<i64>,
-    pub folder_keys: Option<Vec<String>>,
     pub day_start_hour: i64,
     pub exclude_cx2cc_gateway_bridge: bool,
 }
@@ -189,14 +160,12 @@ pub(super) fn resolve_query_params<'a>(
         super::compute_bounds_v2(conn, period, params.start_ts, params.end_ts, day_start_hour)?;
     let cli_key = normalize_cli_filter(params.cli_key.as_deref())?;
     let provider_id = normalize_provider_id_filter(params.provider_id)?;
-    let folder_keys = normalize_folder_keys(params.folder_keys.as_deref())?;
     let exclude_cx2cc_gateway_bridge = params.exclude_cx2cc_gateway_bridge.unwrap_or(false);
     Ok(ResolvedQueryParams {
         start_ts,
         end_ts,
         cli_key,
         provider_id,
-        folder_keys,
         day_start_hour,
         exclude_cx2cc_gateway_bridge,
     })

@@ -92,10 +92,10 @@ fn format_user_id_legacy(stable_hash: &str, session_id: &str) -> String {
 }
 
 fn format_user_id_json(stable_hash: &str, session_id: &str) -> String {
-    // JSON format used by Claude Code CLI v2.1.36+: embed structured data as a JSON string.
+    // Claude clients from 2.1.78 expect structured data encoded as a JSON string.
     let obj = serde_json::json!({
-        "user_id": format!("user_{stable_hash}"),
-        "account_id": "account",
+        "device_id": stable_hash,
+        "account_uuid": "",
         "session_id": session_id,
     });
     obj.to_string()
@@ -107,39 +107,29 @@ fn stable_hash_for_key(provider_id: i64) -> String {
     format!("{digest:x}")
 }
 
-/// Detect whether the CLI version supports JSON-format user_id.
-/// Claude Code CLI v2.1.36+ uses JSON format; older versions use legacy string concatenation.
 fn should_use_json_format(user_agent: Option<&str>) -> bool {
-    let Some(ua) = user_agent else {
-        return false;
-    };
-    parse_claude_code_version(ua)
-        .map(|(major, minor, patch)| (major, minor, patch) >= (2, 1, 36))
-        .unwrap_or(false)
+    user_agent
+        .and_then(parse_claude_client_version)
+        .is_none_or(|version| version >= (2, 1, 78))
 }
 
-/// Extract (major, minor, patch) from a User-Agent containing "claude-code/X.Y.Z".
-fn parse_claude_code_version(ua: &str) -> Option<(u32, u32, u32)> {
-    let lower = ua.to_lowercase();
-    let prefix = "claude-code/";
-    let start = lower.find(prefix)? + prefix.len();
-    let rest = &ua[start..];
-    // Take until next space or end.
-    let version_str = rest.split_whitespace().next()?;
-    let parts: Vec<&str> = version_str.split('.').collect();
-    if parts.len() < 3 {
-        return None;
-    }
-    let major = parts[0].parse().ok()?;
-    let minor = parts[1].parse().ok()?;
-    let patch = parts[2].parse().ok()?;
+fn parse_claude_client_version(ua: &str) -> Option<(u32, u32, u32)> {
+    let lower = ua.to_ascii_lowercase();
+    let start = ["claude-code/", "claude-cli/", "claude-vscode/"]
+        .into_iter()
+        .filter_map(|prefix| lower.find(prefix).map(|offset| offset + prefix.len()))
+        .min()?;
+    let mut parts = ua[start..].split_whitespace().next()?.split('.');
+    let major = parts.next()?.parse().ok()?;
+    let minor = parts.next()?.parse().ok()?;
+    let patch = parts.next()?.parse().ok()?;
     Some((major, minor, patch))
 }
 
 #[cfg(test)]
 mod tests {
     use super::{
-        inject_from_json_bytes_with_ua, parse_claude_code_version, should_use_json_format,
+        inject_from_json_bytes_with_ua, parse_claude_client_version, should_use_json_format,
         ClaudeMetadataUserIdInjectionOutcome,
     };
     use sha2::{Digest, Sha256};
@@ -175,11 +165,11 @@ mod tests {
             .and_then(|v| v.as_str())
             .unwrap_or("");
 
-        let stable_hash = expected_hash(provider_id);
-        assert_eq!(
-            user_id,
-            format!("user_{stable_hash}_account__session_{session_id}")
-        );
+        let parsed: serde_json::Value =
+            serde_json::from_str(user_id).expect("default metadata JSON");
+        assert_eq!(parsed["device_id"], expected_hash(provider_id));
+        assert_eq!(parsed["account_uuid"], "");
+        assert_eq!(parsed["session_id"], session_id);
     }
 
     #[test]
@@ -196,7 +186,7 @@ mod tests {
             provider_id,
             Some(session_id),
             encoded.as_slice(),
-            Some("claude-code/2.1.36"),
+            Some("claude-cli/2.1.78"),
         );
 
         let ClaudeMetadataUserIdInjectionOutcome::Injected { body_bytes } = outcome else {
@@ -214,7 +204,8 @@ mod tests {
         // JSON format: the user_id value is itself a JSON string.
         let parsed: serde_json::Value =
             serde_json::from_str(user_id_str).expect("user_id should be valid JSON");
-        assert!(parsed.get("user_id").is_some());
+        assert_eq!(parsed["device_id"], expected_hash(provider_id));
+        assert_eq!(parsed["account_uuid"], "");
         assert!(parsed.get("session_id").is_some());
         assert_eq!(
             parsed.get("session_id").and_then(|v| v.as_str()),
@@ -236,7 +227,7 @@ mod tests {
             provider_id,
             Some(session_id),
             encoded.as_slice(),
-            Some("claude-code/2.1.35"),
+            Some("claude-code/2.1.77"),
         );
 
         let ClaudeMetadataUserIdInjectionOutcome::Injected { body_bytes } = outcome else {
@@ -302,39 +293,39 @@ mod tests {
     }
 
     #[test]
-    fn parse_claude_code_version_extracts_version() {
+    fn parse_claude_client_version_extracts_version() {
         assert_eq!(
-            parse_claude_code_version("claude-code/2.1.36 node/20.0.0"),
-            Some((2, 1, 36))
+            parse_claude_client_version("claude-cli/2.1.78 node/20.0.0"),
+            Some((2, 1, 78))
         );
         assert_eq!(
-            parse_claude_code_version("claude-code/2.1.35"),
-            Some((2, 1, 35))
+            parse_claude_client_version("claude-vscode/2.1.77"),
+            Some((2, 1, 77))
         );
         assert_eq!(
-            parse_claude_code_version("Mozilla/5.0 claude-code/3.0.0"),
+            parse_claude_client_version("Mozilla/5.0 claude-code/3.0.0"),
             Some((3, 0, 0))
         );
     }
 
     #[test]
-    fn parse_claude_code_version_returns_none_for_non_claude_ua() {
-        assert_eq!(parse_claude_code_version("codex-cli/1.0.0"), None);
-        assert_eq!(parse_claude_code_version(""), None);
+    fn parse_claude_client_version_returns_none_for_non_claude_ua() {
+        assert_eq!(parse_claude_client_version("codex-cli/1.0.0"), None);
+        assert_eq!(parse_claude_client_version(""), None);
     }
 
     #[test]
     fn should_use_json_format_for_new_versions() {
-        assert!(should_use_json_format(Some("claude-code/2.1.36")));
+        assert!(should_use_json_format(Some("claude-code/2.1.78")));
+        assert!(should_use_json_format(None));
         assert!(should_use_json_format(Some("claude-code/2.2.0")));
         assert!(should_use_json_format(Some("claude-code/3.0.0")));
     }
 
     #[test]
     fn should_use_legacy_format_for_old_versions() {
-        assert!(!should_use_json_format(Some("claude-code/2.1.35")));
+        assert!(!should_use_json_format(Some("claude-code/2.1.77")));
         assert!(!should_use_json_format(Some("claude-code/2.0.0")));
         assert!(!should_use_json_format(Some("claude-code/1.0.0")));
-        assert!(!should_use_json_format(None));
     }
 }

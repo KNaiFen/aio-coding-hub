@@ -4,11 +4,8 @@
 // - Rust-side presence of each code is guarded by src/constants/__tests__/crossLayerContracts.test.ts.
 
 export const AppErrorCodes = {
-  PROMPT_NAME_REQUIRED: "PROMPT_NAME_REQUIRED",
-  PROMPT_NAME_CONFLICT: "PROMPT_NAME_CONFLICT",
   SETTINGS_PERSISTENCE_FAILED: "SETTINGS_PERSISTENCE_FAILED",
   SETTINGS_RECOVERY_REQUIRED: "SETTINGS_RECOVERY_REQUIRED",
-  DB_CONSTRAINT: "DB_CONSTRAINT",
   SEC_INVALID_INPUT: "SEC_INVALID_INPUT",
 } as const;
 

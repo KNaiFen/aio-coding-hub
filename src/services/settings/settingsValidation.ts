@@ -3,7 +3,6 @@ import type {
   ModelRoutingPolicy,
   SensitiveStringUpdate,
   UpstreamRetryPolicy,
-  WslHostAddressMode,
 } from "../../generated/bindings";
 import {
   MAX_UPSTREAM_RETRY_POLICY_BACKOFF_MS,
@@ -203,54 +202,6 @@ export function validateGatewayCustomListenAddress(input: string): string | null
   return "自定义地址仅支持 host 或 host:port（IPv6 请使用 [addr]:port）";
 }
 
-function isValidBareIpv6Host(value: string): boolean {
-  try {
-    const parsed = new URL(`http://[${value}]/`);
-    return parsed.hostname.length > 0;
-  } catch {
-    return false;
-  }
-}
-
-export function parseCustomHostAddress(input: string): string | null {
-  const raw = input.trim();
-  if (!raw) return null;
-  if (raw.includes("://") || raw.includes("/") || raw.includes("\\")) return null;
-
-  if (raw.startsWith("[")) {
-    const idx = raw.indexOf("]");
-    if (idx < 0) return null;
-    const host = raw.slice(1, idx).trim();
-    if (!host) return null;
-    const tail = raw.slice(idx + 1).trim();
-    if (tail) return null;
-    return host;
-  }
-
-  if (raw.includes("[") || raw.includes("]")) return null;
-  if (raw.includes(":") && !isValidBareIpv6Host(raw)) return null;
-
-  return raw;
-}
-
-export function validateWslCustomHostAddress(input: string): string | null {
-  const raw = input.trim();
-  if (!raw) return null;
-  if (raw.includes("://") || raw.includes("/") || raw.includes("\\")) {
-    return "宿主机地址仅支持 host/IP（不要包含协议或路径）";
-  }
-  if (raw.startsWith("[") && raw.indexOf("]") < 0) {
-    return "IPv6 宿主机地址缺少右方括号";
-  }
-  if (raw.includes("[") || raw.includes("]")) {
-    return parseCustomHostAddress(raw) ? null : "IPv6 宿主机地址请使用 [addr]，且不要包含端口";
-  }
-  if (raw.includes(":") && !isValidBareIpv6Host(raw)) {
-    return "宿主机地址不支持端口；请只填写 host/IP（IPv6 可直接填写 ::1）";
-  }
-  return parseCustomHostAddress(raw) ? null : "宿主机地址仅支持 host/IP";
-}
-
 function parseUrl(value: string): URL | null {
   try {
     return new URL(value);
@@ -413,8 +364,6 @@ export type SettingsSetValidationInput = {
   circuitBreakerOpenDurationMinutes?: number | null;
   gatewayListenMode?: GatewayListenMode | null;
   gatewayCustomListenAddress?: string | null;
-  wslHostAddressMode?: WslHostAddressMode | null;
-  wslCustomHostAddress?: string | null;
   updateReleasesUrl?: string | null;
   upstreamProxyEnabled?: boolean | null;
   upstreamProxyUrl?: string | null;
@@ -524,11 +473,6 @@ export function validateSettingsSetInput(input: SettingsSetValidationInput): str
 
   if (input.gatewayListenMode === "custom" && input.gatewayCustomListenAddress != null) {
     const message = validateGatewayCustomListenAddress(input.gatewayCustomListenAddress);
-    if (message) return message;
-  }
-
-  if (input.wslHostAddressMode === "custom" && input.wslCustomHostAddress != null) {
-    const message = validateWslCustomHostAddress(input.wslCustomHostAddress);
     if (message) return message;
   }
 

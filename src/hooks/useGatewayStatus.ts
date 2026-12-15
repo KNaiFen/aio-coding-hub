@@ -4,7 +4,7 @@ import { useGatewayMeta } from "./useGatewayMeta";
 import { useUpdateMeta } from "./useUpdateMeta";
 
 /**
- * Derived gateway status for Sidebar display.
+ * Derived gateway status for the title bar.
  */
 export function useGatewayStatus() {
   const { gatewayAvailable, gateway, preferredPort } = useGatewayMeta();
@@ -44,6 +44,7 @@ export function useGatewayStatus() {
     statusTone,
     portTone,
     portText,
+    listenAddr: gateway?.listen_addr ?? null,
     isGatewayRunning,
     isGatewayStopped,
     hasUpdate,

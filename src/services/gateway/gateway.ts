@@ -85,8 +85,7 @@ function normalizeGatewayBearerTokenReveal(value: GatewayBearerTokenReveal) {
     value == null ||
     typeof value !== "object" ||
     typeof value.token !== "string" ||
-    !/^[A-Za-z0-9_-]{43}$/.test(value.token) ||
-    (value.wsl_sync_error !== null && typeof value.wsl_sync_error !== "string")
+    !/^[A-Za-z0-9_-]{43}$/.test(value.token)
   ) {
     throw new Error("SEC_INVALID_INPUT: invalid Gateway Bearer token reveal response");
   }

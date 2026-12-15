@@ -21,7 +21,7 @@ use super::{
     RequestEndArgs, RequestEndContextArgs, RequestEndDeps,
 };
 use crate::circuit_breaker;
-use crate::domain::provider_oauth_limits;
+use crate::domain::provider_oauth_limits::{self, QuotaFailure};
 use crate::gateway::events::decision_chain as dc;
 use crate::gateway::events::FailoverAttempt;
 use crate::gateway::proxy::errors::{
@@ -43,9 +43,10 @@ use crate::gateway::proxy::{ErrorCategory, GatewayErrorCode};
 use crate::gateway::response_fixer;
 use crate::gateway::streams::GunzipStream;
 use crate::gateway::util::{now_unix_seconds, strip_hop_headers};
+use crate::gateway::{gemini_function_id_rectifier, reactive_rectifier};
 use crate::shared::mutex_ext::MutexExt;
 use axum::body::{Body, Bytes};
-use axum::http::{header, HeaderValue};
+use axum::http::{header, HeaderValue, Method};
 
 struct UpstreamErrorDecisionInput<'a> {
     is_count_tokens: bool,
@@ -144,7 +145,24 @@ const MAX_ENCODED_ERROR_BODY_READ_BYTES: u64 = 256 * 1024;
 
 pub(super) struct ErrorBodyRead {
     pub(super) bytes: Bytes,
-    pub(super) truncated: bool,
+    truncated: bool,
+}
+
+impl ErrorBodyRead {
+    pub(super) fn decoded_for_scan(&self, gzip_encoded: bool) -> (Option<Bytes>, bool) {
+        if !gzip_encoded {
+            return (Some(self.bytes.clone()), !self.truncated);
+        }
+        let limit = error_body_scan_limit_usize();
+        if !self.truncated {
+            if let Ok(decoded) = gunzip_bytes_with_limit(&self.bytes, limit) {
+                return (Some(decoded), true);
+            }
+        }
+        let prefix = gunzip_bytes_prefix(&self.bytes, limit)
+            .filter(|prefix| !self.truncated || prefix.len() == limit);
+        (prefix, false)
+    }
 }
 
 async fn read_response_body_with_truncation(
@@ -194,7 +212,7 @@ fn error_body_scan_limit_bytes() -> u64 {
     upstream_client_error_rules::max_body_read_bytes().min(MAX_NON_SSE_BODY_BYTES as u64)
 }
 
-pub(super) fn error_body_scan_limit_usize() -> usize {
+fn error_body_scan_limit_usize() -> usize {
     error_body_scan_limit_bytes().min(usize::MAX as u64) as usize
 }
 
@@ -213,19 +231,6 @@ fn retry_after_reset_at(headers: &axum::http::HeaderMap, now_unix: i64) -> Optio
                 .map(|value| value.timestamp())
                 .filter(|timestamp| *timestamp > 0)
         })
-}
-
-fn save_oauth_quota_exhausted_snapshot(
-    db: &crate::db::Db,
-    provider_id: i64,
-    reset_at: Option<i64>,
-) {
-    if let Err(err) = provider_oauth_limits::save_exhausted_snapshot(db, provider_id, reset_at) {
-        tracing::warn!(
-            provider_id,
-            "failed to save OAuth exhausted quota snapshot: {err}"
-        );
-    }
 }
 
 pub(super) async fn read_response_body_for_rule_scan(
@@ -256,6 +261,7 @@ pub(super) struct UpstreamRequestState<'a> {
     pub(super) codex_previous_response_id_rectifier_retried: &'a mut bool,
     pub(super) thinking_signature_rectifier_retried: &'a mut bool,
     pub(super) thinking_budget_rectifier_retried: &'a mut bool,
+    pub(super) reactive_400_rectifier_retried: &'a mut bool,
     pub(super) configured_transient_retries_used: &'a mut u32,
 }
 
@@ -341,6 +347,9 @@ pub(super) struct HandleNonSuccessResponseInput<'a, R: tauri::Runtime = tauri::W
     pub(super) loop_state: LoopState<'a, R>,
     pub(super) enable_thinking_signature_rectifier: bool,
     pub(super) enable_thinking_budget_rectifier: bool,
+    pub(super) enable_thinking_effort_conflict_rectifier: bool,
+    pub(super) enable_gemini_function_id_rectifier: bool,
+    pub(super) request_method: &'a Method,
     pub(super) provider_base_max_attempts: u32,
     pub(super) resp: reqwest::Response,
     pub(super) upstream: UpstreamRequestState<'a>,
@@ -356,6 +365,9 @@ pub(super) async fn handle_non_success_response<R: tauri::Runtime>(
         loop_state,
         enable_thinking_signature_rectifier,
         enable_thinking_budget_rectifier,
+        enable_thinking_effort_conflict_rectifier,
+        enable_gemini_function_id_rectifier,
+        request_method,
         provider_base_max_attempts,
         resp,
         upstream,
@@ -369,7 +381,11 @@ pub(super) async fn handle_non_success_response<R: tauri::Runtime>(
         && ctx.cli_key == "claude"
         && status.as_u16() == 400
         && !attempt_ctx.cx2cc_active
-        && (enable_thinking_signature_rectifier || enable_thinking_budget_rectifier)
+        && (enable_thinking_signature_rectifier
+            || enable_thinking_budget_rectifier
+            || enable_thinking_effort_conflict_rectifier
+                && !*upstream.reactive_400_rectifier_retried
+                && attempt_ctx.retry_index < provider_base_max_attempts)
     {
         return thinking_signature_rectifier_400::handle_thinking_rectifiers_400(
             thinking_signature_rectifier_400::HandleThinkingRectifiers400Input {
@@ -379,6 +395,7 @@ pub(super) async fn handle_non_success_response<R: tauri::Runtime>(
                 loop_state,
                 enable_thinking_signature_rectifier,
                 enable_thinking_budget_rectifier,
+                enable_thinking_effort_conflict_rectifier,
                 provider_base_max_attempts,
                 resp,
                 status,
@@ -399,7 +416,6 @@ pub(super) async fn handle_non_success_response<R: tauri::Runtime>(
         provider_name_base,
         provider_base_url_base,
         active_requested_model: _,
-        auth_mode,
         provider_index,
         provider_bridged,
         session_reuse,
@@ -456,7 +472,14 @@ pub(super) async fn handle_non_success_response<R: tauri::Runtime>(
     let mut abort_response_headers: Option<axum::http::HeaderMap> = None;
     let mut response_rule_body: Option<Bytes> = None;
     let mut matched_rule_id: Option<&'static str> = None;
+    let mut quota_failure = QuotaFailure::Unknown;
     let mut matched_429_concurrency_limit = false;
+    let mut gemini_repair = None;
+    let can_repair_gemini = enable_gemini_function_id_rectifier
+        && ctx.cli_key == "gemini"
+        && status.as_u16() == 400
+        && retry_index < provider_base_max_attempts
+        && !*upstream.reactive_400_rectifier_retried;
     // Body preview for errors where preserving the upstream diagnostic text matters.
     let mut upstream_body_preview: Option<String> = None;
     let mut cx2cc_upstream_body_preview: Option<String> = None;
@@ -467,12 +490,18 @@ pub(super) async fn handle_non_success_response<R: tauri::Runtime>(
         ) || matches!(status.as_u16(), 402 | 429));
     // Error classification and diagnostic capture are separate concerns. Authentication bodies
     // may be scanned in memory when required, but must never reach console or persisted previews.
-    let persist_error_body_preview = !matches!(status.as_u16(), 401 | 403);
-    let need_error_body_preview = !is_count_tokens
-        && persist_error_body_preview
+    let auth_error = matches!(status.as_u16(), 401 | 403);
+    let persist_error_body_preview = !attempt_ctx.has_custom_headers && !auth_error;
+    let need_error_body_buffer = !is_count_tokens
+        && !auth_error
         && (status.is_client_error() || status.is_server_error())
         && !need_client_error_scan;
     let need_codex_previous_response_id_scan = !is_count_tokens
+        && !crate::gateway::proxy::codex_alpha_search::is_request(
+            ctx.cli_key,
+            request_method,
+            ctx.forwarded_path,
+        )
         && should_scan_codex_previous_response_id_error(
             ctx.cli_key.as_str(),
             status,
@@ -499,10 +528,11 @@ pub(super) async fn handle_non_success_response<R: tauri::Runtime>(
             .map(|length| length <= response_rule_body_read_limit)
             .unwrap_or(true);
     if need_client_error_scan
-        || need_error_body_preview
+        || need_error_body_buffer
         || need_codex_previous_response_id_scan
         || need_retry_rule_body_scan
         || need_response_rule_body_scan
+        || can_repair_gemini
     {
         if let Some(r) = resp.take() {
             let gzip_encoded = has_gzip_content_encoding(&response_headers);
@@ -515,36 +545,61 @@ pub(super) async fn handle_non_success_response<R: tauri::Runtime>(
             if let Ok(read) = read_result {
                 let mut headers_for_scan = response_headers.clone();
                 strip_hop_headers(&mut headers_for_scan);
-                let (body_for_scan, body_for_abort, complete_rule_body) = if gzip_encoded {
-                    let decoded =
-                        gunzip_bytes_prefix(read.bytes.as_ref(), error_body_scan_limit_usize())
-                            .filter(|decoded| {
-                                !read.truncated || decoded.len() == error_body_scan_limit_usize()
-                            });
-                    match decoded {
-                        Some(decoded) => {
-                            headers_for_scan.remove(header::CONTENT_ENCODING);
-                            headers_for_scan.remove(header::CONTENT_LENGTH);
-                            let complete = if read.truncated {
-                                None
-                            } else {
-                                gunzip_bytes_with_limit(
-                                    read.bytes.as_ref(),
-                                    error_body_scan_limit_usize(),
-                                )
-                                .ok()
-                            };
-                            (decoded.clone(), decoded, complete)
+                let (decoded, complete) = read.decoded_for_scan(gzip_encoded);
+                if gzip_encoded && decoded.is_some() {
+                    headers_for_scan.remove(header::CONTENT_ENCODING);
+                    headers_for_scan.remove(header::CONTENT_LENGTH);
+                }
+                let body_for_abort = decoded.as_ref().cloned().unwrap_or(read.bytes);
+                let body_for_scan = decoded.unwrap_or_default();
+                if !is_count_tokens
+                    && matches!(status.as_u16(), 402 | 429)
+                    && ctx.telemetry.oauth_cost_source_provider_id().is_some()
+                {
+                    quota_failure = provider_oauth_limits::classify_quota_response(
+                        status.as_u16(),
+                        &body_for_scan,
+                        complete,
+                    );
+                }
+                response_rule_body = (complete
+                    && supports_bounded_body_observation(&response_headers))
+                .then(|| body_for_scan.clone());
+
+                if can_repair_gemini {
+                    let trigger = response_rule_body.as_deref().and_then(|body| {
+                        reactive_rectifier::error_messages(body)
+                            .iter()
+                            .find_map(|message| {
+                                gemini_function_id_rectifier::detect_trigger(message)
+                            })
+                    });
+                    if let Some(trigger) = trigger {
+                        if let Ok(mut root) = serde_json::from_slice(upstream.upstream_body_bytes) {
+                            let result = gemini_function_id_rectifier::rectify(&mut root);
+                            if result.applied {
+                                *upstream.upstream_body_bytes = Bytes::from(root.to_string());
+                                *upstream.strip_request_content_encoding = true;
+                                *upstream.reactive_400_rectifier_retried = true;
+                                gemini_repair = Some(trigger);
+                                response_fixer::push_special_setting(
+                                    ctx.special_settings,
+                                    serde_json::json!({
+                                        "type": "gemini_function_id_rectifier",
+                                        "scope": "attempt",
+                                        "hit": true,
+                                        "providerId": provider_id,
+                                        "trigger": trigger,
+                                        "attemptNumber": retry_index,
+                                        "retryAttemptNumber": retry_index + 1,
+                                        "strippedFunctionCallIds": result.stripped_function_call_ids,
+                                        "strippedFunctionResponseIds": result.stripped_function_response_ids,
+                                    }),
+                                );
+                            }
                         }
-                        None => (Bytes::new(), read.bytes, None),
                     }
-                } else {
-                    let complete = (!read.truncated).then(|| read.bytes.clone());
-                    (read.bytes.clone(), read.bytes, complete)
-                };
-                response_rule_body = supports_bounded_body_observation(&response_headers)
-                    .then_some(complete_rule_body)
-                    .flatten();
+                }
 
                 if need_retry_rule_body_scan {
                     if let Some(matched) = match_content_http_retry_rule(
@@ -584,16 +639,25 @@ pub(super) async fn handle_non_success_response<R: tauri::Runtime>(
                     }
                 }
                 if need_client_error_scan {
-                    if matches!(status.as_u16(), 402 | 429)
+                    if matches!(
+                        quota_failure,
+                        QuotaFailure::SubscriptionExhausted | QuotaFailure::CreditsUnavailable
+                    ) || (ctx.telemetry.oauth_cost_source_provider_id().is_none()
+                        && matches!(status.as_u16(), 402 | 429)
                         && upstream_client_error_rules::match_quota_exhausted(
                             body_for_scan.as_ref(),
-                        )
+                        ))
                     {
                         category = ErrorCategory::ProviderError;
                         if !configured_retry {
                             decision = FailoverDecision::SwitchProvider;
                         }
-                        matched_rule_id = Some("quota_exhausted");
+                        matched_rule_id =
+                            Some(if quota_failure == QuotaFailure::CreditsUnavailable {
+                                "credits_unavailable"
+                            } else {
+                                "quota_exhausted"
+                            });
                     }
                     if status.as_u16() == 429 {
                         matched_429_concurrency_limit =
@@ -652,7 +716,11 @@ pub(super) async fn handle_non_success_response<R: tauri::Runtime>(
         }
     }
 
-    if !configured_retry
+    if gemini_repair.is_some() {
+        decision = FailoverDecision::RetrySameProvider;
+        configured_retry = false;
+        upstream_body_preview = None;
+    } else if !configured_retry
         && !is_count_tokens
         && upstream_client_error_rules::should_abort_unmatched_client_error(status, matched_rule_id)
     {
@@ -675,22 +743,23 @@ pub(super) async fn handle_non_success_response<R: tauri::Runtime>(
             upstream.configured_transient_retries_used.saturating_add(1);
     }
 
-    let oauth_quota_exhausted = auth_mode == "oauth" && matched_rule_id == Some("quota_exhausted");
+    let oauth_quota_exhausted = quota_failure == QuotaFailure::SubscriptionExhausted;
     let mut circuit_state_before = Some(circuit_before.state.as_str());
     let mut circuit_state_after: Option<&'static str> = None;
     let mut circuit_failure_count = Some(circuit_before.failure_count);
     let circuit_failure_threshold = Some(circuit_before.failure_threshold);
 
     let now_unix = now_unix_seconds() as i64;
-    if oauth_quota_exhausted {
-        save_oauth_quota_exhausted_snapshot(
-            &state.db,
-            provider_id,
-            retry_after_reset_at(&response_headers, now_unix),
-        );
-    }
+    provider_oauth_limits::record_response_failure(
+        &state.app,
+        &state.db,
+        ctx.telemetry.oauth_quota_version(),
+        quota_failure,
+        retry_after_reset_at(&response_headers, now_unix),
+    );
 
-    if !is_count_tokens
+    if gemini_repair.is_none()
+        && !is_count_tokens
         && !oauth_quota_exhausted
         && should_record_http_circuit_failure(category, upstream_retry_policy, configured_retry)
     {
@@ -769,7 +838,9 @@ pub(super) async fn handle_non_success_response<R: tauri::Runtime>(
     let configured_rule_reason = configured_retry
         .then(|| matched_http_retry_rule.map(retry_rule_reason))
         .flatten();
-    let reason = if matched_429_concurrency_limit && !configured_retry {
+    let reason = if let Some(trigger) = gemini_repair {
+        format!("status={status} rectifier=gemini_function_id_rectifier trigger={trigger}")
+    } else if matched_429_concurrency_limit && !configured_retry {
         format!("status={} rule=429_concurrency_limit", status.as_u16())
     } else {
         let base = match matched_rule_id {
@@ -847,6 +918,9 @@ pub(super) async fn handle_non_success_response<R: tauri::Runtime>(
     );
 
     match decision {
+        FailoverDecision::RetrySameProvider if gemini_repair.is_some() => {
+            LoopControl::ContinueRetry
+        }
         FailoverDecision::RetrySameProvider => {
             if let Some(delay) = retry_policy_backoff_delay(upstream_retry_policy)
                 .or_else(|| retry_backoff_delay(status, retry_index))
@@ -873,18 +947,12 @@ pub(super) async fn handle_non_success_response<R: tauri::Runtime>(
                 created_at,
                 session_id,
                 requested_model,
-                managed_model_route,
                 special_settings,
                 enable_response_fixer,
                 response_fixer_non_stream_config,
                 ..
             } = CommonCtxOwned::from(ctx);
-            let requested_model_for_log =
-                crate::gateway::managed_model_route::ManagedModelRoute::audit_requested_model(
-                    managed_model_route.as_ref(),
-                    requested_model.as_deref(),
-                    active_requested_model.as_deref(),
-                );
+            let requested_model_for_log = active_requested_model.clone().or(requested_model);
 
             if let Some(rewrite) = error_response_rewrite.as_ref() {
                 if let Some(response) = rewrite.build_response(cli_key.as_str(), trace_id.as_str())
@@ -900,6 +968,8 @@ pub(super) async fn handle_non_success_response<R: tauri::Runtime>(
                     emit_request_event_and_enqueue_request_log(
                         RequestEndArgs::from_context(RequestEndContextArgs {
                             request_telemetry_json: abort_guard.telemetry_json(),
+                            oauth_cost_source_provider_id: abort_guard
+                                .oauth_cost_source_provider_id(),
                             deps: RequestEndDeps::new(
                                 &state.app,
                                 &state.db,
@@ -965,6 +1035,7 @@ pub(super) async fn handle_non_success_response<R: tauri::Runtime>(
                 emit_request_event_and_enqueue_request_log(
                     RequestEndArgs::from_context(RequestEndContextArgs {
                         request_telemetry_json: abort_guard.telemetry_json(),
+                        oauth_cost_source_provider_id: abort_guard.oauth_cost_source_provider_id(),
                         deps: RequestEndDeps::new(
                             &state.app,
                             &state.db,
@@ -1011,6 +1082,7 @@ pub(super) async fn handle_non_success_response<R: tauri::Runtime>(
             emit_request_event_and_enqueue_request_log(
                 RequestEndArgs::from_context(RequestEndContextArgs {
                     request_telemetry_json: abort_guard.telemetry_json(),
+                    oauth_cost_source_provider_id: abort_guard.oauth_cost_source_provider_id(),
                     deps: RequestEndDeps::new(
                         &state.app,
                         &state.db,

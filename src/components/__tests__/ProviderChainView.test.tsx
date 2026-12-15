@@ -1,8 +1,93 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { ProviderChainView } from "../ProviderChainView";
 
 describe("components/ProviderChainView", () => {
+  it.each([
+    ["GW_STREAM_ABORTED", { error_code: "GW_STREAM_ABORTED", status: 200, outcome: "success" }],
+    ["GW_REQUEST_ABORTED", { error_code: "GW_REQUEST_ABORTED", status: 400 }],
+    ["CLIENT_ABORT category", { error_category: "CLIENT_ABORT", status: 400 }],
+    ["HTTP 499 only", { status: 499 }],
+  ] as const)("renders %s as a neutral interruption in the summary and attempt", (_name, fields) => {
+    const { container } = render(
+      <ProviderChainView
+        attemptLogs={[]}
+        attemptsJson={JSON.stringify([
+          {
+            provider_id: 1,
+            provider_name: "P1",
+            base_url: "https://p1.example",
+            outcome: "stream_error",
+            decision: "success",
+            reason_code: "request_success",
+            reason: "client disconnected",
+            ...fields,
+          },
+        ])}
+      />
+    );
+
+    expect(screen.getAllByText("客户端中断")).toHaveLength(2);
+    const cardHeader = screen.getByRole("button", { name: /客户端中断 P1 \(#1\)/ });
+    expect(within(cardHeader).getByText(`HTTP ${fields.status}`)).toHaveClass("text-muted-foreground");
+    expect(screen.queryByText(/最终成功|最终失败|请求成功|请求失败/)).not.toBeInTheDocument();
+    expect(screen.getByText("中断原因")).toBeInTheDocument();
+    expect(screen.getByText("aborted")).toBeInTheDocument();
+    expect(screen.queryByText("request_success")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "结构化中断详情" }));
+    expect(screen.getAllByText("abort")).toHaveLength(2);
+    expect(screen.queryByText("success")).not.toBeInTheDocument();
+    expect(container.querySelector('[class*="rose-"]')).toBeNull();
+  });
+
+  it("recognizes HTTP 499 in an older attempt log without structured details", () => {
+    render(
+      <ProviderChainView
+        attemptLogs={[
+          {
+            attempt_index: 1,
+            provider_id: 1,
+            provider_name: "P1",
+            base_url: "",
+            outcome: "failed",
+            status: 499,
+          },
+        ]}
+        attemptsJson={null}
+      />
+    );
+
+    expect(screen.getAllByText("客户端中断")).toHaveLength(2);
+    expect(screen.getByText("HTTP 499")).toHaveClass("text-muted-foreground");
+    expect(screen.queryByText("最终失败")).not.toBeInTheDocument();
+  });
+
+  it("keeps an upstream stream failure red when its decision is abort", () => {
+    render(
+      <ProviderChainView
+        attemptLogs={[]}
+        attemptsJson={JSON.stringify([
+          {
+            provider_id: 1,
+            provider_name: "P1",
+            base_url: "https://p1.example",
+            outcome: "stream_error",
+            status: 502,
+            error_code: "GW_STREAM_ERROR",
+            decision: "abort",
+            reason: "upstream stream failed",
+          },
+        ])}
+      />
+    );
+
+    expect(screen.getByText("最终失败")).toHaveClass("text-rose-700");
+    expect(screen.getByText("请求失败")).toBeInTheDocument();
+    expect(screen.getByText("HTTP 502")).toHaveClass("text-rose-600");
+    expect(screen.getByText("abort")).toHaveClass("text-rose-700");
+    expect(screen.getByText("upstream stream failed")).toBeInTheDocument();
+  });
+
   it("renders loading + empty + merged views", () => {
     const { rerender } = render(
       <ProviderChainView attemptLogs={[]} attemptLogsLoading attemptsJson={null} />

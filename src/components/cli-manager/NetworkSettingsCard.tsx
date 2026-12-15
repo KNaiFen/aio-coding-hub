@@ -8,7 +8,6 @@ import {
   validateGatewayCustomListenAddress,
 } from "../../services/settings/settingsValidation";
 import { useGatewayMeta } from "../../hooks/useGatewayMeta";
-import { useWslHostAddressQuery } from "../../query/wsl";
 import { Card } from "../../ui/Card";
 import { Button } from "../../ui/Button";
 import { Input } from "../../ui/Input";
@@ -93,10 +92,7 @@ export function NetworkSettingsCard({
 
   const { listenMode, customAddress } = draftState;
   const networkSettingsPending = saving || applyingNetworkSettings;
-  const wslHostQuery = useWslHostAddressQuery({
-    enabled: available && listenMode === "wsl_auto",
-  });
-  const wslHost = wslHostQuery.data ?? null;
+
   function setListenMode(listenMode: GatewayListenMode) {
     dispatchDraft({ type: "setListenMode", listenMode });
   }
@@ -111,7 +107,6 @@ export function NetworkSettingsCard({
     const port = settings.preferred_port;
     if (listenMode === "localhost") return `127.0.0.1:${port}`;
     if (listenMode === "lan") return `0.0.0.0:${port}`;
-    if (listenMode === "wsl_auto") return `${wslHost ?? "127.0.0.1"}:${port}`;
     const parsed = parseCustomListenAddress(customAddress);
     if (!parsed) return "（自定义地址格式无效）";
     return formatHostPort(parsed.host, parsed.port ?? port);
@@ -121,7 +116,6 @@ export function NetworkSettingsCard({
     listenMode,
     customAddress,
     settings.preferred_port,
-    wslHost,
   ]);
 
   const requiresGatewayToken = useMemo(() => {
@@ -237,6 +231,7 @@ export function NetworkSettingsCard({
             <SettingsRow label="监听模式">
               <div className="flex min-h-9 flex-wrap items-center justify-end gap-2">
                 <Select
+                  aria-label="监听模式"
                   value={listenMode}
                   onChange={(e) =>
                     void commitListenMode(e.currentTarget.value as GatewayListenMode)
@@ -245,7 +240,6 @@ export function NetworkSettingsCard({
                   className="w-56"
                 >
                   <option value="localhost">仅本地 (127.0.0.1)</option>
-                  <option value="wsl_auto">WSL 自动检测</option>
                   <option value="lan">局域网 (0.0.0.0)</option>
                   <option value="custom">自定义地址</option>
                 </Select>

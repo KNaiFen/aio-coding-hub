@@ -58,7 +58,6 @@ describe("components/home/RealtimeTraceCards", () => {
   ] as const)("shows live phase %s with upload bytes %s / %s", (phase, sent, total, label, percent) => {
     render(
       <RealtimeTraceCards
-        folderLookupBySessionKey={new Map()}
         cards={cards([traceBase({
           live_phase: phase,
           upload_sent_bytes: sent,
@@ -110,7 +109,6 @@ describe("components/home/RealtimeTraceCards", () => {
 
     render(
       <RealtimeTraceCards
-        folderLookupBySessionKey={new Map()}
         cards={cards([
           traceBase({
             trace_id: "codex-compaction-live",
@@ -153,7 +151,6 @@ describe("components/home/RealtimeTraceCards", () => {
     const setIntervalSpy = vi.spyOn(window, "setInterval");
     render(
       <RealtimeTraceCards
-        folderLookupBySessionKey={new Map()}
         cards={[]}
         nowMs={1_700_000_000_000}
         formatUnixSeconds={(ts) => String(ts)}
@@ -178,7 +175,6 @@ describe("components/home/RealtimeTraceCards", () => {
 
     const first = render(
       <RealtimeTraceCards
-        folderLookupBySessionKey={new Map()}
         cards={cards([activeTrace])}
         nowMs={baseTime}
         formatUnixSeconds={(ts) => String(ts)}
@@ -187,7 +183,6 @@ describe("components/home/RealtimeTraceCards", () => {
     );
     const second = render(
       <RealtimeTraceCards
-        folderLookupBySessionKey={new Map()}
         cards={cards([activeTrace])}
         nowMs={baseTime}
         formatUnixSeconds={(ts) => String(ts)}
@@ -210,7 +205,6 @@ describe("components/home/RealtimeTraceCards", () => {
 
     render(
       <RealtimeTraceCards
-        folderLookupBySessionKey={new Map()}
         cards={cards([
           traceBase({
             trace_id: "t-completed",
@@ -244,7 +238,6 @@ describe("components/home/RealtimeTraceCards", () => {
     const baseTime = 1_700_000_000_000;
     const renderCards = (summary: Record<string, unknown>) => (
       <RealtimeTraceCards
-        folderLookupBySessionKey={new Map()}
         cards={cards([
           traceBase({
             trace_id: "trace-cache-write",
@@ -342,7 +335,6 @@ describe("components/home/RealtimeTraceCards", () => {
     const baseTime = 1_700_000_000_000;
     render(
       <RealtimeTraceCards
-        folderLookupBySessionKey={new Map()}
         cards={cards([
           traceBase({
             trace_id: "trace-interrupted-rate",
@@ -379,7 +371,6 @@ describe("components/home/RealtimeTraceCards", () => {
 
     render(
       <RealtimeTraceCards
-        folderLookupBySessionKey={new Map()}
         cards={cards([
           traceBase({
             trace_id: "t-long-stream",
@@ -404,7 +395,6 @@ describe("components/home/RealtimeTraceCards", () => {
     const baseTime = 1_700_000_000_000;
     render(
       <RealtimeTraceCards
-        folderLookupBySessionKey={new Map()}
         cards={cards([
           traceBase({
             trace_id: "t-background-attempt",
@@ -502,19 +492,6 @@ describe("components/home/RealtimeTraceCards", () => {
 
     render(
       <RealtimeTraceCards
-        folderLookupBySessionKey={
-          new Map([
-            [
-              "claude:claude-session-1",
-              {
-                source: "claude",
-                session_id: "claude-session-1",
-                folder_name: "workspace-alpha",
-                folder_path: "/Users/demo/workspace-alpha",
-              },
-            ],
-          ])
-        }
         cards={cards([inProgress, completedError, completedOk])}
         nowMs={baseTime}
         formatUnixSeconds={(ts) => `ts:${ts}`}
@@ -539,7 +516,6 @@ describe("components/home/RealtimeTraceCards", () => {
     for (const card of liveMetricCards) {
       expect(card).toHaveClass("rounded-lg", "px-2.5", "py-1.5");
     }
-    expect(screen.getByText("workspace-alpha")).toBeInTheDocument();
     expect(screen.getAllByText("未知").length).toBeGreaterThan(0); // model/provider fallback
     expect(screen.getByTitle("Codex / gpt-5-codex-unknown")).toBeInTheDocument();
     expect(screen.getAllByText("P3").length).toBeGreaterThan(0);
@@ -560,7 +536,6 @@ describe("components/home/RealtimeTraceCards", () => {
 
     render(
       <RealtimeTraceCards
-        folderLookupBySessionKey={new Map()}
         cards={cards([
           traceBase({
             trace_id: "t-route-mismatch",
@@ -621,7 +596,6 @@ describe("components/home/RealtimeTraceCards", () => {
 
     render(
       <RealtimeTraceCards
-        folderLookupBySessionKey={new Map()}
         cards={cards([
           traceBase({
             requested_model: "claude-sonnet",
@@ -655,7 +629,6 @@ describe("components/home/RealtimeTraceCards", () => {
 
     render(
       <RealtimeTraceCards
-        folderLookupBySessionKey={new Map()}
         cards={cards([
           traceBase({
             cli_key: "codex",
@@ -697,7 +670,6 @@ describe("components/home/RealtimeTraceCards", () => {
 
     render(
       <RealtimeTraceCards
-        folderLookupBySessionKey={new Map()}
         cards={cards([
           traceBase({
             trace_id: "t-route-mismatch",
@@ -766,7 +738,6 @@ describe("components/home/RealtimeTraceCards", () => {
 
     render(
       <RealtimeTraceCards
-        folderLookupBySessionKey={new Map()}
         cards={cards([
           traceBase({
             trace_id: "t-route-provider",

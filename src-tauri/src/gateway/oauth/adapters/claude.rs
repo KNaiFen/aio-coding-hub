@@ -23,7 +23,7 @@ impl ClaudeOAuthProvider {
 
         Self {
             endpoints: OAuthEndpoints {
-                auth_url: "https://platform.claude.com/oauth/authorize",
+                auth_url: "https://claude.ai/oauth/authorize",
                 token_url: "https://platform.claude.com/v1/oauth/token",
                 client_id,
                 client_secret,
@@ -109,11 +109,15 @@ impl OAuthProvider for ClaudeOAuthProvider {
                 .unwrap_or_else(|_| HeaderValue::from_static("oauth-2025-04-20")),
         );
 
-        // Mimic Claude Code CLI User-Agent and stainless headers.
-        headers.insert(
-            "user-agent",
-            HeaderValue::from_static(upstream_identity::CLAUDE_CODE_USER_AGENT),
-        );
+        if headers
+            .get(axum::http::header::USER_AGENT)
+            .is_none_or(|value| value.as_bytes().iter().all(u8::is_ascii_whitespace))
+        {
+            headers.insert(
+                axum::http::header::USER_AGENT,
+                HeaderValue::from_static(upstream_identity::CLAUDE_CODE_USER_AGENT),
+            );
+        }
 
         headers.insert(
             "x-stainless-os",
@@ -195,6 +199,41 @@ impl OAuthProvider for ClaudeOAuthProvider {
 mod tests {
     use super::*;
     use axum::http::header;
+
+    #[test]
+    fn subscription_login_uses_claude_ai_and_preserves_token_and_callback_endpoints() {
+        let provider = ClaudeOAuthProvider::new();
+        let endpoints = provider.endpoints();
+        assert_eq!(endpoints.auth_url, "https://claude.ai/oauth/authorize");
+        assert_eq!(
+            endpoints.token_url,
+            "https://platform.claude.com/v1/oauth/token"
+        );
+        assert_eq!(endpoints.redirect_host, "localhost");
+        assert_eq!(endpoints.callback_path, "/callback");
+    }
+
+    #[test]
+    fn inference_preserves_client_user_agent_and_replaces_only_blank_values() {
+        let provider = ClaudeOAuthProvider::new();
+        for (incoming, expected) in [
+            (None, upstream_identity::CLAUDE_CODE_USER_AGENT),
+            (Some("   "), upstream_identity::CLAUDE_CODE_USER_AGENT),
+            (
+                Some("claude-cli/2.1.78 (external, cli)"),
+                "claude-cli/2.1.78 (external, cli)",
+            ),
+        ] {
+            let mut headers = HeaderMap::new();
+            if let Some(incoming) = incoming {
+                headers.insert(header::USER_AGENT, HeaderValue::from_static(incoming));
+            }
+            provider
+                .inject_upstream_headers(&mut headers, "fixture")
+                .expect("inject inference headers");
+            assert_eq!(headers[header::USER_AGENT], expected);
+        }
+    }
 
     #[test]
     fn inject_upstream_headers_uses_centralized_identity_markers() {

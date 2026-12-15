@@ -72,6 +72,7 @@ fn resolve_307_308_redirect_target(
     url: &reqwest::Url,
     headers: &HeaderMap,
     response_headers: &HeaderMap,
+    allow_cross_origin_redirect: bool,
 ) -> Option<(reqwest::Url, HeaderMap)> {
     let location = response_headers.get(header::LOCATION)?.to_str().ok()?;
     let next_url = url.join(location).ok()?;
@@ -84,6 +85,9 @@ fn resolve_307_308_redirect_target(
             next_url.host_str(),
             next_url.port_or_known_default(),
         );
+    if !same_origin && !allow_cross_origin_redirect {
+        return None;
+    }
     if same_origin && next_url.path() == url.path() && next_url.query() == url.query() {
         return None;
     }
@@ -115,6 +119,7 @@ pub(super) async fn send_upstream_with_first_byte_timeout(
     attempt_started: Instant,
     probe: Option<Arc<UploadProbe>>,
     live_phase: Option<&Arc<LiveUploadReporter>>,
+    allow_cross_origin_redirect: bool,
 ) -> (SendResult, SendTiming) {
     let send = async {
         if let Some(probe) = &probe {
@@ -139,9 +144,12 @@ pub(super) async fn send_upstream_with_first_byte_timeout(
                 StatusCode::TEMPORARY_REDIRECT | StatusCode::PERMANENT_REDIRECT
             ) && resp.url() == &url
             {
-                if let Some((next_url, next_headers)) =
-                    resolve_307_308_redirect_target(&url, &headers, resp.headers())
-                {
+                if let Some((next_url, next_headers)) = resolve_307_308_redirect_target(
+                    &url,
+                    &headers,
+                    resp.headers(),
+                    allow_cross_origin_redirect,
+                ) {
                     if crate::gateway::http_client::validate_gateway_target(&next_url)
                         .await
                         .is_ok()
@@ -271,7 +279,8 @@ mod tests {
         headers.insert(header::HOST, HeaderValue::from_static("example.invalid"));
         let mut response = HeaderMap::new();
         response.insert(header::LOCATION, HeaderValue::from_static("../next?q=1"));
-        let (target, replay) = resolve_307_308_redirect_target(&url, &headers, &response).unwrap();
+        let (target, replay) =
+            resolve_307_308_redirect_target(&url, &headers, &response, true).unwrap();
         assert_eq!(target.as_str(), "https://example.invalid/next?q=1");
         assert_eq!(
             replay[header::AUTHORIZATION],
@@ -303,7 +312,8 @@ mod tests {
             header::LOCATION,
             HeaderValue::from_static("https://example.invalid:444/next"),
         );
-        let (_, replay) = resolve_307_308_redirect_target(&url, &headers, &response).unwrap();
+        assert!(resolve_307_308_redirect_target(&url, &headers, &response, false).is_none());
+        let (_, replay) = resolve_307_308_redirect_target(&url, &headers, &response, true).unwrap();
         assert_eq!(replay.len(), 1);
         assert_eq!(replay[header::CONTENT_TYPE], headers[header::CONTENT_TYPE]);
         for unusable in [
@@ -313,7 +323,7 @@ mod tests {
             "#fragment",
         ] {
             response.insert(header::LOCATION, HeaderValue::from_static(unusable));
-            assert!(resolve_307_308_redirect_target(&url, &headers, &response).is_none());
+            assert!(resolve_307_308_redirect_target(&url, &headers, &response, true).is_none());
         }
     }
 }

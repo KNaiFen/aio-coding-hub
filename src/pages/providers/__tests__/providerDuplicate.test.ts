@@ -1,17 +1,20 @@
 import { describe, expect, it } from "vitest";
+import type { ProviderSummary } from "../../../services/providers/providers";
 import {
   buildDuplicatedProviderInitialValues,
   buildDuplicatedProviderName,
 } from "../providerDuplicate";
 
-function createProvider(overrides: Record<string, unknown> = {}) {
+function createProvider(overrides: Partial<ProviderSummary> = {}): ProviderSummary {
   return {
     id: 1,
+    provider_uuid: "11111111-1111-4111-8111-111111111111",
     cli_key: "claude",
     name: "Alpha",
     base_urls: ["https://example.com"],
     base_url_mode: "order",
     claude_models: { main_model: "claude-sonnet" },
+    model_mapping: { default_model: null, exact: {} },
     enabled: true,
     priority: 1,
     cost_multiplier: 1,
@@ -24,20 +27,30 @@ function createProvider(overrides: Record<string, unknown> = {}) {
     limit_total_usd: 5,
     availability_test_model: null,
     availability_probe_enabled: true,
+    custom_headers: [],
     availability_probe_interval_minutes: 30,
     tags: ["core"],
     note: "provider note",
     created_at: 1,
     updated_at: 1,
     auth_mode: "api_key",
+    oauth_min_remaining_percent: null,
+    oauth_use_credits: false,
     oauth_provider_type: null,
     oauth_email: null,
     oauth_expires_at: null,
     oauth_last_error: null,
     source_provider_id: null,
     bridge_type: null,
+    stream_idle_timeout_seconds: null,
+    extension_values: [],
+    upstream_retry_policy_override: null,
+    model_routing_policy_override: null,
+    api_key_configured: false,
+    newapi_account_user_id: null,
+    newapi_account_access_token_configured: false,
     ...overrides,
-  } as any;
+  };
 }
 
 describe("pages/providers/providerDuplicate", () => {
@@ -94,15 +107,17 @@ describe("pages/providers/providerDuplicate", () => {
   });
 
   it("clears api key for bridge or oauth providers and falls back optional values safely", () => {
-    const bridgeProvider = createProvider({
-      name: "Bridge",
-      auth_mode: "oauth",
+    const bridgeProvider = {
+      ...createProvider({
+        name: "Bridge",
+        auth_mode: "oauth",
+        source_provider_id: 42,
+        bridge_type: "proxy",
+      }),
       tags: null,
       note: null,
       claude_models: null,
-      source_provider_id: 42,
-      bridge_type: "proxy",
-    });
+    } as unknown as ProviderSummary; // Legacy payload with nullable fields.
 
     const duplicated = buildDuplicatedProviderInitialValues(bridgeProvider, [], "sk-should-clear");
 
@@ -116,5 +131,23 @@ describe("pages/providers/providerDuplicate", () => {
       bridge_type: "proxy",
     });
     expect(duplicated.claude_models).toEqual({});
+  });
+
+  it("copies the OAuth routing policy without carrying account state into the draft", () => {
+    const provider = createProvider({
+      cli_key: "codex",
+      auth_mode: "oauth",
+      oauth_min_remaining_percent: 19,
+      oauth_use_credits: true,
+      oauth_email: "synthetic@example.test",
+    });
+
+    const duplicate = buildDuplicatedProviderInitialValues(provider, [], null);
+    expect(duplicate).toMatchObject({
+      auth_mode: "oauth",
+      oauth_min_remaining_percent: 19,
+      oauth_use_credits: true,
+    });
+    expect(duplicate).not.toHaveProperty("oauth_email");
   });
 });

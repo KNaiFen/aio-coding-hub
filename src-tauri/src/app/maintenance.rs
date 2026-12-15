@@ -308,10 +308,6 @@ fn maintenance_failure_message(error: &AppError) -> String {
     format!("数据重置未完成（{}），只能重试或退出", error.code())
 }
 
-fn recovery_failure_message(error: &AppError) -> String {
-    format!("外部配置对账未完成（{}），只能重试或退出", error.code())
-}
-
 fn begin_maintenance<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     if let Some(state) = app.try_state::<MaintenanceState>() {
         state.set_phase(MAINTENANCE_RUNNING);
@@ -332,42 +328,6 @@ fn finish_maintenance<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
         state.set_phase(MAINTENANCE_CLEAN);
     }
     crate::app::startup_state::finish_maintenance_run(app);
-}
-
-fn finish_maintenance_for_startup<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
-    if let Some(state) = app.try_state::<MaintenanceState>() {
-        state.reset_exit_requested.store(false, Ordering::Release);
-        state.set_phase(MAINTENANCE_CLEAN);
-    }
-    crate::app::startup_state::resume_startup_after_maintenance_run(app);
-}
-
-pub(crate) fn begin_recovery_replay<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
-    begin_maintenance(app);
-}
-
-pub(crate) fn finish_recovery_replay<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
-    finish_maintenance(app);
-}
-
-pub(crate) fn finish_recovery_replay_for_startup<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
-    finish_maintenance_for_startup(app);
-}
-
-pub(crate) fn fail_recovery_replay<R: tauri::Runtime>(app: &tauri::AppHandle<R>, error: AppError) {
-    if let Some(state) = app.try_state::<MaintenanceState>() {
-        state.set_phase(MAINTENANCE_FAILED);
-    }
-    if app
-        .try_state::<crate::app::startup_state::StartupState>()
-        .is_some()
-    {
-        crate::app::startup_state::fail_maintenance_run_at_stage(
-            app,
-            crate::app::startup_state::AppStartupStage::InitializingDb,
-            recovery_failure_message(&error),
-        );
-    }
 }
 
 /// Consume a pending reset synchronously.  This is called from Tauri setup,
@@ -406,11 +366,7 @@ pub(crate) fn run_before_startup<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -
         }
     };
     match consume_reset_marker_at(&data_dir, &db_path) {
-        Ok(true) => {
-            finish_maintenance(app);
-            true
-        }
-        Ok(false) => {
+        Ok(_) => {
             finish_maintenance(app);
             true
         }
@@ -433,66 +389,15 @@ pub(crate) async fn retry_pending_maintenance<R: tauri::Runtime>(app: tauri::App
     }
     crate::app::startup_state::begin_maintenance_run(&app);
 
-    let marker_state =
-        crate::app_paths::app_data_dir(&app).and_then(|data_dir| reset_marker_state(&data_dir));
-    match marker_state {
-        Ok(ResetMarkerState::Pending | ResetMarkerState::Completed) => {
-            let app_for_work = app.clone();
-            match crate::blocking::run("maintenance_reset_retry", move || {
-                Ok::<_, AppError>(run_before_startup(&app_for_work))
-            })
-            .await
-            {
-                Ok(result) => result,
-                Err(error) => {
-                    fail_maintenance(&app, error);
-                    false
-                }
-            }
-        }
-        Err(error) => {
-            fail_maintenance(&app, error);
-            false
-        }
-        Ok(ResetMarkerState::None) => retry_recovery_journal(app).await,
-    }
-}
-
-async fn retry_recovery_journal<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> bool {
-    let db = {
-        let state = app.state::<crate::app::app_state::DbInitState>();
-        let db = state.0.lock().await.clone();
-        db
-    };
-    let db = match db {
-        Some(db) => db,
-        None => {
-            let state = app.state::<crate::app::app_state::DbInitState>();
-            match crate::app::app_state::ensure_db_ready_for_recovery(app.clone(), state.inner())
-                .await
-            {
-                Ok(db) => db,
-                Err(error) => {
-                    fail_recovery_replay(&app, error);
-                    return false;
-                }
-            }
-        }
-    };
-
     let app_for_work = app.clone();
-    let db_for_work = db.clone();
-    match crate::blocking::run("recovery_journal_retry", move || {
-        crate::infra::recovery_journal::replay_pending(&app_for_work, &db_for_work)
+    match crate::blocking::run("maintenance_reset_retry", move || {
+        Ok::<_, AppError>(run_before_startup(&app_for_work))
     })
     .await
     {
-        Ok(_) => {
-            finish_recovery_replay(&app);
-            true
-        }
+        Ok(result) => result,
         Err(error) => {
-            fail_recovery_replay(&app, error);
+            fail_maintenance(&app, error);
             false
         }
     }
@@ -596,7 +501,7 @@ mod tests {
         assert!(state.allows_invoke("app_startup_status_get"));
         assert!(state.allows_invoke("app_startup_retry"));
         assert!(state.allows_invoke("app_exit"));
-        assert!(!state.allows_invoke("cli_proxy_set_enabled"));
+        assert!(!state.allows_invoke("gateway_start"));
         assert!(!state.allows_invoke("provider_upsert"));
 
         state.request_reset_exit();
@@ -612,5 +517,39 @@ mod tests {
         assert!(state.try_begin_retry());
         assert!(!state.try_begin_retry());
         assert_eq!(state.phase(), MAINTENANCE_RUNNING);
+    }
+
+    #[test]
+    fn maintenance_retry_resumes_startup_when_the_failed_marker_is_gone() {
+        use crate::app::startup_state::{self, StartupState};
+
+        let _lock = crate::test_support::test_env_lock();
+        let home = tempfile::tempdir().expect("tempdir");
+        let _home = crate::test_support::ScopedTestEnvVar::set(
+            "AIO_CODING_HUB_HOME_DIR",
+            home.path().as_os_str(),
+        );
+        let _dotdir = crate::test_support::ScopedTestEnvVar::set(
+            "AIO_CODING_HUB_DOTDIR_NAME",
+            ".aio-maintenance-retry",
+        );
+        let app = tauri::test::mock_app();
+        app.manage(MaintenanceState::default());
+        app.manage(StartupState::default());
+        let handle = app.handle();
+        let data_dir = crate::app_paths::app_data_dir(handle).expect("data dir");
+        let marker = marker_path_for_data_dir(&data_dir);
+        std::fs::create_dir_all(marker.parent().expect("marker parent")).expect("mkdir");
+        std::fs::write(&marker, b"invalid marker").expect("write malformed marker");
+
+        assert!(!run_before_startup(handle));
+        assert!(startup_state::startup_status_snapshot(handle).can_retry);
+        std::fs::remove_file(marker).expect("clear failed marker");
+
+        assert!(tauri::async_runtime::block_on(retry_pending_maintenance(
+            handle.clone()
+        )));
+        assert!(ensure_normal_operation(handle).is_ok());
+        assert!(startup_state::try_begin_startup_run(handle));
     }
 }

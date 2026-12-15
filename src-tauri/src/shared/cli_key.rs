@@ -3,83 +3,12 @@
 use crate::shared::error::{AppError, AppResult};
 use std::fmt;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[repr(u32)]
-pub(crate) enum CliCapability {
-    Gateway = 1 << 0,
-    Provider = 1 << 1,
-    Logs = 1 << 2,
-    Usage = 1 << 3,
-    Pricing = 1 << 4,
-    CliProxy = 1 << 5,
-    CliManager = 1 << 6,
-    Mcp = 1 << 7,
-    Skills = 1 << 8,
-    Prompts = 1 << 9,
-    Workspaces = 1 << 10,
-    Wsl = 1 << 11,
-    ManagedUpdate = 1 << 12,
-}
-
-const GROK_CAPABILITIES: u32 = CliCapability::Gateway as u32
-    | CliCapability::Provider as u32
-    | CliCapability::Logs as u32
-    | CliCapability::Usage as u32
-    | CliCapability::Pricing as u32
-    | CliCapability::CliProxy as u32
-    | CliCapability::CliManager as u32
-    | CliCapability::Mcp as u32
-    | CliCapability::Skills as u32
-    | CliCapability::Prompts as u32
-    | CliCapability::Workspaces as u32;
-const LEGACY_CLI_CAPABILITIES: u32 =
-    GROK_CAPABILITIES | CliCapability::Wsl as u32 | CliCapability::ManagedUpdate as u32;
-
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct CliSpec {
-    pub(crate) key: CliKey,
-    capabilities: u32,
-}
-
-impl CliSpec {
-    pub(crate) fn supports(self, capability: CliCapability) -> bool {
-        self.capabilities & capability as u32 != 0
-    }
-}
-
-pub(crate) const CLI_REGISTRY: [CliSpec; 4] = [
-    CliSpec {
-        key: CliKey::Claude,
-        capabilities: LEGACY_CLI_CAPABILITIES,
-    },
-    CliSpec {
-        key: CliKey::Codex,
-        capabilities: LEGACY_CLI_CAPABILITIES,
-    },
-    CliSpec {
-        key: CliKey::Gemini,
-        capabilities: LEGACY_CLI_CAPABILITIES,
-    },
-    CliSpec {
-        key: CliKey::Grok,
-        capabilities: GROK_CAPABILITIES,
-    },
+pub(crate) const SUPPORTED_CLI_KEYS: [&str; 4] = [
+    CliKey::Claude.as_str(),
+    CliKey::Codex.as_str(),
+    CliKey::Gemini.as_str(),
+    CliKey::Grok.as_str(),
 ];
-
-pub(crate) const SUPPORTED_CLI_KEYS: [&str; CLI_REGISTRY.len()] = [
-    CLI_REGISTRY[0].key.as_str(),
-    CLI_REGISTRY[1].key.as_str(),
-    CLI_REGISTRY[2].key.as_str(),
-    CLI_REGISTRY[3].key.as_str(),
-];
-
-pub(crate) fn cli_keys_with(capability: CliCapability) -> impl Iterator<Item = &'static str> {
-    CLI_REGISTRY
-        .iter()
-        .copied()
-        .filter(move |spec| spec.supports(capability))
-        .map(|spec| spec.key.as_str())
-}
 
 pub(crate) fn is_supported_cli_key(cli_key: &str) -> bool {
     SUPPORTED_CLI_KEYS.contains(&cli_key)
@@ -137,13 +66,6 @@ impl CliKey {
             Self::Grok => "grok",
         }
     }
-
-    pub(crate) fn supports(self, capability: CliCapability) -> bool {
-        CLI_REGISTRY
-            .iter()
-            .find(|spec| spec.key == self)
-            .is_some_and(|spec| spec.supports(capability))
-    }
 }
 
 impl fmt::Display for CliKey {
@@ -189,22 +111,6 @@ impl PartialEq<CliKey> for &str {
 mod tests {
     use super::*;
 
-    const EVERY_CAPABILITY: [CliCapability; 13] = [
-        CliCapability::Gateway,
-        CliCapability::Provider,
-        CliCapability::Logs,
-        CliCapability::Usage,
-        CliCapability::Pricing,
-        CliCapability::CliProxy,
-        CliCapability::CliManager,
-        CliCapability::Mcp,
-        CliCapability::Skills,
-        CliCapability::Prompts,
-        CliCapability::Workspaces,
-        CliCapability::Wsl,
-        CliCapability::ManagedUpdate,
-    ];
-
     // ---- existing tests (string-based helpers) ----
 
     #[test]
@@ -236,40 +142,6 @@ mod tests {
         assert_eq!(CliKey::parse("codex").unwrap(), CliKey::Codex);
         assert_eq!(CliKey::parse("gemini").unwrap(), CliKey::Gemini);
         assert_eq!(CliKey::parse("grok").unwrap(), CliKey::Grok);
-    }
-
-    #[test]
-    fn registry_capability_matrix_is_exact() {
-        let expected_without_grok_exclusions = EVERY_CAPABILITY.to_vec();
-        for cli_key in [CliKey::Claude, CliKey::Codex, CliKey::Gemini] {
-            let actual = EVERY_CAPABILITY
-                .into_iter()
-                .filter(|capability| cli_key.supports(*capability))
-                .collect::<Vec<_>>();
-            assert_eq!(actual, expected_without_grok_exclusions, "{cli_key}");
-        }
-
-        let actual_grok = EVERY_CAPABILITY
-            .into_iter()
-            .filter(|capability| CliKey::Grok.supports(*capability))
-            .collect::<Vec<_>>();
-        assert_eq!(actual_grok, EVERY_CAPABILITY[..11]);
-    }
-
-    #[test]
-    fn capability_keys_are_derived_from_registry() {
-        assert_eq!(
-            cli_keys_with(CliCapability::Mcp).collect::<Vec<_>>(),
-            vec!["claude", "codex", "gemini", "grok"]
-        );
-        assert_eq!(
-            cli_keys_with(CliCapability::Wsl).collect::<Vec<_>>(),
-            vec!["claude", "codex", "gemini"]
-        );
-        assert_eq!(
-            cli_keys_with(CliCapability::ManagedUpdate).collect::<Vec<_>>(),
-            vec!["claude", "codex", "gemini"]
-        );
     }
 
     #[test]

@@ -215,7 +215,11 @@ const ProviderCard = memo(function ProviderCard({
 
   const circuitState = useMemo(() => getGatewayCircuitDerivedState(circuit), [circuit]);
   const { displayState, isUnavailable, unavailableUntil } = circuitState;
-  const { isOAuth, isBridge, isCx2ccGateway } = getProviderTypeInfo(provider);
+  const { isBridge, isCx2ccGateway } = getProviderTypeInfo(provider);
+  const isOAuth =
+    provider.auth_mode === "oauth" && !isBridge && provider.source_provider_id == null;
+  const oauthPolicyBadgeClass =
+    "shrink-0 rounded border border-line-subtle bg-surface-inset px-1.5 py-0.5 font-mono text-[10.5px] font-medium leading-4 text-muted-foreground";
   const [apiKeyDetailsVisible, setApiKeyDetailsVisible] = useState(false);
   const [limitsRefreshing, setLimitsRefreshing] = useState(false);
   const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
@@ -371,7 +375,7 @@ const ProviderCard = memo(function ProviderCard({
                         .catch(() => {})
                         .finally(() => setLimitsRefreshing(false));
                     }}
-                    disabled={limitsLoading}
+                    disabled={limitsRefreshing}
                     className={cn(
                       "inline-flex min-w-[60px] shrink-0 cursor-pointer items-center justify-center gap-1 rounded border px-1.5 py-0.5 font-mono text-[10.5px] font-medium leading-4 transition-colors",
                       provider.oauth_last_error
@@ -389,6 +393,19 @@ const ProviderCard = memo(function ProviderCard({
                     <RefreshCw className={cn("h-2.5 w-2.5", limitsLoading && "animate-spin")} />
                     OAuth
                   </button>
+                  {provider.oauth_min_remaining_percent != null ? (
+                    <span className={oauthPolicyBadgeClass}>
+                      阈值 &lt;{provider.oauth_min_remaining_percent}%
+                    </span>
+                  ) : null}
+                  {provider.cli_key === "codex" && provider.oauth_use_credits ? (
+                    <span
+                      className={oauthPolicyBadgeClass}
+                      title="套餐耗尽且存在可用 Credits 时允许继续路由"
+                    >
+                      Credits
+                    </span>
+                  ) : null}
                 </>
               ) : isBridge ? (
                 <span
@@ -463,6 +480,7 @@ const ProviderCard = memo(function ProviderCard({
                     cliKey={provider.cli_key}
                     limits={oauthLimits}
                     nowUnix={nowUnix}
+                    oauthUseCredits={provider.oauth_use_credits}
                     className="contents"
                     segmentClassName="cursor-default"
                     resetCreditDisabled={!canResetCredit}
@@ -594,7 +612,7 @@ const ProviderCard = memo(function ProviderCard({
                   variant="ghost"
                   size="sm"
                   className="gap-1 px-2 text-[11px]"
-                  title="管理模型目录和 Codex Profile"
+                  title="管理模型目录"
                 >
                   <Library className="h-3.5 w-3.5" aria-hidden="true" />
                   模型
@@ -679,7 +697,7 @@ const ProviderCard = memo(function ProviderCard({
 });
 
 export const SortableProviderCard = memo(function SortableProviderCard(
-  props: SortableProviderCardProps
+  { highlighted, ...props }: SortableProviderCardProps & { highlighted?: boolean }
 ) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: props.provider.id,
@@ -692,10 +710,13 @@ export const SortableProviderCard = memo(function SortableProviderCard(
   const dragHandleProps = useMemo(() => ({ ...attributes, ...listeners }), [attributes, listeners]);
 
   return (
-    <div ref={setNodeRef} style={style} className="relative">
+    <div ref={setNodeRef} style={style} className="relative" data-provider-id={props.provider.id}>
       <ProviderCard
         {...props}
-        className={cn(isDragging && "z-10 shadow-panel ring-2 ring-ring/30")}
+        className={cn(
+          highlighted && "ring-2 ring-ring/60",
+          isDragging && "z-10 shadow-panel ring-2 ring-ring/30"
+        )}
         dragHandleProps={dragHandleProps}
       />
     </div>

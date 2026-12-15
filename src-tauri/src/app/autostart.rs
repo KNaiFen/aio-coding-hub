@@ -864,7 +864,8 @@ fn restore_owned_settings_fields(
 /// Token-checked rollback of auto_start after a later runtime failure.
 /// Prefer `rollback_owned_with_auto_start_token` when ordinary fields must also
 /// be restored atomically.
-pub(crate) fn rollback_auto_start_with_token_checked<R: tauri::Runtime>(
+#[cfg(test)]
+fn rollback_auto_start_with_token_checked<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     token: AutoStartCommitToken,
 ) -> OwnedRollbackResult {
@@ -892,6 +893,7 @@ pub(crate) fn rollback_auto_start_with_token<R: tauri::Runtime>(
 }
 
 /// Converge OS autostart to the latest canonical settings value under the owner lock.
+#[cfg(test)]
 pub(crate) fn converge_auto_start_to_canonical<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
 ) -> Result<bool, String> {
@@ -905,19 +907,13 @@ pub(crate) fn converge_auto_start_to_canonical<R: tauri::Runtime>(
 
 /// Force OS sync for a known desired value under the owner lock.
 /// Used only by callers that already hold durable ownership of the value.
-pub(crate) fn force_sync_auto_start<R: tauri::Runtime>(
+#[cfg(test)]
+fn force_sync_auto_start<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     desired_auto_start: bool,
 ) -> Result<(), String> {
     let _owner = lock_owner();
     perform_os_sync(app, desired_auto_start)
-}
-
-pub(crate) fn restore_auto_start_best_effort<R: tauri::Runtime>(
-    app: &tauri::AppHandle<R>,
-    auto_start: bool,
-) -> Result<(), String> {
-    force_sync_auto_start(app, auto_start)
 }
 
 #[cfg(test)]

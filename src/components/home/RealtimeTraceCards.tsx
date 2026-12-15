@@ -6,7 +6,6 @@ import { memo, useMemo } from "react";
 import { cliShortLabel } from "../../constants/clis";
 import { GatewayErrorCodes } from "../../constants/gatewayErrorCodes";
 import { useNowMs } from "../../hooks/useNowMs";
-import type { CliSessionsFolderLookupEntry } from "../../services/cli/cliSessions";
 import type { CliKey } from "../../services/providers/providers";
 import type { ProjectedRealtimeCard } from "../../services/gateway/requestActivityProjection";
 import { REALTIME_TRACE_EXIT_START_MS } from "../../services/gateway/requestActivityProjection";
@@ -37,12 +36,11 @@ import {
   resolveRequestLogModelDisplayMeta,
   resolveCacheCreationDisplay,
 } from "./requestLogPresentation";
-import { FolderBadge, FreeBadge, SessionReuseBadge } from "./LogBadges";
+import { FreeBadge, SessionReuseBadge } from "./LogBadges";
 import { CliBrandIcon } from "./CliBrandIcon";
 import { getErrorCodeLabel } from "./requestLogErrorLabels";
 
 export type RealtimeTraceCardsProps = {
-  folderLookupBySessionKey: Map<string, CliSessionsFolderLookupEntry>;
   cards: ProjectedRealtimeCard[];
   nowMs?: number;
   formatUnixSeconds: (ts: number) => string;
@@ -125,12 +123,6 @@ export function UpstreamErrorResponseRuleBadge({
   );
 }
 
-function sessionFolderLookupKey(cliKey: string, sessionId: string | null | undefined) {
-  const normalized = sessionId?.trim();
-  if (!normalized) return null;
-  return `${cliKey}:${normalized}`;
-}
-
 /**
  * When multiple traces complete within this window, they batch-exit together
  * to avoid staggered collapse animations that feel chaotic.
@@ -146,7 +138,6 @@ const LIVE_METRIC_VALUE =
 const LIVE_METRIC_STAGE_VALUE = "mt-1 truncate text-xs font-semibold leading-none text-primary";
 
 export const RealtimeTraceCards = memo(function RealtimeTraceCards({
-  folderLookupBySessionKey,
   cards,
   nowMs: fixedNowMs,
   formatUnixSeconds,
@@ -267,10 +258,6 @@ export const RealtimeTraceCards = memo(function RealtimeTraceCards({
           successfulAttempt?.provider_id ?? latestAttempt?.provider_id ?? null;
 
         const providerText = attemptRoute.providerText;
-        const sessionFolder = (() => {
-          const key = sessionFolderLookupKey(trace.cli_key, trace.session_id);
-          return key ? (folderLookupBySessionKey.get(key) ?? null) : null;
-        })();
 
         const routeSummary = (() => {
           if (!attemptRoute.startProvider && !attemptRoute.endProvider) return "—";
@@ -484,13 +471,6 @@ export const RealtimeTraceCards = memo(function RealtimeTraceCards({
                     specialSettingsJson={specialSettingsJson}
                     showCustomTooltip={showCustomTooltip}
                   />
-
-                  {sessionFolder && (
-                    <FolderBadge
-                      folderName={sessionFolder.folder_name}
-                      folderPath={sessionFolder.folder_path}
-                    />
-                  )}
 
                   {isFree && <FreeBadge />}
 

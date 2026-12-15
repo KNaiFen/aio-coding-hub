@@ -516,7 +516,6 @@ mod handler_tests {
             probe_limiter: Arc::new(Semaphore::new(OBSERVER_MAX_CONCURRENT_PROBES)),
             db_query_limiter: Arc::new(Semaphore::new(1)),
             cache: Arc::new(Mutex::new(HashMap::new())),
-            folder_cache: Arc::new(StdMutex::new(FolderLookupCache::default())),
         }
     }
 

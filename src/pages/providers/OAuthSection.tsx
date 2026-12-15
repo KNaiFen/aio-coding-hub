@@ -1,12 +1,16 @@
 import { FormField } from "../../ui/FormField";
 import { Input } from "../../ui/Input";
 import { Button } from "../../ui/Button";
+import { Switch } from "../../ui/Switch";
 import { formatUnixSeconds } from "../../utils/formatters";
 import type { UseProviderEditorFormReturn } from "./useProviderEditorForm";
 
 export function OAuthSection(props: { form: UseProviderEditorFormReturn }) {
   const {
     register,
+    setValue,
+    oauthMinRemainingPercent,
+    oauthUseCredits,
     saving,
     cliKey,
     oauthStatus,
@@ -117,6 +121,49 @@ export function OAuthSection(props: { form: UseProviderEditorFormReturn }) {
           )}
         </div>
       </FormField>
+
+      {cliKey === "codex" || cliKey === "claude" || cliKey === "gemini" ? (
+        <FormField label="额度感知路由" group>
+          <div className="space-y-3 rounded-lg border border-line-subtle bg-surface-inset p-3">
+            <FormField
+              label="最低剩余额度阈值（%）"
+              hint="当 5h 或周窗口已知剩余额度低于该阈值时自动切换下一供应商；缺失快照或无百分比时不按阈值切换。"
+            >
+              {(id, hintId) => (
+                <Input
+                  id={id}
+                  aria-describedby={hintId}
+                  inputMode="decimal"
+                  placeholder="留空则仅在耗尽时切换"
+                  value={oauthMinRemainingPercent}
+                  onChange={(event) =>
+                    setValue("oauth_min_remaining_percent", event.target.value, {
+                      shouldDirty: true,
+                    })
+                  }
+                />
+              )}
+            </FormField>
+            {cliKey === "codex" ? (
+              <FormField
+                label="套餐耗尽时允许使用 Credits 路由"
+                hint="本地路由策略：仅当套餐额度耗尽且确认账号存在可用 Credits 时，允许继续通过该账号路由；关闭仅影响本地切换策略，不代表可阻止上游扣费。"
+              >
+                {(id, hintId) => (
+                  <Switch
+                    id={id}
+                    aria-describedby={hintId}
+                    checked={oauthUseCredits}
+                    onCheckedChange={(checked) =>
+                      setValue("oauth_use_credits", checked, { shouldDirty: true })
+                    }
+                  />
+                )}
+              </FormField>
+            ) : null}
+          </div>
+        </FormField>
+      ) : null}
 
       <FormField label="价格倍率">
         {(id) => (

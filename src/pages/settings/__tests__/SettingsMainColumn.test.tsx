@@ -158,21 +158,6 @@ describe("pages/settings/SettingsMainColumn", () => {
     expect(requestPersist).toHaveBeenCalledWith({ provider_availability_hours: 12 });
   });
 
-  it("renders local visibility controls for home information tabs and CLI buttons", () => {
-    vi.mocked(useTheme).mockReturnValue({
-      theme: "system",
-      resolvedTheme: "light",
-      setTheme: vi.fn(),
-    } as any);
-
-    renderSettingsMainColumn();
-
-    expect(screen.getByText("首页信息面板")).toBeInTheDocument();
-    expect(screen.getByRole("switch", { name: "首页信息面板：配置信息" })).toBeEnabled();
-    expect(screen.getByText("配置信息中显示的 CLI")).toBeInTheDocument();
-    expect(screen.getByRole("switch", { name: "配置信息中显示的 CLI：Codex" })).toBeEnabled();
-  });
-
   it("shows readonly protection and disables config writes after settings read failure", () => {
     vi.mocked(useTheme).mockReturnValue({
       theme: "system",
@@ -258,48 +243,8 @@ describe("pages/settings/SettingsMainColumn", () => {
     fireEvent.click(screen.getByRole("button", { name: "最近30天" }));
     expect(setHomeUsagePeriod).toHaveBeenCalledWith("last30");
     expect(requestPersist).toHaveBeenCalledWith({ home_usage_period: "last30" });
-  });
-
-  it("reorders homepage overview tabs from settings", () => {
-    vi.mocked(useTheme).mockReturnValue({
-      theme: "system",
-      resolvedTheme: "light",
-      setTheme: vi.fn(),
-    } as any);
-
-    renderSettingsMainColumn();
-
-    act(() => {
-      latestOnDragEnds.forEach((onDragEnd) =>
-        onDragEnd({
-          active: { id: "providerLimit" },
-          over: { id: "workspaceConfig" },
-        })
-      );
-    });
-
-    expect(screen.getByRole("button", { name: "供应商限额" })).toBeInTheDocument();
-    expect(window.localStorage.getItem("aio-home-overview-tab-order")).toBe(
-      JSON.stringify(["providerLimit", "workspaceConfig", "circuit", "sessions", "oauthQuota"])
-    );
-  });
-
-  it("toggles homepage workspace config display preference in localStorage", () => {
-    vi.mocked(useTheme).mockReturnValue({
-      theme: "system",
-      resolvedTheme: "light",
-      setTheme: vi.fn(),
-    } as any);
-
-    renderSettingsMainColumn();
-
-    const row = screen.getByText("配置信息显示全部").closest(".min-w-0")?.parentElement;
-    expect(row).toBeTruthy();
-    expect(within(row as HTMLElement).getByRole("switch")).not.toBeChecked();
-
-    fireEvent.click(within(row as HTMLElement).getByRole("switch"));
-
-    expect(window.localStorage.getItem("aio-home-workspace-config-show-all")).toBe("true");
+    expect(screen.queryByText("首页概览排序")).not.toBeInTheDocument();
+    expect(screen.queryByText("首页信息面板")).not.toBeInTheDocument();
   });
 
   it("reorders CLI priority from settings", () => {

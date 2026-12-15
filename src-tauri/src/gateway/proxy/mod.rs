@@ -4,6 +4,7 @@ use axum::http::Method;
 
 mod abort_guard;
 mod caches;
+mod codex_alpha_search;
 pub(super) mod cx2cc;
 mod error_code;
 mod errors;
@@ -31,7 +32,7 @@ mod upstream_error_response_rules;
 pub(super) use caches::{ProviderBaseUrlPingCache, RecentErrorCache};
 pub(super) use error_code::GatewayErrorCode;
 pub(crate) use failover::resolve_transport_base_url;
-pub(in crate::gateway) use fake_200::is_fake_200_non_stream_body;
+pub(in crate::gateway) use fake_200::{detect_fake_200_non_stream_body, Fake200Profile};
 pub(in crate::gateway) use logging::spawn_enqueue_request_log_with_backpressure;
 pub(super) use types::ErrorCategory;
 
@@ -88,6 +89,13 @@ const CLAUDE_LOGGED_MESSAGES_PATH: &str = "/v1/messages";
 
 fn is_claude_count_tokens_request(cli_key: &str, forwarded_path: &str) -> bool {
     cli_key == "claude" && forwarded_path == CLAUDE_COUNT_TOKENS_PATH
+}
+
+fn is_openai_responses_path(cli_key: &str, forwarded_path: &str) -> bool {
+    let path = forwarded_path.trim_end_matches('/');
+    matches!(cli_key, "codex" | "grok")
+        && (matches!(path, "/v1/responses" | "/responses")
+            || cli_key == "codex" && path == "/v1/codex/responses")
 }
 
 fn should_observe_request(cli_key: &str, method: &Method, forwarded_path: &str) -> bool {
@@ -170,6 +178,7 @@ fn build_claude_probe_response_body() -> serde_json::Value {
 }
 
 pub(super) struct RequestLogEnqueueArgs {
+    pub(super) oauth_cost_source_provider_id: Option<i64>,
     pub(super) trace_id: String,
     pub(super) cli_key: String,
     pub(super) session_id: Option<String>,

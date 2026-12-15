@@ -6,12 +6,12 @@ use super::upstream_retry_policy::{
     RetryPolicyMatch,
 };
 use super::*;
-use crate::domain::provider_oauth_limits;
+use crate::domain::provider_oauth_limits::{self, QuotaFailure};
 use crate::domain::providers::CODEX_TO_OPENAI_RESPONSES_BRIDGE_TYPE;
 use crate::gateway::proxy::{
-    gemini_oauth, is_fake_200_non_stream_body, protocol_bridge, provider_router,
+    detect_fake_200_non_stream_body, gemini_oauth, protocol_bridge, provider_router,
     telemetry::{meter_response, FirstChunkPhaseHook, RequestTelemetryState, ResponseBytes},
-    upstream_client_error_rules, GatewayErrorCode,
+    upstream_client_error_rules, Fake200Profile, GatewayErrorCode,
 };
 use crate::session_manager::{SessionManager, SessionRouteGeneration};
 use futures_core::Stream;
@@ -40,12 +40,8 @@ fn bind_non_stream_session_success(
     )
 }
 
-fn session_binding_enabled(
-    session_binding_allowed: bool,
-    enable_session_reuse: bool,
-    managed_model_route: bool,
-) -> bool {
-    session_binding_allowed && enable_session_reuse && !managed_model_route
+fn session_binding_enabled(session_binding_allowed: bool, enable_session_reuse: bool) -> bool {
+    session_binding_allowed && enable_session_reuse
 }
 
 fn resolve_requested_model_for_log(
@@ -501,6 +497,7 @@ where
     let session_reuse = provider_ctx_owned.session_reuse;
 
     let AttemptCtx {
+        has_custom_headers,
         attempt_index: _,
         retry_index,
         attempt_started_ms,
@@ -600,6 +597,7 @@ where
                     status.as_u16(),
                     attempt_started,
                     false,
+                    has_custom_headers,
                 );
 
                 if should_gunzip {
@@ -719,6 +717,7 @@ where
                     status.as_u16(),
                     attempt_started,
                     false,
+                    has_custom_headers,
                 );
 
                 if should_gunzip {
@@ -808,14 +807,16 @@ where
     let (mut body_bytes, provider_ttfb_ms, final_upstream_attempt_duration_ms) = match bytes_result
     {
         Ok((b, first_byte_ms, final_attempt_duration_ms)) => {
-            emit_gateway_debug_log_lazy(&state.app, || {
-                format!(
-                    "[RESP_BODY] trace_id={} body({} bytes)={}",
-                    common.trace_id,
-                    b.len(),
-                    lossy_utf8_preview(&b, MAX_DEBUG_BODY_PREVIEW_BYTES),
-                )
-            });
+            if !has_custom_headers {
+                emit_gateway_debug_log_lazy(&state.app, || {
+                    format!(
+                        "[RESP_BODY] trace_id={} body({} bytes)={}",
+                        common.trace_id,
+                        b.len(),
+                        lossy_utf8_preview(&b, MAX_DEBUG_BODY_PREVIEW_BYTES),
+                    )
+                });
+            }
             (b, first_byte_ms, final_attempt_duration_ms)
         }
         Err(kind) => {
@@ -877,10 +878,37 @@ where
         MAX_NON_SSE_BODY_BYTES,
     );
 
+    let oauth_response_body = common
+        .telemetry
+        .oauth_cost_source_provider_id()
+        .map(|_| body_bytes.clone());
+    let quota_failure = || {
+        oauth_response_body
+            .as_ref()
+            .map_or(QuotaFailure::Unknown, |body| {
+                if looks_like_sse_payload(body) {
+                    provider_oauth_limits::classify_quota_sse(&common.cli_key, body)
+                } else {
+                    provider_oauth_limits::classify_quota_response(status.as_u16(), body, true)
+                }
+            })
+    };
     let classified_payload =
         match classify_cx2cc_success_payload(cx2cc_active, &mut response_headers, body_bytes) {
             Ok(classified) => classified,
             Err(err) => {
+                provider_oauth_limits::record_response_failure(
+                    &state.app,
+                    &state.db,
+                    common.telemetry.oauth_quota_version(),
+                    quota_failure(),
+                    None,
+                );
+                let err = if has_custom_headers {
+                    "[REDACTED]"
+                } else {
+                    &err
+                };
                 tracing::warn!("cx2cc: non-stream event-stream aggregation failed: {err}");
                 emit_gateway_log(
                     &state.app,
@@ -969,7 +997,7 @@ where
         }
     }
 
-    if cx2cc_active {
+    if cx2cc_active && !has_custom_headers {
         match serde_json::from_slice::<serde_json::Value>(&body_bytes) {
             Ok(openai_body) => emit_gateway_log(
                 &state.app,
@@ -1002,7 +1030,12 @@ where
         response_headers.remove(header::CONTENT_LENGTH);
     }
 
-    if (200..300).contains(&status.as_u16()) && is_fake_200_non_stream_body(body_bytes.as_ref()) {
+    if let Some(reason) = detect_fake_200_non_stream_body(
+        body_bytes.as_ref(),
+        Fake200Profile::for_request(&common.cli_key, &common.forwarded_path),
+        status.as_u16(),
+        &common.method_hint,
+    ) {
         crate::gateway::model_route_mapping::observe_model_route_from_bytes(
             crate::gateway::model_route_mapping::ModelRouteBytesInput {
                 cli_key: common.cli_key.as_str(),
@@ -1010,7 +1043,11 @@ where
                     .active_requested_model
                     .as_deref()
                     .or(common.requested_model.as_deref()),
-                response_bytes: body_bytes.as_ref(),
+                response_bytes: if has_custom_headers {
+                    &[]
+                } else {
+                    body_bytes.as_ref()
+                },
                 special_settings: &common.special_settings,
                 provider_id,
                 provider_name: provider_ctx_owned.provider_name_base.as_str(),
@@ -1021,8 +1058,10 @@ where
         let duration_ms = started.elapsed().as_millis();
         let quota_exhausted =
             upstream_client_error_rules::match_quota_exhausted(body_bytes.as_ref());
-        let oauth_quota_exhausted = quota_exhausted && provider_ctx_owned.auth_mode == "oauth";
-        let decision = if quota_exhausted {
+        let quota_failure = quota_failure();
+        let oauth_quota_exhausted = quota_failure == QuotaFailure::SubscriptionExhausted;
+        let switch = quota_exhausted || quota_failure != QuotaFailure::Unknown;
+        let decision = if switch {
             FailoverDecision::SwitchProvider
         } else {
             FailoverDecision::Abort
@@ -1043,11 +1082,15 @@ where
             error_category: Some(ErrorCategory::ProviderError.as_str()),
             error_code: Some(error_code),
             decision: Some(decision.as_str()),
-            reason: Some(if quota_exhausted {
-                "successful HTTP status with quota exhausted error body".to_string()
-            } else {
-                "successful HTTP status with error body".to_string()
-            }),
+            reason: Some(format!(
+                "{}{}",
+                reason.as_str(),
+                if quota_exhausted {
+                    " (quota exhausted)"
+                } else {
+                    ""
+                },
+            )),
             selection_method,
             reason_code: Some(ErrorCategory::ProviderError.reason_code()),
             attempt_started_ms: Some(attempt_started_ms),
@@ -1077,16 +1120,14 @@ where
         .await;
 
         let now_unix = now_unix_seconds() as i64;
-        if oauth_quota_exhausted {
-            if let Err(err) =
-                provider_oauth_limits::save_exhausted_snapshot(&state.db, provider_id, None)
-            {
-                tracing::warn!(
-                    provider_id,
-                    "failed to save OAuth exhausted quota snapshot: {err}"
-                );
-            }
-        } else {
+        provider_oauth_limits::record_response_failure(
+            &state.app,
+            &state.db,
+            common.telemetry.oauth_quota_version(),
+            quota_failure,
+            None,
+        );
+        if !oauth_quota_exhausted {
             let change = provider_router::record_failure_and_emit_transition(
                 provider_router::RecordCircuitArgs::from_state(
                     state,
@@ -1111,7 +1152,7 @@ where
             *circuit_snapshot = change.after.clone();
         }
 
-        if quota_exhausted {
+        if switch {
             if !oauth_quota_exhausted && common.provider_cooldown_secs > 0 {
                 let snap = provider_router::trigger_cooldown(
                     state.circuit.as_ref(),
@@ -1130,15 +1171,14 @@ where
             return LoopControl::BreakRetry;
         }
 
-        let requested_model_for_log =
-            crate::gateway::managed_model_route::ManagedModelRoute::audit_requested_model(
-                common.managed_model_route.as_ref(),
-                common.requested_model.as_deref(),
-                provider_ctx_owned.active_requested_model.as_deref(),
-            );
+        let requested_model_for_log = provider_ctx_owned
+            .active_requested_model
+            .clone()
+            .or_else(|| common.requested_model.clone());
         emit_request_event_and_enqueue_request_log(
             RequestEndArgs::from_context(RequestEndContextArgs {
                 request_telemetry_json: abort_guard.telemetry_json(),
+                oauth_cost_source_provider_id: abort_guard.oauth_cost_source_provider_id(),
                 deps: RequestEndDeps::new(
                     &state.app,
                     &state.db,
@@ -1188,7 +1228,11 @@ where
                 .active_requested_model
                 .as_deref()
                 .or(common.requested_model.as_deref()),
-            response_bytes: body_bytes.as_ref(),
+            response_bytes: if has_custom_headers {
+                &[]
+            } else {
+                body_bytes.as_ref()
+            },
             special_settings: &common.special_settings,
             provider_id,
             provider_name: provider_ctx_owned.provider_name_base.as_str(),
@@ -1218,7 +1262,7 @@ where
                 bridge_response_cache_body.as_ref(),
             );
             body_bytes = translated_body;
-            if active_bridge_type.is_some() {
+            if active_bridge_type.is_some() && !has_custom_headers {
                 tracing::debug!(
                     anthropic_stream_requested,
                     "bridge: non-stream response translated"
@@ -1245,6 +1289,11 @@ where
             }
         }
         Err(err) => {
+            let err = if has_custom_headers {
+                "[REDACTED]"
+            } else {
+                &err
+            };
             tracing::warn!("bridge: response translation failed: {err}");
             emit_gateway_log(
                 &state.app,
@@ -1401,20 +1450,12 @@ where
         }
     };
     let usage_metrics = usage.as_ref().map(|u| u.metrics.clone());
-    let requested_model_for_log = if common.managed_model_route.is_some() {
-        crate::gateway::managed_model_route::ManagedModelRoute::audit_requested_model(
-            common.managed_model_route.as_ref(),
-            common.requested_model.as_deref(),
-            provider_ctx_owned.active_requested_model.as_deref(),
-        )
-    } else {
-        resolve_requested_model_for_log(
-            common.requested_model.clone(),
-            provider_ctx_owned.active_requested_model.as_deref(),
-            common.cli_key.as_str(),
-            &body_bytes,
-        )
-    };
+    let requested_model_for_log = resolve_requested_model_for_log(
+        common.requested_model.clone(),
+        provider_ctx_owned.active_requested_model.as_deref(),
+        common.cli_key.as_str(),
+        if has_custom_headers { &[] } else { &body_bytes },
+    );
 
     response_headers.remove(header::CONTENT_LENGTH);
     let body = Body::from(body_bytes);
@@ -1464,7 +1505,6 @@ where
             && session_binding_enabled(
                 provider_ctx_owned.session_binding_allowed,
                 common.enable_session_reuse,
-                common.managed_model_route.is_some(),
             )
         {
             let _ = bind_non_stream_session_success(
@@ -1483,6 +1523,7 @@ where
     emit_request_event_and_enqueue_request_log(
         RequestEndArgs::from_context(RequestEndContextArgs {
             request_telemetry_json: abort_guard.telemetry_json(),
+            oauth_cost_source_provider_id: abort_guard.oauth_cost_source_provider_id(),
             deps: RequestEndDeps::new(&state.app, &state.db, &state.log_tx, &state.active_requests),
             trace_id: common.trace_id.as_str(),
             cli_key: common.cli_key.as_str(),
@@ -1542,10 +1583,9 @@ mod tests {
 
     #[test]
     fn non_stream_binding_requires_attempt_permission_and_session_reuse() {
-        assert!(session_binding_enabled(true, true, false));
-        assert!(!session_binding_enabled(false, true, false));
-        assert!(!session_binding_enabled(true, false, false));
-        assert!(!session_binding_enabled(true, true, true));
+        assert!(session_binding_enabled(true, true));
+        assert!(!session_binding_enabled(false, true));
+        assert!(!session_binding_enabled(true, false));
     }
 
     #[test]

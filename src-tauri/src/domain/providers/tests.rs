@@ -1,7 +1,4 @@
-use super::queries::{
-    get_enabled_direct_codex_for_gateway_by_identity, get_source_provider_for_gateway,
-    pool_order_set,
-};
+use super::queries::{get_source_provider_for_gateway, pool_order_set};
 use super::types::CX2CC_BRIDGE_TYPE;
 use super::*;
 use crate::sort_modes::create_mode;
@@ -527,6 +524,7 @@ fn claude_models_from_json_empty_object() {
 
 fn default_provider_params(name: &str) -> ProviderUpsertParams {
     ProviderUpsertParams {
+        custom_headers: None,
         provider_id: None,
         cli_key: "claude".to_string(),
         name: name.to_string(),
@@ -561,7 +559,261 @@ fn default_provider_params(name: &str) -> ProviderUpsertParams {
         upstream_retry_policy_override_specified: false,
         model_routing_policy_override: None,
         model_routing_policy_override_specified: false,
+        oauth_min_remaining_percent: None,
+        oauth_min_remaining_percent_specified: false,
+        oauth_use_credits: None,
     }
+}
+
+#[test]
+fn oauth_policy_upsert_preserves_clears_and_validates_against_final_transport() {
+    use crate::domain::provider_oauth_limits as quota;
+    let dir = tempfile::tempdir().unwrap();
+    let db = crate::db::init_for_tests(&dir.path().join("oauth-policy.db")).unwrap();
+    let mut input = default_provider_params("quota policy");
+    input.cli_key = "codex".into();
+    input.auth_mode = Some(ProviderAuthMode::Oauth);
+    input.oauth_min_remaining_percent = Some(25.0);
+    input.oauth_use_credits = Some(true);
+    let provider = upsert(&db, input.clone()).unwrap();
+    assert_eq!(provider.oauth_min_remaining_percent, Some(25.0));
+    assert!(provider.oauth_use_credits);
+
+    input.provider_id = Some(provider.id);
+    input.auth_mode = None;
+    input.base_urls.clear();
+    input.oauth_min_remaining_percent = None;
+    input.oauth_use_credits = None;
+    let preserved = upsert(&db, input.clone()).unwrap();
+    assert_eq!(preserved.oauth_min_remaining_percent, Some(25.0));
+    assert!(preserved.oauth_use_credits);
+    input.oauth_min_remaining_percent_specified = true;
+    input.oauth_use_credits = Some(false);
+    let cleared = upsert(&db, input.clone()).unwrap();
+    assert_eq!(cleared.oauth_min_remaining_percent, None);
+    assert!(!cleared.oauth_use_credits);
+
+    for invalid in [f64::INFINITY, f64::NAN, -1.0, 100.1] {
+        input.oauth_min_remaining_percent = Some(invalid);
+        assert_eq!(
+            upsert(&db, input.clone()).unwrap_err().code(),
+            "SEC_INVALID_INPUT"
+        );
+    }
+    input.oauth_min_remaining_percent = Some(10.0);
+    input.oauth_use_credits = Some(true);
+    upsert(&db, input.clone()).unwrap();
+    quota::save_exhausted_snapshot(&db, provider.id, None).unwrap();
+    input.auth_mode = Some(ProviderAuthMode::ApiKey);
+    input.base_urls = vec!["https://example.invalid".into()];
+    assert_eq!(
+        upsert(&db, input.clone()).unwrap_err().code(),
+        "SEC_INVALID_INPUT"
+    );
+    input.oauth_min_remaining_percent = None;
+    input.oauth_use_credits = None;
+    let api = upsert(&db, input).unwrap();
+    assert_eq!(api.oauth_min_remaining_percent, None);
+    assert!(!api.oauth_use_credits);
+    assert!(quota::get_cached_limits(&db, api.id).unwrap().is_none());
+
+    let mut claude = default_provider_params("Claude credits rejected");
+    claude.auth_mode = Some(ProviderAuthMode::Oauth);
+    claude.oauth_use_credits = Some(true);
+    assert_eq!(upsert(&db, claude).unwrap_err().code(), "SEC_INVALID_INPUT");
+    let mut bridge = default_provider_params("bridge policy rejected");
+    bridge.bridge_type = Some(CX2CC_BRIDGE_TYPE.into());
+    bridge.source_provider_id = Some(api.id);
+    bridge.oauth_min_remaining_percent = Some(10.0);
+    assert_eq!(upsert(&db, bridge).unwrap_err().code(), "SEC_INVALID_INPUT");
+}
+
+#[test]
+fn oauth_relogin_and_disconnect_clear_snapshot_but_token_refresh_preserves_version() {
+    use crate::domain::provider_oauth_limits as quota;
+    let dir = tempfile::tempdir().unwrap();
+    let db = crate::db::init_for_tests(&dir.path().join("oauth-lifecycle.db")).unwrap();
+    let id = create_oauth_provider_for_cas_test(&db, "OAuth account");
+    let login = |token| {
+        update_oauth_tokens(
+            &db,
+            id,
+            "oauth",
+            "codex_oauth",
+            token,
+            None,
+            None,
+            "https://example.invalid/token",
+            "client-id",
+            None,
+            None,
+            None,
+        )
+        .unwrap()
+    };
+    login("first-token");
+    quota::save_exhausted_snapshot(&db, id, None).unwrap();
+    let version = || {
+        let conn = db.open_connection().unwrap();
+        quota::capture_version(&conn, id).unwrap().unwrap()
+    };
+    let first = version();
+    let details = get_oauth_details(&db, id).unwrap();
+    assert!(update_oauth_tokens_if_last_refreshed_matches(
+        &db,
+        id,
+        "oauth",
+        "codex_oauth",
+        "refreshed-token",
+        None,
+        None,
+        "https://example.invalid/token",
+        "client-id",
+        None,
+        None,
+        None,
+        details.oauth_last_refreshed_at,
+    )
+    .unwrap());
+    assert_eq!(version(), first);
+    assert!(
+        quota::get_cached_limits(&db, id)
+            .unwrap()
+            .unwrap()
+            .usage_limit_reached
+    );
+    login("different-account");
+    assert!(!version().same_account(first));
+    assert!(quota::get_cached_limits(&db, id).unwrap().is_none());
+    assert!(
+        !quota::save_failure(&db, first, quota::QuotaFailure::SubscriptionExhausted, None).unwrap()
+    );
+    let second = version();
+    clear_oauth(&db, id).unwrap();
+    assert!(!quota::save_failure(
+        &db,
+        second,
+        quota::QuotaFailure::SubscriptionExhausted,
+        None
+    )
+    .unwrap());
+    assert!(quota::get_cached_limits(&db, id).unwrap().is_none());
+    login("another-account");
+    assert!(!version().same_account(second));
+}
+
+#[test]
+fn deleting_bridge_usage_advances_surviving_source_revision_in_same_transaction() {
+    use crate::domain::provider_oauth_limits as quota;
+    let dir = tempfile::tempdir().unwrap();
+    let db = crate::db::init_for_tests(&dir.path().join("oauth-usage-delete.db")).unwrap();
+    let source = create_oauth_provider_for_cas_test(&db, "quota source");
+    let mut bridge_params = default_provider_params("bridge to delete");
+    bridge_params.bridge_type = Some(CX2CC_BRIDGE_TYPE.into());
+    bridge_params.source_provider_id = Some(source);
+    let bridge = upsert(&db, bridge_params).unwrap();
+    seed_usage_request_log(&db, "oauth-bridge-delete", bridge.id);
+    quota::save_exhausted_snapshot(&db, source, None).unwrap();
+    let capture = || {
+        let conn = db.open_connection().unwrap();
+        quota::capture_version(&conn, source).unwrap()
+    };
+    {
+        let conn = db.open_connection().unwrap();
+        conn.execute(
+            "UPDATE usage_ledger SET oauth_cost_source_provider_id = ?1 WHERE trace_id = 'oauth-bridge-delete'",
+            [source],
+        )
+        .unwrap();
+        conn.execute(
+            "UPDATE providers SET oauth_cost_start_at = 1 WHERE id = ?1",
+            [source],
+        )
+        .unwrap();
+        conn.execute_batch(&format!(
+            "CREATE TRIGGER abort_oauth_sampling_reset BEFORE UPDATE OF oauth_cost_start_at ON providers
+         WHEN OLD.id = {source} BEGIN SELECT RAISE(ABORT, 'synthetic rollback'); END;"
+        ))
+        .unwrap();
+    }
+    let before = capture().unwrap();
+    let rollback_err = delete(&db, bridge.id, true).unwrap_err();
+    assert!(
+        rollback_err.to_string().contains("synthetic rollback"),
+        "unexpected error: {rollback_err}"
+    );
+    assert!(request_log_exists(&db, "oauth-bridge-delete"));
+    assert!(usage_ledger_exists(&db, "oauth-bridge-delete"));
+    assert_eq!(capture(), Some(before));
+    {
+        let conn = db.open_connection().unwrap();
+        conn.execute_batch("DROP TRIGGER abort_oauth_sampling_reset")
+            .unwrap();
+    }
+    assert_eq!(delete(&db, bridge.id, true).unwrap(), vec![source]);
+    assert!(!usage_ledger_exists(&db, "oauth-bridge-delete"));
+    let after = capture().unwrap();
+    assert_ne!(before, after);
+    assert!(before.same_account(after));
+    let start: i64 = {
+        let conn = db.open_connection().unwrap();
+        conn.query_row(
+            "SELECT oauth_cost_start_at FROM providers WHERE id = ?1",
+            [source],
+            |row| row.get(0),
+        )
+        .unwrap()
+    };
+    assert!(start > 1);
+    assert!(!quota::save_observation(
+        &db,
+        before,
+        quota::ProviderOAuthLimitsResult::default(),
+        start
+    )
+    .unwrap());
+}
+
+#[test]
+fn custom_headers_upsert_preserves_replaces_clears_and_rejects_bridges() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = crate::db::init_for_tests(&dir.path().join("custom-headers.db")).unwrap();
+    let create = default_provider_params("header fixture");
+    let created = upsert(&db, create).unwrap();
+    assert!(created.custom_headers.is_empty());
+
+    let mut update = default_provider_params("header fixture");
+    update.provider_id = Some(created.id);
+    for value in ["first", "replacement"] {
+        update.custom_headers = Some(vec![ProviderCustomHeader {
+            name: "X-Tenant".into(),
+            value: value.into(),
+        }]);
+        let saved = upsert(&db, update.clone()).unwrap();
+        assert_eq!(saved.custom_headers[0].name, "x-tenant");
+        assert_eq!(saved.custom_headers[0].value, value);
+
+        update.custom_headers = None;
+        assert_eq!(
+            upsert(&db, update.clone()).unwrap().custom_headers,
+            saved.custom_headers
+        );
+    }
+
+    let mut bridge = update.clone();
+    bridge.bridge_type = Some(CX2CC_BRIDGE_TYPE.into());
+    bridge.base_urls.clear();
+    let failure = upsert(&db, bridge.clone()).unwrap_err();
+    assert_eq!(failure.code(), "SEC_INVALID_INPUT");
+    bridge.provider_id = None;
+    bridge.custom_headers = Some(vec![ProviderCustomHeader {
+        name: "x-tenant".into(),
+        value: "synthetic".into(),
+    }]);
+    assert_eq!(upsert(&db, bridge).unwrap_err().code(), "SEC_INVALID_INPUT");
+
+    update.custom_headers = Some(Vec::new());
+    assert!(upsert(&db, update).unwrap().custom_headers.is_empty());
 }
 
 #[test]
@@ -867,42 +1119,6 @@ fn account_usage_contexts_distinguish_reused_provider_id_by_uuid() {
 }
 
 #[test]
-fn managed_gateway_loader_accepts_only_enabled_direct_codex_provider() {
-    let dir = tempfile::tempdir().expect("tempdir");
-    let db_path = dir.path().join("managed_gateway_loader.db");
-    let db = crate::db::init_for_tests(&db_path).expect("init db");
-
-    let mut codex = default_provider_params("Codex Direct");
-    codex.cli_key = "codex".to_string();
-    let direct = upsert(&db, codex).expect("direct provider");
-    assert_eq!(
-        get_enabled_direct_codex_for_gateway_by_identity(&db, direct.id, &direct.provider_uuid,)
-            .expect("load direct")
-            .expect("direct exists")
-            .id,
-        direct.id
-    );
-
-    set_enabled(&db, direct.id, false).expect("disable");
-    assert!(get_enabled_direct_codex_for_gateway_by_identity(
-        &db,
-        direct.id,
-        &direct.provider_uuid,
-    )
-    .expect("load disabled")
-    .is_none());
-
-    let claude = upsert(&db, default_provider_params("Claude Direct")).expect("Claude provider");
-    assert!(get_enabled_direct_codex_for_gateway_by_identity(
-        &db,
-        claude.id,
-        &claude.provider_uuid,
-    )
-    .expect("load Claude")
-    .is_none());
-}
-
-#[test]
 fn delete_cascades_all_route_references_and_preserves_similar_provider_state() {
     let dir = tempfile::tempdir().expect("tempdir");
     let db_path = dir.path().join("provider_delete_route_cascade.db");
@@ -980,126 +1196,6 @@ fn delete_cascades_all_route_references_and_preserves_similar_provider_state() {
     assert!(
         violations.is_empty(),
         "foreign_key_check reported violations: {violations:?}"
-    );
-}
-
-#[test]
-fn provider_delete_is_blocked_while_managed_profile_references_its_model() {
-    let dir = tempfile::tempdir().expect("tempdir");
-    let db_path = dir.path().join("managed_profile_delete_guard.db");
-    let db = crate::db::init_for_tests(&db_path).expect("init db");
-    let mut params = default_provider_params("Managed Delete Guard");
-    params.cli_key = "codex".to_string();
-    let provider = upsert(&db, params).expect("provider");
-    let mut retained_params = default_provider_params("Managed Delete Guard Retained");
-    retained_params.cli_key = "codex".to_string();
-    let retained = upsert(&db, retained_params).expect("retained provider");
-    pool_order_set(&db, "codex", vec![provider.id, retained.id]).expect("set pool order");
-    default_route_set_order(&db, "codex", vec![retained.id, provider.id])
-        .expect("set default route");
-    default_route_set_session_reuse_priority(&db, "codex", provider.id, 511)
-        .expect("set guarded default route priority");
-    default_route_set_session_reuse_priority(&db, "codex", retained.id, 522)
-        .expect("set retained default route priority");
-    let mode = create_mode(&db, "Managed delete guard").expect("create sort mode");
-    seed_sort_mode_provider_order(
-        &db,
-        mode.id,
-        "codex",
-        &[(provider.id, true, 611), (retained.id, false, 622)],
-    );
-
-    let model_uuid = crate::shared::uuid::new_uuid_v4();
-    let profile_uuid = crate::shared::uuid::new_uuid_v4();
-    let conn = db.open_connection().expect("open db");
-    conn.execute(
-        r#"
-INSERT INTO provider_models(
-  model_uuid, provider_id, remote_model_id, source, stale, created_at, updated_at
-) VALUES (?1, ?2, 'grok-4.5', 'manual', 0, 1, 1)
-"#,
-        rusqlite::params![model_uuid, provider.id],
-    )
-    .expect("manual model");
-    conn.execute(
-        r#"
-INSERT INTO codex_managed_profiles(
-  profile_uuid, profile_name, profile_name_key, model_uuid,
-  codex_home_path, content_sha256, created_at, updated_at
-) VALUES (?1, 'guarded', 'guarded', ?2, 'C:/synthetic-codex-home', 'hash', 1, 1)
-"#,
-        rusqlite::params![profile_uuid, model_uuid],
-    )
-    .expect("profile metadata");
-    conn.execute(
-        r#"
-INSERT INTO request_logs(
-  trace_id,
-  cli_key,
-  method,
-  path,
-  attempts_json,
-  created_at,
-  created_at_ms,
-  final_provider_id
-) VALUES (
-  'managed-profile-precheck-unprojected',
-  'codex',
-  'POST',
-  '/v1/responses',
-  '[]',
-  1,
-  1000,
-  ?1
-)
-"#,
-        [provider.id],
-    )
-    .expect("insert unprojected provider usage");
-    conn.execute(
-        r#"
-UPDATE usage_ledger_backfill_state
-SET
-  status = 'incomplete',
-  target_request_log_id = (SELECT MAX(id) FROM request_logs),
-  last_request_log_id = 0,
-  completed_at = NULL
-WHERE id = 1
-"#,
-        [],
-    )
-    .expect("mark provider usage incomplete");
-    drop(conn);
-
-    let provider_before = provider_persistence_snapshot(&db, provider.id);
-    let retained_before = provider_persistence_snapshot(&db, retained.id);
-    let error = delete(&db, provider.id, false).expect_err("referenced provider must remain");
-    assert_eq!(error.code(), "PROVIDER_MANAGED_PROFILE_REFERENCED");
-    assert_eq!(
-        provider_persistence_snapshot(&db, provider.id),
-        provider_before,
-        "a rejected delete must not partially clear provider route references"
-    );
-    assert_eq!(
-        provider_persistence_snapshot(&db, retained.id),
-        retained_before,
-        "a rejected delete must not mutate neighboring provider state"
-    );
-    assert!(
-        !usage_ledger_exists(&db, "managed-profile-precheck-unprojected"),
-        "the managed-profile precheck must reject before any provider usage projection"
-    );
-    let conn = db.open_connection().expect("open db");
-    conn.execute(
-        "DELETE FROM codex_managed_profiles WHERE profile_uuid = ?1",
-        rusqlite::params![profile_uuid],
-    )
-    .expect("delete profile metadata");
-    drop(conn);
-    delete(&db, provider.id, false).expect("delete after unlink");
-    assert_eq!(
-        provider_persistence_snapshot(&db, retained.id),
-        retained_before
     );
 }
 
@@ -1842,7 +1938,7 @@ fn observer_provider_identities_follow_active_route_order() {
             .collect::<Vec<_>>(),
         vec![(second.id, "observer-second")]
     );
-    assert_eq!(active[0].auth_mode, "api_key");
+    assert!(!active[0].oauth_candidate);
 
     set_enabled(&db, second.id, false).expect("globally disable active mode provider");
     let disabled = list_enabled_gateway_provider_identities_using_active_mode(&db, "claude")
@@ -2178,6 +2274,7 @@ fn create_oauth_provider_for_cas_test(db: &crate::db::Db, name: &str) -> i64 {
     upsert(
         db,
         ProviderUpsertParams {
+            custom_headers: None,
             provider_id: None,
             cli_key: "codex".to_string(),
             name: name.to_string(),
@@ -2212,6 +2309,9 @@ fn create_oauth_provider_for_cas_test(db: &crate::db::Db, name: &str) -> i64 {
             upstream_retry_policy_override_specified: false,
             model_routing_policy_override: None,
             model_routing_policy_override_specified: false,
+            oauth_min_remaining_percent: None,
+            oauth_min_remaining_percent_specified: false,
+            oauth_use_credits: None,
         },
     )
     .expect("create oauth provider")

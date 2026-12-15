@@ -1,11 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { commands } from "../../../generated/bindings";
 import {
-  codexManagedProfileCreate,
-  codexManagedProfileDelete,
-  codexManagedProfilesList,
-} from "../codexManagedProfiles";
-import {
   formatProviderModelFeatureError,
   isCodexDirectProvider,
   providerModelCapabilitiesUpdate,
@@ -26,16 +21,12 @@ vi.mock("../../../generated/bindings", async () => {
       providerModelManualUpsert: vi.fn(),
       providerModelManualDelete: vi.fn(),
       providerModelCapabilitiesUpdate: vi.fn(),
-      codexManagedProfilesList: vi.fn(),
-      codexManagedProfileCreate: vi.fn(),
-      codexManagedProfileDelete: vi.fn(),
     },
   };
 });
 
 const PROVIDER_UUID = "11111111-1111-4111-8111-111111111111";
 const MODEL_UUID = "22222222-2222-4222-8222-222222222222";
-const PROFILE_UUID = "33333333-3333-4333-8333-333333333333";
 
 function generatedCatalog(overrides: Record<string, unknown> = {}) {
   return {
@@ -62,23 +53,6 @@ function generatedCatalog(overrides: Record<string, unknown> = {}) {
         contextWindow: 128_000,
       },
     ],
-    ...overrides,
-  };
-}
-
-function generatedProfile(overrides: Record<string, unknown> = {}) {
-  return {
-    profileUuid: PROFILE_UUID,
-    profileName: "grok-work",
-    modelUuid: MODEL_UUID,
-    providerId: 7,
-    providerUuid: PROVIDER_UUID,
-    providerName: "Grok",
-    remoteModelId: "grok-4.5",
-    canonicalModel: "aio/grok-work",
-    fileStatus: "managed",
-    createdAt: 100,
-    updatedAt: 100,
     ...overrides,
   };
 }
@@ -216,9 +190,9 @@ describe("services/providers provider models", () => {
   it("maps only known feature errors and never returns raw error text", () => {
     expect(
       formatProviderModelFeatureError(
-        new Error("CODEX_MANAGED_PROFILE_FILE_EXISTS: C:\\Users\\secret.config.toml")
+        new Error("PROVIDER_MODELS_CONNECTION_CHANGED: C:\\Users\\secret.config.toml")
       )
-    ).toBe("已存在同名 Profile 文件，未覆盖");
+    ).toBe("供应商连接信息已变化，请重新获取模型");
     expect(
       formatProviderModelFeatureError(
         new Error("UNKNOWN_FAILURE: https://example.test/v1?api_key=SYNTHETIC_SECRET")
@@ -247,78 +221,5 @@ describe("services/providers provider models", () => {
     expect(
       isCodexDirectProvider({ cli_key: "claude", source_provider_id: null, bridge_type: null })
     ).toBe(false);
-  });
-});
-
-describe("services/providers Codex managed profiles", () => {
-  beforeEach(() => vi.clearAllMocks());
-
-  it("lists and creates profiles through the singular create command", async () => {
-    vi.mocked(commands.codexManagedProfilesList).mockResolvedValueOnce({
-      status: "ok",
-      data: [generatedProfile()] as never,
-    });
-    vi.mocked(commands.codexManagedProfileCreate).mockResolvedValueOnce({
-      status: "ok",
-      data: generatedProfile() as never,
-    });
-
-    await expect(codexManagedProfilesList()).resolves.toHaveLength(1);
-    await expect(codexManagedProfileCreate(" grok-work ", MODEL_UUID)).resolves.toMatchObject({
-      profileName: "grok-work",
-      providerId: 7,
-    });
-    expect(commands.codexManagedProfileCreate).toHaveBeenCalledWith("grok-work", MODEL_UUID);
-  });
-
-  it("rejects a profile whose canonical alias does not match its normalized profile name", async () => {
-    vi.mocked(commands.codexManagedProfilesList).mockResolvedValueOnce({
-      status: "ok",
-      data: [generatedProfile({ canonicalModel: "aio/another-model" })] as never,
-    });
-
-    await expect(codexManagedProfilesList()).rejects.toThrow("IPC_MANAGED_PROFILE_ALIAS_MISMATCH");
-  });
-
-  it("rejects UUID-shaped profile names reserved for legacy model aliases", async () => {
-    await expect(codexManagedProfileCreate(MODEL_UUID, MODEL_UUID)).rejects.toThrow(
-      "SEC_INVALID_INPUT: invalid profileName"
-    );
-    expect(commands.codexManagedProfileCreate).not.toHaveBeenCalled();
-  });
-
-  it("rejects a profile with a non-canonical provider UUID", async () => {
-    vi.mocked(commands.codexManagedProfilesList).mockResolvedValueOnce({
-      status: "ok",
-      data: [generatedProfile({ providerUuid: "NOT-A-UUID" })] as never,
-    });
-
-    await expect(codexManagedProfilesList()).rejects.toThrow(
-      "IPC_INVALID_UUID: profile.providerUuid"
-    );
-  });
-
-  it("returns the external-file-preserved deletion result", async () => {
-    vi.mocked(commands.codexManagedProfileDelete).mockResolvedValueOnce({
-      status: "ok",
-      data: { deleted: true, externalFilePreserved: true },
-    });
-
-    await expect(codexManagedProfileDelete(PROFILE_UUID)).resolves.toEqual({
-      deleted: true,
-      externalFilePreserved: true,
-    });
-    expect(commands.codexManagedProfileDelete).toHaveBeenCalledWith(PROFILE_UUID);
-  });
-
-  it("rejects malformed profile deletion booleans", async () => {
-    vi.mocked(commands.codexManagedProfileDelete).mockResolvedValueOnce({
-      status: "ok",
-      data: { deleted: "true", externalFilePreserved: false } as never,
-    });
-
-    await expect(codexManagedProfileDelete(PROFILE_UUID)).rejects.toThrow(
-      "IPC_INVALID_BOOLEAN: managedProfileDeleteResult"
-    );
   });
 });

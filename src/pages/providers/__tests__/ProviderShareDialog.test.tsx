@@ -23,7 +23,10 @@ const provider = {
   cli_key: "claude",
   name: "Share Me",
   source_provider_id: null,
-} as ProviderSummary;
+  custom_headers: [],
+  oauth_min_remaining_percent: null,
+  oauth_use_credits: false,
+} as unknown as ProviderSummary;
 
 describe("pages/providers/ProviderShareDialog", () => {
   beforeEach(() => {

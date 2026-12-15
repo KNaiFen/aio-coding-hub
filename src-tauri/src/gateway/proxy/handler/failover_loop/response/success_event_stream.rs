@@ -7,7 +7,7 @@ use super::upstream_retry_policy::{
     RetryPolicyMatch,
 };
 use super::*;
-use crate::domain::provider_oauth_limits;
+use crate::domain::provider_oauth_limits::{self, QuotaFailure};
 use crate::gateway::proxy::gemini_oauth;
 use crate::gateway::proxy::protocol_bridge;
 use crate::gateway::proxy::provider_router;
@@ -90,7 +90,6 @@ struct EffectiveStreamIdleTimeout {
     duration: Option<Duration>,
     #[cfg(test)]
     seconds: Option<u32>,
-    #[cfg(test)]
     source: &'static str,
 }
 
@@ -103,7 +102,6 @@ fn resolve_effective_stream_idle_timeout(
             duration: Some(Duration::from_secs(seconds as u64)),
             #[cfg(test)]
             seconds: Some(seconds),
-            #[cfg(test)]
             source: "provider",
         };
     }
@@ -112,7 +110,6 @@ fn resolve_effective_stream_idle_timeout(
         duration: global_timeout,
         #[cfg(test)]
         seconds: global_timeout.map(|timeout| timeout.as_secs().min(u64::from(u32::MAX)) as u32),
-        #[cfg(test)]
         source: "global",
     }
 }
@@ -190,6 +187,7 @@ enum BufferedStreamPrefixDecision {
 struct BufferedStreamPrefixState {
     cursor: usize,
     meaningful_output_started_at: Option<Instant>,
+    first_output_satisfied_at: Option<tokio::time::Instant>,
     output_delta_started_at: Option<Instant>,
     output_delta_last_seen_at: Option<Instant>,
     output_delta_event_count: u64,
@@ -283,6 +281,11 @@ fn inspect_buffered_event_stream_prefix(
             state.output_delta_event_count = state.output_delta_event_count.saturating_add(1);
         }
         if inspect_empty_success {
+            if state.first_output_satisfied_at.is_none()
+                && (is_completion_sse_frame(&event_name, &data) || has_codex_first_output(&data))
+            {
+                state.first_output_satisfied_at = Some(tokio::time::Instant::now());
+            }
             if let Some(evidence) = usage::classify_codex_stream_internal_error(
                 &event_name,
                 &data,
@@ -294,6 +297,9 @@ fn inspect_buffered_event_stream_prefix(
                     .non_retry_keywords,
                 "buffered_before_commit",
             ) {
+                state
+                    .first_output_satisfied_at
+                    .get_or_insert_with(tokio::time::Instant::now);
                 if evidence.is_retryable() {
                     return BufferedStreamPrefixDecision::ProviderFailure {
                         error_code: GatewayErrorCode::Fake200.as_str(),
@@ -372,13 +378,22 @@ async fn record_buffered_provider_failure<R: tauri::Runtime>(
             requested_model: provider_ctx
                 .active_requested_model
                 .or(ctx.requested_model.as_deref()),
-            response_bytes: raw,
+            response_bytes: if attempt_ctx.has_custom_headers {
+                &[]
+            } else {
+                raw
+            },
             special_settings: ctx.special_settings,
             provider_id: provider_ctx.provider_id,
             provider_name: provider_ctx.provider_name_base.as_str(),
         },
     );
 
+    if attempt_ctx.has_custom_headers {
+        if let Some(evidence) = evidence.as_mut() {
+            evidence.redact_diagnostics();
+        }
+    }
     let retry_policy = provider_ctx.upstream_retry_policy;
     let provider_max_attempts = provider_ctx.provider_max_attempts;
     let CommonCtx {
@@ -394,7 +409,6 @@ async fn record_buffered_provider_failure<R: tauri::Runtime>(
         provider_id,
         provider_name_base,
         provider_base_url_base,
-        auth_mode,
         provider_index,
         provider_bridged,
         session_reuse,
@@ -442,18 +456,24 @@ async fn record_buffered_provider_failure<R: tauri::Runtime>(
     let now_unix = now_unix_seconds() as i64;
     let quota_exhausted = error_code == GatewayErrorCode::Fake200.as_str()
         && upstream_client_error_rules::match_quota_exhausted(raw);
-    let oauth_quota_exhausted = quota_exhausted && auth_mode == "oauth";
+    let quota_failure = if error_code == GatewayErrorCode::Fake200.as_str()
+        && ctx.telemetry.oauth_cost_source_provider_id().is_some()
+    {
+        provider_oauth_limits::classify_quota_sse(cli_key, raw)
+    } else {
+        QuotaFailure::Unknown
+    };
+    let oauth_quota_exhausted = quota_failure == QuotaFailure::SubscriptionExhausted;
     let record_circuit_failure = should_record_circuit_failure(retry_policy, configured_retry);
 
+    provider_oauth_limits::record_response_failure(
+        &state.app,
+        &state.db,
+        ctx.telemetry.oauth_quota_version(),
+        quota_failure,
+        None,
+    );
     let change = if oauth_quota_exhausted {
-        if let Err(err) =
-            provider_oauth_limits::save_exhausted_snapshot(&state.db, provider_id, None)
-        {
-            tracing::warn!(
-                provider_id,
-                "failed to save OAuth exhausted quota snapshot: {err}"
-            );
-        }
         None
     } else if record_circuit_failure {
         Some(provider_router::record_failure_and_emit_transition(
@@ -694,20 +714,16 @@ async fn finalize_buffered_stream_error_response<R: tauri::Runtime>(
         &common.special_settings,
     );
 
-    let requested_model_for_log = if common.managed_model_route.is_some() {
-        crate::gateway::managed_model_route::ManagedModelRoute::audit_requested_model(
-            common.managed_model_route.as_ref(),
-            common.requested_model.as_deref(),
-            provider_ctx_owned.active_requested_model.as_deref(),
-        )
-    } else {
-        resolve_requested_model_for_log(
-            common.requested_model.clone(),
-            provider_ctx_owned.active_requested_model.as_deref(),
-            common.cli_key.as_str(),
-            raw,
-        )
-    };
+    let requested_model_for_log = resolve_requested_model_for_log(
+        common.requested_model.clone(),
+        provider_ctx_owned.active_requested_model.as_deref(),
+        common.cli_key.as_str(),
+        if attempt_ctx.has_custom_headers {
+            &[]
+        } else {
+            raw
+        },
+    );
     crate::gateway::model_route_mapping::observe_model_route_from_bytes(
         crate::gateway::model_route_mapping::ModelRouteBytesInput {
             cli_key: common.cli_key.as_str(),
@@ -715,7 +731,11 @@ async fn finalize_buffered_stream_error_response<R: tauri::Runtime>(
                 .active_requested_model
                 .as_deref()
                 .or(common.requested_model.as_deref()),
-            response_bytes: raw,
+            response_bytes: if attempt_ctx.has_custom_headers {
+                &[]
+            } else {
+                raw
+            },
             special_settings: &common.special_settings,
             provider_id,
             provider_name: provider_ctx_owned.provider_name_base.as_str(),
@@ -767,6 +787,7 @@ async fn finalize_buffered_stream_error_response<R: tauri::Runtime>(
     emit_request_event_and_enqueue_request_log(
         RequestEndArgs::from_context(RequestEndContextArgs {
             request_telemetry_json: abort_guard.telemetry_json(),
+            oauth_cost_source_provider_id: abort_guard.oauth_cost_source_provider_id(),
             deps: RequestEndDeps::new(
                 &common.state.app,
                 &common.state.db,
@@ -837,6 +858,51 @@ fn buffered_provider_failure_reason(error_code: &str, quota_exhausted: bool) -> 
     }
 }
 
+async fn record_first_output_timeout<R: tauri::Runtime>(
+    ctx: CommonCtx<'_, R>,
+    provider_ctx: ProviderCtx<'_>,
+    attempt_ctx: AttemptCtx<'_>,
+    loop_state: LoopState<'_, R>,
+    status: StatusCode,
+    deadline: FirstOutputDeadline,
+    retry_state: &mut RetryLoopState,
+) -> LoopControl {
+    let policy = provider_ctx.upstream_retry_policy;
+    let (decision, configured_retry) = stream_transport_decision(
+        crate::settings::UpstreamTransportRetryKind::Timeout,
+        policy,
+        retry_state.configured_transient_retries_used,
+        attempt_ctx.retry_index,
+        provider_ctx.provider_max_attempts,
+    );
+    if configured_retry {
+        retry_state.configured_transient_retries_used = retry_state
+            .configured_transient_retries_used
+            .saturating_add(1);
+    }
+    response_fixer::push_special_setting(ctx.special_settings, deadline.setting("before_commit"));
+    let error_code = GatewayErrorCode::UpstreamTimeout.as_str();
+    let timeout_secs = deadline.budget.as_secs().min(u64::from(u32::MAX)) as u32;
+    record_system_failure_and_decide(RecordSystemFailureArgs {
+        ctx,
+        provider_ctx,
+        attempt_ctx,
+        loop_state,
+        status: Some(status.as_u16()),
+        error_code,
+        decision,
+        outcome: format!(
+            "stream_first_output_timeout: code={error_code} decision={}",
+            decision.as_str()
+        ),
+        reason: "stream_first_output_timeout: no meaningful output before deadline".to_string(),
+        record_circuit_failure: should_record_circuit_failure(policy, configured_retry),
+        configured_retry_backoff: configured_retry_backoff_delay(policy, configured_retry),
+        timeout_secs: Some(timeout_secs),
+    })
+    .await
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn handle_success_event_stream<R>(
     ctx: CommonCtx<'_, R>,
@@ -849,6 +915,7 @@ pub(super) async fn handle_success_event_stream<R>(
     status: StatusCode,
     mut response_headers: HeaderMap,
     first_chunk_phase: Option<FirstChunkPhaseHook>,
+    response_headers_at: tokio::time::Instant,
 ) -> LoopControl
 where
     R: tauri::Runtime,
@@ -899,14 +966,23 @@ where
 
     if is_event_stream(&response_headers) {
         strip_hop_headers(&mut response_headers);
-        let rewrite_codex_responses_overload_errors = common
-            .enable_codex_responses_overload_error_rewrite
-            && is_native_codex_responses_event_stream_path(
-                common.cli_key.as_str(),
-                common.forwarded_path.as_str(),
-                active_bridge_type,
-                provider_ctx_owned.provider_bridged,
-            );
+        let native_codex_responses = is_native_codex_responses_event_stream_path(
+            common.cli_key.as_str(),
+            common.forwarded_path.as_str(),
+            active_bridge_type,
+            provider_ctx_owned.provider_bridged,
+        );
+        let mut first_output = upstream_stream_idle_timeout
+            .filter(|budget| native_codex_responses && !budget.is_zero())
+            .map(|budget| {
+                FirstOutputDeadline::new(
+                    response_headers_at,
+                    budget,
+                    effective_stream_idle_timeout.source,
+                )
+            });
+        let rewrite_codex_responses_overload_errors =
+            common.enable_codex_responses_overload_error_rewrite && native_codex_responses;
         if rewrite_codex_responses_overload_errors {
             response_headers.remove(header::CONTENT_LENGTH);
         }
@@ -934,13 +1010,7 @@ where
             response_headers.remove(header::CONTENT_ENCODING);
             response_headers.remove(header::CONTENT_LENGTH);
         }
-        let decode_gzip_before_guard = should_gunzip
-            && is_native_codex_responses_event_stream_path(
-                common.cli_key.as_str(),
-                common.forwarded_path.as_str(),
-                active_bridge_type,
-                provider_ctx_owned.provider_bridged,
-            );
+        let decode_gzip_before_guard = should_gunzip && native_codex_responses;
         let mut upstream = decode_event_stream(
             meter_response(
                 resp,
@@ -958,26 +1028,47 @@ where
             Timeout,
         }
 
-        let probe = match upstream_first_byte_timeout {
-            Some(total) => {
-                let elapsed = attempt_started.elapsed();
-                if elapsed >= total {
-                    FirstChunkProbe::Timeout
-                } else {
-                    let remaining = total - elapsed;
-                    match tokio::time::timeout(remaining, next_event_stream_chunk(&mut upstream))
-                        .await
-                    {
-                        Ok(Ok(Some(chunk))) => FirstChunkProbe::Ok(
-                            Some(chunk),
-                            Some(attempt_started.elapsed().as_millis()),
-                        ),
-                        Ok(Ok(None)) => FirstChunkProbe::Ok(None, None),
-                        Ok(Err(err)) => FirstChunkProbe::ReadError(err),
-                        Err(_) => FirstChunkProbe::Timeout,
-                    }
-                }
+        let first_byte_deadline = upstream_first_byte_timeout
+            .map(|total| tokio::time::Instant::from_std(attempt_started) + total);
+        let first_output_owns_probe = first_byte_deadline
+            .and_then(|byte| first_output.filter(|output| output.deadline < byte));
+        let probe_deadline = first_output_owns_probe
+            .map(|output| output.deadline)
+            .or(first_byte_deadline);
+        let probe_result = match probe_deadline {
+            Some(deadline) if tokio::time::Instant::now() < deadline => Some(
+                tokio::time::timeout_at(deadline, next_event_stream_chunk(&mut upstream)).await,
+            ),
+            _ => None,
+        };
+        if let Some(output) = first_output_owns_probe.filter(|output| output.expired()) {
+            drop(upstream);
+            return record_first_output_timeout(
+                ctx,
+                provider_ctx,
+                attempt_ctx,
+                LoopState {
+                    attempts,
+                    failed_provider_ids,
+                    last_outcome,
+                    active_requested_model,
+                    circuit_snapshot,
+                    abort_guard,
+                },
+                status,
+                output,
+                retry_state,
+            )
+            .await;
+        }
+        let probe = match probe_result {
+            Some(Ok(Ok(Some(chunk)))) => {
+                FirstChunkProbe::Ok(Some(chunk), Some(attempt_started.elapsed().as_millis()))
             }
+            Some(Ok(Ok(None))) => FirstChunkProbe::Ok(None, None),
+            Some(Ok(Err(err))) => FirstChunkProbe::ReadError(err),
+            Some(Err(_)) => FirstChunkProbe::Timeout,
+            None if probe_deadline.is_some() => FirstChunkProbe::Timeout,
             None => FirstChunkProbe::Skipped,
         };
         let probe_is_empty_event_stream = matches!(probe, FirstChunkProbe::Ok(None, None));
@@ -1029,7 +1120,11 @@ where
                     error_code,
                     decision,
                     outcome,
-                    reason: format!("first chunk read error (event-stream): {err}"),
+                    reason: if attempt_ctx.has_custom_headers {
+                        "first chunk read error (event-stream)".to_string()
+                    } else {
+                        format!("first chunk read error (event-stream): {err}")
+                    },
                     record_circuit_failure: should_record_circuit_failure(
                         &provider_ctx_owned.upstream_retry_policy,
                         configured_retry,
@@ -1173,12 +1268,25 @@ where
             retry_policy: &provider_ctx_owned.upstream_retry_policy,
             guard: common.stream_internal_error_guard,
         };
-        loop {
+        let expired_first_output = loop {
+            if let Some(output) = first_output.filter(|output| output.expired()) {
+                break Some(output);
+            }
             let decision = inspect_buffered_event_stream_prefix(
                 &prefix_config,
                 &mut prefix_state,
                 buffered_prefix.as_slice(),
             );
+            if let Some(output) = first_output {
+                if prefix_state
+                    .first_output_satisfied_at
+                    .is_some_and(|observed| observed < output.deadline)
+                {
+                    first_output = None;
+                } else if output.expired() {
+                    break Some(output);
+                }
+            }
             common
                 .telemetry
                 .set_response_semantics(prefix_state.response_semantics.observed());
@@ -1228,7 +1336,7 @@ where
                     }
                     first_chunk =
                         (!buffered_prefix.is_empty()).then(|| Bytes::from(buffered_prefix));
-                    break;
+                    break None;
                 }
                 BufferedStreamPrefixDecision::FinalizeAsEmptyBody(error_code) => {
                     return finalize_buffered_stream_error_response(
@@ -1261,14 +1369,26 @@ where
                 (None, Some(guard)) => Some((guard, true)),
                 (None, None) => None,
             };
-            let chunk_result = match wait {
-                Some((wait, guard_timeout)) => {
+            let chunk_result = match (first_output, wait) {
+                (Some(output), _) => {
+                    // The fixed deadline comes before a fresh idle window.
+                    match tokio::time::timeout_at(
+                        output.deadline,
+                        next_event_stream_chunk(&mut upstream),
+                    )
+                    .await
+                    {
+                        Ok(result) if !output.expired() => result,
+                        _ => break Some(output),
+                    }
+                }
+                (None, Some((wait, guard_timeout))) => {
                     match tokio::time::timeout(wait, next_event_stream_chunk(&mut upstream)).await {
                         Ok(result) => result,
                         Err(_) if guard_timeout => {
                             first_chunk =
                                 (!buffered_prefix.is_empty()).then(|| Bytes::from(buffered_prefix));
-                            break;
+                            break None;
                         }
                         Err(_) => {
                             let error_code = GatewayErrorCode::UpstreamTimeout.as_str();
@@ -1326,7 +1446,7 @@ where
                         }
                     }
                 }
-                None => next_event_stream_chunk(&mut upstream).await,
+                (None, None) => next_event_stream_chunk(&mut upstream).await,
             };
 
             let next_chunk = match chunk_result {
@@ -1368,7 +1488,11 @@ where
                         error_code,
                         decision,
                         outcome,
-                        reason: format!("failed to inspect event-stream prefix: {err}"),
+                        reason: if attempt_ctx.has_custom_headers {
+                            "failed to inspect event-stream prefix".to_string()
+                        } else {
+                            format!("failed to inspect event-stream prefix: {err}")
+                        },
                         record_circuit_failure: should_record_circuit_failure(
                             &provider_ctx_owned.upstream_retry_policy,
                             configured_retry,
@@ -1385,12 +1509,32 @@ where
 
             let Some(chunk) = next_chunk else {
                 first_chunk = (!buffered_prefix.is_empty()).then(|| Bytes::from(buffered_prefix));
-                break;
+                break None;
             };
             if initial_first_byte_ms.is_none() {
                 initial_first_byte_ms = Some(attempt_started.elapsed().as_millis());
             }
             buffered_prefix.extend_from_slice(chunk.as_ref());
+        };
+        if let Some(output) = expired_first_output {
+            drop(upstream);
+            return record_first_output_timeout(
+                ctx,
+                provider_ctx,
+                attempt_ctx,
+                LoopState {
+                    attempts,
+                    failed_provider_ids,
+                    last_outcome,
+                    active_requested_model,
+                    circuit_snapshot,
+                    abort_guard,
+                },
+                status,
+                output,
+                retry_state,
+            )
+            .await;
         }
 
         let outcome = "success".to_string();
@@ -1459,13 +1603,10 @@ where
             attempts.as_slice(),
             status.as_u16(),
             attempt_started,
-            is_native_codex_responses_event_stream_path(
-                common.cli_key.as_str(),
-                common.forwarded_path.as_str(),
-                active_bridge_type,
-                provider_ctx_owned.provider_bridged,
-            ),
+            native_codex_responses,
+            attempt_ctx.has_custom_headers,
         );
+        ctx.first_output_deadline = first_output;
         ctx.upstream_output_timing = upstream_output_timing.clone();
 
         let enable_response_fixer_for_this_response =
@@ -1844,6 +1985,23 @@ mod tests {
                 guard_cap_reached: false
             }
         ));
+    }
+
+    #[test]
+    fn custom_tool_progress_ends_first_output_wait_without_starting_the_guard() {
+        let mut state = BufferedStreamPrefixState::default();
+        let policy = crate::settings::UpstreamRetryPolicy::default();
+        let config = native_prefix_config(&policy, Duration::ZERO);
+        assert!(matches!(
+            inspect_buffered_event_stream_prefix(
+                &config,
+                &mut state,
+                b"data: {\"type\":\"response.custom_tool_call_input.delta\",\"delta\":\"patch\"}\n\n",
+            ),
+            BufferedStreamPrefixDecision::NeedMore
+        ));
+        assert!(state.first_output_satisfied_at.is_some());
+        assert!(state.meaningful_output_started_at.is_none());
     }
 
     #[test]

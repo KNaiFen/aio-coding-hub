@@ -1,39 +1,9 @@
 //! Usage: Usage statistics related Tauri commands.
 
 use crate::app_state::{ensure_db_ready, DbInitState};
-use crate::{blocking, cli_sessions, usage_stats};
+use crate::{blocking, usage_stats};
 
 const USAGE_LEADERBOARD_CSV_EXPORT_MAX_BYTES: usize = 1024 * 1024;
-
-fn usage_folder_lookup(
-    app: &tauri::AppHandle,
-    items: &[usage_stats::UsageSessionLookupKey],
-) -> Vec<usage_stats::UsageResolvedFolder> {
-    let lookup_items: Vec<cli_sessions::CliSessionsFolderLookupKey> = items
-        .iter()
-        .filter_map(|item| {
-            let source = item
-                .cli_key
-                .parse::<cli_sessions::CliSessionsSource>()
-                .ok()?;
-            Some(cli_sessions::CliSessionsFolderLookupKey {
-                source,
-                session_id: item.session_id.clone(),
-            })
-        })
-        .collect();
-
-    cli_sessions::folder_lookup_by_ids(app, &lookup_items, None)
-        .unwrap_or_default()
-        .into_iter()
-        .map(|item| usage_stats::UsageResolvedFolder {
-            cli_key: item.source.as_str().to_string(),
-            session_id: item.session_id,
-            folder_name: item.folder_name,
-            folder_path: item.folder_path,
-        })
-        .collect()
-}
 
 fn normalize_usage_leaderboard_csv_export_input(
     file_path: String,
@@ -90,9 +60,9 @@ pub(crate) async fn usage_summary_v2(
     db_state: tauri::State<'_, DbInitState>,
     params: usage_stats::UsageQueryParams,
 ) -> Result<usage_stats::UsageSummary, String> {
-    let db = ensure_db_ready(app.clone(), db_state.inner()).await?;
+    let db = ensure_db_ready(app, db_state.inner()).await?;
     blocking::run("usage_summary_v2", move || {
-        usage_stats::summary_v2(&db, &params, |items| usage_folder_lookup(&app, items))
+        usage_stats::summary_v2(&db, &params)
     })
     .await
     .map_err(Into::into)
@@ -122,12 +92,10 @@ pub(crate) async fn usage_leaderboard_v2(
     params: usage_stats::UsageQueryParams,
     limit: Option<u32>,
 ) -> Result<Vec<usage_stats::UsageLeaderboardRow>, String> {
-    let db = ensure_db_ready(app.clone(), db_state.inner()).await?;
+    let db = ensure_db_ready(app, db_state.inner()).await?;
     let limit = limit.map(|value| value.clamp(1, 200) as usize);
     blocking::run("usage_leaderboard_v2", move || {
-        usage_stats::leaderboard_v2(&db, &scope, &params, limit, |items| {
-            usage_folder_lookup(&app, items)
-        })
+        usage_stats::leaderboard_v2(&db, &scope, &params, limit)
     })
     .await
     .map_err(Into::into)
@@ -218,24 +186,9 @@ pub(crate) async fn usage_day_detail_v1(
     db_state: tauri::State<'_, DbInitState>,
     params: usage_stats::UsageDayDetailParams,
 ) -> Result<usage_stats::UsageDayDetailV1, String> {
-    let db = ensure_db_ready(app.clone(), db_state.inner()).await?;
+    let db = ensure_db_ready(app, db_state.inner()).await?;
     blocking::run("usage_day_detail_v1", move || {
-        usage_stats::day_detail_v1(&db, &params, |items| usage_folder_lookup(&app, items))
-    })
-    .await
-    .map_err(Into::into)
-}
-
-#[tauri::command]
-#[specta::specta]
-pub(crate) async fn usage_folder_options_v1(
-    app: tauri::AppHandle,
-    db_state: tauri::State<'_, DbInitState>,
-    params: usage_stats::UsageQueryParams,
-) -> Result<Vec<usage_stats::UsageFolderOptionV1>, String> {
-    let db = ensure_db_ready(app.clone(), db_state.inner()).await?;
-    blocking::run("usage_folder_options_v1", move || {
-        usage_stats::folder_options_v1(&db, &params, |items| usage_folder_lookup(&app, items))
+        usage_stats::day_detail_v1(&db, &params)
     })
     .await
     .map_err(Into::into)

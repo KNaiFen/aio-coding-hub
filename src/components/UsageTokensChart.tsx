@@ -11,7 +11,7 @@ import {
 import type { UsageHourlyRow } from "../services/usage/usage";
 import { useTheme } from "../hooks/useTheme";
 import { cn } from "../utils/cn";
-import { buildRecentDayKeys } from "../utils/dateKeys";
+import { buildRecentDayKeys, dayKeyFromLocalDate } from "../utils/dateKeys";
 import {
   computeNiceYAxis,
   computeYAxisWidth,
@@ -63,10 +63,12 @@ const CustomTooltip = ({ active, payload, label }: ChartTooltipProps) => {
 export function UsageTokensChart({
   rows,
   days = 15,
+  mode = "daily",
   className,
 }: {
   rows: UsageHourlyRow[];
   days?: number;
+  mode?: "daily" | "todayHourly";
   className?: string;
 }) {
   const { resolvedTheme } = useTheme();
@@ -77,9 +79,20 @@ export function UsageTokensChart({
   const axisLineStroke = getAxisLineStroke(isDark);
   const cursorStroke = getCursorStroke(isDark);
 
-  const dayKeys = useMemo(() => buildRecentDayKeys(days), [days]);
-
-  const tokensByDay = useMemo(() => {
+  const today = dayKeyFromLocalDate(new Date());
+  const chartData = useMemo<ChartDataPoint[]>(() => {
+    if (mode === "todayHourly") {
+      const hourly = Array.from({ length: 24 }, (_, hour) => ({
+        label: `${String(hour).padStart(2, "0")}:00`,
+        tokens: 0,
+      }));
+      for (const row of rows) {
+        if (row.day === today && Number.isInteger(row.hour) && row.hour >= 0 && row.hour < 24) {
+          hourly[row.hour].tokens += Number(row.total_tokens) || 0;
+        }
+      }
+      return hourly;
+    }
     const map = new Map<string, number>();
     for (const row of rows) {
       const day = row.day;
@@ -88,15 +101,11 @@ export function UsageTokensChart({
       const next = prev + (Number(row.total_tokens) || 0);
       map.set(day, next);
     }
-    return map;
-  }, [rows]);
-
-  const chartData = useMemo<ChartDataPoint[]>(() => {
-    return dayKeys.map((day) => ({
+    return buildRecentDayKeys(days).map((day) => ({
       label: toDateLabel(day),
-      tokens: tokensByDay.get(day) ?? 0,
+      tokens: map.get(day) ?? 0,
     }));
-  }, [dayKeys, tokensByDay]);
+  }, [days, mode, rows, today]);
 
   const yAxisConfig = useMemo(() => {
     const maxY = Math.max(0, ...chartData.map((d) => d.tokens));
@@ -114,8 +123,10 @@ export function UsageTokensChart({
   const yAxisWidth = useMemo(() => computeYAxisWidth(tickValues), [tickValues]);
 
   const xAxisTicks = useMemo(() => {
-    return buildUsageTokensXAxisTicks(chartData.map((d) => d.label));
-  }, [chartData]);
+    return mode === "todayHourly"
+      ? ["00:00", "06:00", "12:00", "18:00", "23:00"]
+      : buildUsageTokensXAxisTicks(chartData.map((d) => d.label));
+  }, [chartData, mode]);
 
   return (
     <div className={cn("h-full w-full", className)}>

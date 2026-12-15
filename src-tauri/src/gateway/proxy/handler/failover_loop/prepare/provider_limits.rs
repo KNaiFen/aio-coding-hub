@@ -1,6 +1,7 @@
 //! Usage: Provider spend-limit gating (5h/daily/weekly/monthly/total).
 
 use super::context::CommonCtx;
+use crate::domain::provider_oauth_limits::{self as quota, QuotaVersion};
 use crate::provider_limit_usage::{
     compute_daily_fixed_bounds, manual_window, read_resets, LimitReset,
 };
@@ -85,7 +86,13 @@ fn has_any_limit(provider: &providers::ProviderForGateway) -> bool {
 pub(in crate::gateway::proxy) fn needs_limit_evaluation(
     provider: &providers::ProviderForGateway,
 ) -> bool {
-    provider.auth_mode == "oauth" || has_any_limit(provider)
+    oauth_source_hint(provider).is_some() || has_any_limit(provider)
+}
+
+pub(super) fn oauth_source_hint(provider: &providers::ProviderForGateway) -> Option<i64> {
+    provider.source_provider_id.or_else(|| {
+        (provider.auth_mode == "oauth" && provider.bridge_type.is_none()).then_some(provider.id)
+    })
 }
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -610,8 +617,9 @@ fn evaluate_provider_limits(
     conn: &Connection,
     provider: &providers::ProviderForGateway,
     now_unix: i64,
+    defer_oauth: bool,
 ) -> ProviderLimitDecision {
-    let has_oauth_quota_gate = provider.auth_mode == "oauth";
+    let has_oauth_quota_gate = !defer_oauth && oauth_source_hint(provider).is_some();
     let has_spend_limit = has_any_limit(provider);
     if !needs_limit_evaluation(provider) {
         return ProviderLimitDecision::Allow;
@@ -620,7 +628,8 @@ fn evaluate_provider_limits(
     let end_unix = now_unix.saturating_add(1);
 
     if has_oauth_quota_gate {
-        match crate::domain::provider_oauth_limits::gate_snapshot(conn, provider.id, now_unix) {
+        match crate::domain::provider_oauth_limits::gate_selected_provider(conn, provider, now_unix)
+        {
             Ok(crate::domain::provider_oauth_limits::OAuthLimitGate::Allow) => {}
             Ok(crate::domain::provider_oauth_limits::OAuthLimitGate::Limited { reset_at }) => {
                 return ProviderLimitDecision::Limited { reset_at };
@@ -868,13 +877,19 @@ pub(in crate::gateway::proxy) fn filter_routing_candidates(
     conn: &Connection,
     providers: Vec<providers::ProviderForGateway>,
     now_unix: i64,
+    cross_sources: &std::collections::HashSet<i64>,
 ) -> (Vec<providers::ProviderForGateway>, Vec<i64>) {
     let now_unix = now_unix.max(crate::shared::time::now_unix_seconds());
     let mut eligible = Vec::with_capacity(providers.len());
     let mut excluded_provider_ids = Vec::new();
 
     for provider in providers {
-        match evaluate_provider_limits(conn, &provider, now_unix) {
+        match evaluate_provider_limits(
+            conn,
+            &provider,
+            now_unix,
+            cross_sources.contains(&provider.id),
+        ) {
             ProviderLimitDecision::Allow => eligible.push(provider),
             ProviderLimitDecision::Limited { .. } => excluded_provider_ids.push(provider.id),
         }
@@ -883,7 +898,9 @@ pub(in crate::gateway::proxy) fn filter_routing_candidates(
     (eligible, excluded_provider_ids)
 }
 
-pub(super) async fn gate_provider<R: tauri::Runtime>(input: ProviderLimitsInput<'_, R>) -> bool {
+pub(super) async fn gate_provider<R: tauri::Runtime>(
+    input: ProviderLimitsInput<'_, R>,
+) -> (bool, Option<QuotaVersion>) {
     let ProviderLimitsInput {
         ctx,
         provider,
@@ -892,27 +909,36 @@ pub(super) async fn gate_provider<R: tauri::Runtime>(input: ProviderLimitsInput<
     } = input;
 
     if !needs_limit_evaluation(provider) {
-        return true;
+        return (true, None);
     }
 
     let db = ctx.state.db.clone();
     let provider_for_query = provider.clone();
+    let source_id = oauth_source_hint(provider).filter(|_| !ctx.provider_health_neutral);
     let decision = crate::blocking::run("gateway_provider_limit_recheck", move || {
         let conn = db.open_connection()?;
-        Ok::<_, crate::shared::error::AppError>(evaluate_provider_limits(
+        let decision = evaluate_provider_limits(
             &conn,
             &provider_for_query,
             crate::shared::time::now_unix_seconds(),
-        ))
+            false,
+        );
+        // Capture the account before credentials are resolved. Each actual
+        // send will re-read the revision and keep this account identity.
+        let version = match (decision, source_id) {
+            (ProviderLimitDecision::Allow, Some(id)) => quota::capture_version(&conn, id)?,
+            _ => None,
+        };
+        Ok::<_, crate::shared::error::AppError>((decision, version))
     })
     .await;
     match decision {
         Err(error) => {
             tracing::warn!(provider_id = provider.id, %error, "provider limit recheck failed");
-            true
+            (true, None)
         }
-        Ok(ProviderLimitDecision::Allow) => true,
-        Ok(ProviderLimitDecision::Limited { reset_at }) => {
+        Ok((ProviderLimitDecision::Allow, version)) => (true, version),
+        Ok((ProviderLimitDecision::Limited { reset_at }, _)) => {
             *limit_exclusions = limit_exclusions.saturating_add(1);
             if let Some(reset_at) = reset_at {
                 update_earliest(earliest_available_unix, reset_at);
@@ -924,7 +950,7 @@ pub(super) async fn gate_provider<R: tauri::Runtime>(input: ProviderLimitsInput<
                 provider_name = %provider.name,
                 "provider excluded because its configured limit is exhausted"
             );
-            false
+            (false, None)
         }
     }
 }
@@ -1067,13 +1093,13 @@ WHERE id = 1
                         mark_backfill_incomplete(&conn);
                     }
                     assert!(matches!(
-                        evaluate_provider_limits(&conn, provider, now),
+                        evaluate_provider_limits(&conn, provider, now, false),
                         ProviderLimitDecision::Limited { .. }
                     ));
                     let before = provider_limit_usage::list_at(&conn, None, now).unwrap();
                     provider_limit_usage::reset_at(&mut conn, id, period, now).unwrap();
                     assert_eq!(
-                        evaluate_provider_limits(&conn, provider, now),
+                        evaluate_provider_limits(&conn, provider, now, false),
                         ProviderLimitDecision::Allow
                     );
                     let after = provider_limit_usage::list_at(&conn, None, now).unwrap();
@@ -1129,13 +1155,13 @@ WHERE id = 1
                     insert_request_log_cost(&conn, 3, Some(id), now, 10 * FEMTO, "[]");
                     insert_ledger_cost(&conn, 3, id, now, 10 * FEMTO);
                     assert_eq!(
-                        evaluate_provider_limits(&conn, provider, now),
+                        evaluate_provider_limits(&conn, provider, now, false),
                         ProviderLimitDecision::Limited {
                             reset_at: Some(end)
                         }
                     );
                     assert_eq!(
-                        evaluate_provider_limits(&conn, provider, end),
+                        evaluate_provider_limits(&conn, provider, end, false),
                         ProviderLimitDecision::Allow
                     );
                     let new_period = provider_limit_usage::list_at(&conn, None, end).unwrap();
@@ -1167,7 +1193,7 @@ WHERE id = 1
                         serde_json::json!(idle_window.1)
                     );
                     assert_eq!(
-                        evaluate_provider_limits(&conn, provider, idle_now),
+                        evaluate_provider_limits(&conn, provider, idle_now, false),
                         ProviderLimitDecision::Allow
                     );
                 }
@@ -1220,7 +1246,7 @@ WHERE id = 1
                 .copied()
                 .unwrap_or_default();
             assert!(matches!(
-                evaluate_provider_limits(&conn, provider, now),
+                evaluate_provider_limits(&conn, provider, now, false),
                 ProviderLimitDecision::Limited { .. }
             ));
             assert_eq!(before[0].usage_total_usd, 10.0 * (step + 1) as f64);
@@ -1243,7 +1269,7 @@ WHERE id = 1
             assert_eq!(read_resets(&conn, Some(id)).unwrap()[&id], expected_markers);
             // From the second reset on, the previously reset month still blocks.
             assert_eq!(
-                evaluate_provider_limits(&conn, provider, now),
+                evaluate_provider_limits(&conn, provider, now, false),
                 ProviderLimitDecision::Limited {
                     reset_at: Some(if step == 0 {
                         after[0].window_weekly_end_ts
@@ -1390,7 +1416,7 @@ WHERE id = 1
             assert_eq!(row.usage_daily_usd, usage);
             assert!(!row.daily_manual_anchor);
             assert_eq!(
-                evaluate_provider_limits(&conn, provider, now),
+                evaluate_provider_limits(&conn, provider, now, false),
                 if usage == 0.0 {
                     ProviderLimitDecision::Allow
                 } else {
@@ -1434,7 +1460,7 @@ WHERE id = 1
         );
         assert_eq!(read_resets(&conn, Some(id)).unwrap()[&id][3], monthly_reset);
         assert_eq!(
-            evaluate_provider_limits(&conn, provider, now),
+            evaluate_provider_limits(&conn, provider, now, false),
             ProviderLimitDecision::Limited {
                 reset_at: Some(after[0].window_monthly_end_ts)
             }
@@ -1479,14 +1505,15 @@ WHERE id = 1
                 .unwrap();
             let candidates =
                 providers::list_enabled_for_gateway_in_mode(&db, "codex", None).unwrap();
-            let (eligible, excluded) = filter_routing_candidates(&reader, candidates, now);
+            let (eligible, excluded) =
+                filter_routing_candidates(&reader, candidates, now, &Default::default());
             assert!(excluded.is_empty());
             assert_eq!(eligible.len(), 1);
 
             insert_request_log_cost(&writer, 1, Some(id), now, 10 * FEMTO, "[]");
             insert_ledger_cost(&writer, 1, id, now, 10 * FEMTO);
             assert!(matches!(
-                evaluate_provider_limits(&reader, &eligible[0], now),
+                evaluate_provider_limits(&reader, &eligible[0], now, false),
                 ProviderLimitDecision::Limited { .. }
             ));
         }
@@ -1507,7 +1534,7 @@ WHERE id = 1
         let provider = &providers[0];
         provider_limit_usage::reset_at(&mut conn, id, ProviderLimitPeriod::Weekly, now).unwrap();
         assert_eq!(
-            evaluate_provider_limits(&conn, provider, now),
+            evaluate_provider_limits(&conn, provider, now, false),
             ProviderLimitDecision::Limited {
                 reset_at: Some(now + 604_800)
             }
@@ -1523,7 +1550,7 @@ WHERE id = 1
         insert_ledger_cost(&conn, 1, id, now, 10 * FEMTO);
         provider_limit_usage::reset_at(&mut conn, id, ProviderLimitPeriod::Weekly, now).unwrap();
         assert_eq!(
-            evaluate_provider_limits(&conn, provider, now),
+            evaluate_provider_limits(&conn, provider, now, false),
             ProviderLimitDecision::Limited { reset_at: None }
         );
         let rows = provider_limit_usage::list_at(&conn, None, now).unwrap();
