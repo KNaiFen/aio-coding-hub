@@ -84,7 +84,7 @@ function TauriUnavailableHint({ open }: { open: boolean }) {
   if (!open) return null;
 
   return (
-    <div className="shrink-0 border-y border-line-subtle py-2.5 text-sm text-muted-foreground">
+    <div className="shrink-0 border-b border-line-subtle py-2.5 text-xs text-muted-foreground">
       当前环境未检测到 Tauri Runtime。请通过桌面端查看用量。
     </div>
   );
@@ -185,7 +185,7 @@ function UsagePageView({
   availability: UsageAvailabilityState;
 }) {
   return (
-    <div className="flex h-full flex-col gap-3 overflow-hidden">
+    <div className="flex h-full flex-col overflow-hidden">
       <div className="shrink-0">
         <UsagePageHeader loading={model.loading} filters={filters} />
       </div>

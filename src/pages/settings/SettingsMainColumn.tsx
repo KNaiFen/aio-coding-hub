@@ -115,9 +115,9 @@ function GatewayServiceCard({
   gatewayStopMutation: ReturnType<typeof useGatewayStopMutation>;
 }) {
   return (
-    <section className="border-b border-line-subtle pb-5">
-      <div className="mb-2 flex items-center justify-between border-b border-line-subtle pb-2.5">
-        <div className="text-sm font-semibold text-foreground">网关服务</div>
+    <section className="py-5 first:pt-1">
+      <div className="flex items-center justify-between gap-2 pb-2">
+        <div className="text-[13px] font-semibold tracking-tight text-foreground">网关服务</div>
         <span
           className={cn(
             "inline-flex items-center gap-1.5 font-mono text-xs font-medium",
@@ -147,7 +147,7 @@ function GatewayServiceCard({
         </span>
       </div>
 
-      <div className="divide-y divide-line-subtle">
+      <div className="divide-y divide-line-subtle border-t border-line-subtle">
         <SettingsRow label="服务状态">
           <div className="flex gap-2">
             <Button
@@ -299,11 +299,11 @@ function SystemSettingsPanel({
   settingsInputsDisabled: boolean;
 }) {
   return (
-    <section>
-      <h3 className="mb-2 border-b border-line-subtle pb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+    <section className="min-w-0">
+      <h3 className="pb-2 text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">
         系统设置
       </h3>
-      <div className="divide-y divide-line-subtle">
+      <div className="divide-y divide-line-subtle border-t border-line-subtle">
         <BooleanSettingsSwitchRow
           label="开机自启"
           persistKey="auto_start"
@@ -414,11 +414,11 @@ function NotificationSettingsPanel({
   | "sendSystemNotificationTest"
 >) {
   return (
-    <section>
-      <h3 className="mb-2 border-b border-line-subtle pb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+    <section className="min-w-0">
+      <h3 className="pb-2 text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">
         系统通知
       </h3>
-      <div className="divide-y divide-line-subtle">
+      <div className="divide-y divide-line-subtle border-t border-line-subtle">
         <SettingsRow label="权限状态">
           <span
             className={cn(
@@ -497,7 +497,7 @@ function SegmentedButtonGroup<T extends string | number>({
   return (
     <div
       className={cn(
-        "flex items-center gap-0.5 rounded-md border border-line-subtle bg-surface-inset p-0.5",
+        "inline-flex items-center gap-0.5 rounded border border-line-subtle bg-surface-inset p-0.5",
         className
       )}
     >
@@ -506,7 +506,7 @@ function SegmentedButtonGroup<T extends string | number>({
           key={option.value}
           type="button"
           className={cn(
-            "flex items-center justify-center rounded border px-2.5 py-1 text-xs transition-colors",
+            "flex items-center justify-center whitespace-nowrap rounded-[3px] border px-2.5 py-1 text-xs transition-colors",
             buttonClassName,
             value === option.value
               ? "cursor-default border-line-subtle bg-surface-panel font-semibold text-foreground"
@@ -631,11 +631,11 @@ function UiPreferencesPanel({
   settingsInputsDisabled: boolean;
 }) {
   return (
-    <section>
-      <h3 className="mb-2 border-b border-line-subtle pb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+    <section className="min-w-0">
+      <h3 className="pb-2 text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">
         UI 偏好
       </h3>
-      <div className="divide-y divide-line-subtle">
+      <div className="divide-y divide-line-subtle border-t border-line-subtle">
         <ThemeSelector theme={theme} setTheme={setTheme} />
         <HomeUsagePeriodSelector
           homeUsagePeriod={homeUsagePeriod}
@@ -683,13 +683,13 @@ function SettingsConfigCard({
   uiPreferencesProps: Parameters<typeof UiPreferencesPanel>[0];
 }) {
   return (
-    <section className="pb-2">
-      <div className="mb-4 border-b border-line-subtle pb-2.5">
-        <div className="text-sm font-semibold text-foreground">参数配置</div>
+    <section className="py-5">
+      <div className="pb-3">
+        <div className="text-[13px] font-semibold tracking-tight text-foreground">参数配置</div>
       </div>
 
       <div className="space-y-6">
-        <div className="grid gap-6 border-b border-line-subtle pb-5 lg:grid-cols-2 lg:items-start">
+        <div className="grid gap-x-8 gap-y-6 xl:grid-cols-2 xl:items-start">
           <SystemSettingsPanel {...systemSettingsProps} />
           <NotificationSettingsPanel {...notificationSettingsProps} />
         </div>
@@ -746,11 +746,11 @@ export function SettingsMainColumn({
     gatewayAvailable !== "available" || !gateway?.running || settingsSaving;
 
   return (
-    <div className="space-y-6 pb-4 lg:col-span-8">
+    <div className="min-w-0 divide-y divide-line-subtle pb-8">
       {settingsReadErrorMessage ? (
         <div
           role="alert"
-          className="rounded-md border border-amber-500/25 bg-amber-500/[0.06] px-4 py-3 text-xs text-amber-800 dark:text-amber-300"
+          className="mb-4 border-l-2 border-amber-500 bg-amber-500/[0.06] px-3.5 py-2.5 text-xs text-amber-800 dark:text-amber-300"
         >
           {settingsReadErrorMessage}
         </div>

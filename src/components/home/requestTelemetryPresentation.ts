@@ -77,8 +77,11 @@ export function buildRequestTelemetryPresentation(log: Pick<
     streamDurationMs: log.upstream_stream_duration_ms,
     streamTimingVersion: log.upstream_stream_timing_version,
   });
+  const { uploadUnmeasured } = waterfall;
   const { uploadMs } = waterfall.points;
-  const uploadRate = computeUploadBytesPerSecond(payload?.request_wire_bytes, uploadMs);
+  const uploadRate = uploadUnmeasured
+    ? null
+    : computeUploadBytesPerSecond(payload?.request_wire_bytes, uploadMs);
   const decodeRate = computeDecodeTokensPerSecond(
     log.output_tokens,
     log.upstream_stream_duration_ms,
@@ -89,9 +92,12 @@ export function buildRequestTelemetryPresentation(log: Pick<
     cacheHitRate: Number.isFinite(cacheHitRate) ? cacheHitRate : null,
     payload,
     waterfall,
-    uploadText: uploadMs == null
-      ? null
-      : `${formatDurationMs(uploadMs)}${uploadRate == null ? "" : ` (${formatBytes(uploadRate)}/s)`}`,
+    uploadUnmeasured,
+    uploadText: uploadUnmeasured
+      ? "未单独测得（回环代理）"
+      : uploadMs == null
+        ? null
+        : `${formatDurationMs(uploadMs)}${uploadRate == null ? "" : ` (${formatBytes(uploadRate)}/s)`}`,
     decodeRate,
   };
 }

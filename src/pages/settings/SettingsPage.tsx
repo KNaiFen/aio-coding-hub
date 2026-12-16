@@ -17,10 +17,10 @@ export function SettingsPage() {
   const notice = useSystemNotification();
 
   return (
-    <div className="flex h-full flex-col gap-3 overflow-hidden">
+    <div className="flex h-full flex-col overflow-hidden">
       <PageHeader title="设置" />
       <div className="min-h-0 flex-1 overflow-y-auto scrollbar-overlay">
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start">
+        <div className="grid grid-cols-1 gap-x-8 gap-y-6 py-4 lg:grid-cols-[minmax(0,1fr)_340px] lg:items-start xl:grid-cols-[minmax(0,1fr)_380px]">
           <SettingsMainColumn
             gateway={gateway}
             gatewayAvailable={gatewayAvailable}

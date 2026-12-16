@@ -201,23 +201,23 @@ export function ProviderImportDialog({
       className="max-w-2xl"
     >
       <div className="space-y-4">
-        <div className="flex items-start gap-3 rounded-md border border-amber-500/25 bg-amber-500/[0.06] p-3 text-amber-950 dark:border-amber-400/25 dark:bg-amber-500/10 dark:text-amber-100">
+        <div className="flex items-start gap-2.5 border-l-2 border-amber-500 bg-amber-500/[0.06] px-3 py-2.5 text-amber-950 dark:bg-amber-500/10 dark:text-amber-100">
           <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden="true" />
-          <div className="min-w-0 text-sm leading-6">
+          <div className="min-w-0 text-xs leading-5">
             分享内容包含凭据。只导入来自可信来源的文件或内容，预览不会显示 API Key、Token、URL
             或本机路径。
           </div>
         </div>
 
-        <div className="inline-grid h-8 grid-cols-2 rounded-md border border-line-subtle bg-surface-inset p-0.5">
+        <div className="flex items-center gap-4 border-b border-line-subtle">
           <button
             type="button"
             aria-pressed={mode === "file"}
             onClick={() => switchMode("file")}
-            className={`inline-flex min-w-28 items-center justify-center gap-1.5 rounded border px-3 text-xs font-medium transition-colors ${
+            className={`relative inline-flex items-center justify-center gap-1.5 px-0.5 py-2 text-xs transition-colors ${
               mode === "file"
-                ? "border-line-subtle bg-surface-panel text-foreground"
-                : "border-transparent text-muted-foreground hover:text-foreground"
+                ? "cursor-default font-semibold text-foreground after:pointer-events-none after:absolute after:inset-x-0 after:-bottom-px after:h-[2px] after:bg-primary"
+                : "cursor-pointer font-medium text-muted-foreground hover:text-foreground"
             }`}
           >
             <FileJson className="h-3.5 w-3.5" aria-hidden="true" />
@@ -227,10 +227,10 @@ export function ProviderImportDialog({
             type="button"
             aria-pressed={mode === "content"}
             onClick={() => switchMode("content")}
-            className={`inline-flex min-w-28 items-center justify-center gap-1.5 rounded border px-3 text-xs font-medium transition-colors ${
+            className={`relative inline-flex items-center justify-center gap-1.5 px-0.5 py-2 text-xs transition-colors ${
               mode === "content"
-                ? "border-line-subtle bg-surface-panel text-foreground"
-                : "border-transparent text-muted-foreground hover:text-foreground"
+                ? "cursor-default font-semibold text-foreground after:pointer-events-none after:absolute after:inset-x-0 after:-bottom-px after:h-[2px] after:bg-primary"
+                : "cursor-pointer font-medium text-muted-foreground hover:text-foreground"
             }`}
           >
             <ClipboardPaste className="h-3.5 w-3.5" aria-hidden="true" />
@@ -239,7 +239,7 @@ export function ProviderImportDialog({
         </div>
 
         {mode === "file" ? (
-          <div className="flex items-center gap-3 rounded-md border border-dashed border-line-subtle px-3 py-4">
+          <div className="flex items-center gap-3 border-y border-dashed border-line-subtle px-1 py-4">
             <div className="min-w-0 flex-1 text-sm text-muted-foreground">
               选择 `.json` 分享文件后，后端会读取并生成脱敏预览。
             </div>
@@ -285,7 +285,7 @@ export function ProviderImportDialog({
         {error ? (
           <div
             role="alert"
-            className="rounded-md border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive"
+            className="border-l-2 border-destructive bg-destructive/[0.06] px-3 py-2.5 text-sm text-destructive"
           >
             {error}
           </div>
@@ -329,11 +329,11 @@ function ProviderImportPreviewDetails({ preview }: { preview: ProviderShareImpor
       </div>
 
       {preview.extensions.length > 0 ? (
-        <div className="space-y-2">
+        <div className="divide-y divide-line-subtle border-y border-line-subtle">
           {preview.extensions.map((extension) => (
             <div
               key={`${extension.pluginId}:${extension.namespace}`}
-              className="flex flex-col gap-1 rounded-md border border-line-subtle bg-surface-inset/35 px-3 py-2 text-xs sm:flex-row sm:items-center sm:justify-between"
+              className="flex flex-col gap-1 py-2 text-xs sm:flex-row sm:items-center sm:justify-between"
             >
               <div className="min-w-0">
                 <div className="truncate font-medium text-foreground">{extension.pluginId}</div>

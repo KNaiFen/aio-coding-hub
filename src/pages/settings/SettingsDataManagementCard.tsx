@@ -36,19 +36,20 @@ export function SettingsDataManagementCard({
   exportingConfig: boolean;
 }) {
   return (
-    <section className="border-b border-line-subtle pb-5">
-      <div className="mb-2 flex items-center justify-between gap-2 border-b border-line-subtle pb-2.5">
-        <div className="text-sm font-semibold text-foreground">数据管理</div>
+    <section className="py-5">
+      <div className="flex items-center justify-between gap-2 pb-2">
+        <div className="text-[13px] font-semibold tracking-tight text-foreground">数据管理</div>
         <Button
           onClick={() => void openAppDataDir()}
           variant="secondary"
           size="sm"
+          className="whitespace-nowrap"
           disabled={!about}
         >
           打开数据/日志目录
         </Button>
       </div>
-      <div className="divide-y divide-line-subtle">
+      <div className="divide-y divide-line-subtle border-t border-line-subtle">
         <SettingsRow label="数据磁盘占用">
           <span className="font-mono text-xs tabular-nums text-foreground">
             {dbDiskUsageAvailable === "checking"

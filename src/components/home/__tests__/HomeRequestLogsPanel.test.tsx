@@ -118,6 +118,48 @@ describe("components/home/HomeRequestLogsPanel", () => {
     expect(screen.queryByText("截断")).not.toBeInTheDocument();
   });
 
+  it("hides the inline upload badge for a fast loopback sample over 200 ms", () => {
+    const log = createRequestLogSummary({
+      duration_ms: 1000,
+      ttfb_ms: 800,
+      request_telemetry_json: JSON.stringify({
+        v: 1,
+        timing: {
+          final_attempt_send_offset_ms: 20,
+          connect_wait_ms: 30,
+          upload_ms: 250,
+          response_headers_ms: 700,
+        },
+        payload: { request_wire_bytes: 32 * 1024 * 1024 },
+        network: { proxy_mode: "explicit", proxy_label: "socks5h://[::1]:1080" },
+      }),
+    });
+
+    render(
+      <MemoryRouter>
+        <HomeRequestLogsPanel
+          traces={[]}
+          requestLogs={[log]}
+          requestLogsLoading={false}
+          requestLogsRefreshing={false}
+          requestLogsAvailable
+          compactModeOverride={false}
+          richMetricsRow
+          onRefreshRequestLogs={vi.fn()}
+          selectedLogId={null}
+          onSelectLogId={vi.fn()}
+        />
+      </MemoryRouter>
+    );
+
+    expect(screen.queryByText(/^\(传 /)).not.toBeInTheDocument();
+    expect(screen.getByText(/上传 未单独测得（回环代理）/)).toBeInTheDocument();
+    expect(screen.getByText("800ms").closest("[title]")).toHaveAttribute(
+      "title",
+      expect.stringMatching(/上传与等待响应头 670ms[\s\S]*上传 未单独测得（回环代理）/)
+    );
+  });
+
   it("renders each live inference request as concurrency when explicitly enabled", () => {
     const renderPanel = (
       activeRequests: ActiveRequestSnapshotItem[],
@@ -576,7 +618,15 @@ describe("components/home/HomeRequestLogsPanel", () => {
     const historicalLogButton = screen.getByText("$0.123456").closest("button");
     expect(historicalLogButton).not.toBeNull();
     fireEvent.click(historicalLogButton!);
+    expect(historicalLogButton).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByTestId("request-log-inline-detail-1")).toBeInTheDocument();
+    expect(onSelectLogId).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "完整详情 / 原始数据" }));
     expect(onSelectLogId).toHaveBeenCalledWith(1);
+
+    fireEvent.click(screen.getByRole("button", { name: "收起" }));
+    expect(screen.queryByTestId("request-log-inline-detail-1")).not.toBeInTheDocument();
   });
 
   it("shows canonical cache buckets, preserves zero, and hides missing cache creation", () => {
@@ -1760,8 +1810,12 @@ describe("components/home/HomeRequestLogsPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: "刷新" }));
     expect(onRefreshRequestLogs).toHaveBeenCalled();
 
-    // selection click hits the row onClick handler
-    fireEvent.click(screen.getByRole("button", { name: /claude-3-opus/ }));
+    // row click expands inline detail; action button opens the full detail dialog
+    const claudeRowButton = screen.getByRole("button", { name: /claude-3-opus/ });
+    fireEvent.click(claudeRowButton);
+    expect(claudeRowButton).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByTestId("request-log-inline-detail-1")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "完整详情 / 原始数据" }));
     expect(onSelectLogId).toHaveBeenCalledWith(1);
 
     // spot-check some conditional text rendering paths

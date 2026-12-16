@@ -470,15 +470,6 @@ function buildHomeUsageLeaderboardCsv(
   return buildCsvContent(headers, rows);
 }
 
-const SUMMARY_DOT_CLASS = {
-  purple: "bg-violet-500",
-  blue: "bg-primary",
-  orange: "bg-amber-500",
-  cyan: "bg-sky-500",
-  green: "bg-emerald-500",
-  slate: "",
-} as const;
-
 function TokenSummaryCards({
   summary,
   rows,
@@ -494,9 +485,9 @@ function TokenSummaryCards({
 }) {
   if (loading && !summary) {
     return (
-      <div className="grid shrink-0 grid-cols-2 divide-x divide-y divide-line-subtle border-y border-line-subtle bg-background lg:grid-cols-4 xl:grid-cols-7 xl:divide-y-0">
+      <div className="grid shrink-0 grid-cols-2 divide-x divide-y divide-line-subtle border-b border-line-subtle bg-background lg:grid-cols-4 xl:grid-cols-7 xl:divide-y-0">
         {SUMMARY_SKELETON_KEYS.map((key) => (
-          <div key={key} className="animate-pulse px-3 py-2.5">
+          <div key={key} className="animate-pulse px-3 py-2.5 first:pl-1">
             <div className="h-3 w-16 rounded bg-surface-muted" />
             <div className="mt-2 h-5 w-20 rounded bg-surface-muted" />
           </div>
@@ -509,50 +500,38 @@ function TokenSummaryCards({
     {
       title: "含缓存总 Token",
       value: formatTokenValue(summary?.total_tokens),
-      dot: SUMMARY_DOT_CLASS.purple,
     },
     {
       title: "输入+输出 Token",
       value: formatTokenValue(summary?.io_total_tokens),
-      dot: SUMMARY_DOT_CLASS.blue,
     },
     {
       title: "总花费",
       value: formatCostValue(totalCostUsd),
-      dot: SUMMARY_DOT_CLASS.orange,
     },
     {
       title: "请求总耗时",
       value: formatCompactDurationMs(summary?.total_duration_ms),
-      dot: SUMMARY_DOT_CLASS.cyan,
     },
     {
       title: "成功请求",
       value: formatInteger(summary?.requests_success),
-      dot: SUMMARY_DOT_CLASS.green,
     },
     {
       title: "缓存命中率",
       value: formatPercent(summaryCacheHitRate(summary)),
-      dot: SUMMARY_DOT_CLASS.purple,
     },
     {
       title: `${scopeLabel(scope)}数`,
       value: formatInteger(rows.length),
-      dot: SUMMARY_DOT_CLASS.slate,
     },
   ];
 
   return (
-    <div className="grid shrink-0 grid-cols-2 divide-x divide-y divide-line-subtle border-y border-line-subtle bg-background lg:grid-cols-4 xl:grid-cols-7 xl:divide-y-0">
+    <div className="grid shrink-0 grid-cols-2 divide-x divide-y divide-line-subtle border-b border-line-subtle bg-background lg:grid-cols-4 xl:grid-cols-7 xl:divide-y-0">
       {items.map((item) => (
-        <div key={item.title} className="flex min-w-0 flex-col px-3 py-2.5">
-          <div className="flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground">
-            {item.dot ? (
-              <span aria-hidden="true" className={cn("h-1.5 w-1.5 shrink-0 rounded-full", item.dot)} />
-            ) : null}
-            <span className="truncate">{item.title}</span>
-          </div>
+        <div key={item.title} className="flex min-w-0 flex-col px-3 py-2.5 first:pl-1">
+          <div className="truncate text-[11px] font-medium text-muted-foreground">{item.title}</div>
           <div className="mt-1 font-mono text-lg font-semibold leading-tight tracking-tight tabular-nums text-foreground">
             {item.value}
           </div>
@@ -673,11 +652,11 @@ function TokenLeaderboardTable({
               <Fragment key={row.key}>
                 <tr
                   className={cn(
-                    "align-top transition-colors hover:bg-secondary/60 dark:hover:bg-secondary/50",
-                    expanded && "bg-secondary/80 dark:bg-secondary/60"
+                    "align-top transition-colors hover:bg-state-hover/50",
+                    expanded && "bg-surface-panel/70"
                   )}
                 >
-                  <td className={`${TABLE_TD_CLASS} text-xs tabular-nums text-muted-foreground`}>
+                  <td className={`${TABLE_TD_CLASS} font-mono text-xs tabular-nums text-muted-foreground/75`}>
                     {index + 1}
                   </td>
                   <td className={TABLE_TD_CLASS}>
@@ -692,16 +671,16 @@ function TokenLeaderboardTable({
                         <ChevronRight
                           aria-hidden="true"
                           className={cn(
-                            "h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform dark:text-muted-foreground",
-                            expanded && "rotate-90 text-sky-500 dark:text-sky-300"
+                            "h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform",
+                            expanded && "rotate-90 text-primary"
                           )}
                         />
-                        <span className="font-medium text-foreground group-hover:text-sky-700 dark:text-foreground dark:group-hover:text-sky-300">
+                        <span className="font-medium text-foreground transition-colors group-hover:text-primary">
                           {row.name}
                         </span>
                       </button>
                     ) : (
-                      <div className="font-medium text-foreground">{row.name}</div>
+                      <div className="text-[13px] font-medium text-foreground">{row.name}</div>
                     )}
                   </td>
                   <td className={TABLE_MONO_TD_CLASS}>
@@ -770,7 +749,7 @@ function CustomRangeForm({
         value={customStartDate}
         onChange={(event) => onCustomStartDateChange(event.currentTarget.value)}
         aria-label="开始日期"
-        className="h-7 rounded-md border border-line-subtle bg-background px-2 font-mono text-xs text-foreground outline-none transition focus:border-ring focus:ring-2 focus:ring-ring/20"
+        className="h-7 rounded-md border border-line-subtle bg-transparent px-2 font-mono text-xs tabular-nums text-foreground outline-none transition-colors hover:border-line focus:border-ring focus:bg-surface-panel focus:ring-2 focus:ring-ring/20"
       />
       <span className="text-xs text-muted-foreground">→</span>
       <input
@@ -778,16 +757,17 @@ function CustomRangeForm({
         value={customEndDate}
         onChange={(event) => onCustomEndDateChange(event.currentTarget.value)}
         aria-label="结束日期"
-        className="h-7 rounded-md border border-line-subtle bg-background px-2 font-mono text-xs text-foreground outline-none transition focus:border-ring focus:ring-2 focus:ring-ring/20"
+        className="h-7 rounded-md border border-line-subtle bg-transparent px-2 font-mono text-xs tabular-nums text-foreground outline-none transition-colors hover:border-line focus:border-ring focus:bg-surface-panel focus:ring-2 focus:ring-ring/20"
       />
       <Button
         size="sm"
-        variant={active ? "secondary" : "ghost"}
+        variant="ghost"
         aria-pressed={active}
         onClick={onApplyCustomRange}
         className={cn(
-          "h-7 whitespace-nowrap",
-          active && "border-line-strong bg-surface-raised font-semibold text-foreground"
+          "h-7 whitespace-nowrap px-2.5",
+          active &&
+            "bg-surface-panel font-semibold text-foreground ring-1 ring-inset ring-line-subtle"
         )}
       >
         自定义
@@ -1019,8 +999,8 @@ export function HomeTokenCostPanel({ devPreviewEnabled = false }: HomeTokenCostP
   }, [customPending, dayStartHour, displayLoading, displaySummary, scope, sortedDisplayRows]);
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-3 overflow-hidden">
-      <div className="flex shrink-0 flex-col gap-2 lg:flex-row lg:items-start lg:justify-between">
+    <div className="flex h-full min-h-0 flex-col overflow-hidden">
+      <div className="flex shrink-0 flex-col gap-2 border-b border-line-subtle pb-2.5 lg:flex-row lg:items-end lg:justify-between">
         <fieldset className="flex min-w-0 flex-col gap-2 border-0 p-0">
           <legend className="sr-only">用量筛选</legend>
           <div
@@ -1045,7 +1025,7 @@ export function HomeTokenCostPanel({ devPreviewEnabled = false }: HomeTokenCostP
                 aria-label="统计日开始"
                 value={String(dayStartHour)}
                 onChange={(event) => handleDayStartHourChange(Number(event.currentTarget.value))}
-                className="h-7 w-auto rounded-md border border-line-subtle bg-background pl-2 pr-6 py-0 font-mono text-xs shadow-none focus:ring-1"
+                className="h-7 w-auto rounded-md border border-line-subtle bg-transparent py-0 pl-2 pr-6 font-mono text-xs shadow-none hover:border-line focus:bg-surface-panel focus:ring-1"
               >
                 {HOME_USAGE_DAY_START_HOUR_OPTIONS.map((hour) => (
                   <option key={hour} value={hour}>
@@ -1066,12 +1046,13 @@ export function HomeTokenCostPanel({ devPreviewEnabled = false }: HomeTokenCostP
                 <Button
                   key={item.key}
                   size="sm"
-                  variant={active ? "secondary" : "ghost"}
+                  variant="ghost"
                   aria-pressed={active}
                   onClick={() => dispatch({ type: "setRange", range: item.key })}
                   className={cn(
-                    "h-7 whitespace-nowrap",
-                    active && "border-line-strong bg-surface-raised font-semibold text-foreground"
+                    "h-7 whitespace-nowrap px-2.5",
+                    active &&
+                      "bg-surface-panel font-semibold text-foreground ring-1 ring-inset ring-line-subtle"
                   )}
                 >
                   {item.label}
@@ -1115,10 +1096,10 @@ export function HomeTokenCostPanel({ devPreviewEnabled = false }: HomeTokenCostP
         onRetry={model.refresh}
       />
 
-      <div className="flex min-h-0 flex-1 flex-col overflow-hidden border-t border-line-subtle bg-background">
-        <div className="shrink-0 border-b border-line-subtle px-4 py-2.5">
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
+        <div className="shrink-0 border-b border-line-subtle px-1 py-2">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="text-sm font-semibold text-foreground">{scopeLabel(scope)}排行</div>
+            <div className="text-xs font-semibold text-foreground">{scopeLabel(scope)}排行</div>
             <Button
               size="sm"
               variant="ghost"

@@ -159,7 +159,7 @@ function Cx2ccGatewaySourceInfo(props: {
   const { codexGatewayBaseUrl, cx2ccFallbackModels, claudeModels } = props;
 
   return (
-    <div className="rounded-lg border border-line-subtle bg-surface-inset px-3 py-2.5 text-xs text-muted-foreground">
+    <div className="border-y border-line-subtle bg-surface-inset/35 px-3 py-2.5 text-xs text-muted-foreground">
       <p>
         已选择
         <span className="mx-1 font-medium text-secondary-foreground dark:text-foreground">
@@ -209,7 +209,7 @@ function Cx2ccProviderSourceInfo(props: {
   const { provider, cx2ccFallbackModels, claudeModels } = props;
 
   return (
-    <div className="rounded-lg border border-line-subtle bg-surface-inset px-3 py-2.5 text-xs text-muted-foreground">
+    <div className="border-y border-line-subtle bg-surface-inset/35 px-3 py-2.5 text-xs text-muted-foreground">
       <p>
         已选择
         <span className="mx-1 font-medium text-secondary-foreground dark:text-foreground">

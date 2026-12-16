@@ -136,12 +136,10 @@ export function LimitsSection(props: { form: UseProviderEditorFormReturn }) {
   }
 
   return (
-    <details className="group overflow-hidden rounded-xl border border-line-subtle bg-surface-inset/45 transition-colors">
-      <summary className="flex cursor-pointer select-none items-center justify-between px-4 py-3 transition-colors hover:bg-state-hover/40">
-        <div className="flex items-center gap-3">
-          <div className="flex h-7 w-7 items-center justify-center rounded-lg border border-amber-500/25 bg-amber-500/10 text-amber-600 dark:border-amber-400/25 dark:bg-amber-500/15 dark:text-amber-300">
-            <DollarSign className="h-4 w-4" />
-          </div>
+    <details className="group border-t border-line-subtle transition-colors">
+      <summary className="flex cursor-pointer select-none items-center justify-between py-3 transition-colors hover:bg-state-hover/35">
+        <div className="flex items-center gap-2.5">
+          <DollarSign className="h-4 w-4 shrink-0 text-muted-foreground" />
           <div>
             <span className="text-sm font-semibold text-foreground">限流配置</span>
             <p className="text-xs text-muted-foreground">配置不同时间窗口的消费限制以控制成本</p>
@@ -150,12 +148,13 @@ export function LimitsSection(props: { form: UseProviderEditorFormReturn }) {
         <ChevronDown className="h-4 w-4 text-muted-foreground transition-transform group-open:rotate-180" />
       </summary>
 
-      <div className="space-y-4 border-t border-line-subtle bg-surface-panel/50 px-4 py-4">
+      <div className="space-y-4 border-t border-line-subtle/70 py-4 pl-1">
         {editingProviderId != null && query.isError ? (
-          <div role="alert" className="text-sm text-rose-600 dark:text-rose-400">
-            用量读取失败：{formatUnknownError(query.error)}
+          <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-rose-600 dark:text-rose-400">
+            <span>用量读取失败：{formatUnknownError(query.error)}</span>
             <Button
               variant="secondary"
+              size="sm"
               disabled={saving || query.isFetching}
               onClick={() => void query.refetch()}
             >
@@ -164,13 +163,13 @@ export function LimitsSection(props: { form: UseProviderEditorFormReturn }) {
           </div>
         ) : null}
         <div>
-          <h4 className="mb-2.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+          <h4 className="mb-2 text-[11px] font-medium text-muted-foreground">
             时间维度限制
           </h4>
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid gap-x-5 gap-y-3 sm:grid-cols-2">
             <LimitCard
-              icon={<Clock className="h-4 w-4 text-blue-600 dark:text-blue-400" />}
-              iconBgClass="border border-blue-500/20 bg-blue-500/10"
+              icon={<Clock className="h-3.5 w-3.5 text-muted-foreground" />}
+              iconBgClass=""
               label="5 小时消费上限"
               action={action("5h")}
               currentWindow={currentWindow("5h")}
@@ -181,8 +180,8 @@ export function LimitsSection(props: { form: UseProviderEditorFormReturn }) {
               disabled={saving}
             />
             <LimitCard
-              icon={<DollarSign className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />}
-              iconBgClass="border border-emerald-500/20 bg-emerald-500/10"
+              icon={<DollarSign className="h-3.5 w-3.5 text-muted-foreground" />}
+              iconBgClass=""
               label="每日消费上限"
               action={action("daily")}
               currentWindow={currentWindow("daily")}
@@ -193,8 +192,8 @@ export function LimitsSection(props: { form: UseProviderEditorFormReturn }) {
               disabled={saving}
             />
             <LimitCard
-              icon={<CalendarDays className="h-4 w-4 text-violet-600 dark:text-violet-400" />}
-              iconBgClass="border border-violet-500/20 bg-violet-500/10"
+              icon={<CalendarDays className="h-3.5 w-3.5 text-muted-foreground" />}
+              iconBgClass=""
               label="周消费上限"
               action={action("weekly")}
               currentWindow={currentWindow("weekly")}
@@ -205,8 +204,8 @@ export function LimitsSection(props: { form: UseProviderEditorFormReturn }) {
               disabled={saving}
             />
             <LimitCard
-              icon={<CalendarRange className="h-4 w-4 text-orange-600 dark:text-orange-400" />}
-              iconBgClass="border border-orange-500/20 bg-orange-500/10"
+              icon={<CalendarRange className="h-3.5 w-3.5 text-muted-foreground" />}
+              iconBgClass=""
               label="月消费上限"
               action={action("monthly")}
               currentWindow={currentWindow("monthly")}
@@ -219,68 +218,57 @@ export function LimitsSection(props: { form: UseProviderEditorFormReturn }) {
           </div>
         </div>
 
-        <div>
-          <h4 className="mb-2.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-            每日重置设置
-          </h4>
-          <div className="rounded-xl border border-line-subtle bg-surface-panel p-3.5 shadow-card">
-            <div className="flex items-start gap-3">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-sky-500/20 bg-sky-500/10">
-                <RotateCcw className="h-4 w-4 text-sky-600 dark:text-sky-400" />
-              </div>
-              <div className="min-w-0 flex-1 space-y-3">
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <div>
-                    <div className="text-sm font-medium text-foreground">每日重置模式</div>
-                    <p className="mb-2 text-xs text-muted-foreground">rolling 为过去 24 小时窗口</p>
-                    <RadioButtonGroup<DailyResetMode>
-                      items={[
-                        { value: "fixed", label: "固定时间" },
-                        { value: "rolling", label: "滚动窗口 (24h)" },
-                      ]}
-                      ariaLabel="每日重置模式"
-                      value={dailyResetMode}
-                      onChange={(value) =>
-                        setValue("daily_reset_mode", value, { shouldDirty: true })
-                      }
-                      disabled={saving}
-                    />
-                  </div>
-                  <div>
-                    <label
-                      htmlFor="provider-daily-reset-time"
-                      className="text-sm font-medium text-foreground"
-                    >
-                      每日重置时间
-                    </label>
-                    <p className="mb-2 text-xs text-muted-foreground">
-                      {dailyResetMode === "fixed"
-                        ? "默认 00:00:00（本机时区）"
-                        : "rolling 模式下忽略"}
-                    </p>
-                    <Input
-                      id="provider-daily-reset-time"
-                      type="time"
-                      step="1"
-                      mono
-                      disabled={saving || dailyResetMode !== "fixed"}
-                      {...register("daily_reset_time")}
-                    />
-                  </div>
-                </div>
-              </div>
+        <div className="border-t border-line-subtle pt-3.5">
+          <div className="mb-2.5 flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground">
+            <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+            <h4>每日重置设置</h4>
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div>
+              <div className="text-xs font-medium text-foreground">每日重置模式</div>
+              <p className="mb-2 mt-0.5 text-[11px] text-muted-foreground">
+                rolling 为过去 24 小时窗口
+              </p>
+              <RadioButtonGroup<DailyResetMode>
+                items={[
+                  { value: "fixed", label: "固定时间" },
+                  { value: "rolling", label: "滚动窗口 (24h)" },
+                ]}
+                ariaLabel="每日重置模式"
+                value={dailyResetMode}
+                onChange={(value) => setValue("daily_reset_mode", value, { shouldDirty: true })}
+                disabled={saving}
+                size="compact"
+              />
+            </div>
+            <div>
+              <label
+                htmlFor="provider-daily-reset-time"
+                className="text-xs font-medium text-foreground"
+              >
+                每日重置时间
+              </label>
+              <p className="mb-2 mt-0.5 text-[11px] text-muted-foreground">
+                {dailyResetMode === "fixed" ? "默认 00:00:00（本机时区）" : "rolling 模式下忽略"}
+              </p>
+              <Input
+                id="provider-daily-reset-time"
+                type="time"
+                step="1"
+                mono
+                disabled={saving || dailyResetMode !== "fixed"}
+                {...register("daily_reset_time")}
+              />
             </div>
           </div>
         </div>
 
-        <div>
-          <h4 className="mb-2.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-            其他限制
-          </h4>
-          <div className="grid gap-3 sm:grid-cols-2">
+        <div className="border-t border-line-subtle pt-3.5">
+          <h4 className="mb-2 text-[11px] font-medium text-muted-foreground">其他限制</h4>
+          <div className="grid gap-x-5 gap-y-3 sm:grid-cols-2">
             <LimitCard
-              icon={<Gauge className="h-4 w-4 text-rose-600 dark:text-rose-400" />}
-              iconBgClass="border border-rose-500/20 bg-rose-500/10"
+              icon={<Gauge className="h-3.5 w-3.5 text-muted-foreground" />}
+              iconBgClass=""
               label="总消费上限"
               hint="达到后需手动调整/清除"
               value={limitTotalUsd}

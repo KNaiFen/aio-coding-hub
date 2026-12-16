@@ -26,12 +26,12 @@ export function RadioButtonGroup<T extends string>({
       role="radiogroup"
       aria-label={ariaLabel}
       className={cn(
-        "inline-flex overflow-hidden rounded-lg border border-line-subtle bg-surface-inset shadow-sm",
+        "inline-flex overflow-hidden rounded-md border border-line-subtle bg-surface-inset/70 p-0.5",
         fullWidth ? "w-full" : "w-auto",
         disabled ? "opacity-60" : null
       )}
     >
-      {items.map((item, index) => {
+      {items.map((item) => {
         const active = value === item.value;
         return (
           <button
@@ -44,17 +44,13 @@ export function RadioButtonGroup<T extends string>({
             className={cn(
               fullWidth ? "flex-1" : null,
               size === "compact"
-                ? "px-2.5 py-1.5 text-xs font-medium"
-                : "px-3 py-2 text-sm font-medium",
-              "transition",
-              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:ring-offset-2 focus-visible:ring-offset-background",
-              index < items.length - 1 ? "border-r border-line-subtle" : null,
+                ? "px-2.5 py-1 text-xs"
+                : "px-3 py-1.5 text-sm",
+              "rounded-[4px] border transition-colors",
+              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/35 focus-visible:ring-offset-1 focus-visible:ring-offset-background",
               active
-                ? "bg-gradient-to-br from-accent to-accent-secondary text-accent-foreground"
-                : null,
-              !active
-                ? "bg-transparent text-muted-foreground hover:bg-state-hover hover:text-foreground"
-                : null,
+                ? "cursor-default border-line bg-surface-panel font-semibold text-foreground"
+                : "cursor-pointer border-transparent bg-transparent font-medium text-muted-foreground hover:text-foreground",
               disabled ? "cursor-not-allowed" : null
             )}
           >

@@ -40,7 +40,7 @@ function SortableCliButton({ item }: SortableCliButtonProps) {
         transition,
       }}
       className={cn(
-        "h-auto shrink-0 justify-start gap-1 px-2 py-1 text-left shadow-none touch-none select-none",
+        "h-7 shrink-0 justify-start gap-1 rounded-[3px] px-2 text-left shadow-none touch-none select-none",
         "cursor-grab active:cursor-grabbing",
         isDragging && "z-10 opacity-60"
       )}
@@ -82,7 +82,7 @@ export function CliPriorityOrderEditor({
   }
 
   return (
-    <div className="inline-block max-w-full rounded-lg border border-line-subtle bg-surface-inset/50 p-1">
+    <div className="inline-block max-w-full rounded border border-line-subtle bg-surface-inset p-0.5">
       <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
         <SortableContext
           items={orderedClis.map((item) => item.key)}

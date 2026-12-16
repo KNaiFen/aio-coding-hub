@@ -40,7 +40,7 @@ function FilterButtonGroup<T extends string>({
   loading: boolean;
 }) {
   return (
-    <fieldset className="inline-flex flex-wrap items-center gap-3 border-0 p-0">
+    <fieldset className="inline-flex flex-wrap items-center gap-0.5 rounded-md border border-line-subtle bg-surface-inset/70 p-0.5">
       <legend className="sr-only">{ariaLabel}</legend>
       {items.map((item) => {
         const active = value === item.key;
@@ -52,10 +52,10 @@ function FilterButtonGroup<T extends string>({
             onClick={() => onChange(item.key)}
             disabled={loading}
             className={cn(
-              "relative inline-flex h-auto items-center justify-center whitespace-nowrap rounded-sm border-0 bg-transparent px-0.5 py-1.5 text-xs transition-colors",
+              "inline-flex h-6 items-center justify-center whitespace-nowrap rounded px-2 text-xs transition-colors",
               active
-                ? "cursor-default font-semibold text-foreground after:pointer-events-none after:absolute after:inset-x-0 after:-bottom-px after:h-[2px] after:bg-primary"
-                : "cursor-pointer font-medium text-muted-foreground hover:text-foreground",
+                ? "cursor-default bg-surface-panel font-medium text-foreground ring-1 ring-inset ring-line-subtle"
+                : "cursor-pointer font-normal text-muted-foreground hover:text-foreground",
               "disabled:cursor-not-allowed disabled:opacity-50",
               "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/35 focus-visible:ring-offset-1 focus-visible:ring-offset-background"
             )}
@@ -89,13 +89,13 @@ function CustomDateRangeForm({
   | "loading"
 >) {
   return (
-    <div className="flex w-full flex-wrap items-center gap-1.5 pt-2 sm:w-auto sm:pt-0">
+    <div className="flex w-full flex-wrap items-center gap-1.5 pt-1.5 sm:w-auto sm:pt-0">
       <input
         type="date"
         value={customStartDate}
         onChange={(e) => onCustomStartDateChange(e.currentTarget.value)}
         aria-label="开始日期"
-        className="h-7 rounded-md border border-line bg-surface-inset px-2 font-mono text-xs tabular-nums text-foreground outline-none transition-colors focus:border-ring focus:bg-surface-panel focus:ring-2 focus:ring-ring/20"
+        className="h-7 rounded-md border border-line-subtle bg-transparent px-2 font-mono text-xs tabular-nums text-foreground outline-none transition-colors hover:border-line focus:border-ring focus:bg-surface-panel focus:ring-2 focus:ring-ring/20"
       />
       <span className="text-xs text-muted-foreground">→</span>
       <input
@@ -103,12 +103,12 @@ function CustomDateRangeForm({
         value={customEndDate}
         onChange={(e) => onCustomEndDateChange(e.currentTarget.value)}
         aria-label="结束日期"
-        className="h-7 rounded-md border border-line bg-surface-inset px-2 font-mono text-xs tabular-nums text-foreground outline-none transition-colors focus:border-ring focus:bg-surface-panel focus:ring-2 focus:ring-ring/20"
+        className="h-7 rounded-md border border-line-subtle bg-transparent px-2 font-mono text-xs tabular-nums text-foreground outline-none transition-colors hover:border-line focus:border-ring focus:bg-surface-panel focus:ring-2 focus:ring-ring/20"
       />
       <Button size="sm" variant="primary" onClick={onApplyCustomRange} disabled={loading}>
         应用
       </Button>
-      <Button size="sm" variant="secondary" onClick={onClearCustomRange} disabled={loading}>
+      <Button size="sm" variant="ghost" onClick={onClearCustomRange} disabled={loading}>
         清空
       </Button>
       {customApplied ? (

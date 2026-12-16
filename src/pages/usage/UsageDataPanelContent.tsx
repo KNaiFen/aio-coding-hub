@@ -13,7 +13,7 @@ function UsageScopeGroup({
   loading,
 }: Pick<UsageDataPanelProps, "scope" | "onChangeScope" | "loading">) {
   return (
-    <fieldset className="inline-flex flex-wrap items-center gap-3 border-0 p-0">
+    <fieldset className="inline-flex flex-wrap items-center gap-0.5 rounded-md border border-line-subtle bg-surface-inset/70 p-0.5">
       <legend className="sr-only">维度筛选</legend>
       {SCOPE_ITEMS.map((item) => {
         const active = scope === item.key;
@@ -25,10 +25,10 @@ function UsageScopeGroup({
             onClick={() => onChangeScope(item.key)}
             disabled={loading}
             className={cn(
-              "relative inline-flex h-auto items-center justify-center whitespace-nowrap rounded-sm border-0 bg-transparent px-0.5 py-1.5 text-xs transition-colors",
+              "inline-flex h-6 items-center justify-center whitespace-nowrap rounded px-2 text-xs transition-colors",
               active
-                ? "cursor-default font-semibold text-foreground after:pointer-events-none after:absolute after:inset-x-0 after:-bottom-px after:h-[2px] after:bg-primary"
-                : "cursor-pointer font-medium text-muted-foreground hover:text-foreground",
+                ? "cursor-default bg-surface-panel font-medium text-foreground ring-1 ring-inset ring-line-subtle"
+                : "cursor-pointer font-normal text-muted-foreground hover:text-foreground",
               "disabled:cursor-not-allowed disabled:opacity-50",
               "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/35 focus-visible:ring-offset-1 focus-visible:ring-offset-background"
             )}
@@ -83,7 +83,7 @@ function UsageProviderFilterSelect({
           onProviderIdChange(next === PROVIDER_FILTER_ALL ? null : Number(next));
         }}
         disabled={loading}
-        className="h-7 min-w-44 appearance-none rounded-md border border-line bg-surface-inset pl-2.5 pr-7 text-xs text-foreground outline-none transition-colors ui-select-chevron focus:border-ring focus:bg-surface-panel focus:ring-2 focus:ring-ring/20 disabled:cursor-not-allowed disabled:bg-surface-muted disabled:opacity-60"
+        className="h-7 min-w-44 appearance-none rounded-md border border-line-subtle bg-transparent pl-2.5 pr-7 text-xs text-foreground outline-none transition-colors ui-select-chevron hover:border-line focus:border-ring focus:bg-surface-panel focus:ring-2 focus:ring-ring/20 disabled:cursor-not-allowed disabled:bg-surface-muted disabled:opacity-60"
       >
         <option value={PROVIDER_FILTER_ALL}>全部</option>
         {providerOptions.map((option) => (
@@ -129,7 +129,7 @@ function UsageDataPanelHeader({
   });
 
   return (
-    <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-line-subtle px-1 pb-2.5 pt-1">
+    <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-line-subtle px-1 pt-2">
       <div className="flex flex-wrap items-center gap-3">
         <TabList
           ariaLabel="用量数据视图"
@@ -138,16 +138,19 @@ function UsageDataPanelHeader({
           onChange={onChangeTableTab}
           variant="underline"
           className="shrink-0 border-b-0"
+          buttonClassName="py-2"
           size="sm"
         />
         {tableTab === "usage" && (
           <>
             <div aria-hidden="true" className="hidden h-3.5 w-px bg-line-subtle sm:block" />
-            <UsageScopeGroup scope={scope} onChangeScope={onChangeScope} loading={loading} />
+            <div className="pb-1">
+              <UsageScopeGroup scope={scope} onChangeScope={onChangeScope} loading={loading} />
+            </div>
           </>
         )}
       </div>
-      <div className="flex items-center gap-3">
+      <div className="flex items-center gap-3 pb-1.5">
         {titleText ? (
           <div className="font-mono text-xs tabular-nums text-muted-foreground">{titleText}</div>
         ) : null}

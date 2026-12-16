@@ -223,7 +223,7 @@ export function RetryPolicyFields({
         <div className="flex items-center justify-between gap-3">
           <div className="text-xs font-medium text-muted-foreground">HTTP 规则</div>
           <Button
-            variant="secondary"
+            variant="ghost"
             size="sm"
             disabled={disabled || policy.http_rules.length >= MAX_UPSTREAM_RETRY_POLICY_HTTP_RULES}
             onClick={() =>
@@ -257,23 +257,30 @@ export function RetryPolicyFields({
       <div className="space-y-2">
         <div className="text-xs font-medium text-muted-foreground">传输错误</div>
         <div className="flex flex-wrap gap-2">
-          {UPSTREAM_RETRY_TRANSPORT_ERRORS.map((kind) => (
-            <label
-              key={kind}
-              className="inline-flex cursor-pointer items-center gap-2 rounded-md border border-line-subtle px-2.5 py-1.5 text-xs text-foreground transition-colors hover:bg-state-hover/40"
-            >
-              <input
-                type="checkbox"
-                checked={policy.transport_errors.includes(kind)}
-                disabled={disabled}
-                className="h-3.5 w-3.5 accent-primary"
-                onChange={() =>
-                  onChange(toggleRetryTransportError(policy, kind as UpstreamTransportRetryKind))
+          {UPSTREAM_RETRY_TRANSPORT_ERRORS.map((kind) => {
+            const checked = policy.transport_errors.includes(kind);
+            return (
+              <label
+                key={kind}
+                className={
+                  checked
+                    ? "inline-flex cursor-pointer items-center gap-2 rounded-md border border-line bg-surface-panel px-2.5 py-1.5 text-xs font-medium text-foreground transition-colors"
+                    : "inline-flex cursor-pointer items-center gap-2 rounded-md border border-line-subtle bg-transparent px-2.5 py-1.5 text-xs text-muted-foreground transition-colors hover:bg-state-hover/40 hover:text-foreground"
                 }
-              />
-              {UPSTREAM_RETRY_TRANSPORT_ERROR_LABELS[kind]}
-            </label>
-          ))}
+              >
+                <input
+                  type="checkbox"
+                  checked={checked}
+                  disabled={disabled}
+                  className="h-3.5 w-3.5 accent-primary"
+                  onChange={() =>
+                    onChange(toggleRetryTransportError(policy, kind as UpstreamTransportRetryKind))
+                  }
+                />
+                {UPSTREAM_RETRY_TRANSPORT_ERROR_LABELS[kind]}
+              </label>
+            );
+          })}
         </div>
       </div>
 

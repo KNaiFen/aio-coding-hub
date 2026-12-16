@@ -144,11 +144,11 @@ export function ProviderAccountUsageSection({ form }: { form: UseProviderEditorF
             : undefined;
 
   return (
-    <details className="group overflow-hidden rounded-xl border border-line-subtle bg-surface-inset/45 transition-colors">
-      <summary className="flex cursor-pointer select-none items-center justify-between gap-3 px-4 py-3 transition-colors hover:bg-state-hover/40">
-        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+    <details className="group border-t border-line-subtle transition-colors">
+      <summary className="flex cursor-pointer select-none items-center justify-between gap-3 py-3 transition-colors hover:bg-state-hover/35">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
           <span className="text-sm font-semibold text-foreground">账户用量</span>
-          <span className="text-xs text-muted-foreground">{accountUsageSummary}</span>
+          <span className="font-mono text-xs text-muted-foreground">{accountUsageSummary}</span>
           {form.accountUsageCredentialsRequired ? (
             <span className="text-xs font-medium text-amber-700 dark:text-amber-400">
               需配置账户凭据
@@ -163,7 +163,7 @@ export function ProviderAccountUsageSection({ form }: { form: UseProviderEditorF
         <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180" />
       </summary>
 
-      <div className="space-y-3 border-t border-line-subtle bg-surface-panel/50 px-4 py-3.5">
+      <div className="space-y-3 border-t border-line-subtle/70 py-3.5 pl-1">
         <div role="group" aria-label="账户用量选择设置" className="grid gap-3 sm:grid-cols-2">
           <FormField label="账户用量" className="min-w-0" group>
             <RadioButtonGroup<ProviderAccountUsageAdapterKind>
@@ -356,7 +356,7 @@ export function ProviderAccountUsageSection({ form }: { form: UseProviderEditorF
                 className="min-w-0"
               >
                 {(id, hintId) => (
-                  <div className="flex h-9 items-center justify-between gap-3 rounded-lg border border-line bg-surface-inset px-3">
+                  <div className="flex h-9 items-center justify-between gap-3 border-b border-line-subtle px-1">
                     <span
                       role="status"
                       aria-label="自定义账户用量确认状态"
@@ -508,7 +508,7 @@ export function ProviderAccountUsageSection({ form }: { form: UseProviderEditorF
           <div role="group" aria-label="账户用量刷新设置" className="grid gap-3 sm:grid-cols-2">
             <FormField label="定时刷新" className="min-w-0">
               {(id) => (
-                <div className="flex h-9 items-center justify-between gap-3 rounded-lg border border-line bg-surface-inset px-3">
+                <div className="flex h-9 items-center justify-between gap-3 border-b border-line-subtle px-1">
                   <span className="text-sm text-foreground">启用</span>
                   <Switch
                     id={id}

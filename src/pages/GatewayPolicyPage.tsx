@@ -24,7 +24,7 @@ export function GatewayPolicyPage() {
   );
 
   return (
-    <div className="flex h-full flex-col gap-3 overflow-hidden">
+    <div className="flex h-full flex-col overflow-hidden">
       <PageHeader
         title="网关策略"
         actions={

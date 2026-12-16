@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useNowUnix } from "../../hooks/useNowUnix";
 import type { HomeOverviewStats } from "../../pages/home/hooks/useHomeOverviewStats";
+import { countActiveInferenceRequests } from "../../services/gateway/activeRequests";
 import type { GatewayActiveSession } from "../../services/gateway/gateway";
 import type { ActiveRequestSnapshotItem } from "../../services/gateway/requestActivityProjection";
 import type { RequestLogSummary } from "../../services/gateway/requestLogs";
@@ -197,6 +198,16 @@ export function HomeOverviewPanel({
       ? PREVIEW_PROVIDER_LIMIT_ROWS
       : providerLimitRows;
   const displayedOAuthQuotaRows = devPreviewEnabled ? PREVIEW_OAUTH_QUOTA_ROWS : oauthQuotaRows;
+  const currentConcurrency =
+    activeRequestsAvailable === true ? countActiveInferenceRequests(activeRequests) : null;
+  const configuredProviderLimitCount = displayedProviderLimitRows.filter(
+    (row) =>
+      row.limit_5h_usd != null ||
+      row.limit_daily_usd != null ||
+      row.limit_weekly_usd != null ||
+      row.limit_monthly_usd != null ||
+      row.limit_total_usd != null
+  ).length;
 
   const requestLogsProps: Omit<HomeRequestLogsPanelProps, "traces"> = {
     displayOptions: {
@@ -220,7 +231,7 @@ export function HomeOverviewPanel({
   };
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-3 overflow-y-auto scrollbar-overlay pr-1">
+    <div className="flex h-full min-h-0 flex-col gap-2 overflow-y-auto scrollbar-overlay pr-1">
       {displayedCircuits.length > 0 ? (
         <CircuitAlert
           rows={displayedCircuits}
@@ -230,13 +241,21 @@ export function HomeOverviewPanel({
         />
       ) : null}
 
-      <HomeOverviewKpis stats={stats} />
+      <HomeOverviewKpis
+        stats={stats}
+        runtimeSummary={{
+          concurrency: currentConcurrency,
+          activeSessionCount: displayedActiveSessions.length,
+          providerLimitCount: configuredProviderLimitCount,
+          oauthQuotaCount: displayedOAuthQuotaRows.length,
+        }}
+      />
 
       <div
         className={cn(
           "grid shrink-0 border-b border-line-subtle",
           displayOptions.usage
-            ? "grid-cols-1 divide-y divide-line-subtle lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] lg:divide-x lg:divide-y-0"
+            ? "grid-cols-1 divide-y divide-line-subtle lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)] lg:divide-x lg:divide-y-0"
             : "grid-cols-1"
         )}
       >

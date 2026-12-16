@@ -235,61 +235,64 @@ export function ProvidersView({
   return (
     <>
       <div className="flex flex-col gap-3 lg:min-h-0 lg:flex-1">
-        <div className="flex flex-col gap-2 border-b border-line-subtle pb-2.5 lg:flex-row lg:items-center lg:justify-between">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => setSelectedTags(new Set())}
-              className={`inline-flex h-7 items-center rounded-md border px-2.5 text-xs transition-colors ${
-                selectedTags.size === 0
-                  ? "border-line bg-surface-raised font-semibold text-foreground"
-                  : "border-transparent bg-transparent font-medium text-muted-foreground hover:bg-state-hover hover:text-foreground"
-              }`}
-            >
-              全部({providers.length})
-            </button>
-            {tagCounts.size > 0 && (
-              <>
-                {Array.from(tagCounts.entries()).map(([tag, count]) => {
-                  const isSelected = selectedTags.has(tag);
-                  return (
-                    <button
-                      key={tag}
-                      type="button"
-                      onClick={() => {
-                        setSelectedTags((prev) => {
-                          const next = new Set(prev);
-                          if (next.has(tag)) {
-                            next.delete(tag);
-                          } else {
-                            next.add(tag);
-                          }
-                          return next;
-                        });
-                      }}
-                      className={`inline-flex h-7 items-center rounded-md border px-2.5 text-xs transition-colors ${
-                        isSelected
-                          ? "border-line bg-surface-raised font-semibold text-foreground"
-                          : "border-transparent bg-transparent font-medium text-muted-foreground hover:bg-state-hover hover:text-foreground"
-                      }`}
-                    >
-                      {tag}({count})
-                    </button>
-                  );
-                })}
-              </>
-            )}
-            <span className="text-[11px] text-muted-foreground">资源池展示顺序：左侧拖拽保存</span>
+        <div className="flex flex-col gap-2 border-b border-line-subtle pb-2 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+            <div className="flex flex-wrap items-center gap-3.5" role="group" aria-label="标签筛选">
+              <button
+                type="button"
+                onClick={() => setSelectedTags(new Set())}
+                className={`relative inline-flex items-center whitespace-nowrap py-1 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/35 ${
+                  selectedTags.size === 0
+                    ? "cursor-default font-semibold text-foreground after:pointer-events-none after:absolute after:inset-x-0 after:-bottom-px after:h-[2px] after:bg-primary"
+                    : "cursor-pointer font-medium text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                全部({providers.length})
+              </button>
+              {tagCounts.size > 0 && (
+                <>
+                  {Array.from(tagCounts.entries()).map(([tag, count]) => {
+                    const isSelected = selectedTags.has(tag);
+                    return (
+                      <button
+                        key={tag}
+                        type="button"
+                        onClick={() => {
+                          setSelectedTags((prev) => {
+                            const next = new Set(prev);
+                            if (next.has(tag)) {
+                              next.delete(tag);
+                            } else {
+                              next.add(tag);
+                            }
+                            return next;
+                          });
+                        }}
+                        className={`relative inline-flex items-center whitespace-nowrap py-1 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/35 ${
+                          isSelected
+                            ? "font-semibold text-foreground after:pointer-events-none after:absolute after:inset-x-0 after:-bottom-px after:h-[2px] after:bg-primary"
+                            : "cursor-pointer font-medium text-muted-foreground hover:text-foreground"
+                        }`}
+                      >
+                        {tag}({count})
+                      </button>
+                    );
+                  })}
+                </>
+              )}
+            </div>
+            <span className="hidden h-3.5 w-px bg-line-subtle sm:inline-block" aria-hidden="true" />
             <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
               共 {filteredProviders.length} / {providers.length} 条
             </span>
           </div>
-          <div className="flex flex-wrap items-center justify-end gap-2">
+          <div className="flex flex-wrap items-center justify-end gap-1.5">
             {circuitSummary.hasUnavailable ? (
               <Button
                 onClick={() => void resetCircuitAll(activeCli)}
-                variant="secondary"
+                variant="ghost"
                 size="sm"
+                className="h-7 px-2 text-xs text-rose-600 hover:bg-rose-500/10 hover:text-rose-700 dark:text-rose-400 dark:hover:text-rose-300"
                 disabled={circuitResettingAll || circuitLoading || providers.length === 0}
               >
                 {circuitResettingAll
@@ -300,21 +303,24 @@ export function ProvidersView({
               </Button>
             ) : null}
 
-            <div className="relative w-full sm:w-64">
-              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+            <div className="relative w-full sm:w-56">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground/80" />
               <Input
                 value={providerSearch}
                 onChange={(e) => setProviderSearch(e.currentTarget.value)}
-                placeholder="搜索当前 CLI 下的供应商名称"
-                className="h-7 pl-8 text-xs"
+                placeholder="搜索供应商名称…"
+                className="h-7 border-line-subtle bg-transparent pl-8 text-xs hover:border-line focus:bg-surface-panel"
                 aria-label="搜索供应商名称"
               />
             </div>
 
+            <span className="hidden h-3.5 w-px bg-line-subtle sm:inline-block" aria-hidden="true" />
+
             <Button
               onClick={() => setImportDialogOpen(true)}
-              variant="secondary"
+              variant="ghost"
               size="sm"
+              className="h-7 gap-1 px-2 text-xs"
             >
               <Upload className="h-3.5 w-3.5" aria-hidden="true" />
               导入
@@ -322,8 +328,9 @@ export function ProvidersView({
 
             <Button
               onClick={() => void refreshProviders()}
-              variant="secondary"
+              variant="ghost"
               size="sm"
+              className="h-7 px-2 text-xs"
               disabled={providersRefreshing}
             >
               {providersRefreshing ? "刷新中…" : "刷新"}
@@ -333,140 +340,165 @@ export function ProvidersView({
               onClick={() => {
                 openCreateDialog(activeCli);
               }}
-              variant="secondary"
+              variant="primary"
               size="sm"
+              className="h-7 px-2.5 text-xs"
             >
               添加
             </Button>
           </div>
         </div>
 
-        <div className="grid gap-4 lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(0,1fr)_360px] xl:grid-cols-[minmax(0,1fr)_400px]">
-          <div
-            ref={providersListScrollRef}
-            className="lg:min-h-0 lg:overflow-auto lg:pr-1 scrollbar-overlay"
-          >
-            {providersLoading ? (
-              <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                <Spinner size="sm" />
-                加载中…
-              </div>
-            ) : providers.length === 0 ? (
-              <EmptyState title="暂无供应商" description="请点击「添加」新增。" />
-            ) : filteredProviders.length === 0 ? (
-              <EmptyState
-                title="无匹配的供应商"
-                description={
-                  selectedTags.size > 0 || providerSearch.trim()
-                    ? "当前名称搜索或标签筛选无结果，请调整筛选条件。"
-                    : "当前列表无可展示的供应商。"
-                }
-              />
-            ) : (
-              <DndContext
-                sensors={sensors}
-                collisionDetection={closestCenter}
-                onDragEnd={handleProviderCardDragEnd}
-              >
-                <SortableContext
-                  items={filteredProviders.map((provider) => provider.id)}
-                  strategy={verticalListSortingStrategy}
+        <div className="grid gap-0 lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(0,1fr)_356px] xl:grid-cols-[minmax(0,1fr)_384px]">
+          <div className="flex min-w-0 flex-col lg:min-h-0 lg:pr-4">
+            <div className="hidden shrink-0 items-center justify-between border-b border-line-subtle bg-surface-panel/50 px-2.5 py-1.5 text-[11px] font-medium text-muted-foreground sm:flex">
+              <span>供应商 · 认证与配额</span>
+              <span>操作 / 路由</span>
+            </div>
+            <div
+              ref={providersListScrollRef}
+              className="lg:min-h-0 lg:flex-1 lg:overflow-auto scrollbar-overlay"
+            >
+              {providersLoading ? (
+                <div className="flex items-center gap-2 px-2.5 py-6 text-sm text-muted-foreground">
+                  <Spinner size="sm" />
+                  加载中…
+                </div>
+              ) : providers.length === 0 ? (
+                <EmptyState title="暂无供应商" description="请点击「添加」新增。" />
+              ) : filteredProviders.length === 0 ? (
+                <EmptyState
+                  title="无匹配的供应商"
+                  description={
+                    selectedTags.size > 0 || providerSearch.trim()
+                      ? "当前名称搜索或标签筛选无结果，请调整筛选条件。"
+                      : "当前列表无可展示的供应商。"
+                  }
+                />
+              ) : (
+                <DndContext
+                  sensors={sensors}
+                  collisionDetection={closestCenter}
+                  onDragEnd={handleProviderCardDragEnd}
                 >
-                  <div className="divide-y divide-line-subtle border-y border-line-subtle">
-                    {filteredProviders.map((provider) => {
-                      const joined = routeProviderIdSet.has(provider.id);
-                      return (
-                        <SortableProviderCard
-                          key={provider.id}
-                          provider={provider}
-                          highlighted={
-                            highlightedTarget?.cliKey === activeCli &&
-                            highlightedTarget.providerId === provider.id
-                          }
-                          availability={availabilityByProviderId[provider.id] ?? null}
-                          trailing={
-                            joined ? (
-                              <Button
-                                variant="secondary"
-                                size="sm"
-                                className="px-2 py-1 text-[11px]"
-                                disabled
-                              >
-                                已加入
-                              </Button>
-                            ) : (
-                              <Button
-                                variant="primary"
-                                size="sm"
-                                className="px-2 py-1 text-[11px]"
-                                disabled={routeSaving}
-                                onClick={() => addProviderToCurrentRoute(provider.id)}
-                              >
-                                加入
-                              </Button>
-                            )
-                          }
-                          sourceProviderName={
-                            provider.source_provider_id != null
-                              ? (sourceProviderNamesById[provider.source_provider_id] ?? null)
-                              : provider.bridge_type === "cx2cc"
-                                ? "当前 AIO 服务 Codex 网关"
+                  <SortableContext
+                    items={filteredProviders.map((provider) => provider.id)}
+                    strategy={verticalListSortingStrategy}
+                  >
+                    <div className="divide-y divide-line-subtle border-b border-line-subtle">
+                      {filteredProviders.map((provider) => {
+                        const joined = routeProviderIdSet.has(provider.id);
+                        return (
+                          <SortableProviderCard
+                            key={provider.id}
+                            provider={provider}
+                            highlighted={
+                              highlightedTarget?.cliKey === activeCli &&
+                              highlightedTarget.providerId === provider.id
+                            }
+                            availability={availabilityByProviderId[provider.id] ?? null}
+                            trailing={
+                              joined ? (
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  className="h-6 px-1.5 text-[11px] font-normal text-muted-foreground"
+                                  disabled
+                                >
+                                  已加入
+                                </Button>
+                              ) : (
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  className="h-6 px-2 text-[11px] font-medium text-primary hover:bg-primary/10 hover:text-primary"
+                                  disabled={routeSaving}
+                                  onClick={() => addProviderToCurrentRoute(provider.id)}
+                                >
+                                  加入
+                                </Button>
+                              )
+                            }
+                            sourceProviderName={
+                              provider.source_provider_id != null
+                                ? (sourceProviderNamesById[provider.source_provider_id] ?? null)
+                                : provider.bridge_type === "cx2cc"
+                                  ? "当前 AIO 服务 Codex 网关"
+                                  : null
+                            }
+                            sourceProvider={
+                              provider.source_provider_id != null
+                                ? (sourceProvidersById[provider.source_provider_id] ?? null)
                                 : null
-                          }
-                          sourceProvider={
-                            provider.source_provider_id != null
-                              ? (sourceProvidersById[provider.source_provider_id] ?? null)
-                              : null
-                          }
-                          circuit={circuitByProviderId[provider.id] ?? null}
-                          circuitResetting={
-                            Boolean(circuitResetting[provider.id]) || circuitLoading
-                          }
-                          onToggleEnabled={toggleProviderEnabled}
-                          onResetCircuit={resetCircuit}
-                          onTestAvailability={setTestTarget}
-                          testAvailabilityLoading={Boolean(testingByProviderId[provider.id])}
-                          onManageModels={
-                            isCodexDirectProvider(provider) ? setModelCatalogTarget : undefined
-                          }
-                          onDuplicate={duplicateProvider}
-                          duplicateLoading={Boolean(duplicatingByProviderId[provider.id])}
-                          onShare={setShareTarget}
-                          onEdit={setEditTarget}
-                          onDelete={openDeleteDialog}
-                        />
-                      );
-                    })}
-                  </div>
-                </SortableContext>
-              </DndContext>
-            )}
+                            }
+                            circuit={circuitByProviderId[provider.id] ?? null}
+                            circuitResetting={
+                              Boolean(circuitResetting[provider.id]) || circuitLoading
+                            }
+                            onToggleEnabled={toggleProviderEnabled}
+                            onResetCircuit={resetCircuit}
+                            onTestAvailability={setTestTarget}
+                            testAvailabilityLoading={Boolean(testingByProviderId[provider.id])}
+                            onManageModels={
+                              isCodexDirectProvider(provider) ? setModelCatalogTarget : undefined
+                            }
+                            onDuplicate={duplicateProvider}
+                            duplicateLoading={Boolean(duplicatingByProviderId[provider.id])}
+                            onShare={setShareTarget}
+                            onEdit={setEditTarget}
+                            onDelete={openDeleteDialog}
+                          />
+                        );
+                      })}
+                    </div>
+                  </SortableContext>
+                </DndContext>
+              )}
+            </div>
           </div>
 
           {providers.length > 0 ? (
             <aside
               aria-label="供应商调用顺序"
-              className="flex flex-col border-t border-line-subtle pt-3 lg:min-h-0 lg:border-l lg:border-t-0 lg:pl-4 lg:pt-0"
+              className="mt-4 flex flex-col border-t border-line-subtle pt-3 lg:mt-0 lg:min-h-0 lg:border-l lg:border-t-0 lg:pl-4 lg:pt-0"
             >
-              <div className="flex items-start justify-between gap-2">
+              <div className="flex items-baseline justify-between gap-2 border-b border-line-subtle pb-2">
                 <div className="min-w-0">
-                  <div className="text-sm font-semibold tracking-tight text-foreground">调用顺序</div>
-                  <div className="mt-0.5 text-xs text-muted-foreground">
+                  <div className="flex items-center gap-2">
+                    <div className="text-[13px] font-semibold tracking-tight text-foreground">
+                      调用顺序
+                    </div>
+                    <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
+                      {callableRouteCount}/{routeRows.length}
+                    </span>
+                  </div>
+                  <div className="mt-0.5 truncate text-[11px] text-muted-foreground">
                     {selectedRouteLabel} 按照从上到下依次调用
                   </div>
                 </div>
-                <span className="shrink-0 font-mono text-[11px] tabular-nums text-muted-foreground">
-                  {callableRouteCount}/{routeRows.length}
-                </span>
+                <Button
+                  variant={currentRouteActive ? "ghost" : "primary"}
+                  size="sm"
+                  className={
+                    currentRouteActive
+                      ? "h-6 shrink-0 px-2 text-[11px] text-muted-foreground"
+                      : "h-6 shrink-0 px-2 text-[11px]"
+                  }
+                  disabled={currentRouteActive || activatingRoute || sortModesLoading}
+                  onClick={setCurrentRouteActive}
+                  title={currentRouteActive ? "当前路由策略" : "设为当前路由策略"}
+                >
+                  {activatingRoute ? "切换中…" : "设为当前路由策略"}
+                </Button>
               </div>
 
-              <div className="mt-2.5 space-y-2">
+              <div className="space-y-1.5 border-b border-line-subtle py-2">
                 <Select
                   value={routeDraftValue}
                   onChange={(event) => selectRouteDraft(event.currentTarget.value)}
                   disabled={sortModesLoading || routeSaving}
                   aria-label="选择调用顺序"
-                  className="h-8 text-xs"
+                  className="h-7 border-line-subtle bg-transparent text-xs hover:border-line"
                 >
                   <option value="default">Default{activeModeId == null ? "（当前）" : ""}</option>
                   {sortModes.map((mode) => (
@@ -476,55 +508,46 @@ export function ProvidersView({
                     </option>
                   ))}
                 </Select>
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      onClick={() => setCreateModeDialogOpen(true)}
-                    >
-                      新建模板
-                    </Button>
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      disabled={!selectedSortMode}
-                      onClick={() => setRenameModeDialogOpen(true)}
-                    >
-                      重命名
-                    </Button>
-                    <Button
-                      variant="danger"
-                      size="sm"
-                      disabled={!selectedSortMode}
-                      onClick={() => {
-                        if (selectedSortMode) setDeleteModeTarget(selectedSortMode);
-                      }}
-                    >
-                      删除
-                    </Button>
-                  </div>
+                <div className="flex flex-wrap items-center gap-1">
                   <Button
-                    variant={currentRouteActive ? "secondary" : "primary"}
+                    variant="ghost"
                     size="sm"
-                    className="ml-auto"
-                    disabled={currentRouteActive || activatingRoute || sortModesLoading}
-                    onClick={setCurrentRouteActive}
-                    title={currentRouteActive ? "当前路由策略" : "设为当前路由策略"}
+                    className="h-6 px-1.5 text-[11px]"
+                    onClick={() => setCreateModeDialogOpen(true)}
                   >
-                    {activatingRoute ? "切换中…" : "设为当前路由策略"}
+                    新建模板
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="h-6 px-1.5 text-[11px]"
+                    disabled={!selectedSortMode}
+                    onClick={() => setRenameModeDialogOpen(true)}
+                  >
+                    重命名
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="h-6 px-1.5 text-[11px] text-muted-foreground hover:bg-rose-500/10 hover:text-rose-600 dark:hover:text-rose-400"
+                    disabled={!selectedSortMode}
+                    onClick={() => {
+                      if (selectedSortMode) setDeleteModeTarget(selectedSortMode);
+                    }}
+                  >
+                    删除
                   </Button>
                 </div>
               </div>
 
-              <div className="mt-2.5 lg:min-h-0 lg:flex-1 lg:overflow-auto lg:pr-1 scrollbar-overlay">
+              <div className="lg:min-h-0 lg:flex-1 lg:overflow-auto scrollbar-overlay">
                 {routeLoading ? (
-                  <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                  <div className="flex items-center gap-2 py-4 text-xs text-muted-foreground">
                     <Spinner size="sm" />
                     加载调用顺序…
                   </div>
                 ) : routeRows.length === 0 ? (
-                  <div className="rounded-md border border-dashed border-line-subtle px-3 py-4 text-xs text-muted-foreground">
+                  <div className="border-b border-line-subtle py-6 text-center text-xs text-muted-foreground">
                     当前方案没有供应商，请从左侧资源池加入。
                   </div>
                 ) : (
@@ -537,7 +560,7 @@ export function ProvidersView({
                       items={routeRows.map((row) => row.provider_id)}
                       strategy={verticalListSortingStrategy}
                     >
-                      <div className="space-y-1.5">
+                      <div className="divide-y divide-line-subtle border-b border-line-subtle">
                         {routeRows.map((row, index) => {
                           const provider = providersById[row.provider_id] ?? null;
                           const providerLabel = provider?.name?.trim()
@@ -560,7 +583,7 @@ export function ProvidersView({
                                     <Button
                                       variant="ghost"
                                       size="icon"
-                                      className="h-7 w-7"
+                                      className="h-6 w-6"
                                       aria-label={`定位 ${providerLabel} 到供应商卡片`}
                                       title="定位到供应商卡片"
                                       onClick={() => locateProvider(provider)}
@@ -596,9 +619,9 @@ export function ProvidersView({
                                     />
                                   </div>
                                   <Button
-                                    variant="secondary"
+                                    variant="ghost"
                                     size="sm"
-                                    className="h-7 px-2 text-xs"
+                                    className="h-6 px-1.5 text-[11px] text-muted-foreground hover:bg-rose-500/10 hover:text-rose-600 dark:hover:text-rose-400"
                                     disabled={routeSaving}
                                     onPointerDown={(event) => event.stopPropagation()}
                                     onClick={() => removeProviderFromCurrentRoute(row.provider_id)}

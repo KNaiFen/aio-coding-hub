@@ -6,10 +6,10 @@ import { cn } from "../../utils/cn";
 import { formatPercent } from "../../utils/formatters";
 
 export const TABLE_TH_CLASS =
-  "border-b border-line-subtle bg-surface-inset px-3 py-2 text-left text-[11px] font-medium tracking-wide text-muted-foreground";
-export const TABLE_TD_CLASS = "border-b border-line-subtle px-3 py-2.5";
+  "border-b border-line-subtle bg-surface-panel/75 px-3 py-2 text-left text-[11px] font-medium tracking-wide text-muted-foreground backdrop-blur-sm";
+export const TABLE_TD_CLASS = "border-b border-line-subtle px-3 py-2";
 export const TABLE_MONO_TD_CLASS =
-  "border-b border-line-subtle px-3 py-2.5 font-mono text-xs tabular-nums text-foreground";
+  "border-b border-line-subtle px-3 py-2 font-mono text-xs tabular-nums text-foreground";
 
 export type UsageTokenMetricRow = Pick<
   UsageLeaderboardRow,
@@ -117,8 +117,8 @@ export function SortableColumnHeader<T extends string>({
         type="button"
         onClick={() => onSort(sortKey)}
         className={cn(
-          "-mx-1 inline-flex items-center gap-1 rounded px-1 py-0.5 text-left transition hover:text-foreground focus:outline-none focus:ring-2 focus:ring-accent/30 dark:hover:text-foreground",
-          active && "text-sky-700 dark:text-sky-300"
+          "-mx-1 inline-flex items-center gap-1 rounded px-1 py-0.5 text-left transition hover:text-foreground focus:outline-none focus:ring-2 focus:ring-ring/30",
+          active && "font-semibold text-primary"
         )}
       >
         <TableHeaderLabel label={label} note={note} />
@@ -126,7 +126,7 @@ export function SortableColumnHeader<T extends string>({
           aria-hidden="true"
           className={cn(
             "h-3.5 w-3.5 shrink-0",
-            active ? "text-sky-600 dark:text-sky-300" : "text-muted-foreground"
+            active ? "text-primary" : "text-muted-foreground"
           )}
         />
       </button>

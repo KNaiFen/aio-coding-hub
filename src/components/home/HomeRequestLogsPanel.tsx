@@ -92,6 +92,7 @@ import {
   RealtimeTraceCards,
   UpstreamErrorResponseRuleBadge,
 } from "./RealtimeTraceCards";
+import { RequestLogInlineDetail } from "./RequestLogInlineDetail";
 import { buildPreviewRequestLogs, buildPreviewTraces } from "./previewData";
 
 // Estimated height for each request log row (px)
@@ -111,7 +112,9 @@ type RequestLogCardProps = {
   log: RequestLogSummary;
   activityState: PersistedRequestLogActivityState;
   isSelected: boolean;
+  isExpanded: boolean;
   showCustomTooltip: boolean;
+  onToggleExpand: (id: number) => void;
   onSelectLogId: (id: number | null) => void;
   formatUnixSeconds: (ts: number) => string;
 };
@@ -122,7 +125,9 @@ const RequestLogCard = memo(function RequestLogCard({
   log,
   activityState,
   isSelected,
+  isExpanded,
   showCustomTooltip,
+  onToggleExpand,
   onSelectLogId,
   formatUnixSeconds,
 }: RequestLogCardProps) {
@@ -200,7 +205,7 @@ const RequestLogCard = memo(function RequestLogCard({
         )
       : null;
 
-  const { telemetry, cacheHitRate, payload, waterfall, uploadText, decodeRate } =
+  const { telemetry, cacheHitRate, payload, waterfall, uploadUnmeasured, uploadText, decodeRate } =
     buildRequestTelemetryPresentation(log);
   const network = telemetry?.network;
   const responseSemantics = telemetry?.response;
@@ -397,18 +402,20 @@ const RequestLogCard = memo(function RequestLogCard({
   );
 
   return (
-    <button
-      type="button"
-      onClick={() => onSelectLogId(log.id > 0 ? log.id : null)}
-      className={cn(
-        "block w-full border-b border-line-subtle text-left transition-colors duration-100 group",
-        isSelected
-          ? "border-l-2 border-l-primary bg-surface-panel"
-          : auditMeta.muted
-            ? "opacity-75 hover:bg-state-hover/60 hover:opacity-100"
-            : "hover:bg-state-hover/60"
-      )}
-    >
+    <div>
+      <button
+        type="button"
+        aria-expanded={isExpanded}
+        onClick={() => onToggleExpand(log.id)}
+        className={cn(
+          "block w-full border-b border-line-subtle text-left transition-colors duration-100 group",
+          isExpanded || isSelected
+            ? "border-l-2 border-l-primary bg-surface-inset/50"
+            : auditMeta.muted
+              ? "opacity-75 hover:bg-state-hover/60 hover:opacity-100"
+              : "hover:bg-state-hover/60"
+        )}
+      >
       {compactMode ? (
         <div className="flex items-center gap-3 px-4 py-2 sm:px-[22px]">
           <div className="w-[90px] shrink-0">
@@ -610,7 +617,7 @@ const RequestLogCard = memo(function RequestLogCard({
                   >
                     {ttfbMs != null ? formatDurationMs(ttfbMs) : "—"}
                   </span>
-                  {uploadMs != null && uploadMs >= 200 ? (
+                  {!uploadUnmeasured && uploadMs != null && uploadMs >= 200 ? (
                     <span className="truncate font-sans text-[10px] text-muted-foreground">
                       (传 {formatDurationMsShort(uploadMs)})
                     </span>
@@ -668,7 +675,15 @@ const RequestLogCard = memo(function RequestLogCard({
           </span>
         </div>
       )}
-    </button>
+      </button>
+      {isExpanded ? (
+        <RequestLogInlineDetail
+          log={log}
+          onOpenDetailDialog={(id) => onSelectLogId(id > 0 ? id : null)}
+          onCollapse={() => onToggleExpand(log.id)}
+        />
+      ) : null}
+    </div>
   );
 });
 
@@ -1006,7 +1021,11 @@ const RequestLogsList = memo(function RequestLogsList({
   onSelectLogId,
 }: RequestLogsListProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
+  const [expandedLogId, setExpandedLogId] = useState<number | null>(null);
   const lastAtTopRef = useRef<boolean | null>(null);
+  const toggleExpandLogId = useCallback((id: number) => {
+    setExpandedLogId((prev) => (prev === id ? null : id));
+  }, []);
   const onRequestLogsTopChangeRef = useRef(onRequestLogsTopChange);
   onRequestLogsTopChangeRef.current = onRequestLogsTopChange;
   const onRequestLogsScrollMetricsRef = useRef(onRequestLogsScrollMetrics);
@@ -1046,6 +1065,7 @@ const RequestLogsList = memo(function RequestLogsList({
   }, [reportScrollPosition]);
 
   useLayoutEffect(() => {
+    setExpandedLogId(null);
     const scrollElement = scrollRef.current;
     if (!scrollElement) return;
     scrollElement.scrollTop = 0;
@@ -1055,6 +1075,7 @@ const RequestLogsList = memo(function RequestLogsList({
   const virtualizer = useVirtualizer({
     count: requestRows.length,
     getScrollElement: () => scrollRef.current,
+    getItemKey: (index) => requestRows[index]?.log.id ?? index,
     estimateSize: () =>
       compactMode ? ESTIMATED_COMPACT_LOG_CARD_HEIGHT : ESTIMATED_LOG_CARD_HEIGHT,
     overscan: 8,
@@ -1077,7 +1098,9 @@ const RequestLogsList = memo(function RequestLogsList({
             log={log}
             activityState={row.activityState}
             isSelected={selectedLogId === log.id}
+            isExpanded={expandedLogId === log.id}
             showCustomTooltip={showCustomTooltip}
+            onToggleExpand={toggleExpandLogId}
             onSelectLogId={onSelectLogId}
             formatUnixSeconds={formatUnixSeconds}
           />
@@ -1173,7 +1196,9 @@ const RequestLogsList = memo(function RequestLogsList({
                     log={vLog}
                     activityState={vRow.activityState}
                     isSelected={selectedLogId === vLog.id}
+                    isExpanded={expandedLogId === vLog.id}
                     showCustomTooltip={showCustomTooltip}
+                    onToggleExpand={toggleExpandLogId}
                     onSelectLogId={onSelectLogId}
                     formatUnixSeconds={formatUnixSeconds}
                   />

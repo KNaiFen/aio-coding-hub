@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { cliBadgeTone, cliShortLabel, createCliRecord } from "../constants/clis";
+import { cliShortLabel, createCliRecord } from "../constants/clis";
 import { useNowUnix } from "../hooks/useNowUnix";
 import type { CliKey } from "../services/providers/providers";
 import type { CircuitDisplayState } from "../query/gateway";
@@ -93,47 +93,49 @@ export function ProviderCircuitBadge({
       trigger={
         <span
           className={cn(
-            "inline-flex h-8 items-center rounded-lg border px-2.5 text-xs font-semibold transition-colors",
+            "inline-flex h-7 items-center gap-1.5 rounded border px-2 font-mono text-xs font-medium transition-colors",
             // 存在 open/cooldown 行时保持红色；仅剩半开行时整体转琥珀“试探恢复”。
             unavailableCount > 0
               ? popoverOpen
-                ? "border-rose-600 bg-rose-600 text-white shadow-sm"
-                : "border-rose-500/25 bg-rose-500/10 text-rose-700 hover:bg-rose-500/15 dark:border-rose-400/25 dark:bg-rose-500/15 dark:text-rose-300 dark:hover:bg-rose-500/25"
+                ? "border-rose-500 bg-rose-500/15 text-rose-700 dark:text-rose-200"
+                : "border-rose-500/30 bg-rose-500/[0.06] text-rose-700 hover:bg-rose-500/10 dark:border-rose-400/30 dark:text-rose-300"
               : popoverOpen
-                ? "border-amber-600 bg-amber-600 text-white shadow-sm"
-                : "border-amber-500/25 bg-amber-500/10 text-amber-700 hover:bg-amber-500/15 dark:border-amber-400/25 dark:bg-amber-500/15 dark:text-amber-300 dark:hover:bg-amber-500/25"
+                ? "border-amber-500 bg-amber-500/15 text-amber-800 dark:text-amber-200"
+                : "border-amber-500/30 bg-amber-500/[0.06] text-amber-700 hover:bg-amber-500/10 dark:border-amber-400/30 dark:text-amber-300"
           )}
         >
+          <span
+            aria-hidden="true"
+            className={cn(
+              "h-1.5 w-1.5 rounded-full",
+              unavailableCount > 0 ? "bg-rose-500" : "bg-amber-500"
+            )}
+          />
           {unavailableCount > 0
             ? `当前熔断 ${unavailableCount}${halfOpenCount > 0 ? ` · 恢复中 ${halfOpenCount}` : ""}`
             : `试探恢复 ${halfOpenCount}`}
         </span>
       }
-      contentClassName="w-[480px] overflow-hidden rounded-2xl border border-line bg-surface-panel shadow-panel"
+      contentClassName="w-[460px] overflow-hidden rounded-lg border border-line bg-surface-panel shadow-panel"
     >
-      <div className="border-b border-line-subtle px-4 py-3">
-        <span className="text-sm font-semibold text-foreground">
+      <div className="border-b border-line-subtle px-4 py-2.5">
+        <span className="text-[13px] font-semibold tracking-tight text-foreground">
           {/* 仅半开行时不再称"熔断"，与触发器状态词保持一致。 */}
           {unavailableCount > 0 ? `熔断列表 (${count})` : `试探恢复列表 (${count})`}
         </span>
       </div>
-      <div className="max-h-[400px] overflow-y-auto p-3">
+      <div className="max-h-[400px] divide-y divide-line-subtle overflow-y-auto px-4 py-2">
         {visibleCliKeys.map((cliKey) => (
-          <div key={cliKey} className="mb-3 last:mb-0">
-            <div className="mb-2 flex items-center gap-2">
-              <span
-                className={cn(
-                  "rounded px-1.5 py-0.5 text-[10.5px] font-semibold uppercase tracking-wider",
-                  cliBadgeTone(cliKey)
-                )}
-              >
+          <div key={cliKey} className="py-2.5 first:pt-1 last:pb-1">
+            <div className="mb-1.5 flex items-center gap-2">
+              <span className="font-mono text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">
                 {cliShortLabel(cliKey)}
               </span>
-              <span className="text-xs text-muted-foreground">
+              <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
                 {groupedByCli[cliKey].length} 个供应商
               </span>
             </div>
-            <div className="space-y-2">
+            <div className="divide-y divide-line-subtle">
               {groupedByCli[cliKey].map((row) => {
                 const status = CIRCUIT_ROW_STATUS[row.displayState];
                 // half_open 无 until 语义，不渲染倒计时。
@@ -147,11 +149,11 @@ export function ProviderCircuitBadge({
                 return (
                   <div
                     key={`${row.cli_key}:${row.provider_id}`}
-                    className="flex items-center justify-between gap-3 rounded-lg border border-line-subtle bg-surface-inset/50 px-3 py-2 transition-colors hover:border-line hover:bg-state-hover/40"
+                    className="flex items-center justify-between gap-3 py-2 transition-colors hover:bg-state-hover/35"
                   >
                     <div className="min-w-0 flex-1">
                       <div
-                        className="truncate text-sm font-medium text-foreground"
+                        className="truncate text-xs font-medium text-foreground"
                         title={row.provider_name}
                       >
                         {row.provider_name || "未知"}

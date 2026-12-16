@@ -35,9 +35,9 @@ type CardConfig = {
 
 function UsageSummaryCardsSkeleton() {
   return (
-    <div className="grid grid-cols-2 divide-y divide-line-subtle border-y border-line-subtle bg-background lg:grid-cols-5 lg:divide-x lg:divide-y-0">
+    <div className="grid grid-cols-2 divide-y divide-line-subtle border-b border-line-subtle bg-background lg:grid-cols-5 lg:divide-x lg:divide-y-0">
       {SUMMARY_SKELETON_KEYS.map((key) => (
-        <div key={key} className="min-w-0 animate-pulse space-y-1.5 px-4 py-3">
+        <div key={key} className="min-w-0 animate-pulse space-y-1.5 px-4 py-2.5 first:pl-1">
           <div className="h-3 w-16 rounded bg-surface-muted" />
           <div className="h-6 w-24 rounded bg-surface-muted" />
           <div className="h-3 w-28 rounded bg-surface-inset" />
@@ -104,11 +104,11 @@ export function UsageSummaryCards({
   const cards = buildCardConfigs({ summary, totalCostUsd, leaderboardCount });
 
   return (
-    <div className="grid grid-cols-2 divide-y divide-line-subtle border-y border-line-subtle bg-background lg:grid-cols-5 lg:divide-x lg:divide-y-0">
+    <div className="grid grid-cols-2 divide-y divide-line-subtle border-b border-line-subtle bg-background lg:grid-cols-5 lg:divide-x lg:divide-y-0">
       {cards.map((card) => (
-        <div key={card.key} className="min-w-0 space-y-1 px-4 py-3">
-          <div className="truncate text-xs font-medium text-muted-foreground">{card.title}</div>
-          <div className="font-mono text-2xl font-semibold leading-[1.1] tracking-tight tabular-nums text-foreground [overflow-wrap:anywhere]">
+        <div key={card.key} className="min-w-0 space-y-1 px-4 py-2.5 first:pl-1">
+          <div className="truncate text-[11px] font-medium text-muted-foreground">{card.title}</div>
+          <div className="font-mono text-xl font-semibold leading-[1.15] tracking-tight tabular-nums text-foreground [overflow-wrap:anywhere]">
             {card.value}
           </div>
           {card.hint ? (

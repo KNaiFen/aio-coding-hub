@@ -15,8 +15,8 @@ import { CostBar } from "./CostBar";
 import { TABLE_COLUMNS } from "./UsageTableColumns";
 
 const TH_CLASS =
-  "border-b border-line-subtle bg-background px-3 py-2 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground";
-const TD_CLASS = "px-3 py-2.5";
+  "border-b border-line-subtle bg-surface-panel/75 px-3 py-2 text-[11px] font-medium text-muted-foreground backdrop-blur-sm";
+const TD_CLASS = "px-3 py-2";
 const MONO_TD = `${TD_CLASS} text-right font-mono text-xs tabular-nums text-secondary-foreground`;
 
 function successRate(row: UsageLeaderboardRow) {
@@ -99,11 +99,11 @@ const UsageLeaderboardDataRow = memo(function UsageLeaderboardDataRow({
 
   return (
     <tr key={row.key} className="align-top transition-colors hover:bg-state-hover/50">
-      <td className={`${TD_CLASS} font-mono text-xs tabular-nums text-muted-foreground`}>
+      <td className={`${TD_CLASS} font-mono text-xs tabular-nums text-muted-foreground/75`}>
         {index + 1}
       </td>
       <td className={TD_CLASS}>
-        <div className="font-medium text-foreground">{row.name}</div>
+        <div className="text-[13px] font-medium text-foreground">{row.name}</div>
       </td>
       <td className={MONO_TD}>{formatInteger(row.requests_total)}</td>
       <td className={MONO_TD}>{formatPercent(successRate(row))}</td>
@@ -152,16 +152,14 @@ function UsageLeaderboardSummaryRow({
       : "—";
 
   return (
-    <tr className="border-t border-line bg-surface-inset/45 align-top">
-      <td className={`${TD_CLASS} font-mono text-sm font-semibold text-muted-foreground`}>Σ</td>
+    <tr className="border-t border-line bg-surface-panel/50 align-top">
+      <td className={`${TD_CLASS} font-mono text-xs font-semibold text-muted-foreground`}>Σ</td>
       <td className={TD_CLASS}>
-        <div className="font-semibold text-foreground">总计</div>
-        <div className="mt-1 text-xs leading-relaxed text-muted-foreground tabular-nums">
+        <div className="text-[13px] font-semibold text-foreground">总计</div>
+        <div className="mt-0.5 font-mono text-[11px] text-muted-foreground tabular-nums">
           {formatInteger(summary.requests_total)} 请求 ·{" "}
-          {formatInteger(summary.requests_with_usage)} 有用量
-        </div>
-        <div className="mt-0.5 text-xs text-muted-foreground tabular-nums">
-          仅统计成功请求（{formatInteger(summary.requests_success)}）
+          {formatInteger(summary.requests_with_usage)} 有用量 · 成功{" "}
+          {formatInteger(summary.requests_success)}
         </div>
       </td>
       <td className={`${MONO_TD} font-medium text-foreground`}>

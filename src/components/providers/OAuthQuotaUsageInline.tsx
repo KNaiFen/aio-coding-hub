@@ -164,10 +164,10 @@ export function OAuthQuotaUsageInline({
                 }}
                 disabled={!canReset}
                 className={cn(
-                  "shrink-0 rounded px-1.5 py-0.5 font-mono text-xs tabular-nums transition-colors disabled:cursor-not-allowed disabled:opacity-60",
+                  "shrink-0 font-mono text-xs tabular-nums transition-colors disabled:cursor-not-allowed disabled:opacity-60",
                   segmentClassName,
                   canReset
-                    ? "cursor-pointer border border-sky-500/25 bg-sky-500/10 text-sky-700 hover:bg-sky-500/15 dark:border-sky-400/25 dark:bg-sky-500/15 dark:text-sky-300"
+                    ? "cursor-pointer border-b border-dotted border-primary/50 text-primary hover:border-primary hover:text-primary/80"
                     : "text-muted-foreground"
                 )}
                 title={segment.title}

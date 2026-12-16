@@ -495,6 +495,19 @@ pub(super) fn strip_hop_headers(headers: &mut HeaderMap) {
     headers.remove(header::UPGRADE);
 }
 
+pub(super) fn strip_request_hop_headers(headers: &mut HeaderMap) {
+    let nominated: Vec<_> = headers
+        .get_all(header::CONNECTION)
+        .iter()
+        .flat_map(|value| value.as_bytes().split(|byte| *byte == b','))
+        .filter_map(|token| header::HeaderName::from_bytes(token.trim_ascii()).ok())
+        .collect();
+    for name in nominated {
+        headers.remove(name);
+    }
+    strip_hop_headers(headers);
+}
+
 pub(crate) fn build_target_url(
     base_url: &str,
     forwarded_path: &str,

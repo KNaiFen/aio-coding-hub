@@ -17,9 +17,9 @@ export function ClaudeModelSection(props: { form: UseProviderEditorFormReturn })
     : "例如: glm-4-plus / minimax-text-01 / kimi-k2";
 
   return (
-    <details className="group overflow-hidden rounded-xl border border-line-subtle bg-surface-inset/45 transition-colors">
-      <summary className="flex cursor-pointer select-none items-center justify-between px-4 py-3 transition-colors hover:bg-state-hover/40">
-        <div className="flex items-center gap-3">
+    <details className="group border-t border-line-subtle transition-colors">
+      <summary className="flex cursor-pointer select-none items-center justify-between py-3 transition-colors hover:bg-state-hover/35">
+        <div className="flex items-center gap-2.5">
           <span className="text-sm font-semibold text-foreground">{sectionTitle}</span>
           <span className="font-mono text-xs tabular-nums text-muted-foreground">
             已配置 {claudeModelCount}/5
@@ -28,7 +28,7 @@ export function ClaudeModelSection(props: { form: UseProviderEditorFormReturn })
         <ChevronDown className="h-4 w-4 text-muted-foreground transition-transform group-open:rotate-180" />
       </summary>
 
-      <div className="space-y-3.5 border-t border-line-subtle bg-surface-panel/50 px-4 py-3.5">
+      <div className="space-y-3.5 border-t border-line-subtle/70 py-3.5 pl-1">
         <FormField
           label="主模型"
           hint="默认兜底模型；未命中 haiku/sonnet/opus 且未启用 Thinking 时使用"

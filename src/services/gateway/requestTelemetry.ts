@@ -175,6 +175,35 @@ export function computeUploadBytesPerSecond(wireBytes: Metric, uploadMs: Metric)
   return perSecond(wireBytes, uploadMs);
 }
 
+export function isLoopbackProxyLabel(label: string | null | undefined): boolean {
+  if (!label) return false;
+  try {
+    const hostname = new URL(label.trim()).hostname.toLowerCase().replace(/^\[|\]$/g, "");
+    return (
+      hostname === "localhost" ||
+      hostname === "::1" ||
+      (/^127(?:\.\d{1,3}){3}$/.test(hostname) &&
+        hostname.split(".").every((part) => Number(part) <= 255))
+    );
+  } catch {
+    return false;
+  }
+}
+
+export function isUploadUnmeasuredOverLoopbackProxy(
+  telemetry: RequestTelemetry | null | undefined
+): boolean {
+  const network = telemetry?.network;
+  if (network?.proxy_mode !== "explicit" || !isLoopbackProxyLabel(network.proxy_label)) return false;
+
+  const uploadMs = normalizeTelemetryNumber(telemetry?.timing.upload_ms);
+  const wireBytes = normalizeTelemetryNumber(telemetry?.payload.request_wire_bytes);
+  if (uploadMs == null || wireBytes == null || wireBytes === 0) return false;
+
+  const rate = computeUploadBytesPerSecond(wireBytes, uploadMs);
+  return uploadMs <= 5 || (rate != null && rate > 100 * 1024 * 1024);
+}
+
 export function computeDecodeTokensPerSecond(
   outputTokens: Metric,
   upstreamStreamDurationMs: Metric,
@@ -197,6 +226,7 @@ const PHASE_LABELS = {
   connect: "建连等待",
   upload: "请求体上传",
   headers: "上游等待响应头",
+  uploadAndHeaders: "上传与等待响应头",
   firstByte: "等待首包",
   firstOutput: "等待真首字",
   decode: "流式吐字",
@@ -211,6 +241,7 @@ export function buildRequestTimingWaterfall(input: {
   streamTimingVersion: Metric;
 }) {
   const timing = input.telemetry?.timing;
+  const uploadUnmeasured = isUploadUnmeasuredOverLoopbackProxy(input.telemetry);
   const totalMs = normalizeTelemetryNumber(input.durationMs);
   const within = (value: Metric, max = totalMs) =>
     value != null && Number.isSafeInteger(value) && value >= 0 && (max == null || value <= max)
@@ -249,10 +280,14 @@ export function buildRequestTimingWaterfall(input: {
       const headersEnd = headersMs == null ? null : sendMs + headersMs;
       const uploadEnd = connectEnd == null || uploadMs == null ? null : connectEnd + uploadMs;
       add("connect", sendMs, connectEnd);
-      if (headersEnd == null || uploadEnd == null || uploadEnd <= headersEnd) {
-        add("upload", connectEnd, uploadEnd);
+      if (uploadUnmeasured && connectEnd != null && headersEnd != null && connectEnd <= headersEnd) {
+        add("uploadAndHeaders", connectEnd, headersEnd);
+      } else {
+        if (headersEnd == null || uploadEnd == null || uploadEnd <= headersEnd) {
+          add("upload", connectEnd, uploadEnd);
+        }
+        add("headers", uploadEnd, headersEnd);
       }
-      add("headers", uploadEnd, headersEnd);
       const firstByte = firstByteMs == null || (headersMs != null && firstByteMs < headersMs)
         ? null
         : sendMs + firstByteMs;
@@ -271,6 +306,7 @@ export function buildRequestTimingWaterfall(input: {
   return {
     segments,
     totalMs,
+    uploadUnmeasured,
     points: {
       prepareMs,
       sendMs,

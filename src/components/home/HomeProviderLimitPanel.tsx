@@ -4,7 +4,7 @@
 // - Use `HomeProviderLimitPanelContent` for inline rendering without Card wrapper.
 
 import { useMemo } from "react";
-import { cliBadgeTone, cliShortLabel } from "../../constants/clis";
+import { cliShortLabel } from "../../constants/clis";
 import type { ProviderLimitUsageRow } from "../../services/providers/providerLimitUsage";
 import { Card } from "../../ui/Card";
 import { EmptyState } from "../../ui/EmptyState";
@@ -112,10 +112,10 @@ function getLimitDisplays(row: ProviderLimitUsageRow): LimitDisplay[] {
 function ProgressBar({ percent, warning }: { percent: number; warning: boolean }) {
   const width = Math.min(100, Math.max(0, percent * 100));
   return (
-    <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-muted">
+    <div className="h-1 w-full overflow-hidden rounded-[1px] bg-surface-muted">
       <div
         className={cn(
-          "h-full rounded-full transition-all duration-300",
+          "h-full rounded-[1px] transition-all duration-300",
           warning ? "bg-amber-500" : "bg-primary"
         )}
         style={{ width: `${width}%` }}
@@ -161,35 +161,26 @@ function ProviderCard({ row }: { row: ProviderLimitUsageRow }) {
   return (
     <div
       className={cn(
-        "rounded-lg border px-3 py-2.5 transition-colors",
-        hasWarning
-          ? "border-amber-500/35 bg-amber-500/[0.05] hover:border-amber-500/50"
-          : "border-line-subtle bg-surface-inset/50 hover:border-line hover:bg-state-hover/40"
+        "py-2.5 transition-colors first:pt-1 hover:bg-state-hover/35",
+        hasWarning && "border-l-2 border-amber-500 pl-2.5"
       )}
     >
-      <div className="flex flex-col gap-2">
+      <div className="flex flex-col gap-1.5">
         <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 text-xs text-secondary-foreground">
-            <span
-              className={cn(
-                "shrink-0 rounded px-1.5 py-0.5 text-[10.5px] font-medium leading-4",
-                cliBadgeTone(row.cli_key)
-              )}
-            >
+          <div className="flex min-w-0 items-center gap-2 text-xs text-secondary-foreground">
+            <span className="shrink-0 font-mono text-[11px] font-medium uppercase text-muted-foreground">
               {cliShortLabel(row.cli_key)}
             </span>
             <span className="max-w-[180px] truncate font-medium text-foreground">
               {row.provider_name}
             </span>
           </div>
-          <div className="flex items-center gap-1">
+          <div className="flex shrink-0 items-center gap-2 font-mono text-[11px]">
             {!row.enabled && (
-              <span className="rounded bg-surface-muted px-1.5 py-0.5 text-[10.5px] font-medium leading-4 text-muted-foreground">
-                已禁用
-              </span>
+              <span className="text-muted-foreground">已禁用</span>
             )}
             {hasWarning && (
-              <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10.5px] font-medium leading-4 text-amber-700 dark:text-amber-300">
+              <span className="font-medium text-amber-700 dark:text-amber-300">
                 接近限额
               </span>
             )}
@@ -263,7 +254,7 @@ export function HomeProviderLimitPanelContent({
           </button>
         )}
       </div>
-      <div className="space-y-2 flex-1 min-h-0 overflow-auto pr-1 scrollbar-overlay">
+      <div className="min-h-0 flex-1 divide-y divide-line-subtle overflow-auto border-t border-line-subtle pr-1 scrollbar-overlay">
         {sortedRows.map((row) => (
           <ProviderCard key={`${row.cli_key}:${row.provider_id}`} row={row} />
         ))}
@@ -299,10 +290,10 @@ export function HomeProviderLimitPanel({
             onClick={onRefresh}
             disabled={refreshing}
             className={cn(
-              "flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium transition-colors",
+              "inline-flex items-center gap-1 rounded border border-line-subtle bg-surface-panel px-2 py-1 text-xs font-medium text-foreground transition-colors",
               refreshing
-                ? "cursor-not-allowed bg-surface-muted text-muted-foreground"
-                : "bg-state-selected text-state-selected-foreground hover:bg-state-selected/80"
+                ? "cursor-not-allowed opacity-50"
+                : "hover:border-line hover:bg-state-hover"
             )}
           >
             <RefreshCw className={cn("h-3 w-3", refreshing && "animate-spin")} />
@@ -323,7 +314,7 @@ export function HomeProviderLimitPanel({
           <EmptyState title="暂无配置限额的供应商" description="请在供应商编辑界面配置限额。" />
         </div>
       ) : (
-        <div className="mt-3 space-y-2 flex-1 min-h-0 overflow-auto pr-1 scrollbar-overlay">
+        <div className="mt-3 min-h-0 flex-1 divide-y divide-line-subtle overflow-auto border-t border-line-subtle pr-1 scrollbar-overlay">
           {sortedRows.map((row) => (
             <ProviderCard key={`${row.cli_key}:${row.provider_id}`} row={row} />
           ))}

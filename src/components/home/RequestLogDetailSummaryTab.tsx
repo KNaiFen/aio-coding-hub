@@ -44,6 +44,7 @@ const WATERFALL_COLORS = {
   connect: "bg-muted-foreground/65",
   upload: "bg-amber-400/80",
   headers: "bg-sky-500/75",
+  uploadAndHeaders: "bg-sky-500/75",
   firstByte: "bg-primary",
   firstOutput: "bg-sky-400",
   decode: "bg-emerald-600 dark:bg-emerald-400",
