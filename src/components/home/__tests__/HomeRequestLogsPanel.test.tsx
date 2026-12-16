@@ -2357,4 +2357,56 @@ describe("components/home/HomeRequestLogsPanel", () => {
     expect(screen.getByText(/gpt-6\.2-sol-low/)).toBeInTheDocument();
     expect(screen.queryByText(/claude-opus-4/)).not.toBeInTheDocument();
   });
+
+  it("opens the full detail dialog on double-clicking a request log row without leaving it expanded", async () => {
+    const user = userEvent.setup();
+    const onSelectLogId = vi.fn();
+    render(
+      <MemoryRouter>
+        <HomeRequestLogsPanel
+          displayOptions={{ customTooltip: false }}
+          compactModeOverride={false}
+          traces={[]}
+          requestLogs={makeRequestLogs([
+            {
+              id: 42,
+              trace_id: "t-dblclick",
+              cli_key: "claude",
+              requested_model: "claude-sonnet-4",
+              status: 200,
+              created_at: TEST_CREATED_AT_SECONDS,
+            },
+            {
+              id: 0,
+              trace_id: "t-synthetic",
+              cli_key: "codex",
+              requested_model: "gpt-5.4-high",
+              status: 200,
+              created_at: TEST_CREATED_AT_SECONDS - 10,
+            },
+          ])}
+          requestLogsLoading={false}
+          requestLogsRefreshing={false}
+          requestLogsAvailable={true}
+          onRefreshRequestLogs={vi.fn()}
+          selectedLogId={null}
+          onSelectLogId={onSelectLogId}
+        />
+      </MemoryRouter>
+    );
+
+    const validRowButton = screen.getByText(/claude-sonnet-4/).closest("button");
+    expect(validRowButton).not.toBeNull();
+
+    await user.dblClick(validRowButton!);
+    expect(onSelectLogId).toHaveBeenCalledWith(42);
+    expect(validRowButton).toHaveAttribute("aria-expanded", "false");
+
+    onSelectLogId.mockClear();
+    const syntheticRowButton = screen.getByText(/gpt-5\.4-high/).closest("button");
+    expect(syntheticRowButton).not.toBeNull();
+
+    await user.dblClick(syntheticRowButton!);
+    expect(onSelectLogId).not.toHaveBeenCalled();
+  });
 });

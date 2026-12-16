@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.60.72](https://github.com/KNaiFen/aio-coding-hub/releases/tag/aio-coding-hub-v0.60.72) (2026-12-16)
+
+### 细节修正与交互优化
+
+* 修正 Token 紧凑数量单位：将十亿级单位由 `G` 修正为行业通用的 `B` 并补充万亿级 `T` 档位（`K / M / B / T`），与图表及 TUI 展示口径保持一致。
+* 请求日志行新增双击交互（共享于首页与 `/logs`，常规与简洁模式均生效）：保持单击零延迟原地展开/收起三栏剖析，双击请求行直接打开完整详情弹窗且不在弹窗背后残留展开状态。
+* 修正顶栏网关状态中 `Port: xxxxx` 端口文案偏上的对齐问题，统一字阶与偶数盒高并与绿点、状态文案及右侧图标保持光学垂直居中。
+
 ## [0.60.71](https://github.com/KNaiFen/aio-coding-hub/releases/tag/aio-coding-hub-v0.60.71) (2026-12-16)
 
 ### 全站外壳、控件精密化与设置/网关策略居中重构
