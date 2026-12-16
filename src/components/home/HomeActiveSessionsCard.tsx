@@ -70,9 +70,9 @@ export function HomeActiveSessionsCardContent({
                   </span>
                 </div>
 
-                <span className="shrink-0 font-mono text-xs font-semibold tabular-nums text-foreground">
-                  {formatUsd(row.total_cost_usd)}
-                </span>
+                <div className="flex shrink-0 items-center font-mono text-xs font-semibold tabular-nums text-foreground">
+                  <span>{formatUsd(row.total_cost_usd)}</span>
+                </div>
               </div>
 
               <div className="grid grid-cols-4 gap-x-4 font-mono text-[11px] text-muted-foreground">

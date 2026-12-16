@@ -347,7 +347,10 @@ mod tests {
                 let (mut socket, stream, mut received) = accept_stalled_h2_upload(&listener).await;
                 // Receiving the initial window proves the upload body has been polled.
                 let uploading = &registry.snapshot()[0];
-                assert_eq!(uploading.live_phase, Some(ActiveRequestLivePhase::Uploading));
+                assert_eq!(
+                    uploading.live_phase,
+                    Some(ActiveRequestLivePhase::Uploading)
+                );
                 assert_eq!(uploading.upload_total_bytes, Some(body.len() as u64));
                 assert!(uploading
                     .upload_sent_bytes
@@ -408,8 +411,14 @@ mod tests {
             let serve = async {
                 let (mut socket, stream, _) = accept_stalled_h2_upload(&listener).await;
                 // HPACK static index 12 is :status 400. Leave the upload window exhausted.
-                write_h2_frame(&mut socket, HEADERS, END_HEADERS | END_STREAM, stream, &[0x8c])
-                    .await;
+                write_h2_frame(
+                    &mut socket,
+                    HEADERS,
+                    END_HEADERS | END_STREAM,
+                    stream,
+                    &[0x8c],
+                )
+                .await;
                 socket
             };
             let ((response, timing), _socket) =
