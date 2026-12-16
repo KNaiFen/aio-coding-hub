@@ -409,6 +409,11 @@ const RequestLogCard = memo(function RequestLogCard({
         type="button"
         aria-expanded={isExpanded}
         onClick={() => onToggleExpand(log.id)}
+        onDoubleClick={() => {
+          if (log.id > 0) {
+            onSelectLogId(log.id);
+          }
+        }}
         className={cn(
           "block w-full border-b border-line-subtle text-left transition-colors duration-100 group",
           isExpanded || isSelected

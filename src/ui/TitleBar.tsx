@@ -191,7 +191,7 @@ export function TitleBar({
           type={onGatewayStatusClick ? "button" : undefined}
           onClick={onGatewayStatusClick}
           className={cn(
-            "inline-flex h-6 items-center gap-1.5 rounded-md px-2 text-[11px]",
+            "inline-flex h-6 items-center gap-1.5 rounded-md px-2 text-[11px] leading-4",
             onGatewayStatusClick &&
               "cursor-pointer transition-colors hover:bg-state-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
           )}
@@ -211,11 +211,11 @@ export function TitleBar({
                     : "bg-muted-foreground/50"
             )}
           />
-          <span className="hidden whitespace-nowrap font-medium text-foreground/90 lg:inline">
+          <span className="hidden whitespace-nowrap font-medium leading-4 text-foreground/90 lg:inline">
             {gatewayDisplayText}
           </span>
           <span className="hidden h-2.5 w-px bg-line-subtle lg:inline-block" aria-hidden="true" />
-          <span className="whitespace-nowrap font-mono text-[10.5px] tabular-nums text-muted-foreground">
+          <span className="inline-flex h-4 items-center whitespace-nowrap pt-px font-mono text-[11px] leading-none tabular-nums text-muted-foreground">
             Port: {portText}
           </span>
         </GatewayStatus>

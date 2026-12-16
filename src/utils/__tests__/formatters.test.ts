@@ -77,7 +77,8 @@ describe("utils/formatters", () => {
     expect(formatCompactTokens(0)).toBe("0");
     expect(formatCompactTokens(817_700)).toBe("817.7K");
     expect(formatCompactTokens(124_600_000)).toBe("124.6M");
-    expect(formatCompactTokens(1_800_000_000)).toBe("1.80G");
+    expect(formatCompactTokens(1_800_000_000)).toBe("1.80B");
+    expect(formatCompactTokens(1_250_000_000_000)).toBe("1.25T");
   });
 
   it("tokens per second requires a confirmed final-upstream attempt", () => {
