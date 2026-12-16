@@ -80,21 +80,21 @@ export function HomeOverviewKpis({
   return (
     <section
       className={cn(
-        "grid shrink-0 grid-cols-1 divide-y divide-line-subtle border-y border-line-subtle bg-background sm:divide-x sm:divide-y-0",
+        "grid shrink-0 grid-cols-1 divide-y divide-line-subtle border-b border-line-subtle bg-background sm:divide-x sm:divide-y-0",
         runtimeSummary ? "sm:grid-cols-2 lg:grid-cols-4" : "sm:grid-cols-3"
       )}
     >
-      <div className="min-w-0 space-y-0.5 px-4 py-2">
+      <div className="min-w-0 space-y-0.5 px-5 py-2.5">
         <div className="flex items-center justify-between gap-2">
-          <h2 className="text-xs font-medium text-muted-foreground">今日消费</h2>
+          <h2 className="text-[11.5px] font-medium text-muted-foreground">今日消费</h2>
           <span className="font-mono text-[11px] text-muted-foreground">USD</span>
         </div>
         <p className={KPI_VALUE}>{formatUsdCompact(todayCostUsd)}</p>
         <p className={KPI_NOTE}>总计 {formatUsdCompact(allTimeCostUsd)}</p>
       </div>
-      <div className="min-w-0 space-y-0.5 px-4 py-2">
+      <div className="min-w-0 space-y-0.5 px-5 py-2.5">
         <div className="flex items-center justify-between gap-2">
-          <h2 className="text-xs font-medium text-muted-foreground">缓存命中率</h2>
+          <h2 className="text-[11.5px] font-medium text-muted-foreground">缓存命中率</h2>
           <CacheHitRing rate={todayCacheHitRate} />
         </div>
         <p className={KPI_VALUE}>{formatPercent(todayCacheHitRate, 1)}</p>
@@ -103,9 +103,9 @@ export function HomeOverviewKpis({
           <span>累计 {formatPercent(allTimeCacheHitRate, 1)}</span>
         </div>
       </div>
-      <div className="min-w-0 space-y-0.5 px-4 py-2">
+      <div className="min-w-0 space-y-0.5 px-5 py-2.5">
         <div className="flex items-center justify-between gap-2">
-          <h2 className="text-xs font-medium text-muted-foreground">今日请求</h2>
+          <h2 className="text-[11.5px] font-medium text-muted-foreground">今日请求</h2>
           {todayRequestsFailed > 0 ? (
             <span className={FAILED_TONE}>失败 {formatInteger(todayRequestsFailed)}</span>
           ) : null}
@@ -119,9 +119,9 @@ export function HomeOverviewKpis({
         </p>
       </div>
       {runtimeSummary ? (
-        <div className="min-w-0 space-y-0.5 px-4 py-2">
+        <div className="min-w-0 space-y-0.5 px-5 py-2.5">
           <div className="flex items-center justify-between gap-2">
-            <h2 className="text-xs font-medium text-muted-foreground">实时并发</h2>
+            <h2 className="text-[11.5px] font-medium text-muted-foreground">实时并发</h2>
             <span
               className={cn(
                 "inline-flex items-center gap-1 font-mono text-[11px]",
@@ -188,7 +188,7 @@ export function HomeOverviewUsageDetails({ stats }: { stats: HomeOverviewStats }
   ];
 
   return (
-    <div className="shrink-0 px-4 py-2">
+    <div className="shrink-0 px-5 py-2">
       <div className="mb-1.5 flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
         <div className="flex flex-wrap items-baseline gap-2">
           <h2 className="text-xs font-semibold tracking-[-0.015em] text-foreground">用量明细</h2>
@@ -242,7 +242,7 @@ export function HomeOverviewPlatforms({ rows }: { rows: HomeOverviewStats["platf
   const totalRequests = rows.reduce((sum, row) => sum + (row.allTimeRequests ?? 0), 0);
 
   return (
-    <div className="shrink-0 px-4 py-2">
+    <div className="shrink-0 px-5 py-2">
       <div className="mb-1.5 flex items-center justify-between gap-2">
         <h2 className="text-xs font-semibold tracking-[-0.015em] text-foreground">按平台拆分</h2>
         <span className={KPI_NOTE}>{formatInteger(rows.length)} 个平台</span>

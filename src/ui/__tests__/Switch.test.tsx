@@ -44,13 +44,13 @@ describe("ui/Switch", () => {
   it("applies sm size classes", () => {
     render(<Switch checked={false} onCheckedChange={() => {}} size="sm" />);
     const sw = screen.getByRole("switch");
-    expect(sw).toHaveClass("h-5", "w-9");
+    expect(sw).toHaveClass("h-4", "w-7");
   });
 
   it("applies md size classes by default", () => {
     render(<Switch checked={false} onCheckedChange={() => {}} />);
     const sw = screen.getByRole("switch");
-    expect(sw).toHaveClass("h-6", "w-11");
+    expect(sw).toHaveClass("h-[18px]", "w-8");
   });
 
   it("merges custom className", () => {

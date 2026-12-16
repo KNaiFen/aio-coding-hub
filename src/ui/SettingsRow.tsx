@@ -11,28 +11,29 @@ export type SettingsRowProps = {
 
 export function SettingsRow({ label, subtitle, children, className, variant }: SettingsRowProps) {
   const cli = variant === "cli";
+  const hasSubtitle = Boolean(subtitle);
   return (
     <div
       className={cn(
-        "flex flex-col gap-2 py-2.5 sm:flex-row sm:items-start sm:justify-between",
+        "flex flex-col gap-2 py-2.5 sm:flex-row sm:justify-between sm:gap-6",
+        hasSubtitle ? "sm:items-start" : "sm:items-center",
         className
       )}
     >
       <div className="min-w-0">
-        <div
-          className={cn("text-sm", cli ? "text-secondary-foreground" : "font-medium text-foreground")}
-        >
-          {label}
-        </div>
+        <div className="text-[13px] font-medium leading-snug text-foreground">{label}</div>
         {cli || subtitle ? (
           <div
-            className={cn("text-xs leading-relaxed text-muted-foreground", cli ? "mt-1" : "mt-0.5")}
+            className={cn(
+              "text-xs leading-relaxed text-muted-foreground",
+              cli ? "mt-1" : "mt-0.5"
+            )}
           >
             {subtitle}
           </div>
         ) : null}
       </div>
-      <div className="flex flex-wrap items-center justify-end gap-2">{children}</div>
+      <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">{children}</div>
     </div>
   );
 }

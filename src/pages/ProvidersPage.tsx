@@ -30,7 +30,7 @@ export function ProvidersPage() {
   }));
 
   return (
-    <div className="flex h-full flex-col gap-3 overflow-hidden">
+    <div className="flex h-full flex-col overflow-hidden">
       <PageHeader
         title="供应商"
         actions={
@@ -40,7 +40,8 @@ export function ProvidersPage() {
             value={effectiveCli}
             onChange={setActiveCli}
             variant="underline"
-            className="border-b-0"
+            className="h-full border-b-0"
+            buttonClassName="h-full py-0 after:bottom-0"
           />
         }
       />

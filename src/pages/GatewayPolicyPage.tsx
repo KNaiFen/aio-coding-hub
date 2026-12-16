@@ -28,15 +28,15 @@ export function GatewayPolicyPage() {
       <PageHeader
         title="网关策略"
         actions={
-          <div className="min-w-0 max-w-full overflow-x-auto scrollbar-none">
+          <div className="flex h-full min-w-0 max-w-full items-center overflow-x-auto scrollbar-none">
             <TabList
               ariaLabel="网关策略视图切换"
               items={GATEWAY_POLICY_TABS}
               value={model.tab}
               onChange={model.setTab}
               variant="underline"
-              className="w-max border-b-0"
-              buttonClassName="shrink-0 whitespace-nowrap"
+              className="h-full w-max border-b-0"
+              buttonClassName="h-full shrink-0 whitespace-nowrap py-0 after:bottom-0"
             />
           </div>
         }

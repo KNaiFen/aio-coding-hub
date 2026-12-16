@@ -13,7 +13,7 @@ function UsageScopeGroup({
   loading,
 }: Pick<UsageDataPanelProps, "scope" | "onChangeScope" | "loading">) {
   return (
-    <fieldset className="inline-flex flex-wrap items-center gap-0.5 rounded-md border border-line-subtle bg-surface-inset/70 p-0.5">
+    <fieldset className="inline-flex flex-wrap items-center gap-3 border-0 p-0">
       <legend className="sr-only">维度筛选</legend>
       {SCOPE_ITEMS.map((item) => {
         const active = scope === item.key;
@@ -25,10 +25,10 @@ function UsageScopeGroup({
             onClick={() => onChangeScope(item.key)}
             disabled={loading}
             className={cn(
-              "inline-flex h-6 items-center justify-center whitespace-nowrap rounded px-2 text-xs transition-colors",
+              "relative inline-flex h-6 items-center justify-center whitespace-nowrap text-xs transition-colors",
               active
-                ? "cursor-default bg-surface-panel font-medium text-foreground ring-1 ring-inset ring-line-subtle"
-                : "cursor-pointer font-normal text-muted-foreground hover:text-foreground",
+                ? "cursor-default font-semibold text-foreground after:pointer-events-none after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-primary"
+                : "cursor-pointer font-medium text-muted-foreground hover:text-foreground",
               "disabled:cursor-not-allowed disabled:opacity-50",
               "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/35 focus-visible:ring-offset-1 focus-visible:ring-offset-background"
             )}
@@ -129,7 +129,7 @@ function UsageDataPanelHeader({
   });
 
   return (
-    <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-line-subtle px-1 pt-2">
+    <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-line-subtle px-5 pt-1.5">
       <div className="flex flex-wrap items-center gap-3">
         <TabList
           ariaLabel="用量数据视图"
@@ -211,7 +211,7 @@ function CacheTrendPanelBody({
 > & { activeStale: boolean }) {
   return (
     <UsageDataPanelScrollArea activeStale={activeStale}>
-      <div className="px-1 pb-4 pt-3">
+      <div className="px-5 pb-4 pt-3">
         <CacheTrendBody
           cacheTrendLoading={cacheTrendLoading}
           cacheTrendRows={cacheTrendRows}
@@ -244,7 +244,7 @@ function MetricsTrendPanelBody({
 > & { activeStale: boolean }) {
   return (
     <UsageDataPanelScrollArea activeStale={activeStale}>
-      <div className="px-1 pb-4 pt-3">
+      <div className="px-5 pb-4 pt-3">
         <MetricsTrendBody
           metricsTrendLoading={metricsTrendLoading}
           metricsTrendRows={metricsTrendRows}

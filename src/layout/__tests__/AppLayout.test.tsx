@@ -1,8 +1,9 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AppLayout } from "../AppLayout";
 import { updateDialogSetOpen } from "../../hooks/useUpdateMeta";
+import { PageHeader } from "../../ui/PageHeader";
 
 vi.mock("../../components/UpdateDialog", () => ({
   UpdateDialog: () => <div data-testid="update-dialog">update-dialog</div>,
@@ -102,5 +103,41 @@ describe("layout/AppLayout", () => {
       "true"
     );
     expect(window.localStorage.getItem("aio-sidebar-collapsed")).toBe("false");
+  });
+
+  it("portals PageHeader title and tabs into the TitleBar banner instead of main content", () => {
+    render(
+      <MemoryRouter initialEntries={["/"]}>
+        <Routes>
+          <Route element={<AppLayout />}>
+            <Route
+              path="/"
+              element={
+                <div>
+                  <PageHeader
+                    title="首页"
+                    actions={
+                      <div role="tablist" aria-label="首页视图切换">
+                        <button type="button" role="tab" aria-selected="true">
+                          概览
+                        </button>
+                      </div>
+                    }
+                  />
+                  <div data-testid="page-body">body</div>
+                </div>
+              }
+            />
+          </Route>
+        </Routes>
+      </MemoryRouter>
+    );
+
+    const banner = screen.getByRole("banner");
+    const main = document.querySelector("#main-content") as HTMLElement;
+    expect(within(banner).getByRole("heading", { level: 1, name: "首页" })).toBeInTheDocument();
+    expect(within(banner).getByRole("tab", { name: "概览" })).toBeInTheDocument();
+    expect(within(main).queryByRole("heading", { level: 1, name: "首页" })).not.toBeInTheDocument();
+    expect(within(main).getByTestId("page-body")).toBeInTheDocument();
   });
 });

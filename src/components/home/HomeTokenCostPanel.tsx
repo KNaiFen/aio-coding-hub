@@ -487,7 +487,7 @@ function TokenSummaryCards({
     return (
       <div className="grid shrink-0 grid-cols-2 divide-x divide-y divide-line-subtle border-b border-line-subtle bg-background lg:grid-cols-4 xl:grid-cols-7 xl:divide-y-0">
         {SUMMARY_SKELETON_KEYS.map((key) => (
-          <div key={key} className="animate-pulse px-3 py-2.5 first:pl-1">
+          <div key={key} className="animate-pulse px-4 py-2.5">
             <div className="h-3 w-16 rounded bg-surface-muted" />
             <div className="mt-2 h-5 w-20 rounded bg-surface-muted" />
           </div>
@@ -530,7 +530,7 @@ function TokenSummaryCards({
   return (
     <div className="grid shrink-0 grid-cols-2 divide-x divide-y divide-line-subtle border-b border-line-subtle bg-background lg:grid-cols-4 xl:grid-cols-7 xl:divide-y-0">
       {items.map((item) => (
-        <div key={item.title} className="flex min-w-0 flex-col px-3 py-2.5 first:pl-1">
+        <div key={item.title} className="flex min-w-0 flex-col px-4 py-2.5">
           <div className="truncate text-[11px] font-medium text-muted-foreground">{item.title}</div>
           <div className="mt-1 font-mono text-lg font-semibold leading-tight tracking-tight tabular-nums text-foreground">
             {item.value}
@@ -1000,7 +1000,7 @@ export function HomeTokenCostPanel({ devPreviewEnabled = false }: HomeTokenCostP
 
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden">
-      <div className="flex shrink-0 flex-col gap-2 border-b border-line-subtle pb-2.5 lg:flex-row lg:items-end lg:justify-between">
+      <div className="flex shrink-0 flex-col gap-2 border-b border-line-subtle bg-surface-inset/40 px-5 py-2 lg:flex-row lg:items-end lg:justify-between">
         <fieldset className="flex min-w-0 flex-col gap-2 border-0 p-0">
           <legend className="sr-only">用量筛选</legend>
           <div
@@ -1038,25 +1038,26 @@ export function HomeTokenCostPanel({ devPreviewEnabled = false }: HomeTokenCostP
           <div
             role="group"
             aria-label="用量时间范围"
-            className="flex flex-wrap items-center gap-1"
+            className="flex flex-wrap items-center gap-3"
           >
             {TOKEN_COST_RANGE_ITEMS.map((item) => {
               const active = range === item.key;
               return (
-                <Button
+                <button
                   key={item.key}
-                  size="sm"
-                  variant="ghost"
+                  type="button"
                   aria-pressed={active}
                   onClick={() => dispatch({ type: "setRange", range: item.key })}
                   className={cn(
-                    "h-7 whitespace-nowrap px-2.5",
-                    active &&
-                      "bg-surface-panel font-semibold text-foreground ring-1 ring-inset ring-line-subtle"
+                    "relative inline-flex h-6 items-center whitespace-nowrap text-xs transition-colors",
+                    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/35",
+                    active
+                      ? "cursor-default font-semibold text-foreground after:pointer-events-none after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-primary"
+                      : "cursor-pointer font-medium text-muted-foreground hover:text-foreground"
                   )}
                 >
                   {item.label}
-                </Button>
+                </button>
               );
             })}
             <CustomRangeForm
@@ -1097,7 +1098,7 @@ export function HomeTokenCostPanel({ devPreviewEnabled = false }: HomeTokenCostP
       />
 
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
-        <div className="shrink-0 border-b border-line-subtle px-1 py-2">
+        <div className="shrink-0 border-b border-line-subtle px-5 py-2">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="text-xs font-semibold text-foreground">{scopeLabel(scope)}排行</div>
             <Button

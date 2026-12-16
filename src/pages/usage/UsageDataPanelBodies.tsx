@@ -96,8 +96,8 @@ export function MetricsTrendBody({
       value={metric}
       onChange={setMetric}
       size="sm"
-      variant="default"
-      className="shrink-0"
+      variant="underline"
+      className="shrink-0 border-b-0"
     />
   );
 

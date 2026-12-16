@@ -232,7 +232,7 @@ export function UpstreamErrorResponseRulesCard({ rules, disabled, onPersist }: P
           >
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="text-[13px] font-semibold tracking-tight text-foreground">
+                <span className="text-[12.5px] font-semibold tracking-[-0.015em] text-foreground">
                   上游错误响应规则
                 </span>
                 <span className="font-mono text-xs tabular-nums text-muted-foreground">
@@ -435,18 +435,18 @@ function RuleEditorDialog({
 
         <section className="border-t border-line-subtle pt-4">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-            <h3 className="text-sm font-semibold text-foreground">匹配条件</h3>
-            <div className="inline-flex rounded-md border border-line-subtle bg-surface-inset p-0.5">
+            <h3 className="text-[13px] font-semibold text-foreground">匹配条件</h3>
+            <div className="inline-flex items-center gap-3">
               {(["any", "all"] as const).map((mode) => (
                 <button
                   key={mode}
                   type="button"
                   disabled={saving}
                   className={cn(
-                    "rounded border px-3 py-1 text-xs transition-colors",
+                    "relative whitespace-nowrap py-1 text-xs transition-colors",
                     rule.match_mode === mode
-                      ? "border-line-subtle bg-surface-panel font-medium text-foreground"
-                      : "border-transparent text-muted-foreground hover:text-foreground"
+                      ? "font-semibold text-foreground after:pointer-events-none after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-primary"
+                      : "text-muted-foreground hover:text-foreground"
                   )}
                   onClick={() => setRule({ match_mode: mode })}
                 >

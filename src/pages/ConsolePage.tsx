@@ -208,7 +208,7 @@ const ConsoleLogRow = memo(function ConsoleLogRow({
     <div
       className={cn(
         ROW_GRID_CLASS,
-        "items-start px-3 py-2 group-hover:bg-state-hover/40 transition-colors duration-150"
+        "items-start px-5 py-2 group-hover:bg-state-hover/40 transition-colors duration-150"
       )}
     >
       <span className="shrink-0 font-mono text-[11px] tabular-nums text-muted-foreground pt-0.5">
@@ -283,7 +283,7 @@ const ConsoleLogRow = memo(function ConsoleLogRow({
         {row}
       </summary>
       {isOpen ? (
-        <div className={cn(ROW_GRID_CLASS, "border-t border-line-subtle bg-surface-inset/45 px-3 py-2.5")}>
+        <div className={cn(ROW_GRID_CLASS, "border-t border-line-subtle bg-surface-inset/45 px-5 py-2.5")}>
           <div className="col-start-3 col-span-2 space-y-2">
             <pre className="scrollbar-overlay max-h-60 overflow-auto border-l-2 border-line pl-3 font-mono text-[11px] leading-relaxed text-foreground whitespace-pre-wrap">
               {smartText == null ? "加载中…" : smartText ? smartText : "// 无可显示的详情"}
@@ -377,87 +377,84 @@ export function ConsolePage() {
 
   return (
     <div className="flex h-full flex-col overflow-hidden">
-      <div className="shrink-0">
-        <PageHeader
-          title="控制台"
-          actions={
-            <div className="flex flex-wrap items-center gap-2.5">
-              <div className="flex h-7 items-center gap-1.5 text-xs text-muted-foreground">
-                <span>自动滚动</span>
-                <Switch
-                  checked={autoScroll}
-                  onCheckedChange={(next) => {
-                    dispatch({ type: "setAutoScroll", value: next });
-                    if (next) scheduleScrollToBottom(true);
-                  }}
-                  size="sm"
-                />
-              </div>
-              <div className="flex h-7 items-center gap-1.5 text-xs text-muted-foreground">
-                <span>调试日志</span>
-                <Switch
-                  checked={debugEnabled}
-                  onCheckedChange={(next) => {
-                    setConsoleDebugEnabled(next);
-                    dispatch({ type: "setDebugEnabled", value: next });
-                    toast(next ? "已开启调试日志" : "已关闭调试日志");
-                  }}
-                  size="sm"
-                />
-              </div>
-              <div aria-hidden="true" className="hidden h-3.5 w-px bg-line-subtle sm:block" />
-              <Button
-                size="sm"
-                onClick={() => dispatch({ type: "toggleFilters" })}
-                variant="ghost"
-                className={cn(
-                  showFilters &&
-                    "bg-surface-panel font-medium text-primary ring-1 ring-inset ring-line-subtle"
-                )}
-              >
-                <Filter className="h-3.5 w-3.5" />
-                过滤
-              </Button>
-              <Button
-                size="sm"
-                onClick={async () => {
-                  if (diagnosticsRunning) return;
-                  dispatch({ type: "setDiagnosticsRunning", value: true });
-                  try {
-                    await collectAppMemoryDiagnostics();
-                    toast("已生成内存诊断日志");
-                  } catch {
-                    toast("内存诊断失败，请查看错误日志");
-                  } finally {
-                    dispatch({ type: "setDiagnosticsRunning", value: false });
-                  }
-                }}
-                variant="ghost"
-                disabled={diagnosticsRunning}
-              >
-                <Activity className="h-3.5 w-3.5" />
-                内存诊断
-              </Button>
-              <Button
-                size="sm"
-                onClick={() => {
-                  clearConsoleLogs();
-                  toast("已清空控制台日志");
-                }}
-                variant="ghost"
-                className="text-muted-foreground hover:text-danger"
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-                清空日志
-              </Button>
-            </div>
-          }
-        />
+      <PageHeader title="控制台" />
+
+      <div className="flex min-h-9 shrink-0 flex-wrap items-center justify-between gap-2.5 border-b border-line-subtle bg-surface-inset/40 px-5 py-1.5">
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="flex h-7 items-center gap-1.5 text-xs text-muted-foreground">
+            <span>自动滚动</span>
+            <Switch
+              checked={autoScroll}
+              onCheckedChange={(next) => {
+                dispatch({ type: "setAutoScroll", value: next });
+                if (next) scheduleScrollToBottom(true);
+              }}
+              size="sm"
+            />
+          </div>
+          <div className="flex h-7 items-center gap-1.5 text-xs text-muted-foreground">
+            <span>调试日志</span>
+            <Switch
+              checked={debugEnabled}
+              onCheckedChange={(next) => {
+                setConsoleDebugEnabled(next);
+                dispatch({ type: "setDebugEnabled", value: next });
+                toast(next ? "已开启调试日志" : "已关闭调试日志");
+              }}
+              size="sm"
+            />
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Button
+            size="sm"
+            onClick={() => dispatch({ type: "toggleFilters" })}
+            variant="ghost"
+            className={cn(
+              showFilters && "bg-surface-raised font-medium text-foreground"
+            )}
+          >
+            <Filter className="h-3.5 w-3.5" />
+            过滤
+          </Button>
+          <Button
+            size="sm"
+            onClick={async () => {
+              if (diagnosticsRunning) return;
+              dispatch({ type: "setDiagnosticsRunning", value: true });
+              try {
+                await collectAppMemoryDiagnostics();
+                toast("已生成内存诊断日志");
+              } catch {
+                toast("内存诊断失败，请查看错误日志");
+              } finally {
+                dispatch({ type: "setDiagnosticsRunning", value: false });
+              }
+            }}
+            variant="ghost"
+            disabled={diagnosticsRunning}
+          >
+            <Activity className="h-3.5 w-3.5" />
+            内存诊断
+          </Button>
+          <Button
+            size="sm"
+            onClick={() => {
+              clearConsoleLogs();
+              toast("已清空控制台日志");
+            }}
+            variant="ghost"
+            className="text-muted-foreground hover:text-danger"
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+            清空日志
+          </Button>
+        </div>
       </div>
 
       {/* Filter bar */}
       {showFilters ? (
-        <div className="flex shrink-0 flex-wrap items-center gap-2.5 border-b border-line-subtle py-2">
+        <div className="flex shrink-0 flex-wrap items-center gap-3 border-b border-line-subtle bg-background px-5 py-2">
           <div className="relative min-w-[200px] max-w-[340px] flex-1">
             <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
             <input
@@ -469,7 +466,7 @@ export function ConsolePage() {
               className="h-7 w-full rounded-md border border-line-subtle bg-transparent pl-8 pr-3 text-xs text-foreground placeholder:text-muted-foreground outline-none transition-colors hover:border-line focus:border-ring focus:bg-surface-panel focus:ring-2 focus:ring-ring/20"
             />
           </div>
-          <div className="inline-flex items-center gap-0.5 rounded-md border border-line-subtle bg-surface-inset/70 p-0.5">
+          <div className="inline-flex items-center gap-3">
             {LEVEL_CHIPS.map((level) => {
               const active = levelFilter.has(level);
               return (
@@ -479,10 +476,10 @@ export function ConsolePage() {
                   aria-pressed={active}
                   onClick={() => toggleLevel(level)}
                   className={cn(
-                    "cursor-pointer rounded px-2 py-0.5 font-mono text-[11px] transition-colors",
+                    "relative cursor-pointer py-0.5 font-mono text-[11px] transition-colors",
                     active
                       ? cn(
-                          "bg-surface-panel font-semibold ring-1 ring-inset ring-line-subtle",
+                          "font-semibold after:pointer-events-none after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-primary",
                           getLevelBadgeStyles(level)
                         )
                       : "font-medium text-muted-foreground/50 hover:text-muted-foreground"
@@ -500,7 +497,7 @@ export function ConsolePage() {
         <div
           className={cn(
             ROW_GRID_CLASS,
-            "shrink-0 items-center border-b border-line-subtle bg-surface-panel/75 px-3 py-2 text-[11px] font-medium text-muted-foreground"
+            "shrink-0 items-center border-b border-line-subtle bg-surface-panel/75 px-5 py-2 text-[11px] font-medium text-muted-foreground"
           )}
         >
           <span>时间</span>

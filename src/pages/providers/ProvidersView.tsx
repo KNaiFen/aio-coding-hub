@@ -33,6 +33,7 @@ export type ProvidersViewProps = {
 type PendingProvidersScrollRestore = {
   cliKey: CliKey;
   scrollTop: number;
+  outerScrollTop: number;
   observedRefresh: boolean;
 };
 
@@ -129,6 +130,7 @@ export function ProvidersView({
     testProviderAvailability,
     testingByProviderId,
   } = model;
+  const providersOuterScrollRef = useRef<HTMLDivElement | null>(null);
   const providersListScrollRef = useRef<HTMLDivElement | null>(null);
   const pendingProvidersScrollRestoreRef = useRef<PendingProvidersScrollRestore | null>(null);
   const routeDraftValue =
@@ -165,9 +167,15 @@ export function ProvidersView({
     if (!pendingRestore.observedRefresh) return;
 
     const providersListElement = providersListScrollRef.current;
-    if (!providersListElement) return;
+    const providersOuterElement = providersOuterScrollRef.current;
+    if (!providersListElement && !providersOuterElement) return;
 
-    providersListElement.scrollTop = pendingRestore.scrollTop;
+    if (providersListElement) {
+      providersListElement.scrollTop = pendingRestore.scrollTop;
+    }
+    if (providersOuterElement && pendingRestore.outerScrollTop > 0) {
+      providersOuterElement.scrollTop = pendingRestore.outerScrollTop;
+    }
     pendingProvidersScrollRestoreRef.current = null;
   }, [activeCli, providersLoading, providers.length, filteredProviders.length]);
 
@@ -212,12 +220,14 @@ export function ProvidersView({
 
   function captureProvidersListScrollPosition(cliKey: CliKey) {
     const providersListElement = providersListScrollRef.current;
-    if (!providersListElement) return;
+    const providersOuterElement = providersOuterScrollRef.current;
+    if (!providersListElement && !providersOuterElement) return;
 
     // 保存前先记录滚动位置，便于编辑成功后的后台刷新完成后恢复原视口。
     pendingProvidersScrollRestoreRef.current = {
       cliKey,
-      scrollTop: providersListElement.scrollTop,
+      scrollTop: providersListElement?.scrollTop ?? 0,
+      outerScrollTop: providersOuterElement?.scrollTop ?? 0,
       observedRefresh: false,
     };
   }
@@ -234,8 +244,11 @@ export function ProvidersView({
 
   return (
     <>
-      <div className="flex flex-col gap-3 lg:min-h-0 lg:flex-1">
-        <div className="flex flex-col gap-2 border-b border-line-subtle pb-2 lg:flex-row lg:items-center lg:justify-between">
+      <div
+        ref={providersOuterScrollRef}
+        className="flex min-h-0 flex-1 flex-col overflow-y-auto scrollbar-thin xl:overflow-hidden"
+      >
+        <div className="flex shrink-0 flex-col gap-2 border-b border-line-subtle bg-surface-inset/40 px-5 py-2 lg:flex-row lg:items-center lg:justify-between">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
             <div className="flex flex-wrap items-center gap-3.5" role="group" aria-label="标签筛选">
               <button
@@ -349,18 +362,18 @@ export function ProvidersView({
           </div>
         </div>
 
-        <div className="grid gap-0 lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(0,1fr)_356px] xl:grid-cols-[minmax(0,1fr)_384px]">
-          <div className="flex min-w-0 flex-col lg:min-h-0 lg:pr-4">
-            <div className="hidden shrink-0 items-center justify-between border-b border-line-subtle bg-surface-panel/50 px-2.5 py-1.5 text-[11px] font-medium text-muted-foreground sm:flex">
+        <div className="grid gap-0 xl:min-h-0 xl:flex-1 xl:grid-cols-[minmax(0,1fr)_360px] 2xl:grid-cols-[minmax(0,1fr)_384px]">
+          <div className="flex min-w-0 flex-col xl:min-h-0">
+            <div className="hidden shrink-0 items-center justify-between border-b border-line-subtle bg-surface-panel/50 px-5 py-1.5 text-[11px] font-medium text-muted-foreground sm:flex">
               <span>供应商 · 认证与配额</span>
               <span>操作 / 路由</span>
             </div>
             <div
               ref={providersListScrollRef}
-              className="lg:min-h-0 lg:flex-1 lg:overflow-auto scrollbar-overlay"
+              className="xl:min-h-0 xl:flex-1 xl:overflow-auto scrollbar-overlay"
             >
               {providersLoading ? (
-                <div className="flex items-center gap-2 px-2.5 py-6 text-sm text-muted-foreground">
+                <div className="flex items-center gap-2 px-5 py-6 text-sm text-muted-foreground">
                   <Spinner size="sm" />
                   加载中…
                 </div>
@@ -460,7 +473,7 @@ export function ProvidersView({
           {providers.length > 0 ? (
             <aside
               aria-label="供应商调用顺序"
-              className="mt-4 flex flex-col border-t border-line-subtle pt-3 lg:mt-0 lg:min-h-0 lg:border-l lg:border-t-0 lg:pl-4 lg:pt-0"
+              className="flex flex-col border-t border-line-subtle px-5 py-3 xl:min-h-0 xl:border-l xl:border-t-0 xl:px-4 xl:py-3"
             >
               <div className="flex items-baseline justify-between gap-2 border-b border-line-subtle pb-2">
                 <div className="min-w-0">

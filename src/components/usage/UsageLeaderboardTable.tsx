@@ -15,8 +15,8 @@ import { CostBar } from "./CostBar";
 import { TABLE_COLUMNS } from "./UsageTableColumns";
 
 const TH_CLASS =
-  "border-b border-line-subtle bg-surface-panel/75 px-3 py-2 text-[11px] font-medium text-muted-foreground backdrop-blur-sm";
-const TD_CLASS = "px-3 py-2";
+  "border-b border-line-subtle bg-surface-panel/75 px-3 py-2 text-[11px] font-medium text-muted-foreground backdrop-blur-sm first:pl-5 last:pr-5";
+const TD_CLASS = "px-3 py-2 first:pl-5 last:pr-5";
 const MONO_TD = `${TD_CLASS} text-right font-mono text-xs tabular-nums text-secondary-foreground`;
 
 function successRate(row: UsageLeaderboardRow) {

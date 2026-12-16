@@ -1,9 +1,10 @@
-import { lazy, Suspense, useCallback, useState } from "react";
+import { lazy, Suspense, useCallback, useMemo, useState } from "react";
 import { Outlet, useNavigate } from "react-router-dom";
 import { AppStartupStatusBanner } from "../components/app/AppStartupStatusBanner";
 import { useUpdateDialogOpen } from "../hooks/useUpdateMeta";
 import { Sidebar } from "../ui/Sidebar";
 import { TitleBar } from "../ui/TitleBar";
+import { TitleBarSlotContext } from "../ui/titleBarSlotContext";
 
 const SIDEBAR_COLLAPSED_STORAGE_KEY = "aio-sidebar-collapsed";
 const UpdateDialog = lazy(() =>
@@ -41,6 +42,11 @@ function writeSidebarCollapsed(collapsed: boolean) {
 export function AppLayout() {
   const navigate = useNavigate();
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => readSidebarCollapsed());
+  const [titleBarSlot, setTitleBarSlot] = useState<HTMLDivElement | null>(null);
+  const titleBarSlotValue = useMemo(
+    () => ({ managed: true, slotElement: titleBarSlot }),
+    [titleBarSlot]
+  );
 
   const toggleSidebarCollapsed = useCallback(() => {
     setSidebarCollapsed((prev) => {
@@ -51,35 +57,38 @@ export function AppLayout() {
   }, []);
 
   return (
-    <div className="flex h-screen flex-col overflow-hidden bg-background text-foreground">
-      <a
-        href="#main-content"
-        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-card focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-foreground focus:shadow-panel focus:ring-2 focus:ring-ring"
-      >
-        Skip to content
-      </a>
-
-      <TitleBar
-        sidebarCollapsed={sidebarCollapsed}
-        onToggleSidebar={toggleSidebarCollapsed}
-        onGatewayStatusClick={() => navigate("/gateway")}
-      />
-
-      <div className="flex min-h-0 flex-1 overflow-hidden">
-        <Sidebar collapsed={sidebarCollapsed} />
-
-        <main
-          id="main-content"
-          className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background px-5 py-3"
+    <TitleBarSlotContext.Provider value={titleBarSlotValue}>
+      <div className="flex h-screen flex-col overflow-hidden bg-background text-foreground">
+        <a
+          href="#main-content"
+          className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-card focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-foreground focus:shadow-panel focus:ring-2 focus:ring-ring"
         >
-          <AppStartupStatusBanner />
-          <div className="min-h-0 flex-1">
-            <Outlet />
-          </div>
-        </main>
-      </div>
+          Skip to content
+        </a>
 
-      <UpdateDialogSlot />
-    </div>
+        <TitleBar
+          sidebarCollapsed={sidebarCollapsed}
+          onToggleSidebar={toggleSidebarCollapsed}
+          onGatewayStatusClick={() => navigate("/gateway")}
+          pageSlotRef={setTitleBarSlot}
+        />
+
+        <div className="flex min-h-0 flex-1 overflow-hidden">
+          <Sidebar collapsed={sidebarCollapsed} />
+
+          <main
+            id="main-content"
+            className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background"
+          >
+            <AppStartupStatusBanner />
+            <div className="min-h-0 flex-1">
+              <Outlet />
+            </div>
+          </main>
+        </div>
+
+        <UpdateDialogSlot />
+      </div>
+    </TitleBarSlotContext.Provider>
   );
 }

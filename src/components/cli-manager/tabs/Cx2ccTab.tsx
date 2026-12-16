@@ -92,15 +92,15 @@ function SettingItem({
   return (
     <div
       className={cn(
-        "flex flex-col gap-2 py-3 sm:flex-row sm:items-start sm:justify-between",
+        "flex flex-col gap-2 py-2.5 sm:flex-row sm:items-start sm:justify-between sm:gap-6",
         className
       )}
     >
       <div className="min-w-0">
-        <div className="text-sm text-secondary-foreground">{label}</div>
-        <div className="mt-1 text-xs text-muted-foreground leading-relaxed">{subtitle}</div>
+        <div className="text-[13px] font-medium leading-snug text-foreground">{label}</div>
+        <div className="mt-0.5 text-xs leading-relaxed text-muted-foreground">{subtitle}</div>
       </div>
-      <div className="flex flex-wrap items-center justify-end gap-2">{children}</div>
+      <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">{children}</div>
     </div>
   );
 }
@@ -191,17 +191,17 @@ export function CliManagerCx2ccTab({
   }
 
   return (
-    <div className="max-w-5xl pb-8">
-      <section className="grid grid-cols-1 gap-x-10 gap-y-3 border-b border-line-subtle py-5 xl:grid-cols-[240px_minmax(0,1fr)]">
-        <div className="min-w-0 space-y-1 xl:pt-2">
-          <h3 className="text-[13px] font-semibold tracking-tight text-foreground">
+    <div className="mx-auto w-full max-w-[920px] px-6 py-5 pb-10">
+      <section className="border-b border-line-subtle pb-5">
+        <div className="min-w-0 pb-2.5">
+          <h3 className="text-[12.5px] font-semibold tracking-[-0.015em] text-foreground">
             模型 Fallback 映射
           </h3>
-          <p className="text-xs leading-relaxed text-muted-foreground">
+          <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
             当供应商未单独配置对应模型覆盖时，使用这里的默认目标模型。
           </p>
         </div>
-        <div className="min-w-0 divide-y divide-line-subtle">
+        <div className="min-w-0 divide-y divide-line-subtle border-t border-line-subtle">
           <SettingItem label="Opus 默认模型" subtitle="当 Provider 未设置 Opus 覆盖时使用此模型">
             <Input
               value={fallbackModelOpusText}
@@ -215,7 +215,7 @@ export function CliManagerCx2ccTab({
               }}
               placeholder="gpt-5.4"
               mono
-              className="w-[240px] max-w-full"
+              className="h-7 w-[240px] max-w-full text-xs"
               disabled={controlsDisabled}
             />
           </SettingItem>
@@ -236,7 +236,7 @@ export function CliManagerCx2ccTab({
               }}
               placeholder="gpt-5.4"
               mono
-              className="w-[240px] max-w-full"
+              className="h-7 w-[240px] max-w-full text-xs"
               disabled={controlsDisabled}
             />
           </SettingItem>
@@ -254,7 +254,7 @@ export function CliManagerCx2ccTab({
               }}
               placeholder="gpt-5.4"
               mono
-              className="w-[240px] max-w-full"
+              className="h-7 w-[240px] max-w-full text-xs"
               disabled={controlsDisabled}
             />
           </SettingItem>
@@ -272,21 +272,23 @@ export function CliManagerCx2ccTab({
               }}
               placeholder="gpt-5.4"
               mono
-              className="w-[240px] max-w-full"
+              className="h-7 w-[240px] max-w-full text-xs"
               disabled={controlsDisabled}
             />
           </SettingItem>
         </div>
       </section>
 
-      <section className="grid grid-cols-1 gap-x-10 gap-y-3 border-b border-line-subtle py-5 xl:grid-cols-[240px_minmax(0,1fr)]">
-        <div className="min-w-0 space-y-1 xl:pt-2">
-          <h3 className="text-[13px] font-semibold tracking-tight text-foreground">上游请求注入</h3>
-          <p className="text-xs leading-relaxed text-muted-foreground">
+      <section className="border-b border-line-subtle py-5">
+        <div className="min-w-0 pb-2.5">
+          <h3 className="text-[12.5px] font-semibold tracking-[-0.015em] text-foreground">
+            上游请求注入
+          </h3>
+          <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
             控制转换至 Codex Responses API 时自动附加的推理强度、服务层级与存储标记。
           </p>
         </div>
-        <div className="min-w-0 divide-y divide-line-subtle">
+        <div className="min-w-0 divide-y divide-line-subtle border-t border-line-subtle">
           <SettingItem
             label={CX2CC_REASONING_EFFORT_LABEL}
             subtitle="注入 reasoning.effort 到上游请求；默认表示不注入。"
@@ -322,7 +324,7 @@ export function CliManagerCx2ccTab({
               }}
               placeholder="例如: fast"
               mono
-              className="w-[240px] max-w-full"
+              className="h-7 w-[240px] max-w-full text-xs"
               disabled={controlsDisabled}
             />
           </SettingItem>
@@ -339,14 +341,16 @@ export function CliManagerCx2ccTab({
         </div>
       </section>
 
-      <section className="grid grid-cols-1 gap-x-10 gap-y-3 py-5 xl:grid-cols-[240px_minmax(0,1fr)]">
-        <div className="min-w-0 space-y-1 xl:pt-2">
-          <h3 className="text-[13px] font-semibold tracking-tight text-foreground">转换行为开关</h3>
-          <p className="text-xs leading-relaxed text-muted-foreground">
+      <section className="py-5">
+        <div className="min-w-0 pb-2.5">
+          <h3 className="text-[12.5px] font-semibold tracking-[-0.015em] text-foreground">
+            转换行为开关
+          </h3>
+          <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
             针对 Responses API 与 Claude 协议差异的兼容转换规则。
           </p>
         </div>
-        <div className="min-w-0 divide-y divide-line-subtle">
+        <div className="min-w-0 divide-y divide-line-subtle border-t border-line-subtle">
           <SettingItem
             label="启用推理转思考"
             subtitle="将上游 reasoning 输出转换为 Claude thinking 格式"
