@@ -146,11 +146,11 @@ export function GatewayTokenDialog({ controller }: { controller: GatewayTokenCon
       className="max-w-xl"
     >
       <div className="space-y-4">
-        <code className="block break-all rounded-lg border border-line bg-surface-inset px-3 py-2.5 font-mono text-xs tabular-nums text-foreground">
+        <code className="block break-all border-l-2 border-primary bg-surface-inset/50 px-3.5 py-2.5 font-mono text-xs tabular-nums text-foreground">
           {controller.tokenDialog?.token}
         </code>
-        <div className="flex flex-wrap justify-end gap-2">
-          <Button type="button" variant="secondary" onClick={controller.copyGatewayToken}>
+        <div className="flex flex-wrap justify-end gap-2 border-t border-line-subtle pt-3">
+          <Button type="button" variant="ghost" onClick={controller.copyGatewayToken}>
             <Copy className="h-4 w-4" />
             复制
           </Button>

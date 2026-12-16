@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronDown, Pencil, Plus, ShieldAlert, Trash2 } from "lucide-react";
+import { ChevronDown, Pencil, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { CLI_REGISTRY } from "../../constants/clis";
 import {
@@ -223,17 +223,18 @@ export function UpstreamErrorResponseRulesCard({ rules, disabled, onPersist }: P
   return (
     <>
       <section className="border-b border-line-subtle">
-        <div className="flex items-center gap-3 py-3">
+        <div className="flex items-center gap-3 py-4">
           <button
             type="button"
-            className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
+            className="flex min-w-0 flex-1 items-center text-left"
             aria-expanded={open}
             onClick={() => setOpen((value) => !value)}
           >
-            <ShieldAlert className="h-4 w-4 shrink-0 text-muted-foreground" />
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="text-sm font-semibold text-foreground">上游错误响应规则</span>
+                <span className="text-[13px] font-semibold tracking-tight text-foreground">
+                  上游错误响应规则
+                </span>
                 <span className="font-mono text-xs tabular-nums text-muted-foreground">
                   {stableRules.length}
                 </span>
@@ -246,10 +247,11 @@ export function UpstreamErrorResponseRulesCard({ rules, disabled, onPersist }: P
           <Tooltip content="新建规则">
             <Button
               size="icon"
-              variant="secondary"
+              variant="ghost"
               aria-label="新建上游错误响应规则"
               disabled={busy || stableRules.length >= MAX_UPSTREAM_ERROR_RESPONSE_RULES}
               onClick={openCreateEditor}
+              className="h-7 w-7 text-muted-foreground hover:text-foreground"
             >
               <Plus className="h-4 w-4" />
             </Button>
@@ -258,7 +260,7 @@ export function UpstreamErrorResponseRulesCard({ rules, disabled, onPersist }: P
             type="button"
             aria-label={open ? "收起上游错误响应规则" : "展开上游错误响应规则"}
             aria-expanded={open}
-            className="inline-flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-state-hover hover:text-foreground"
+            className="inline-flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-state-hover hover:text-foreground"
             onClick={() => setOpen((value) => !value)}
           >
             <ChevronDown className={cn("h-4 w-4 transition-transform", open && "rotate-180")} />
@@ -686,7 +688,14 @@ function ScopeCheckbox({
   onChange: () => void;
 }) {
   return (
-    <label className="flex min-w-0 cursor-pointer items-center gap-2 rounded-md border border-line-subtle bg-surface-panel px-2.5 py-1.5 text-xs text-foreground transition-colors hover:bg-state-hover/60">
+    <label
+      className={cn(
+        "flex min-w-0 cursor-pointer items-center gap-2 rounded-md border px-2.5 py-1.5 text-xs transition-colors",
+        checked
+          ? "border-line bg-surface-panel font-medium text-foreground"
+          : "border-line-subtle bg-transparent text-muted-foreground hover:bg-state-hover/50 hover:text-foreground"
+      )}
+    >
       <input
         type="checkbox"
         className="h-3.5 w-3.5 shrink-0 accent-[hsl(var(--primary))]"

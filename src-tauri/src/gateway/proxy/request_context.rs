@@ -4,7 +4,7 @@ use super::abort_guard::RequestAbortGuard;
 use super::request_body::GatewayRequestBody;
 use crate::gateway::response_fixer;
 use crate::gateway::runtime::GatewayAppState;
-use crate::gateway::util::{strip_hop_headers, RequestedModelLocation};
+use crate::gateway::util::{strip_request_hop_headers, RequestedModelLocation};
 use crate::infra::settings::MIN_UPSTREAM_STREAM_IDLE_TIMEOUT_SECONDS;
 use crate::providers;
 use axum::body::Bytes;
@@ -269,7 +269,7 @@ impl<R: tauri::Runtime> RequestContext<R> {
 }
 
 fn build_base_headers(mut headers: HeaderMap) -> HeaderMap {
-    strip_hop_headers(&mut headers);
+    strip_request_hop_headers(&mut headers);
     headers.remove(header::HOST);
     headers.remove(header::CONTENT_LENGTH);
     headers.insert(
@@ -374,6 +374,45 @@ pub(super) struct RequestContextParts<R: tauri::Runtime = tauri::Wry> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn base_headers_strip_connection_nominated_and_static_hop_headers() {
+        let mut headers = HeaderMap::new();
+        headers.append(
+            header::CONNECTION,
+            HeaderValue::from_static("Keep-Alive,  X-Custom-Hop , , x-request-id;"),
+        );
+        headers.append(
+            header::CONNECTION,
+            HeaderValue::from_bytes(b"bad-\xff,\tX-Second-Hop").unwrap(),
+        );
+        headers.append("x-custom-hop", HeaderValue::from_static("first"));
+        headers.append("x-custom-hop", HeaderValue::from_static("second"));
+        headers.insert("x-second-hop", HeaderValue::from_static("one"));
+        headers.insert("keep-alive", HeaderValue::from_static("timeout=5"));
+        headers.insert(header::TE, HeaderValue::from_static("trailers"));
+        headers.insert(header::UPGRADE, HeaderValue::from_static("synthetic"));
+        headers.insert(
+            header::CONTENT_TYPE,
+            HeaderValue::from_static("application/json"),
+        );
+        headers.insert("x-request-id", HeaderValue::from_static("keep-me"));
+
+        let base = build_base_headers(headers);
+
+        for key in [
+            "connection",
+            "x-custom-hop",
+            "x-second-hop",
+            "keep-alive",
+            "te",
+            "upgrade",
+        ] {
+            assert!(!base.contains_key(key), "unexpected header: {key}");
+        }
+        assert_eq!(base[header::CONTENT_TYPE], "application/json");
+        assert_eq!(base["x-request-id"], "keep-me");
+    }
 
     #[test]
     fn compact_request_widens_first_byte_timeout_to_floor() {

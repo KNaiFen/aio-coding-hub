@@ -272,6 +272,34 @@ describe("home/RequestLogDetailDialog", () => {
     expect(screen.getByText("request_telemetry_json")).toBeInTheDocument();
   });
 
+  it("combines loopback upload with header wait and omits the apparent upload rate", () => {
+    setRequestLogQueryState({
+      selectedLog: createSelectedLog({
+        status: 200,
+        error_code: null,
+        ttfb_ms: 800,
+        request_telemetry_json: JSON.stringify({
+          v: 1,
+          timing: {
+            final_attempt_send_offset_ms: 20,
+            connect_wait_ms: 30,
+            upload_ms: 1,
+            response_headers_ms: 700,
+          },
+          payload: { request_wire_bytes: 3 * 1024 * 1024 },
+          network: { proxy_mode: "explicit", proxy_label: "http://127.0.0.1:7890", http_version: "h1" },
+        }),
+      }),
+    });
+
+    render(<RequestLogDetailDialog selectedLogId={1} onSelectLogId={vi.fn()} />);
+
+    expect(screen.getByText("上传与等待响应头 670ms")).toBeInTheDocument();
+    expect(screen.queryByText(/^(请求体上传|上游等待响应头) /)).not.toBeInTheDocument();
+    expectMetricValue("上传耗时", "未单独测得（回环代理）");
+    expect(screen.queryByText(/\b[KMGT]?B\/s\b/)).not.toBeInTheDocument();
+  });
+
   it("shows Codex fast mode badge on the summary tab", () => {
     setRequestLogQueryState({
       selectedLog: createSelectedLog({

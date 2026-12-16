@@ -14,6 +14,8 @@ import {
   computeDecodeTokensPerSecond,
   computeFailoverOverheadMs,
   computeUploadBytesPerSecond,
+  isLoopbackProxyLabel,
+  isUploadUnmeasuredOverLoopbackProxy,
   parseRequestTelemetry,
 } from "../requestTelemetry";
 import { mergeTraceWithRequestLog } from "../traceRequestLogMerge";
@@ -152,6 +154,109 @@ describe("request telemetry", () => {
     });
     expect(segments.map(({ id }) => id)).toEqual(["prepare", "finish"]);
     expect(segments[1]?.startMs).toBeGreaterThanOrEqual(segments[0]!.durationMs);
+  });
+
+  it.each([
+    { label: "http://127.0.0.1:7890", expected: true },
+    { label: "https://127.1.2.3:8080", expected: true },
+    { label: "  http://LOCALHOST:7890  ", expected: true },
+    { label: "socks5h://[::1]:1080", expected: true },
+    { label: "socks4://[0:0:0:0:0:0:0:1]", expected: true },
+    { label: "socks5://127.0.0.256:1080", expected: false },
+    { label: "http://proxy.example", expected: false },
+    { label: "http://192.168.0.1:7890", expected: false },
+    { label: "http://8.8.8.8", expected: false },
+    { label: "http://[::2]", expected: false },
+    { label: "http://[broken", expected: false },
+    { label: "", expected: false },
+    { label: null, expected: false },
+    { label: undefined, expected: false },
+  ])("recognizes loopback proxy labels: $label → $expected", ({ label, expected }) => {
+    expect(isLoopbackProxyLabel(label)).toBe(expected);
+  });
+
+  const loopback = {
+    v: 1,
+    timing: {
+      final_attempt_send_offset_ms: 20, connect_wait_ms: 30, upload_ms: 1, response_headers_ms: 700,
+    },
+    payload: { request_wire_bytes: 1024 },
+    network: { proxy_mode: "explicit", proxy_label: "http://127.0.0.1:7890", http_version: "h2" },
+  } as const;
+  const waterfallInput = { durationMs: 1000, ttfbMs: 800, streamDurationMs: null, streamTimingVersion: 0 };
+
+  it.each([
+    { scenario: "H1 zero millisecond sample", version: "h1", uploadMs: 0, wireBytes: 3 * 1024 * 1024 },
+    { scenario: "H1 one millisecond sample", version: "h1", uploadMs: 1, wireBytes: 3 * 1024 * 1024 },
+    { scenario: "H2 small body", version: "h2", uploadMs: 1, wireBytes: 1024 },
+    { scenario: "large body over 100 MiB/s", version: "h1", uploadMs: 20, wireBytes: 3 * 1024 * 1024 },
+  ] as const)("merges upload and header wait for $scenario", ({ version, uploadMs, wireBytes }) => {
+    const telemetry = {
+      ...loopback,
+      timing: { ...loopback.timing, upload_ms: uploadMs },
+      payload: { request_wire_bytes: wireBytes },
+      network: { ...loopback.network, http_version: version },
+    };
+    const waterfall = buildRequestTimingWaterfall({ ...waterfallInput, telemetry });
+    const phases = waterfall.segments.map(({ id }) => id);
+
+    expect(isUploadUnmeasuredOverLoopbackProxy(telemetry)).toBe(true);
+    expect(waterfall.uploadUnmeasured).toBe(true);
+    expect(waterfall.points.uploadMs).toBe(uploadMs);
+    expect(waterfall.segments).toContainEqual({
+      id: "uploadAndHeaders", label: "上传与等待响应头", startMs: 50, durationMs: 670,
+    });
+    expect(phases).not.toContain("upload");
+    expect(phases).not.toContain("headers");
+  });
+
+  it.each([
+    {
+      scenario: "H2 with measured backpressure",
+      overrides: {
+        timing: { ...loopback.timing, upload_ms: 450 }, payload: { request_wire_bytes: 204_800 },
+      },
+    },
+    {
+      scenario: "rate at 100 MiB/s",
+      overrides: {
+        timing: { ...loopback.timing, upload_ms: 20 }, payload: { request_wire_bytes: 2 * 1024 * 1024 },
+      },
+    },
+    { scenario: "system proxy", overrides: { network: { ...loopback.network, proxy_mode: "system" } } },
+    { scenario: "direct", overrides: { network: { ...loopback.network, proxy_mode: "direct" } } },
+    { scenario: "remote proxy", overrides: { network: { ...loopback.network, proxy_label: "http://proxy.example" } } },
+    { scenario: "missing proxy label", overrides: { network: { proxy_mode: "explicit" } } },
+    { scenario: "empty body", overrides: { payload: { request_wire_bytes: 0 } } },
+    { scenario: "missing body size", overrides: { payload: {} } },
+  ] as const)("preserves separate upload and headers phases for $scenario", ({ overrides }) => {
+    const telemetry = { ...loopback, ...overrides };
+    const waterfall = buildRequestTimingWaterfall({ ...waterfallInput, telemetry });
+
+    expect(isUploadUnmeasuredOverLoopbackProxy(telemetry)).toBe(false);
+    expect(waterfall.uploadUnmeasured).toBe(false);
+    expect(waterfall.segments.map(({ id }) => id)).toEqual([
+      "connect", "upload", "headers", "firstByte", "finish",
+    ]);
+  });
+
+  it.each([
+    { scenario: "missing connect time", endpoints: { connect_wait_ms: undefined } },
+    { scenario: "missing header time", endpoints: { response_headers_ms: undefined } },
+    { scenario: "headers before connect", endpoints: { response_headers_ms: 10 } },
+  ])("does not create an invalid merged phase for $scenario", ({ endpoints }) => {
+    const telemetry = { ...loopback, timing: { ...loopback.timing, ...endpoints } };
+    const waterfall = buildRequestTimingWaterfall({ ...waterfallInput, telemetry });
+
+    expect(waterfall.uploadUnmeasured).toBe(true);
+    expect(waterfall.segments.map(({ id }) => id)).not.toContain("uploadAndHeaders");
+    expect(waterfall.segments.every(({ durationMs }) => durationMs >= 0)).toBe(true);
+  });
+
+  it("does not report a missing upload sample as unmeasured over loopback", () => {
+    const timing = { ...loopback.timing, upload_ms: undefined };
+
+    expect(isUploadUnmeasuredOverLoopbackProxy({ ...loopback, timing })).toBe(false);
   });
 
   it("keeps a terminal event when individual telemetry fields are malformed", () => {

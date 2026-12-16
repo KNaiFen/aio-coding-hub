@@ -209,6 +209,217 @@ pub(super) async fn send_upstream_with_first_byte_timeout(
 mod tests {
     use super::*;
     use crate::gateway::active_requests::{ActiveRequestRegistry, ActiveRequestStart};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::{TcpListener, TcpStream};
+
+    const H2_WINDOW_BYTES: usize = 64 * 1024;
+    const H2_BODY_BYTES: usize = 160 * 1024;
+    const H2_TEST_TIMEOUT: Duration = Duration::from_secs(5);
+
+    const DATA: u8 = 0;
+    const HEADERS: u8 = 1;
+    const SETTINGS: u8 = 4;
+    const PING: u8 = 6;
+    const WINDOW_UPDATE: u8 = 8;
+    const CONTINUATION: u8 = 9;
+    const ACK: u8 = 1;
+    const END_STREAM: u8 = 1;
+    const END_HEADERS: u8 = 4;
+
+    async fn write_h2_frame(socket: &mut TcpStream, kind: u8, flags: u8, stream: u32, data: &[u8]) {
+        let [_, len_hi, len_mid, len_lo] = (data.len() as u32).to_be_bytes();
+        let mut frame = vec![len_hi, len_mid, len_lo, kind, flags];
+        frame.extend_from_slice(&stream.to_be_bytes());
+        frame.extend_from_slice(data);
+        socket.write_all(&frame).await.unwrap();
+    }
+
+    async fn read_h2_data(socket: &mut TcpStream) -> (u32, Vec<u8>, bool) {
+        loop {
+            let mut header = [0; 9];
+            socket.read_exact(&mut header).await.unwrap();
+            let len = u32::from_be_bytes([0, header[0], header[1], header[2]]) as usize;
+            let stream = u32::from_be_bytes(header[5..].try_into().unwrap()) & 0x7fff_ffff;
+            let (kind, flags) = (header[3], header[4]);
+            let mut data = vec![0; len];
+            socket.read_exact(&mut data).await.unwrap();
+            match kind {
+                DATA => {
+                    assert_ne!(stream, 0);
+                    assert_eq!(flags & 0x8, 0, "test client should not pad DATA frames");
+                    return (stream, data, flags & END_STREAM != 0);
+                }
+                SETTINGS | PING if flags & ACK == 0 => {
+                    let ack = if kind == PING { data.as_slice() } else { &[] };
+                    write_h2_frame(socket, kind, ACK, 0, ack).await;
+                }
+                SETTINGS | PING | WINDOW_UPDATE | HEADERS | CONTINUATION => {}
+                _ => panic!("unexpected HTTP/2 frame type {kind} on stream {stream}"),
+            }
+        }
+    }
+
+    async fn accept_stalled_h2_upload(listener: &TcpListener) -> (TcpStream, u32, Vec<u8>) {
+        let (mut socket, _) = listener.accept().await.unwrap();
+        socket.set_nodelay(true).unwrap();
+        let mut preface = [0; 24];
+        socket.read_exact(&mut preface).await.unwrap();
+        assert_eq!(&preface, b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n");
+        let [a, b, c, d] = (H2_WINDOW_BYTES as u32).to_be_bytes();
+        let settings = [0, 4, a, b, c, d, 0, 5, 0, 0, 0x40, 0];
+        write_h2_frame(&mut socket, SETTINGS, 0, 0, &settings).await;
+        // SETTINGS sets a 64 KiB stream window; the connection starts at 65,535 bytes.
+        write_h2_frame(&mut socket, WINDOW_UPDATE, 0, 0, &1_u32.to_be_bytes()).await;
+
+        let (stream, mut received, mut ended) = read_h2_data(&mut socket).await;
+        while received.len() < H2_WINDOW_BYTES {
+            assert!(!ended, "upload ended before exhausting the initial window");
+            let (next_stream, data, end_stream) = read_h2_data(&mut socket).await;
+            assert_eq!(next_stream, stream);
+            received.extend_from_slice(&data);
+            ended = end_stream;
+        }
+        assert_eq!(received.len(), H2_WINDOW_BYTES);
+        assert!(!ended);
+        (socket, stream, received)
+    }
+
+    async fn send_h2_upload(
+        listener: &TcpListener,
+        body: Bytes,
+        reporter: Option<&Arc<LiveUploadReporter>>,
+    ) -> (reqwest::Response, SendTiming) {
+        let client = reqwest::Client::builder()
+            .http2_prior_knowledge()
+            .no_proxy()
+            .build()
+            .unwrap();
+        let url = format!("http://{}/upload", listener.local_addr().unwrap());
+        let (result, timing) = send_upstream_with_first_byte_timeout(
+            client,
+            Method::POST,
+            reqwest::Url::parse(&url).unwrap(),
+            HeaderMap::new(),
+            body,
+            Some(H2_TEST_TIMEOUT),
+            Instant::now(),
+            Some(Arc::new(UploadProbe::default())),
+            reporter,
+            false,
+        )
+        .await;
+        let response = match result {
+            SendResult::Ok(response) => response,
+            SendResult::Err(err) => panic!("HTTP/2 request failed: {err}"),
+            SendResult::Timeout => panic!("HTTP/2 request timed out"),
+        };
+        assert_eq!(response.version(), reqwest::Version::HTTP_2);
+        (response, timing)
+    }
+
+    #[tokio::test]
+    async fn h2_flow_control_preserves_upload_progress_and_timing() {
+        tokio::time::timeout(H2_TEST_TIMEOUT, async {
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let body = Bytes::from(
+                (0..H2_BODY_BYTES)
+                    .map(|offset| (offset % 251) as u8)
+                    .collect::<Vec<_>>(),
+            );
+            let registry = Arc::new(ActiveRequestRegistry::default());
+            registry.register(ActiveRequestStart {
+                trace_id: "h2-upload".into(),
+                cli_key: "codex".into(),
+                method: "POST".into(),
+                path: "/upload".into(),
+                query: None,
+                session_id: None,
+                requested_model: None,
+                special_settings_json: None,
+                created_at_ms: 0,
+            });
+            let reporter = Arc::new(LiveUploadReporter {
+                trace_id: "h2-upload".into(),
+                attempt_index: 1,
+                active_requests: Arc::clone(&registry),
+            });
+            let serve = async {
+                let (mut socket, stream, mut received) = accept_stalled_h2_upload(&listener).await;
+                // Receiving the initial window proves the upload body has been polled.
+                let uploading = &registry.snapshot()[0];
+                assert_eq!(uploading.live_phase, Some(ActiveRequestLivePhase::Uploading));
+                assert_eq!(uploading.upload_total_bytes, Some(body.len() as u64));
+                assert!(uploading
+                    .upload_sent_bytes
+                    .is_some_and(|sent| sent > 0 && sent < body.len() as u64));
+                tokio::time::sleep(Duration::from_millis(60)).await;
+                assert_eq!(
+                    registry.snapshot()[0].live_phase,
+                    Some(ActiveRequestLivePhase::Uploading)
+                );
+
+                // Leave capacity for Hyper to poll the end of the body after the last chunk.
+                let credit = ((body.len() - received.len() + 1) as u32).to_be_bytes();
+                write_h2_frame(&mut socket, WINDOW_UPDATE, 0, 0, &credit).await;
+                write_h2_frame(&mut socket, WINDOW_UPDATE, 0, stream, &credit).await;
+                loop {
+                    let (next_stream, data, ended) = read_h2_data(&mut socket).await;
+                    assert_eq!(next_stream, stream);
+                    received.extend_from_slice(&data);
+                    if ended {
+                        break;
+                    }
+                }
+                assert_eq!(received.as_slice(), body.as_ref());
+                // HPACK static index 8 is :status 200.
+                write_h2_frame(&mut socket, HEADERS, END_HEADERS, stream, &[0x88]).await;
+                write_h2_frame(&mut socket, DATA, END_STREAM, stream, b"ok").await;
+                socket
+            };
+            // Keep the socket open until the client has consumed the response.
+            let ((response, timing), _socket) = tokio::join!(
+                send_h2_upload(&listener, body.clone(), Some(&reporter)),
+                serve
+            );
+            assert_eq!(response.status(), StatusCode::OK);
+            assert_eq!(response.bytes().await.unwrap(), Bytes::from_static(b"ok"));
+            assert!(
+                timing.upload_ms.is_some_and(|ms| ms >= 40),
+                "expected a flow control delay, got {:?}",
+                timing.upload_ms
+            );
+            let waiting = &registry.snapshot()[0];
+            assert_eq!(
+                waiting.live_phase,
+                Some(ActiveRequestLivePhase::WaitingFirstByte)
+            );
+            assert_eq!(waiting.upload_sent_bytes, None);
+            assert_eq!(waiting.upload_total_bytes, None);
+        })
+        .await
+        .expect("HTTP/2 flow control test timed out");
+    }
+
+    #[tokio::test]
+    async fn h2_early_response_does_not_report_a_complete_upload() {
+        tokio::time::timeout(H2_TEST_TIMEOUT, async {
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let body = Bytes::from(vec![0; H2_BODY_BYTES]);
+            let serve = async {
+                let (mut socket, stream, _) = accept_stalled_h2_upload(&listener).await;
+                // HPACK static index 12 is :status 400. Leave the upload window exhausted.
+                write_h2_frame(&mut socket, HEADERS, END_HEADERS | END_STREAM, stream, &[0x8c])
+                    .await;
+                socket
+            };
+            let ((response, timing), _socket) =
+                tokio::join!(send_h2_upload(&listener, body, None), serve);
+            assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+            assert_eq!(timing.upload_ms, None);
+        })
+        .await
+        .expect("HTTP/2 early response test timed out");
+    }
 
     #[test]
     fn metered_body_reports_the_first_chunk_throttles_progress_and_clears_at_end() {

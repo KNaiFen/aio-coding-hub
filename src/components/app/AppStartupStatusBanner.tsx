@@ -55,7 +55,7 @@ export function AppStartupStatusBanner() {
   return (
     <div
       role="alert"
-      className="mb-4 rounded-xl border border-amber-500/25 bg-amber-500/10 px-4 py-3 text-sm text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200"
+      className="mb-3 border-l-2 border-amber-500 bg-amber-500/[0.06] px-3.5 py-2.5 text-sm text-amber-900 dark:text-amber-200"
     >
       <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
         <div className="min-w-0">

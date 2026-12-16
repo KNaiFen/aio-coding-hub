@@ -126,59 +126,65 @@ function PriceRulesContent({ onClose }: { onClose: () => void }) {
         onRetry={() => void query.refetch()} message="自定义定价加载失败" /> : null}
       {!source || (rules === null && query.isFetching) ? <p role="status">加载中...</p> : (
         <>
-          <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center justify-between gap-3 border-b border-line-subtle pb-3">
             <span className="font-mono text-xs tabular-nums text-muted-foreground">
               {source.rules.length} 条规则
             </span>
             <Button variant="secondary" size="sm" disabled={blocked || saving || draft !== null} onClick={() => edit(null)}>
-              <Plus size={16} />新增规则
+              <Plus className="h-3.5 w-3.5" aria-hidden="true" />新增规则
             </Button>
           </div>
-          <div className="divide-y divide-line-subtle">
-            {source.rules.length === 0 && !draft ? <p className="py-4 text-sm text-muted-foreground">暂无自定义定价</p> : null}
+          <div className="divide-y divide-line-subtle border-b border-line-subtle">
+            {source.rules.length === 0 && !draft ? <p className="py-6 text-center text-sm text-muted-foreground">暂无自定义定价</p> : null}
             {source.rules.map((rule, index) => (
-              <div key={JSON.stringify([rule.cli_key, rule.model])} className="flex min-w-0 items-center gap-2 rounded-lg px-2 py-2 transition-colors hover:bg-state-hover/40">
-                <Switch checked={rule.enabled} disabled={blocked || saving || draft !== null}
+              <div key={JSON.stringify([rule.cli_key, rule.model])} className="flex min-w-0 items-center gap-3 py-2.5 transition-colors hover:bg-state-hover/35">
+                <Switch size="sm" checked={rule.enabled} disabled={blocked || saving || draft !== null}
                   aria-label={`启用 ${rule.model}`} onCheckedChange={(enabled) => {
                     setRules({ ...source, rules: source.rules.map((item, i) => i === index ? { ...item, enabled } : item) });
                   }} />
-                <span className="rounded border border-line-subtle bg-surface-inset px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">{rule.cli_key}</span>
+                <span className="w-12 shrink-0 font-mono text-[11px] uppercase text-muted-foreground">{rule.cli_key}</span>
                 <span className="min-w-0 flex-1 break-all font-mono text-xs text-foreground">{rule.model}</span>
-                <Tooltip content="编辑"><Button variant="secondary" size="sm" aria-label={`编辑 ${rule.model}`}
-                  disabled={blocked || saving || draft !== null} onClick={() => edit(index)}><Pencil size={16} /></Button></Tooltip>
-                <Tooltip content="删除"><Button variant="danger" size="sm" aria-label={`删除 ${rule.model}`}
+                <Tooltip content="编辑"><Button variant="ghost" size="icon" className="h-7 w-7 text-muted-foreground hover:text-foreground" aria-label={`编辑 ${rule.model}`}
+                  disabled={blocked || saving || draft !== null} onClick={() => edit(index)}><Pencil className="h-3.5 w-3.5" aria-hidden="true" /></Button></Tooltip>
+                <Tooltip content="删除"><Button variant="ghost" size="icon" className="h-7 w-7 text-muted-foreground hover:bg-rose-500/10 hover:text-rose-600 dark:hover:text-rose-400" aria-label={`删除 ${rule.model}`}
                   disabled={blocked || saving || draft !== null} onClick={() => setRules({ ...source, rules: source.rules.filter((_, i) => i !== index) })}>
-                  <Trash2 size={16} /></Button></Tooltip>
+                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" /></Button></Tooltip>
               </div>
             ))}
           </div>
           {draft ? (
-            <fieldset disabled={saving || blocked} className="min-w-0 space-y-4 border-t border-line-subtle pt-4">
+            <fieldset disabled={saving || blocked} className="min-w-0 space-y-4 pt-1">
               <div className="grid min-w-0 gap-3 sm:grid-cols-[8rem_minmax(0,1fr)]">
-                <label className="min-w-0 text-sm" htmlFor={`${id}-cli`}>CLI
+                <label className="min-w-0 space-y-1 text-[11px] font-medium text-muted-foreground" htmlFor={`${id}-cli`}>
+                  <span>CLI</span>
                   <Select id={`${id}-cli`} value={draft.cli_key} onChange={(event) => setDraft({ ...draft, cli_key: event.currentTarget.value as CliKey })}>
                     {cliShortItemsWith("pricing").map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}
                   </Select>
                 </label>
-                <label className="min-w-0 text-sm" htmlFor={`${id}-model`}>完整模型名称
+                <label className="min-w-0 space-y-1 text-[11px] font-medium text-muted-foreground" htmlFor={`${id}-model`}>
+                  <span>完整模型名称</span>
                   <Input id={`${id}-model`} mono list={`${id}-models`} value={draft.model} onChange={(event) => setDraft({ ...draft, model: event.currentTarget.value })} />
                 </label>
                 <datalist id={`${id}-models`}>{models.data?.filter((row) => row.cli_key === cliKey).map((row) => <option key={row.model} value={row.model} />)}</datalist>
               </div>
               {models.isError ? <QueryErrorCard errorText={formatUnknownError(models.error)} loading={models.isFetching}
                 onRetry={() => void models.refetch()} message="模型建议加载失败" /> : null}
-              <div className="flex flex-wrap items-center gap-4">
-                <Switch checked={draft.enabled} aria-label="启用当前规则" onCheckedChange={(enabled) => setDraft({ ...draft, enabled })} />
-                <label className="text-sm" htmlFor={`${id}-multiplier`}>整体倍率
+              <div className="flex flex-wrap items-end gap-4">
+                <div className="flex h-9 items-center gap-2">
+                  <Switch size="sm" checked={draft.enabled} aria-label="启用当前规则" onCheckedChange={(enabled) => setDraft({ ...draft, enabled })} />
+                  <span className="text-xs text-muted-foreground">启用</span>
+                </div>
+                <label className="space-y-1 text-[11px] font-medium text-muted-foreground" htmlFor={`${id}-multiplier`}>
+                  <span>整体倍率</span>
                   <Input id={`${id}-multiplier`} mono className="max-w-40 tabular-nums" inputMode="decimal" placeholder="1"
                     value={draft.multiplier} onChange={(event) => setDraft({ ...draft, multiplier: event.currentTarget.value })} />
                 </label>
-                <span className="text-xs text-muted-foreground">USD / 百万 Token</span>
+                <span className="pb-2 font-mono text-[11px] text-muted-foreground">USD / 百万 Token</span>
               </div>
               {reference.isError ? <QueryErrorCard errorText={formatUnknownError(reference.error)} loading={reference.isFetching}
                 onRetry={() => void reference.refetch()} message="参考价格加载失败" /> : null}
-              {reference.data ? <p className="break-all text-xs text-muted-foreground">参考模型：{reference.data.reference_model}</p> : null}
-              <div className="divide-y divide-line-subtle">
+              {reference.data ? <p className="break-all font-mono text-xs text-muted-foreground">参考模型：{reference.data.reference_model}</p> : null}
+              <div className="divide-y divide-line-subtle border-y border-line-subtle">
                 {MODEL_PRICE_ITEMS.map((key) => {
                   const item = draft.items[key];
                   const price = reference.data?.[key];
@@ -197,16 +203,18 @@ function PriceRulesContent({ onClose }: { onClose: () => void }) {
                   const effective = validationError || reference.isError || reference.isFetching ? "--" :
                     fixed !== null ? String(fixed * factor) : references.map(([label, value]) => `${label} ${Number(value) * factor}`).join(" / ") || cacheFallback;
                   return (
-                    <div key={key} className="grid min-w-0 gap-2 py-3 sm:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_minmax(0,1fr)]">
-                      <div className="min-w-0 text-sm">{LABELS[key]}
-                        <p className="break-words font-mono text-xs tabular-nums text-muted-foreground">参考：{reference.isFetching ? "加载中..." : reference.isError ? "读取失败" : references.map(([label, value]) => `${label} ${value}`).join(" / ") || "未定价"}</p>
-                        <p className="break-words font-mono text-xs tabular-nums text-muted-foreground">生效：{effective}</p>
+                    <div key={key} className="grid min-w-0 items-start gap-3 py-2.5 sm:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_minmax(0,1fr)]">
+                      <div className="min-w-0 text-xs font-medium text-foreground">{LABELS[key]}
+                        <p className="mt-0.5 break-words font-mono text-[11px] font-normal tabular-nums text-muted-foreground">参考：{reference.isFetching ? "加载中..." : reference.isError ? "读取失败" : references.map(([label, value]) => `${label} ${value}`).join(" / ") || "未定价"}</p>
+                        <p className="break-words font-mono text-[11px] font-normal tabular-nums text-muted-foreground">生效：{effective}</p>
                       </div>
-                      <label className="min-w-0 text-xs" htmlFor={`${id}-${key}-price`}>自定义单价
+                      <label className="min-w-0 space-y-1 text-[11px] font-medium text-muted-foreground" htmlFor={`${id}-${key}-price`}>
+                        <span>自定义单价</span>
                         <Input id={`${id}-${key}-price`} mono className="tabular-nums" inputMode="decimal" placeholder="继承" value={item.price}
                           onChange={(event) => setDraft({ ...draft, items: { ...draft.items, [key]: { ...item, price: event.currentTarget.value } } })} />
                       </label>
-                      <label className="min-w-0 text-xs" htmlFor={`${id}-${key}-factor`}>分项倍率
+                      <label className="min-w-0 space-y-1 text-[11px] font-medium text-muted-foreground" htmlFor={`${id}-${key}-factor`}>
+                        <span>分项倍率</span>
                         <Input id={`${id}-${key}-factor`} mono className="tabular-nums" inputMode="decimal" placeholder="1" value={item.multiplier}
                           onChange={(event) => setDraft({ ...draft, items: { ...draft.items, [key]: { ...item, multiplier: event.currentTarget.value } } })} />
                       </label>
@@ -214,19 +222,19 @@ function PriceRulesContent({ onClose }: { onClose: () => void }) {
                   );
                 })}
               </div>
-              {conflict ? <p role="alert" className="text-xs text-rose-600 dark:text-rose-400">整体倍率与分项倍率不能同时设置</p> : validationError ? <p role="alert" className="text-xs text-rose-600 dark:text-rose-400">{validationError}</p> : null}
+              {conflict ? <p role="alert" className="border-l-2 border-rose-500 bg-rose-500/[0.06] px-3 py-2 text-xs text-rose-700 dark:text-rose-300">整体倍率与分项倍率不能同时设置</p> : validationError ? <p role="alert" className="border-l-2 border-rose-500 bg-rose-500/[0.06] px-3 py-2 text-xs text-rose-700 dark:text-rose-300">{validationError}</p> : null}
               {reference.isSuccess && reference.data === null && (draft.items.input.price.trim() === "" || draft.items.output.price.trim() === "") ?
-                <p className="text-xs text-amber-600 dark:text-amber-400">未定价：缺少普通输入或输出单价</p> : null}
+                <p className="border-l-2 border-amber-500 bg-amber-500/[0.06] px-3 py-2 text-xs text-amber-800 dark:text-amber-300">未定价：缺少普通输入或输出单价</p> : null}
               <Button variant="secondary" size="sm" onClick={() => setDraft(null)}>取消编辑</Button>
             </fieldset>
           ) : null}
         </>
       )}
-      {saveError ? <p role="alert" className="break-words text-xs text-rose-600 dark:text-rose-400">{saveError}</p> : null}
-      <div className="flex justify-end gap-2 border-t border-line-subtle pt-3">
+      {saveError ? <p role="alert" className="break-words border-l-2 border-rose-500 bg-rose-500/[0.06] px-3 py-2 text-xs text-rose-700 dark:text-rose-300">{saveError}</p> : null}
+      <div className="flex justify-end gap-2 pt-1">
         <Button variant="secondary" disabled={saving} onClick={onClose}>取消</Button>
         <Button disabled={blocked || saving || validationError !== null} onClick={() => void save()}>
-          <Save size={16} />{saving ? "保存中..." : "保存"}
+          <Save className="h-3.5 w-3.5" aria-hidden="true" />{saving ? "保存中..." : "保存"}
         </Button>
       </div>
     </div>

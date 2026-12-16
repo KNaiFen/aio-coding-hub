@@ -227,15 +227,20 @@ export function ProviderAccountUsageInline({
         )}
         title={refreshError ?? display.title}
       >
-        <span className="flex min-w-0 max-w-full flex-col gap-1">
+        <span className="flex min-w-0 max-w-full flex-wrap items-baseline gap-x-2 gap-y-0.5">
           <span className="min-w-0 max-w-full truncate">{visibleText}</span>
           {metrics.length ? (
-            <span className="flex max-w-full flex-nowrap gap-1.5 overflow-hidden">
-              {metrics.map((metric) => (
+            <span className="flex max-w-full flex-wrap items-center gap-x-2 gap-y-0.5">
+              {metrics.map((metric, index) => (
                 <span
                   key={metric}
-                  className="shrink-0 rounded border border-line-subtle bg-surface-inset px-1.5 py-0.5 font-mono text-[10.5px] leading-none tabular-nums text-muted-foreground"
+                  className="inline-flex shrink-0 items-center gap-2 font-mono text-[11px] leading-4 tabular-nums text-muted-foreground"
                 >
+                  {index > 0 ? (
+                    <span aria-hidden="true" className="text-line-strong">
+                      ·
+                    </span>
+                  ) : null}
                   {metric}
                 </span>
               ))}

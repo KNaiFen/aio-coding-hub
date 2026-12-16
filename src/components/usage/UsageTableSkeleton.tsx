@@ -5,7 +5,7 @@ import { TABLE_COLUMNS } from "./UsageTableColumns";
 const SKELETON_ROWS = 5;
 
 const TH_CLASS =
-  "border-b border-line-subtle bg-surface-inset/75 px-3 py-2 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground backdrop-blur-sm";
+  "border-b border-line-subtle bg-surface-panel/75 px-3 py-2 text-[11px] font-medium text-muted-foreground backdrop-blur-sm";
 
 export function UsageTableSkeleton() {
   return (

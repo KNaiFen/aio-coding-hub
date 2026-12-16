@@ -15,7 +15,7 @@ import {
 import { collectAppMemoryDiagnostics } from "../services/app/memoryDiagnostics";
 import { gatewayEventNames } from "../constants/gatewayEvents";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { Activity, ChevronRight, Search, Filter } from "lucide-react";
+import { Activity, ChevronRight, Filter, Search, Terminal, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "../ui/Button";
 import { EmptyState } from "../ui/EmptyState";
@@ -283,16 +283,17 @@ const ConsoleLogRow = memo(function ConsoleLogRow({
         {row}
       </summary>
       {isOpen ? (
-        <div className={cn(ROW_GRID_CLASS, "px-3 pb-3 pt-0.5")}>
+        <div className={cn(ROW_GRID_CLASS, "border-t border-line-subtle bg-surface-inset/45 px-3 py-2.5")}>
           <div className="col-start-3 col-span-2 space-y-2">
-            <pre className="scrollbar-overlay max-h-60 overflow-auto rounded-md border border-line-subtle bg-surface-inset p-3 font-mono text-[11px] leading-relaxed text-foreground whitespace-pre-wrap">
+            <pre className="scrollbar-overlay max-h-60 overflow-auto border-l-2 border-line pl-3 font-mono text-[11px] leading-relaxed text-foreground whitespace-pre-wrap">
               {smartText == null ? "加载中…" : smartText ? smartText : "// 无可显示的详情"}
             </pre>
-            <details className="group/raw">
-              <summary className="text-[10.5px] text-muted-foreground cursor-pointer hover:text-foreground select-none">
+            <details className="group/raw border-t border-line-subtle/70 pt-1.5">
+              <summary className="inline-flex cursor-pointer select-none items-center gap-1 text-[10.5px] font-medium text-muted-foreground transition-colors hover:text-foreground">
+                <ChevronRight className="h-3 w-3 transition-transform duration-150 group-open/raw:rotate-90" />
                 原始数据
               </summary>
-              <pre className="scrollbar-overlay max-h-40 overflow-auto rounded-md border border-line-subtle bg-surface-inset p-3 font-mono text-[11px] leading-relaxed text-secondary-foreground mt-1">
+              <pre className="scrollbar-overlay mt-1.5 max-h-40 overflow-auto border-l-2 border-line-subtle pl-3 font-mono text-[11px] leading-relaxed text-secondary-foreground">
                 {rawText == null ? "加载中…" : rawText ? rawText : "// 无原始数据"}
               </pre>
             </details>
@@ -375,12 +376,12 @@ export function ConsolePage() {
   }, []);
 
   return (
-    <div className="flex h-full flex-col gap-3 overflow-hidden">
+    <div className="flex h-full flex-col overflow-hidden">
       <div className="shrink-0">
         <PageHeader
           title="控制台"
           actions={
-            <div className="flex flex-wrap items-center gap-3">
+            <div className="flex flex-wrap items-center gap-2.5">
               <div className="flex h-7 items-center gap-1.5 text-xs text-muted-foreground">
                 <span>自动滚动</span>
                 <Switch
@@ -404,10 +405,15 @@ export function ConsolePage() {
                   size="sm"
                 />
               </div>
+              <div aria-hidden="true" className="hidden h-3.5 w-px bg-line-subtle sm:block" />
               <Button
                 size="sm"
                 onClick={() => dispatch({ type: "toggleFilters" })}
-                variant={showFilters ? "primary" : "secondary"}
+                variant="ghost"
+                className={cn(
+                  showFilters &&
+                    "bg-surface-panel font-medium text-primary ring-1 ring-inset ring-line-subtle"
+                )}
               >
                 <Filter className="h-3.5 w-3.5" />
                 过滤
@@ -426,7 +432,7 @@ export function ConsolePage() {
                     dispatch({ type: "setDiagnosticsRunning", value: false });
                   }
                 }}
-                variant="secondary"
+                variant="ghost"
                 disabled={diagnosticsRunning}
               >
                 <Activity className="h-3.5 w-3.5" />
@@ -438,8 +444,10 @@ export function ConsolePage() {
                   clearConsoleLogs();
                   toast("已清空控制台日志");
                 }}
-                variant="secondary"
+                variant="ghost"
+                className="text-muted-foreground hover:text-danger"
               >
+                <Trash2 className="h-3.5 w-3.5" />
                 清空日志
               </Button>
             </div>
@@ -449,19 +457,19 @@ export function ConsolePage() {
 
       {/* Filter bar */}
       {showFilters ? (
-        <div className="flex shrink-0 flex-wrap items-center gap-2.5 border-b border-line-subtle pb-2.5">
-          <div className="relative flex-1 min-w-[200px] max-w-[340px]">
-            <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
+        <div className="flex shrink-0 flex-wrap items-center gap-2.5 border-b border-line-subtle py-2">
+          <div className="relative min-w-[200px] max-w-[340px] flex-1">
+            <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => dispatch({ type: "setSearchQuery", value: e.currentTarget.value })}
               placeholder="搜索标题、trace_id、错误码..."
               aria-label="搜索控制台日志"
-              className="h-7 w-full rounded-md border border-line bg-surface-inset pl-8 pr-3 text-xs text-foreground placeholder:text-muted-foreground outline-none transition-colors focus:border-ring focus:bg-surface-panel focus:ring-2 focus:ring-ring/20"
+              className="h-7 w-full rounded-md border border-line-subtle bg-transparent pl-8 pr-3 text-xs text-foreground placeholder:text-muted-foreground outline-none transition-colors hover:border-line focus:border-ring focus:bg-surface-panel focus:ring-2 focus:ring-ring/20"
             />
           </div>
-          <div className="flex items-center gap-1">
+          <div className="inline-flex items-center gap-0.5 rounded-md border border-line-subtle bg-surface-inset/70 p-0.5">
             {LEVEL_CHIPS.map((level) => {
               const active = levelFilter.has(level);
               return (
@@ -471,9 +479,12 @@ export function ConsolePage() {
                   aria-pressed={active}
                   onClick={() => toggleLevel(level)}
                   className={cn(
-                    "cursor-pointer rounded px-2 py-1 font-mono text-[11px] transition-colors hover:bg-state-hover",
+                    "cursor-pointer rounded px-2 py-0.5 font-mono text-[11px] transition-colors",
                     active
-                      ? cn("bg-surface-raised font-semibold", getLevelBadgeStyles(level))
+                      ? cn(
+                          "bg-surface-panel font-semibold ring-1 ring-inset ring-line-subtle",
+                          getLevelBadgeStyles(level)
+                        )
                       : "font-medium text-muted-foreground/50 hover:text-muted-foreground"
                   )}
                 >
@@ -486,64 +497,42 @@ export function ConsolePage() {
       ) : null}
 
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-        <div className="shrink-0 border-b border-line-subtle pb-2">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <div className="text-sm font-semibold text-foreground">
-                日志{" "}
-                <span className="ml-1 font-mono text-xs font-normal tabular-nums text-muted-foreground">
-                  {visibleLogs.length}
-                </span>
-              </div>
+        <div
+          className={cn(
+            ROW_GRID_CLASS,
+            "shrink-0 items-center border-b border-line-subtle bg-surface-panel/75 px-3 py-2 text-[11px] font-medium text-muted-foreground"
+          )}
+        >
+          <span>时间</span>
+          <span>级别</span>
+          <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+            <span>事件与元数据</span>
+            <div className="flex items-center gap-2.5 font-mono text-[11px] font-normal tabular-nums text-muted-foreground">
+              <span>
+                共 <span className="text-foreground">{visibleLogs.length}</span> 条
+              </span>
               {hiddenCount > 0 ? (
-                <div className="font-mono text-xs tabular-nums text-muted-foreground flex items-center gap-1.5">
-                  <span className="inline-block h-1.5 w-1.5 rounded-full bg-line-strong" />
-                  已隐藏 {hiddenCount} 条日志
-                </div>
+                <>
+                  <span aria-hidden="true" className="text-line-strong">
+                    ·
+                  </span>
+                  <span>已隐藏 {hiddenCount} 条日志</span>
+                </>
               ) : null}
             </div>
-            <div className="text-xs text-muted-foreground flex items-center gap-1.5">
-              <svg
-                className="h-3.5 w-3.5 text-muted-foreground"
-                fill="none"
-                viewBox="0 0 24 24"
-                strokeWidth="2"
-                stroke="currentColor"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  d="M11.25 11.25l.041-.02a.75.75 0 011.063.852l-.708 2.836a.75.75 0 001.063.853l.041-.021M21 12a9 9 0 11-18 0 9 9 0 0118 0zm-9-3.75h.008v.008H12V8.25z"
-                />
-              </svg>
-              点击单条日志可展开详情
-            </div>
           </div>
+          <span aria-hidden="true" />
         </div>
 
         <div
           ref={logsContainerRef}
           onScroll={handleScroll}
-          className="scrollbar-overlay min-h-0 flex-1 overflow-auto border-b border-line-subtle bg-background font-mono text-[12px] leading-relaxed text-foreground"
+          className="scrollbar-overlay min-h-0 flex-1 overflow-auto bg-background font-mono text-[12px] leading-relaxed text-foreground"
         >
           {visibleLogs.length === 0 ? (
             <EmptyState
               className="px-4 py-16"
-              icon={
-                <svg
-                  className="h-6 w-6 text-muted-foreground"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  strokeWidth="1.5"
-                  stroke="currentColor"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    d="M3.75 13.5l10.5-11.25L12 10.5h8.25L9.75 21.75 12 13.5H3.75z"
-                  />
-                </svg>
-              }
+              icon={<Terminal className="h-5 w-5 text-muted-foreground" />}
               title={logs.length === 0 ? "暂无日志" : "暂无可显示的日志"}
               description={logs.length === 0 ? "系统日志将在这里显示" : "调整过滤器以查看更多日志"}
             />

@@ -1,6 +1,5 @@
 import { useReducer, type ReactNode } from "react";
 import { toast } from "sonner";
-import { Settings } from "lucide-react";
 import type { AppSettings } from "../../../services/settings/settings";
 import {
   validateCx2ccFallbackModel,
@@ -192,13 +191,17 @@ export function CliManagerCx2ccTab({
   }
 
   return (
-    <div className="space-y-6 pb-4">
-      <section className="border-b border-line-subtle pb-5">
-        <h3 className="mb-2 flex items-center gap-2 border-b border-line-subtle pb-2.5 text-sm font-semibold text-foreground">
-          <Settings className="h-4 w-4 text-muted-foreground" />
-          模型 Fallback 映射
-        </h3>
-        <div className="divide-y divide-line-subtle">
+    <div className="max-w-5xl pb-8">
+      <section className="grid grid-cols-1 gap-x-10 gap-y-3 border-b border-line-subtle py-5 xl:grid-cols-[240px_minmax(0,1fr)]">
+        <div className="min-w-0 space-y-1 xl:pt-2">
+          <h3 className="text-[13px] font-semibold tracking-tight text-foreground">
+            模型 Fallback 映射
+          </h3>
+          <p className="text-xs leading-relaxed text-muted-foreground">
+            当供应商未单独配置对应模型覆盖时，使用这里的默认目标模型。
+          </p>
+        </div>
+        <div className="min-w-0 divide-y divide-line-subtle">
           <SettingItem label="Opus 默认模型" subtitle="当 Provider 未设置 Opus 覆盖时使用此模型">
             <Input
               value={fallbackModelOpusText}
@@ -276,12 +279,14 @@ export function CliManagerCx2ccTab({
         </div>
       </section>
 
-      <section className="border-b border-line-subtle pb-5">
-        <h3 className="mb-2 flex items-center gap-2 border-b border-line-subtle pb-2.5 text-sm font-semibold text-foreground">
-          <Settings className="h-4 w-4 text-muted-foreground" />
-          上游请求注入
-        </h3>
-        <div className="divide-y divide-line-subtle">
+      <section className="grid grid-cols-1 gap-x-10 gap-y-3 border-b border-line-subtle py-5 xl:grid-cols-[240px_minmax(0,1fr)]">
+        <div className="min-w-0 space-y-1 xl:pt-2">
+          <h3 className="text-[13px] font-semibold tracking-tight text-foreground">上游请求注入</h3>
+          <p className="text-xs leading-relaxed text-muted-foreground">
+            控制转换至 Codex Responses API 时自动附加的推理强度、服务层级与存储标记。
+          </p>
+        </div>
+        <div className="min-w-0 divide-y divide-line-subtle">
           <SettingItem
             label={CX2CC_REASONING_EFFORT_LABEL}
             subtitle="注入 reasoning.effort 到上游请求；默认表示不注入。"
@@ -334,12 +339,14 @@ export function CliManagerCx2ccTab({
         </div>
       </section>
 
-      <section className="pb-2">
-        <h3 className="mb-2 flex items-center gap-2 border-b border-line-subtle pb-2.5 text-sm font-semibold text-foreground">
-          <Settings className="h-4 w-4 text-muted-foreground" />
-          转换行为开关
-        </h3>
-        <div className="divide-y divide-line-subtle">
+      <section className="grid grid-cols-1 gap-x-10 gap-y-3 py-5 xl:grid-cols-[240px_minmax(0,1fr)]">
+        <div className="min-w-0 space-y-1 xl:pt-2">
+          <h3 className="text-[13px] font-semibold tracking-tight text-foreground">转换行为开关</h3>
+          <p className="text-xs leading-relaxed text-muted-foreground">
+            针对 Responses API 与 Claude 协议差异的兼容转换规则。
+          </p>
+        </div>
+        <div className="min-w-0 divide-y divide-line-subtle">
           <SettingItem
             label="启用推理转思考"
             subtitle="将上游 reasoning 输出转换为 Claude thinking 格式"

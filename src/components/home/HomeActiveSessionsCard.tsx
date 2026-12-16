@@ -3,12 +3,11 @@
 // - Use `HomeActiveSessionsCardContent` for inline rendering without Card wrapper.
 
 import { useMemo } from "react";
-import { cliBadgeTone, cliShortLabel } from "../../constants/clis";
+import { cliShortLabel } from "../../constants/clis";
 import type { GatewayActiveSession } from "../../services/gateway/gateway";
 import { Card } from "../../ui/Card";
 import { EmptyState } from "../../ui/EmptyState";
 import { Spinner } from "../../ui/Spinner";
-import { cn } from "../../utils/cn";
 import { formatDurationMs, formatInteger, formatUsd } from "../../utils/formatters";
 
 export type HomeActiveSessionsCardProps = {
@@ -47,7 +46,7 @@ export function HomeActiveSessionsCardContent({
   }
 
   return (
-    <div className="space-y-2 h-full overflow-auto pr-1 scrollbar-overlay">
+    <div className="h-full divide-y divide-line-subtle overflow-auto pr-1 scrollbar-overlay">
       {activeSessionsSorted.map((row) => {
         const providerLabel =
           row.provider_name && row.provider_name !== "Unknown" ? row.provider_name : "未知";
@@ -55,33 +54,28 @@ export function HomeActiveSessionsCardContent({
         return (
           <div
             key={`${row.cli_key}:${row.session_id}`}
-            className="flex-1 rounded-lg border border-line-subtle bg-surface-inset/50 px-3 py-2.5 transition-colors hover:border-line hover:bg-state-hover/40"
+            className="py-2.5 transition-colors first:pt-1 hover:bg-state-hover/35"
           >
-            <div className="flex flex-col gap-2">
+            <div className="flex flex-col gap-1.5">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex min-w-0 items-center gap-2 text-xs text-secondary-foreground">
-                  <span
-                    className={cn(
-                      "shrink-0 rounded px-1.5 py-0.5 text-[10.5px] font-medium leading-4",
-                      cliBadgeTone(row.cli_key)
-                    )}
-                  >
+                  <span className="shrink-0 font-mono text-[11px] font-medium uppercase text-muted-foreground">
                     {cliShortLabel(row.cli_key)}
                   </span>
                   <span className="font-mono text-xs tabular-nums text-muted-foreground">
                     {row.session_suffix}
                   </span>
-                  <span className="truncate max-w-[150px] font-medium text-foreground">
+                  <span className="max-w-[160px] truncate font-medium text-foreground">
                     {providerLabel}
                   </span>
                 </div>
 
-                <div className="flex shrink-0 items-center rounded border border-line-subtle bg-surface-panel px-1.5 py-0.5 text-[11px] font-mono font-semibold tabular-nums text-foreground">
-                  <span>{formatUsd(row.total_cost_usd)}</span>
-                </div>
+                <span className="shrink-0 font-mono text-xs font-semibold tabular-nums text-foreground">
+                  {formatUsd(row.total_cost_usd)}
+                </span>
               </div>
 
-              <div className="grid grid-cols-4 gap-x-4 text-[10.5px] font-mono text-muted-foreground">
+              <div className="grid grid-cols-4 gap-x-4 font-mono text-[11px] text-muted-foreground">
                 <span>请求</span>
                 <span>输入</span>
                 <span>输出</span>

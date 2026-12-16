@@ -13,7 +13,7 @@ import { Input } from "../../ui/Input";
 import { Select } from "../../ui/Select";
 import { SettingsRow } from "../../ui/SettingsRow";
 import { cn } from "../../utils/cn";
-import { AlertTriangle, LoaderCircle, Network, RefreshCw } from "lucide-react";
+import { AlertTriangle, LoaderCircle, RefreshCw } from "lucide-react";
 
 export type NetworkSettingsCardProps = {
   available: boolean;
@@ -212,19 +212,17 @@ export function NetworkSettingsCard({
   }
 
   return (
-    <section className="relative border-b border-line-subtle pb-5 md:col-span-2">
-      <div className="relative z-10">
-        <div className="mb-2 border-b border-line-subtle pb-2.5">
-          <h2 className="flex items-center gap-2 text-sm font-semibold text-foreground">
-            <Network className="h-4 w-4 text-muted-foreground" />
-            网络设置
-          </h2>
-        </div>
+    <section className="grid grid-cols-1 gap-x-10 gap-y-3 border-b border-line-subtle py-5 xl:grid-cols-[240px_minmax(0,1fr)]">
+      <div className="min-w-0 space-y-1 xl:pt-2">
+        <h2 className="text-[13px] font-semibold tracking-tight text-foreground">网络设置</h2>
+        <p className="text-xs leading-relaxed text-muted-foreground">
+          配置本地或局域网监听地址与远程访问鉴权令牌。
+        </p>
+      </div>
 
+      <div className="min-w-0">
         {!available ? (
-          <div className="border-y border-line-subtle py-4 text-sm font-medium text-muted-foreground">
-            数据不可用
-          </div>
+          <div className="py-4 text-sm font-medium text-muted-foreground">数据不可用</div>
         ) : (
           <div className="divide-y divide-line-subtle">
             <SettingsRow label="监听模式">
@@ -286,14 +284,15 @@ export function NetworkSettingsCard({
                   </span>
                   <Button
                     type="button"
-                    variant="secondary"
+                    variant="ghost"
                     size="icon"
                     disabled={networkSettingsPending || gatewayTokenActionPending}
                     onClick={() => void onRotateGatewayToken()}
                     aria-label="轮换访问令牌"
                     title="轮换访问令牌"
+                    className="h-7 w-7 text-muted-foreground hover:text-foreground"
                   >
-                    <RefreshCw className="h-4 w-4" />
+                    <RefreshCw className="h-3.5 w-3.5" />
                   </Button>
                 </div>
               </SettingsRow>
@@ -301,8 +300,8 @@ export function NetworkSettingsCard({
 
             {listenMode === "lan" ? (
               <div className="pt-3">
-                <div className="flex items-start gap-2.5 rounded-md border border-amber-500/25 bg-amber-500/[0.06] p-3 text-xs text-amber-800 dark:text-amber-300">
-                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                <div className="flex items-start gap-2.5 border-l-2 border-amber-500 bg-amber-500/[0.06] py-2.5 pl-3.5 pr-3 text-xs text-amber-800 dark:text-amber-300">
+                  <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                   <div>
                     <div className="font-medium">安全提示</div>
                     <div className="mt-0.5 text-amber-700 dark:text-amber-400">

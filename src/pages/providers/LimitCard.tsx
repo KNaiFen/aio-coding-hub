@@ -30,39 +30,40 @@ export function LimitCard({
   currentWindow,
 }: LimitCardProps) {
   return (
-    <div className="group relative rounded-lg border border-line-subtle bg-surface-panel p-3.5 transition-colors hover:border-line">
-      <div className="flex items-start gap-3">
-        <div
-          className={cn(
-            "flex h-8 w-8 shrink-0 items-center justify-center rounded-md",
-            iconBgClass
-          )}
-        >
-          {icon}
-        </div>
-        <div className="min-w-0 flex-1">
-          <div className="flex min-h-7 items-center justify-between gap-2">
-            <label className="text-sm font-medium text-foreground">{label}</label>
-            {action}
-          </div>
-          {currentWindow ?? (hint ? <p className="mt-0.5 text-xs text-muted-foreground">{hint}</p> : null)}
-          <div className="relative mt-2">
-            <Input
-              type="number"
-              min="0"
-              step="0.01"
-              mono
-              value={value}
-              onChange={(e) => onChange(e.currentTarget.value)}
-              placeholder={placeholder}
-              disabled={disabled}
-              className="pr-12"
-            />
-            <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 font-mono text-xs font-medium text-muted-foreground">
-              USD
+    <div className="min-w-0 border-b border-line-subtle/70 pb-3">
+      <div className="flex min-h-6 items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-1.5">
+          {icon ? (
+            <span
+              className={cn(
+                "inline-flex shrink-0 items-center justify-center text-muted-foreground",
+                iconBgClass
+              )}
+              aria-hidden="true"
+            >
+              {icon}
             </span>
-          </div>
+          ) : null}
+          <label className="truncate text-xs font-medium text-foreground">{label}</label>
         </div>
+        {action}
+      </div>
+      {currentWindow ?? (hint ? <p className="mt-0.5 text-[11px] text-muted-foreground">{hint}</p> : null)}
+      <div className="relative mt-2">
+        <Input
+          type="number"
+          min="0"
+          step="0.01"
+          mono
+          value={value}
+          onChange={(e) => onChange(e.currentTarget.value)}
+          placeholder={placeholder}
+          disabled={disabled}
+          className="pr-12"
+        />
+        <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 font-mono text-[11px] font-medium text-muted-foreground">
+          USD
+        </span>
       </div>
     </div>
   );

@@ -118,6 +118,48 @@ describe("components/home/HomeRequestLogsPanel", () => {
     expect(screen.queryByText("截断")).not.toBeInTheDocument();
   });
 
+  it("hides the inline upload badge for a fast loopback sample over 200 ms", () => {
+    const log = createRequestLogSummary({
+      duration_ms: 1000,
+      ttfb_ms: 800,
+      request_telemetry_json: JSON.stringify({
+        v: 1,
+        timing: {
+          final_attempt_send_offset_ms: 20,
+          connect_wait_ms: 30,
+          upload_ms: 250,
+          response_headers_ms: 700,
+        },
+        payload: { request_wire_bytes: 32 * 1024 * 1024 },
+        network: { proxy_mode: "explicit", proxy_label: "socks5h://[::1]:1080" },
+      }),
+    });
+
+    render(
+      <MemoryRouter>
+        <HomeRequestLogsPanel
+          traces={[]}
+          requestLogs={[log]}
+          requestLogsLoading={false}
+          requestLogsRefreshing={false}
+          requestLogsAvailable
+          compactModeOverride={false}
+          richMetricsRow
+          onRefreshRequestLogs={vi.fn()}
+          selectedLogId={null}
+          onSelectLogId={vi.fn()}
+        />
+      </MemoryRouter>
+    );
+
+    expect(screen.queryByText(/^\(传 /)).not.toBeInTheDocument();
+    expect(screen.getByText(/上传 未单独测得（回环代理）/)).toBeInTheDocument();
+    expect(screen.getByText("800ms").closest("[title]")).toHaveAttribute(
+      "title",
+      expect.stringMatching(/上传与等待响应头 670ms[\s\S]*上传 未单独测得（回环代理）/)
+    );
+  });
+
   it("renders each live inference request as concurrency when explicitly enabled", () => {
     const renderPanel = (
       activeRequests: ActiveRequestSnapshotItem[],

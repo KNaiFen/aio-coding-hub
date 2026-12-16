@@ -18,7 +18,7 @@ export function SettingsSidebar({
 
   return (
     <>
-      <div className="space-y-6 border-t border-line-subtle pt-5 lg:col-span-4 lg:border-l lg:border-t-0 lg:pl-5 lg:pt-0">
+      <div className="min-w-0 divide-y divide-line-subtle border-t border-line-subtle pb-8 pt-4 lg:border-l lg:border-t-0 lg:pl-7 lg:pt-0">
         <SettingsAboutCard {...sidebar.aboutCardProps} />
 
         <SettingsDataManagementCard {...sidebar.dataManagementCardProps} />

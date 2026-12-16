@@ -1,6 +1,7 @@
 import { FormField } from "../../ui/FormField";
 import { Input } from "../../ui/Input";
 import { Button } from "../../ui/Button";
+import { Spinner } from "../../ui/Spinner";
 import { Switch } from "../../ui/Switch";
 import { formatUnixSeconds } from "../../utils/formatters";
 import type { UseProviderEditorFormReturn } from "./useProviderEditorForm";
@@ -31,10 +32,10 @@ export function OAuthSection(props: { form: UseProviderEditorFormReturn }) {
       </FormField>
 
       <FormField label="OAuth 连接" group>
-        <div className="rounded-lg border border-line-subtle bg-surface-inset p-3">
+        <div className="border-y border-line-subtle bg-surface-inset/35 px-3 py-3">
           {oauthLoading && !oauthDeviceFlow ? (
             <div className="flex items-center gap-2 text-sm text-muted-foreground">
-              <span className="animate-spin">⏳</span>
+              <Spinner size="sm" />
               <span>处理中...</span>
             </div>
           ) : oauthStatus?.connected ? (
@@ -98,7 +99,7 @@ export function OAuthSection(props: { form: UseProviderEditorFormReturn }) {
                 </p>
               ) : null}
               {oauthDeviceFlow ? (
-                <div className="rounded-lg border border-line-subtle bg-surface-panel p-3 text-sm text-foreground">
+                <div className="border-l-2 border-primary bg-surface-panel/70 px-3 py-2.5 text-sm text-foreground">
                   <p>
                     <span className="font-medium">验证码：</span>
                     <code className="ml-2 rounded border border-line-subtle bg-surface-inset px-2 py-0.5 font-mono">
@@ -124,7 +125,7 @@ export function OAuthSection(props: { form: UseProviderEditorFormReturn }) {
 
       {cliKey === "codex" || cliKey === "claude" || cliKey === "gemini" ? (
         <FormField label="额度感知路由" group>
-          <div className="space-y-3 rounded-lg border border-line-subtle bg-surface-inset p-3">
+          <div className="space-y-3 border-y border-line-subtle bg-surface-inset/35 px-3 py-3">
             <FormField
               label="最低剩余额度阈值（%）"
               hint="当 5h 或周窗口已知剩余额度低于该阈值时自动切换下一供应商；缺失快照或无百分比时不按阈值切换。"

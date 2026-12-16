@@ -82,9 +82,10 @@ export function ProviderEditorDialog(props: ProviderEditorDialogProps) {
       <div className="space-y-3.5">
         {/* ── Auth mode selector ── */}
         {f.supportsOAuth && !f.supportsCx2cc ? (
-          <FormField label="认证方式" hint="选择后下方表单会相应变化" group>
+          <FormField label="认证方式" group>
             <TabList<"api_key" | "oauth">
               ariaLabel="认证方式"
+              variant="underline"
               items={[
                 { key: "api_key", label: "API 密钥" },
                 { key: "oauth", label: "OAuth 登录" },
@@ -97,9 +98,10 @@ export function ProviderEditorDialog(props: ProviderEditorDialogProps) {
             />
           </FormField>
         ) : f.supportsCx2cc ? (
-          <FormField label="认证方式" hint="选择后下方表单会相应变化" group>
+          <FormField label="认证方式" group>
             <TabList<"api_key" | "oauth" | "cx2cc">
               ariaLabel="认证方式"
+              variant="underline"
               items={[
                 { key: "api_key", label: "API 密钥" },
                 ...(f.supportsOAuth ? [{ key: "oauth" as const, label: "OAuth 登录" }] : []),
@@ -236,8 +238,8 @@ function ProviderModelRoutingPolicySection({
   }
 
   return (
-    <div className="overflow-hidden rounded-lg border border-line-subtle bg-surface-inset/35">
-      <div className="flex w-full items-center justify-between gap-3 px-4 py-3 transition-colors hover:bg-state-hover/40">
+    <div className="border-t border-line-subtle">
+      <div className="flex w-full items-center justify-between gap-3 py-3 transition-colors hover:bg-state-hover/35">
         <button
           type="button"
           className="min-w-0 flex-1 text-left"
@@ -265,7 +267,7 @@ function ProviderModelRoutingPolicySection({
         </div>
       </div>
       {enabled ? (
-        <div className="space-y-3.5 border-t border-line-subtle bg-background px-4 py-3.5">
+        <div className="space-y-3.5 border-t border-line-subtle/70 py-3.5 pl-1">
           <div className="space-y-4">
             <div>
               <div className="text-sm font-medium text-foreground">普通规则</div>
@@ -445,8 +447,8 @@ function ProviderRetryPolicySection({ form }: { form: ReturnType<typeof useProvi
   }
 
   return (
-    <div className="overflow-hidden rounded-lg border border-line-subtle bg-surface-inset/35">
-      <div className="flex w-full items-center justify-between gap-3 px-4 py-3 transition-colors hover:bg-state-hover/40">
+    <div className="border-t border-line-subtle">
+      <div className="flex w-full items-center justify-between gap-3 py-3 transition-colors hover:bg-state-hover/35">
         <button
           type="button"
           className="min-w-0 flex-1 text-left"
@@ -474,7 +476,7 @@ function ProviderRetryPolicySection({ form }: { form: ReturnType<typeof useProvi
         </div>
       </div>
       {enabled ? (
-        <div className="space-y-3.5 border-t border-line-subtle bg-background px-4 py-3.5">
+        <div className="space-y-3.5 border-t border-line-subtle/70 py-3.5 pl-1">
           <RetryPolicyFields policy={policy} disabled={form.saving} onChange={updatePolicy} />
         </div>
       ) : null}

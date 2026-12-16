@@ -200,7 +200,7 @@ const RequestLogCard = memo(function RequestLogCard({
         )
       : null;
 
-  const { telemetry, cacheHitRate, payload, waterfall, uploadText, decodeRate } =
+  const { telemetry, cacheHitRate, payload, waterfall, uploadUnmeasured, uploadText, decodeRate } =
     buildRequestTelemetryPresentation(log);
   const network = telemetry?.network;
   const responseSemantics = telemetry?.response;
@@ -610,7 +610,7 @@ const RequestLogCard = memo(function RequestLogCard({
                   >
                     {ttfbMs != null ? formatDurationMs(ttfbMs) : "—"}
                   </span>
-                  {uploadMs != null && uploadMs >= 200 ? (
+                  {!uploadUnmeasured && uploadMs != null && uploadMs >= 200 ? (
                     <span className="truncate font-sans text-[10px] text-muted-foreground">
                       (传 {formatDurationMsShort(uploadMs)})
                     </span>

@@ -123,10 +123,10 @@ export function ProviderAvailabilityStrip({
   return (
     <section
       aria-label={`${providerName} 过去 ${normalized.hours} 小时可用性`}
-      className={cn("w-full border-t border-line-subtle pt-2 sm:basis-full", className)}
+      className={cn("w-full pt-0.5 sm:basis-full", className)}
     >
-      <div className="mb-1.5 flex items-center justify-between gap-3 text-[11px] text-muted-foreground">
-        <span className="font-mono">{normalized.hours}h</span>
+      <div className="mb-1 flex items-center justify-between gap-3 text-[10.5px] text-muted-foreground/85">
+        <span className="font-mono tabular-nums">{normalized.hours}h</span>
         <span className="font-mono tabular-nums">
           成功 {normalized.success_count} · 失败 {normalized.failure_count}
         </span>
@@ -153,7 +153,7 @@ export function ProviderAvailabilityStrip({
                 aria-label={label}
                 data-state={bucket.state}
                 className={cn(
-                  "block h-2.5 min-w-0 rounded-[2px] outline-none transition-[filter,box-shadow] hover:brightness-95 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1",
+                  "block h-1.5 min-w-0 rounded-[1px] outline-none transition-[filter,box-shadow] hover:brightness-110 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1",
                   stateClassName(bucket.state)
                 )}
               />

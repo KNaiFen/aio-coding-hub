@@ -314,7 +314,7 @@ export function ModelRoutingPolicyFields({
         <div className="flex items-center justify-between gap-3">
           <div className="text-xs font-medium text-muted-foreground">精确匹配规则</div>
           <Button
-            variant="secondary"
+            variant="ghost"
             size="sm"
             disabled={disabled || policy.rules.length >= MAX_MODEL_ROUTING_RULES}
             onClick={() =>
@@ -396,7 +396,7 @@ export function CrossProviderModelRoutingPolicyFields({
         <div className="flex items-center justify-between gap-3">
           <div className="text-xs font-medium text-muted-foreground">跨供应商规则</div>
           <Button
-            variant="secondary"
+            variant="ghost"
             size="sm"
             disabled={
               disabled ||

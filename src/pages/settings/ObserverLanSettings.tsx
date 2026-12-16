@@ -103,9 +103,9 @@ export function ObserverLanSettings() {
     }
   }
   return (
-    <section aria-label="局域网观察" className="border-b border-line-subtle pb-5">
-      <div className="mb-2 flex items-center justify-between border-b border-line-subtle pb-2.5">
-        <h2 className="text-sm font-semibold text-foreground">局域网观察</h2>
+    <section aria-label="局域网观察" className="py-5">
+      <div className="flex items-center justify-between gap-2 pb-2">
+        <h2 className="text-[13px] font-semibold tracking-tight text-foreground">局域网观察</h2>
         <span
           className={cn(
             "inline-flex items-center gap-1.5 font-mono text-xs font-medium",
@@ -124,7 +124,7 @@ export function ObserverLanSettings() {
           {status?.running ? "运行中" : "未运行"}
         </span>
       </div>
-        <div className="divide-y divide-line-subtle">
+        <div className="divide-y divide-line-subtle border-t border-line-subtle">
           <SettingsRow label="允许局域网观察">
             <Switch
               checked={status?.enabled ?? false}
@@ -177,6 +177,7 @@ export function ObserverLanSettings() {
               <Button
                 size="icon"
                 variant="secondary"
+                className="h-8 w-8 shrink-0"
                 title={token ? "隐藏令牌" : "查看令牌"}
                 aria-label={token ? "隐藏令牌" : "查看令牌"}
                 disabled={busy || !status}
@@ -184,11 +185,12 @@ export function ObserverLanSettings() {
                   void action(async () => setToken(token ? null : await observerLanToken(false)));
                 }}
               >
-                {token ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                {token ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
               </Button>
               <Button
                 size="icon"
                 variant="secondary"
+                className="h-8 w-8 shrink-0"
                 title="复制令牌"
                 aria-label="复制令牌"
                 disabled={busy || !status}
@@ -199,11 +201,12 @@ export function ObserverLanSettings() {
                   });
                 }}
               >
-                <Copy className="h-4 w-4" />
+                <Copy className="h-3.5 w-3.5" />
               </Button>
               <Button
                 size="icon"
                 variant="secondary"
+                className="h-8 w-8 shrink-0"
                 title="重置令牌"
                 aria-label="重置令牌"
                 disabled={busy || !status}
@@ -211,13 +214,16 @@ export function ObserverLanSettings() {
                   void action(async () => setToken(await observerLanToken(true)));
                 }}
               >
-                <RefreshCw className="h-4 w-4" />
+                <RefreshCw className="h-3.5 w-3.5" />
               </Button>
             </div>
           </SettingsRow>
         </div>
         {error || status?.error ? (
-          <p role="alert" className="mt-2 text-xs text-rose-600 dark:text-rose-400">
+          <p
+            role="alert"
+            className="mt-3 border-l-2 border-rose-500 bg-rose-500/[0.06] px-3 py-2 text-xs text-rose-700 dark:text-rose-300"
+          >
             {error ?? status?.error}
           </p>
         ) : null}

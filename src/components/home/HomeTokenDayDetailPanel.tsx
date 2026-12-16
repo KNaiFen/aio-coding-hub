@@ -62,16 +62,18 @@ function DayHourlyMiniBarChart({
 
   return (
     <div>
-      <div className="mb-3 flex items-baseline justify-between gap-3">
-        <div>
-          <div className="text-sm font-semibold text-foreground">24 小时分布</div>
-          <div className="mt-0.5 text-xs text-muted-foreground">
+      <div className="mb-2.5 flex flex-wrap items-baseline justify-between gap-3">
+        <div className="flex flex-wrap items-baseline gap-2.5">
+          <div className="text-xs font-semibold text-foreground">24 小时分布</div>
+          <div className="font-mono text-[11px] tabular-nums text-muted-foreground">
             {formatTokenValue(totalTokens)} · {formatInteger(totalRequests)} 次请求
           </div>
-          <div className="mt-0.5 text-xs text-muted-foreground">{activeRangeText}</div>
+          <div className="font-mono text-[11px] tabular-nums text-muted-foreground">
+            {activeRangeText}
+          </div>
         </div>
       </div>
-      <figure className="flex h-28 items-end gap-1 rounded-lg border border-line-subtle bg-surface-inset px-2 py-2">
+      <figure className="flex h-24 items-end gap-1 border-b border-line-subtle pb-1 pt-2">
         <figcaption className="sr-only">24 小时 Token 分布</figcaption>
         {displayHours.map((row) => {
           const ratio = maxTokens > 0 ? row.total_tokens / maxTokens : 0;
@@ -85,10 +87,8 @@ function DayHourlyMiniBarChart({
               <div
                 data-testid="day-hour-bar"
                 className={cn(
-                  "w-full rounded-sm transition-colors",
-                  row.total_tokens > 0
-                    ? "bg-primary hover:bg-primary/80"
-                    : "bg-surface-muted"
+                  "w-full rounded-t-[1px] transition-colors",
+                  row.total_tokens > 0 ? "bg-primary/85 hover:bg-primary" : "bg-line-subtle/60"
                 )}
                 style={{ height: `${height}%` }}
               />
@@ -96,7 +96,7 @@ function DayHourlyMiniBarChart({
           );
         })}
       </figure>
-      <div className="mt-2 grid grid-cols-5 text-[10px] tabular-nums text-muted-foreground">
+      <div className="mt-1.5 grid grid-cols-5 font-mono text-[10px] tabular-nums text-muted-foreground">
         <span>{tickLabels[0]}</span>
         <span className="text-center">{tickLabels[1]}</span>
         <span className="text-center">{tickLabels[2]}</span>

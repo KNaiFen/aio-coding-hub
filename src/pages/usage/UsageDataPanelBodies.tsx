@@ -46,12 +46,12 @@ export function CacheTrendBody({
   customApplied: CustomDateRangeApplied | null;
 }) {
   if (cacheTrendLoading && cacheTrendRows.length === 0) {
-    return <div className="h-80 animate-pulse border-y border-line-subtle bg-surface-inset/70" />;
+    return <div className="h-80 animate-pulse border-b border-line-subtle bg-surface-inset/50" />;
   }
 
   if (cacheTrendRows.length === 0) {
     return (
-      <div className="border-y border-line-subtle py-6 text-sm text-muted-foreground">
+      <div className="py-8 text-sm text-muted-foreground">
         {errorText
           ? '加载失败：暂无可展示的数据。请点击上方"重试"。'
           : customPending
@@ -63,10 +63,10 @@ export function CacheTrendBody({
 
   return (
     <>
-      <div className="h-80 border-y border-line-subtle bg-background py-3">
+      <div className="h-80 bg-background py-2">
         <UsageProviderCacheRateTrendChart rows={cacheTrendRows} className="h-full" />
       </div>
-      <div className="mt-3 text-xs text-muted-foreground">
+      <div className="mt-2 border-t border-line-subtle pt-2.5 text-xs text-muted-foreground">
         命中率=读取 /（有效输入 + 创建 + 读取）。有效输入：Codex/Gemini 做 input-cache_read
         纠偏；Claude 原样。预警阈值：60%（低于阈值的时间段会高亮背景）。
       </div>
@@ -96,7 +96,7 @@ export function MetricsTrendBody({
       value={metric}
       onChange={setMetric}
       size="sm"
-      variant="underline"
+      variant="default"
       className="shrink-0"
     />
   );
@@ -105,7 +105,7 @@ export function MetricsTrendBody({
     return (
       <>
         <div className="mb-3">{toggle}</div>
-        <div className="h-80 animate-pulse border-y border-line-subtle bg-surface-inset/70" />
+        <div className="h-80 animate-pulse border-b border-line-subtle bg-surface-inset/50" />
       </>
     );
   }
@@ -114,7 +114,7 @@ export function MetricsTrendBody({
     return (
       <>
         <div className="mb-3">{toggle}</div>
-        <div className="border-y border-line-subtle py-6 text-sm text-muted-foreground">
+        <div className="py-8 text-sm text-muted-foreground">
           {errorText
             ? '加载失败：暂无可展示的数据。请点击上方"重试"。'
             : customPending
@@ -129,9 +129,7 @@ export function MetricsTrendBody({
     return (
       <>
         <div className="mb-3">{toggle}</div>
-        <div className="border-y border-line-subtle py-6 text-sm text-muted-foreground">
-          当前指标暂无有效样本。
-        </div>
+        <div className="py-8 text-sm text-muted-foreground">当前指标暂无有效样本。</div>
       </>
     );
   }
@@ -139,7 +137,7 @@ export function MetricsTrendBody({
   return (
     <>
       <div className="mb-3">{toggle}</div>
-      <div className="h-80 border-y border-line-subtle bg-background py-3">
+      <div className="h-80 bg-background py-2">
         <UsageProviderMetricsTrendChart
           rows={metricsTrendRows}
           metric={metric}

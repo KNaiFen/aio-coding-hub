@@ -23,12 +23,9 @@ export function CostBar({
       >
         费用占比 {displayPct}%
       </progress>
-      <div
-        className="h-1.5 flex-1 rounded-full border border-line-subtle/60 bg-surface-inset"
-        aria-hidden="true"
-      >
+      <div className="h-[3px] flex-1 overflow-hidden bg-surface-muted" aria-hidden="true">
         <div
-          className="h-full rounded-full bg-amber-500/85 transition-all duration-300 dark:bg-amber-400/85"
+          className="h-full bg-primary/85 transition-all duration-300"
           style={{ width: `${pct * 100}%` }}
         />
       </div>

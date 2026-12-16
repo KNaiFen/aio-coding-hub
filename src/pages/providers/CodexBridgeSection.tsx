@@ -49,10 +49,11 @@ export function CodexBridgeSection({ form }: { form: UseProviderEditorFormReturn
         }}
       </FormField>
 
-      <div className="space-y-3.5 rounded-xl border border-line-subtle bg-surface-inset/45 p-3.5">
+      <div className="space-y-3.5 border-t border-line-subtle pt-3.5">
         <FormField label="上游端点" group>
           <TabList<CodexBridgeTarget>
             ariaLabel="上游端点"
+            variant="underline"
             items={[
               { key: "openai_responses", label: "Responses" },
               { key: "openai_chat", label: "Chat Completions" },
@@ -102,7 +103,7 @@ export function CodexBridgeSection({ form }: { form: UseProviderEditorFormReturn
             <div className="text-sm font-medium text-foreground">精确模型映射</div>
             <button
               type="button"
-              className="inline-flex h-7 items-center gap-1 rounded-md border border-line bg-surface-panel px-2.5 text-xs font-medium text-foreground shadow-elevated transition-colors hover:bg-state-hover disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex h-7 items-center gap-1 rounded-md border border-line bg-surface-panel px-2.5 text-xs font-medium text-foreground transition-colors hover:bg-state-hover disabled:cursor-not-allowed disabled:opacity-50"
               onClick={() => addModelMappingRow(form)}
               disabled={saving}
             >
@@ -113,7 +114,7 @@ export function CodexBridgeSection({ form }: { form: UseProviderEditorFormReturn
 
           <div className="space-y-2">
             {exactEntries.length === 0 ? (
-              <div className="rounded-lg border border-dashed border-line bg-surface-panel/50 px-3 py-3 text-sm text-muted-foreground">
+              <div className="border-y border-dashed border-line-subtle py-3 text-xs text-muted-foreground">
                 可按 Codex 请求模型精确映射到上游模型，例如 gpt-5.5 到 deepseek-chat。
               </div>
             ) : (

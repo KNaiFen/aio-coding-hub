@@ -1,7 +1,6 @@
-// Usage: Shared error card for query failures with retry button.
+// Usage: Shared error banner for query failures with retry button.
 
 import { Button } from "../../ui/Button";
-import { Card } from "../../ui/Card";
 
 export function QueryErrorCard({
   errorText,
@@ -17,13 +16,13 @@ export function QueryErrorCard({
   if (!errorText) return null;
 
   return (
-    <Card
-      padding="sm"
-      className="shrink-0 border-rose-500/25 bg-rose-500/10 dark:border-rose-500/30 dark:bg-rose-500/10"
+    <div
+      role="alert"
+      className="shrink-0 border-l-2 border-rose-500 bg-rose-500/[0.05] px-3.5 py-2.5"
     >
-      <div className="flex flex-col gap-2.5 sm:flex-row sm:items-start sm:justify-between">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
         <div>
-          <div className="text-sm font-semibold text-rose-800 dark:text-rose-300">加载失败</div>
+          <div className="text-xs font-semibold text-rose-800 dark:text-rose-300">加载失败</div>
           <div className="mt-0.5 text-xs leading-relaxed text-rose-700/90 dark:text-rose-200/90">
             {message}
           </div>
@@ -32,9 +31,9 @@ export function QueryErrorCard({
           重试
         </Button>
       </div>
-      <div className="mt-2.5 rounded-lg border border-rose-500/20 bg-surface-panel p-2.5 font-mono text-xs text-foreground">
+      <div className="mt-2 border-t border-rose-500/20 pt-2 font-mono text-xs text-foreground">
         {errorText}
       </div>
-    </Card>
+    </div>
   );
 }

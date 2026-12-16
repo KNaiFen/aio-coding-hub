@@ -107,22 +107,22 @@ export function UpdateDialog() {
       description="下载并安装需要确认；安装完成后将自动重启生效。"
       className="max-w-xl"
     >
-      <div className="space-y-3.5">
-        <div className="grid gap-2 rounded-xl border border-line-subtle bg-surface-inset/60 p-3 text-sm text-secondary-foreground">
-          <div className="flex items-center justify-between gap-4">
+      <div className="space-y-4">
+        <div className="divide-y divide-line-subtle border-y border-line-subtle text-sm text-secondary-foreground">
+          <div className="flex items-center justify-between gap-4 py-2">
             <span className="text-xs text-muted-foreground">当前版本</span>
             <span className="font-mono text-xs tabular-nums text-foreground">
               {updateCandidate?.currentVersion ?? about?.app_version ?? "—"}
             </span>
           </div>
-          <div className="flex items-center justify-between gap-4">
+          <div className="flex items-center justify-between gap-4 py-2">
             <span className="text-xs text-muted-foreground">最新版本</span>
             <span className="font-mono text-xs tabular-nums text-foreground">
               {updateCandidate?.version ?? "—"}
             </span>
           </div>
           {updateCandidate?.date ? (
-            <div className="flex items-center justify-between gap-4">
+            <div className="flex items-center justify-between gap-4 py-2">
               <span className="text-xs text-muted-foreground">发布日期</span>
               <span className="font-mono text-xs tabular-nums text-foreground">
                 {formatIsoDateTime(updateCandidate.date)}
@@ -133,9 +133,9 @@ export function UpdateDialog() {
 
         {updateCandidate?.body ? (
           <div className="space-y-1.5">
-            <span className="text-xs font-medium text-muted-foreground">更新日志</span>
+            <span className="text-[11px] font-medium text-muted-foreground">更新日志</span>
             <div
-              className="max-h-60 overflow-y-auto rounded-xl border border-line-subtle bg-surface-inset text-sm text-secondary-foreground scrollbar-overlay"
+              className="max-h-60 overflow-y-auto border-y border-line-subtle bg-surface-inset/50 text-sm text-secondary-foreground scrollbar-overlay"
               onClick={onChangelogClick}
             >
               <ReleaseNotesMarkdown markdown={updateCandidate.body} />
@@ -144,13 +144,13 @@ export function UpdateDialog() {
         ) : null}
 
         {!updateCandidate ? (
-          <div className="rounded-xl border border-line-subtle bg-surface-inset p-3 text-sm text-secondary-foreground">
+          <div className="border-y border-line-subtle py-3 text-sm text-muted-foreground">
             未发现可安装更新。
           </div>
         ) : null}
 
         {meta.installingUpdate ? (
-          <div className="rounded-xl border border-line-subtle bg-surface-inset p-3 text-sm text-secondary-foreground">
+          <div className="border-l-2 border-primary bg-surface-inset/50 px-3 py-2 text-sm text-secondary-foreground">
             <div className="font-medium text-foreground">下载并安装中…</div>
             <div className="mt-1 font-mono text-xs tabular-nums text-muted-foreground">
               {formatBytes(meta.installDownloadedBytes)}
@@ -160,12 +160,12 @@ export function UpdateDialog() {
         ) : null}
 
         {meta.installError ? (
-          <div className="rounded-xl border border-rose-500/25 bg-rose-500/10 p-3 text-xs text-rose-700 dark:text-rose-300">
+          <div className="border-l-2 border-rose-500 bg-rose-500/[0.06] px-3 py-2 text-xs text-rose-700 dark:text-rose-300">
             安装失败：{meta.installError}
           </div>
         ) : null}
 
-        <div className="flex flex-wrap items-center justify-end gap-2">
+        <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
           <Button
             type="button"
             variant="secondary"

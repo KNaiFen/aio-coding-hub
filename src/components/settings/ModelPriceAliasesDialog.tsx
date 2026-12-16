@@ -9,6 +9,7 @@ import { Button } from "../../ui/Button";
 import { Dialog } from "../../ui/Dialog";
 import { Input } from "../../ui/Input";
 import { Select } from "../../ui/Select";
+import { Spinner } from "../../ui/Spinner";
 import { Switch } from "../../ui/Switch";
 import { QueryErrorCard } from "../shared/QueryErrorCard";
 import { cn } from "../../utils/cn";
@@ -101,15 +102,15 @@ function ModelPriceAliasesToolbar({
   refresh: () => void;
 }) {
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3">
-      <div className="flex items-center gap-2 text-xs text-muted-foreground">
-        <span className="inline-flex items-center rounded-md border border-line-subtle bg-surface-inset px-2 py-1 font-mono font-medium tabular-nums">
-          启用 {enabledRuleCount} 条
+    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line-subtle pb-3">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-xs tabular-nums text-muted-foreground">
+        <span className="font-medium text-foreground">启用 {enabledRuleCount} 条</span>
+        <span aria-hidden="true" className="text-line-strong">
+          ·
         </span>
-        <span className="text-line-strong">|</span>
-        <span className="font-mono tabular-nums">
-          模型数：Claude {modelCountsByCli.claude} · Codex {modelCountsByCli.codex} · Gemini{" "}
-          {modelCountsByCli.gemini} · Grok {modelCountsByCli.grok}
+        <span>
+          模型数：Claude {modelCountsByCli.claude} / Codex {modelCountsByCli.codex} / Gemini{" "}
+          {modelCountsByCli.gemini} / Grok {modelCountsByCli.grok}
         </span>
       </div>
       <div className="flex items-center gap-2">
@@ -166,28 +167,9 @@ function ModelPriceAliasesDatalists({ modelsByCli }: { modelsByCli: Record<CliKe
 
 function ModelPriceAliasesLoadingState() {
   return (
-    <div className="flex items-center justify-center rounded-2xl border border-line-subtle bg-surface-inset p-8">
-      <div className="flex items-center gap-3 text-sm text-muted-foreground">
-        <svg
-          className="h-5 w-5 animate-spin text-muted-foreground"
-          xmlns="http://www.w3.org/2000/svg"
-          fill="none"
-          viewBox="0 0 24 24"
-        >
-          <circle
-            className="opacity-25"
-            cx="12"
-            cy="12"
-            r="10"
-            stroke="currentColor"
-            strokeWidth="4"
-          />
-          <path
-            className="opacity-75"
-            fill="currentColor"
-            d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
-          />
-        </svg>
+    <div className="flex items-center justify-center border-b border-line-subtle py-10">
+      <div className="flex items-center gap-2.5 text-sm text-muted-foreground">
+        <Spinner size="sm" />
         <span>加载规则中…</span>
       </div>
     </div>
@@ -196,26 +178,15 @@ function ModelPriceAliasesLoadingState() {
 
 function ModelPriceAliasesEmptyState() {
   return (
-    <div className="rounded-2xl border border-dashed border-line bg-surface-inset p-8 text-center">
-      <div className="mx-auto mb-2 h-10 w-10 rounded-full bg-surface-muted p-2.5 text-muted-foreground">
-        <svg
-          xmlns="http://www.w3.org/2000/svg"
-          fill="none"
-          viewBox="0 0 24 24"
-          strokeWidth={1.5}
-          stroke="currentColor"
-        >
-          <path strokeLinecap="round" strokeLinejoin="round" d="M12 4.5v15m7.5-7.5h-15" />
-        </svg>
-      </div>
-      <div className="text-sm font-medium text-secondary-foreground">暂无规则</div>
-      <div className="mt-1 text-xs text-muted-foreground">
+    <div className="border-b border-line-subtle py-10 text-center">
+      <div className="text-sm font-medium text-foreground">暂无规则</div>
+      <div className="mt-1.5 text-xs text-muted-foreground">
         示例：Gemini 配置{" "}
-        <code className="rounded bg-surface-muted px-1 py-0.5 font-mono text-[11px]">
+        <code className="rounded bg-surface-inset px-1.5 py-0.5 font-mono text-[11px] text-foreground">
           prefix gemini-3-flash
         </code>{" "}
         →{" "}
-        <code className="rounded bg-surface-muted px-1 py-0.5 font-mono text-[11px]">
+        <code className="rounded bg-surface-inset px-1.5 py-0.5 font-mono text-[11px] text-foreground">
           gemini-3-flash-preview
         </code>
       </div>
@@ -249,14 +220,15 @@ function ModelPriceAliasRuleCard({
   return (
     <div
       className={cn(
-        "group rounded-2xl border border-line bg-surface-panel p-4",
-        "transition-all duration-200 ease-in-out",
-        disabled ? "opacity-60 grayscale-[30%]" : "hover:border-line-strong hover:bg-surface-raised"
+        "group py-4 transition-colors",
+        disabled ? "opacity-60" : "hover:bg-state-hover/25"
       )}
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
-          <div className="text-xs font-semibold text-foreground">规则 #{index + 1}</div>
+          <div className="font-mono text-xs font-semibold tabular-nums text-foreground">
+            规则 #{index + 1}
+          </div>
           <div className="flex items-center gap-2">
             <span className="text-xs text-muted-foreground">启用</span>
             <Switch
@@ -268,8 +240,9 @@ function ModelPriceAliasRuleCard({
           </div>
         </div>
         <Button
-          variant="danger"
+          variant="ghost"
           size="sm"
+          className="text-rose-600 hover:bg-rose-500/10 hover:text-rose-700 dark:text-rose-400 dark:hover:text-rose-300"
           onClick={() => {
             deleteRule(index);
             toast("已删除规则，点击「保存」生效");
@@ -279,11 +252,11 @@ function ModelPriceAliasRuleCard({
         </Button>
       </div>
 
-      <div className="mt-4 grid items-start gap-4 lg:grid-cols-12">
+      <div className="mt-3 grid items-start gap-3.5 lg:grid-cols-12">
         <div className="lg:col-span-2">
           <label
             htmlFor={cliSelectId}
-            className="mb-1.5 block text-xs font-medium text-secondary-foreground"
+            className="mb-1 block text-[11px] font-medium text-muted-foreground"
           >
             CLI
           </label>
@@ -304,7 +277,7 @@ function ModelPriceAliasRuleCard({
         <div className="lg:col-span-2">
           <label
             htmlFor={matchTypeSelectId}
-            className="mb-1.5 block text-xs font-medium text-secondary-foreground"
+            className="mb-1 block text-[11px] font-medium text-muted-foreground"
           >
             匹配类型
           </label>
@@ -329,7 +302,7 @@ function ModelPriceAliasRuleCard({
         <div className="lg:col-span-4">
           <label
             htmlFor={patternInputId}
-            className="mb-1.5 block text-xs font-medium text-secondary-foreground"
+            className="mb-1 block text-[11px] font-medium text-muted-foreground"
           >
             Pattern
           </label>
@@ -347,7 +320,7 @@ function ModelPriceAliasRuleCard({
             }
             disabled={saving}
           />
-          <p className="mt-1.5 text-[11px] leading-relaxed text-muted-foreground">
+          <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
             {matchType === "wildcard"
               ? "wildcard：仅支持单个 *"
               : matchType === "prefix"
@@ -359,7 +332,7 @@ function ModelPriceAliasRuleCard({
         <div className="lg:col-span-4">
           <label
             htmlFor={targetModelInputId}
-            className="mb-1.5 block text-xs font-medium text-secondary-foreground"
+            className="mb-1 block text-[11px] font-medium text-muted-foreground"
           >
             目标模型
           </label>
@@ -372,7 +345,7 @@ function ModelPriceAliasRuleCard({
             placeholder="输入或从建议中选择…"
             disabled={saving}
           />
-          <p className="mt-1.5 text-[11px] leading-relaxed text-muted-foreground">
+          <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
             下拉列表选择具体模型
           </p>
         </div>
@@ -395,7 +368,7 @@ function ModelPriceAliasesRuleList({
   deleteRule: (index: number) => void;
 }) {
   return (
-    <div className="space-y-3">
+    <div className="divide-y divide-line-subtle border-b border-line-subtle">
       {rules.map((rule, idx) => (
         <ModelPriceAliasRuleCard
           key={rule.id}
@@ -425,33 +398,14 @@ function ModelPriceAliasesActions({
   save: () => void;
 }) {
   return (
-    <div className="flex items-center justify-end gap-3 border-t border-line-subtle pt-4">
+    <div className="flex items-center justify-end gap-2 pt-1">
       <Button variant="secondary" onClick={onCancel} disabled={saving}>
         取消
       </Button>
       <Button variant="primary" onClick={save} disabled={loading || saving || blocked}>
         {saving ? (
           <span className="flex items-center gap-2">
-            <svg
-              className="h-4 w-4 animate-spin"
-              xmlns="http://www.w3.org/2000/svg"
-              fill="none"
-              viewBox="0 0 24 24"
-            >
-              <circle
-                className="opacity-25"
-                cx="12"
-                cy="12"
-                r="10"
-                stroke="currentColor"
-                strokeWidth="4"
-              />
-              <path
-                className="opacity-75"
-                fill="currentColor"
-                d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
-              />
-            </svg>
+            <Spinner size="sm" />
             保存中…
           </span>
         ) : (

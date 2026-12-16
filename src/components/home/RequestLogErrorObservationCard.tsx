@@ -1,6 +1,5 @@
 import { AlertTriangle, Copy, Lightbulb } from "lucide-react";
 import { toast } from "sonner";
-import { Card } from "../../ui/Card";
 import {
   GatewayErrorDescriptions,
   getGatewayErrorShortLabel,
@@ -46,15 +45,15 @@ export function RequestLogErrorObservationCard({
     observation.rawDetailsText != null;
 
   return (
-    <Card padding="sm">
+    <div className="border-l-2 border-rose-500 bg-rose-500/[0.04] py-2.5 pl-3.5 pr-3">
       <div className="space-y-2.5">
-        {/* Header: error code badge + description */}
+        {/* Header: error code + description */}
         <div className="flex flex-wrap items-start gap-2">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-500 dark:text-rose-400" />
           <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-baseline gap-2">
               {observation.displayErrorCode ? (
-                <span className="rounded border border-rose-500/25 bg-rose-500/10 px-2 py-0.5 font-mono text-xs font-semibold text-rose-700 dark:border-rose-400/25 dark:bg-rose-500/15 dark:text-rose-300">
+                <span className="font-mono text-xs font-semibold text-rose-700 dark:text-rose-300">
                   {shortLabel !== observation.displayErrorCode
                     ? `${shortLabel} (${observation.displayErrorCode})`
                     : observation.displayErrorCode}
@@ -75,7 +74,7 @@ export function RequestLogErrorObservationCard({
 
         {/* Suggestion */}
         {suggestion ? (
-          <div className="flex items-start gap-2 rounded-lg border border-amber-500/20 bg-amber-500/10 px-3 py-2">
+          <div className="flex items-start gap-2 border-l-2 border-amber-500/70 bg-amber-500/[0.06] px-2.5 py-1.5">
             <Lightbulb className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
             <p className="text-xs text-amber-800 dark:text-amber-300">{suggestion}</p>
           </div>
@@ -103,7 +102,7 @@ export function RequestLogErrorObservationCard({
 
         {/* Dominant failure-code suggestion when it differs from the displayed terminal code */}
         {dominantSuggestion ? (
-          <div className="flex items-start gap-2 rounded-lg border border-amber-500/20 bg-amber-500/10 px-3 py-2">
+          <div className="flex items-start gap-2 border-l-2 border-amber-500/70 bg-amber-500/[0.06] px-2.5 py-1.5">
             <Lightbulb className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
             <p className="text-xs text-amber-800 dark:text-amber-300">{dominantSuggestion}</p>
           </div>
@@ -124,7 +123,7 @@ export function RequestLogErrorObservationCard({
               {observation.upstreamBodyPreview ? (
                 <div>
                   <div className="mb-1 text-xs font-medium text-muted-foreground">上游响应预览</div>
-                  <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-all rounded-md border border-line-subtle bg-surface-inset px-2.5 py-2 text-xs font-mono text-foreground/90">
+                  <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-all rounded border border-line-subtle bg-surface-inset px-2.5 py-2 font-mono text-xs text-foreground/90">
                     {observation.upstreamBodyPreview.length > 500
                       ? `${observation.upstreamBodyPreview.slice(0, 500)}…`
                       : observation.upstreamBodyPreview}
@@ -135,7 +134,7 @@ export function RequestLogErrorObservationCard({
               {observation.rawDetailsText && !observation.upstreamBodyPreview ? (
                 <div>
                   <div className="mb-1 text-xs font-medium text-muted-foreground">原始错误信息</div>
-                  <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-all rounded-md border border-line-subtle bg-surface-inset px-2.5 py-2 text-xs font-mono text-foreground/90">
+                  <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-all rounded border border-line-subtle bg-surface-inset px-2.5 py-2 font-mono text-xs text-foreground/90">
                     {observation.rawDetailsText.length > 500
                       ? `${observation.rawDetailsText.slice(0, 500)}…`
                       : observation.rawDetailsText}
@@ -146,7 +145,7 @@ export function RequestLogErrorObservationCard({
           </DisclosureSection>
         ) : null}
       </div>
-    </Card>
+    </div>
   );
 }
 

@@ -81,18 +81,22 @@ function TimeAxisLabels({
   );
 }
 
-function BucketDot({ bucket, maxRequests }: { bucket: TimeBucket; maxRequests: number }) {
-  if (bucket.totalRequests === 0) return <div className="h-full" />;
+function BucketBar({ bucket, maxRequests }: { bucket: TimeBucket; maxRequests: number }) {
+  if (bucket.totalRequests === 0) {
+    return (
+      <div className="flex h-full items-end px-px">
+        <div className="h-[2px] w-full bg-line-subtle/45" />
+      </div>
+    );
+  }
 
   const color = bucketDotColor(bucket)!;
-  const minSize = 4;
-  const maxSize = 14;
   const ratio = maxRequests > 0 ? bucket.totalRequests / maxRequests : 0;
-  const size = minSize + ratio * (maxSize - minSize);
+  const heightPct = Math.round(28 + ratio * 72);
 
   return (
     <div
-      className="flex h-full items-center justify-center"
+      className="flex h-full items-end px-px"
       title={
         `${formatTimeLabel(bucket.startMs)} - ${formatTimeLabel(bucket.endMs)}\n` +
         `请求: ${bucket.totalRequests}\n` +
@@ -100,7 +104,10 @@ function BucketDot({ bucket, maxRequests }: { bucket: TimeBucket; maxRequests: n
         `可用率: ${formatPercent(bucket.availabilityRate, 1)}`
       }
     >
-      <div className={cn("rounded-full", color)} style={{ width: size, height: size }} />
+      <div
+        className={cn("w-full rounded-t-[1px] transition-opacity hover:opacity-80", color)}
+        style={{ height: `${heightPct}%` }}
+      />
     </div>
   );
 }
@@ -113,37 +120,37 @@ function ProviderTimelineRow({
   maxBucketRequests: number;
 }) {
   return (
-    <div className="flex items-center gap-0 border-b border-line-subtle last:border-b-0">
+    <div className="flex items-center gap-0 border-b border-line-subtle transition-colors last:border-b-0 hover:bg-state-hover/40">
       {/* Left: Provider info */}
-      <div className="w-44 shrink-0 py-3 pr-3">
+      <div className="w-44 shrink-0 py-2.5 pr-3">
         <div className="flex items-center gap-2">
           <div
             className={cn(
-              "h-2 w-2 shrink-0 rounded-full",
+              "h-1.5 w-1.5 shrink-0 rounded-full",
               provider.totalRequests === 0
                 ? "bg-surface-muted"
                 : statusDotColor(provider.availabilityRate)
             )}
           />
-          <span className="truncate text-xs font-semibold text-foreground">
+          <span className="truncate text-xs font-medium text-foreground">
             {provider.providerName}
           </span>
         </div>
         {provider.totalRequests > 0 && (
-          <div className="ml-4 mt-0.5 text-[10px] text-muted-foreground">
+          <div className="ml-3.5 mt-0.5 text-[10.5px] text-muted-foreground">
             {densityLabel(provider.density)}
           </div>
         )}
       </div>
 
-      {/* Middle: Timeline dots */}
+      {/* Middle: Timeline bars */}
       <div className="min-w-0 flex-1 py-2">
         <div
-          className="grid h-8 border-y border-line-subtle/60 bg-surface-inset/40"
+          className="grid h-7 bg-transparent"
           style={{ gridTemplateColumns: `repeat(${provider.buckets.length}, 1fr)` }}
         >
           {provider.buckets.map((bucket) => (
-            <BucketDot
+            <BucketBar
               key={`${bucket.startMs}-${bucket.endMs}`}
               bucket={bucket}
               maxRequests={maxBucketRequests}
@@ -153,25 +160,25 @@ function ProviderTimelineRow({
       </div>
 
       {/* Right: Rate + count */}
-      <div className="w-28 shrink-0 py-3 pl-3 text-right">
+      <div className="w-28 shrink-0 py-2.5 pl-3 text-right">
         {provider.totalRequests > 0 ? (
           <>
             <div
               className={cn(
-                "font-mono text-sm font-semibold tabular-nums",
+                "font-mono text-xs font-semibold tabular-nums",
                 rateColor(provider.availabilityRate)
               )}
             >
               {formatPercent(provider.availabilityRate, 1)}
             </div>
-            <div className="font-mono text-[10px] tabular-nums text-muted-foreground">
+            <div className="font-mono text-[10.5px] tabular-nums text-muted-foreground">
               {formatInteger(provider.totalRequests)} 个请求
             </div>
           </>
         ) : (
           <>
             <div className="text-xs text-muted-foreground">暂无数据</div>
-            <div className="text-[10px] text-muted-foreground">无请求</div>
+            <div className="text-[10.5px] text-muted-foreground">无请求</div>
           </>
         )}
       </div>
@@ -204,9 +211,9 @@ function AvailabilitySummaryCards({
 
   if (loading) {
     return (
-      <div className="grid grid-cols-3 divide-x divide-line-subtle border-y border-line-subtle bg-background">
+      <div className="grid grid-cols-3 divide-x divide-line-subtle border-b border-line-subtle bg-background">
         {[0, 1, 2].map((key) => (
-          <div key={key} className="min-w-0 animate-pulse space-y-1.5 px-4 py-3">
+          <div key={key} className="min-w-0 animate-pulse space-y-1.5 px-4 py-2.5 first:pl-1">
             <div className="h-3 w-16 rounded bg-surface-muted" />
             <div className="h-6 w-20 rounded bg-surface-muted" />
           </div>
@@ -216,27 +223,27 @@ function AvailabilitySummaryCards({
   }
 
   return (
-    <div className="grid grid-cols-3 divide-x divide-line-subtle border-y border-line-subtle bg-background">
-      <div className="min-w-0 space-y-1 px-4 py-3">
-        <div className="truncate text-xs font-medium text-muted-foreground">总体可用率</div>
-        <div className="font-mono text-2xl font-semibold leading-[1.1] tracking-tight tabular-nums text-foreground">
+    <div className="grid grid-cols-3 divide-x divide-line-subtle border-b border-line-subtle bg-background">
+      <div className="min-w-0 space-y-1 px-4 py-2.5 first:pl-1">
+        <div className="truncate text-[11px] font-medium text-muted-foreground">总体可用率</div>
+        <div className="font-mono text-xl font-semibold leading-[1.15] tracking-tight tabular-nums text-foreground">
           {formatPercent(overallRate, 2)}
         </div>
         <div className="font-mono text-[11px] tabular-nums text-muted-foreground">
           {providers.length} 个供应商
         </div>
       </div>
-      <div className="min-w-0 space-y-1 px-4 py-3">
-        <div className="truncate text-xs font-medium text-muted-foreground">平均延迟</div>
-        <div className="font-mono text-2xl font-semibold leading-[1.1] tracking-tight tabular-nums text-foreground">
+      <div className="min-w-0 space-y-1 px-4 py-2.5">
+        <div className="truncate text-[11px] font-medium text-muted-foreground">平均延迟</div>
+        <div className="font-mono text-xl font-semibold leading-[1.15] tracking-tight tabular-nums text-foreground">
           {formatDurationMs(avgLatency)}
         </div>
       </div>
-      <div className="min-w-0 space-y-1 px-4 py-3">
-        <div className="truncate text-xs font-medium text-muted-foreground">错误率</div>
+      <div className="min-w-0 space-y-1 px-4 py-2.5">
+        <div className="truncate text-[11px] font-medium text-muted-foreground">错误率</div>
         <div
           className={cn(
-            "font-mono text-2xl font-semibold leading-[1.1] tracking-tight tabular-nums",
+            "font-mono text-xl font-semibold leading-[1.15] tracking-tight tabular-nums",
             errorRate >= 0.05 ? "text-amber-700 dark:text-amber-300" : "text-foreground"
           )}
         >
@@ -290,14 +297,14 @@ export function UsageAvailabilityPanel({
   const rangeMs = data.bucketEndMs - data.bucketStartMs;
 
   return (
-    <div className="flex flex-col gap-4 px-1 pb-4 pt-3">
+    <div className="flex flex-col gap-3 px-1 pb-4 pt-1">
       <AvailabilitySummaryCards providers={data.providers} loading={false} />
 
       {/* Timeline section */}
       <section className="flex flex-col">
-        <div className="mb-3 flex items-center justify-between border-b border-line-subtle pb-2.5">
-          <h3 className="text-sm font-semibold text-foreground">供应商可用性时间线</h3>
-          <div className="flex items-center gap-2.5">
+        <div className="flex items-center justify-between border-b border-line-subtle py-2">
+          <h3 className="text-xs font-semibold text-foreground">供应商可用性时间线</h3>
+          <div className="flex items-center gap-2">
             <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
               时间分段: {data.bucketSizeLabel}
             </span>
@@ -316,9 +323,11 @@ export function UsageAvailabilityPanel({
         </div>
 
         {/* Time axis */}
-        <div className="flex items-center gap-0 mb-1">
-          <div className="shrink-0 w-44" />
-          <div className="flex-1 min-w-0">
+        <div className="flex items-center border-b border-line-subtle bg-surface-panel/60 py-1.5">
+          <div className="w-44 shrink-0 pr-3 text-[11px] font-medium text-muted-foreground">
+            供应商
+          </div>
+          <div className="min-w-0 flex-1">
             <TimeAxisLabels
               startMs={data.bucketStartMs}
               endMs={data.bucketEndMs}
@@ -326,11 +335,13 @@ export function UsageAvailabilityPanel({
               rangeMs={rangeMs}
             />
           </div>
-          <div className="shrink-0 w-28" />
+          <div className="w-28 shrink-0 pl-3 text-right text-[11px] font-medium text-muted-foreground">
+            可用率
+          </div>
         </div>
 
         {/* Provider rows */}
-        <div className="min-h-0 flex-1 overflow-auto scrollbar-overlay">
+        <div className="min-h-0 flex-1">
           {data.providers.map((provider) => (
             <ProviderTimelineRow
               key={`${provider.cliKey}:${provider.providerId}`}

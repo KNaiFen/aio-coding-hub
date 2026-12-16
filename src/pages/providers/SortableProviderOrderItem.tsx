@@ -19,6 +19,7 @@ export type ProviderOrderItemProps = {
 const ProviderOrderItem = memo(function ProviderOrderItem({
   provider,
   providerId,
+  index,
   trailing = null,
   children = null,
   className,
@@ -33,13 +34,13 @@ const ProviderOrderItem = memo(function ProviderOrderItem({
   return (
     <div
       className={cn(
-        "flex items-center gap-2 rounded-lg border border-line-subtle bg-surface-inset/50 px-2.5 py-1.5 text-sm transition-colors hover:border-line hover:bg-state-hover/40",
+        "group flex items-center gap-2 bg-background px-1.5 py-2 text-sm transition-colors duration-100 hover:bg-state-hover/50",
         className
       )}
     >
       {dragProps ? (
         <div
-          className="inline-flex h-6 w-6 shrink-0 cursor-grab items-center justify-center rounded text-muted-foreground transition-colors hover:bg-state-hover hover:text-foreground active:cursor-grabbing"
+          className="inline-flex h-5 w-5 shrink-0 cursor-grab items-center justify-center rounded text-muted-foreground/45 transition-colors hover:bg-state-hover hover:text-foreground group-hover:text-muted-foreground active:cursor-grabbing"
           title="拖拽调整顺序"
           aria-label={`拖拽调整 ${label} 顺序`}
           {...dragProps}
@@ -47,13 +48,17 @@ const ProviderOrderItem = memo(function ProviderOrderItem({
           <GripVertical className="h-3.5 w-3.5" aria-hidden="true" />
         </div>
       ) : null}
+      <span
+        aria-hidden="true"
+        className="w-4 shrink-0 text-right font-mono text-[11px] tabular-nums text-muted-foreground/70"
+      >
+        {index + 1}
+      </span>
       <div className="min-w-0 flex-1">
-        <div className="truncate text-[13px] font-medium text-foreground">{label}</div>
+        <div className="truncate text-[12.5px] font-medium text-foreground">{label}</div>
       </div>
       {showProviderDisabledBadge && provider && !provider.enabled ? (
-        <span className="shrink-0 rounded border border-line-subtle bg-surface-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
-          关闭
-        </span>
+        <span className="shrink-0 font-mono text-[10.5px] text-muted-foreground">关闭</span>
       ) : null}
       {trailingContent}
     </div>
