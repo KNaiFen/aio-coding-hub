@@ -839,7 +839,7 @@ export function LogsPage() {
   }
 
   return (
-    <div className="flex h-full flex-col gap-3 overflow-hidden">
+    <div className="flex h-full flex-col gap-2 overflow-hidden">
       <PageHeader
         title="代理记录"
         actions={
@@ -1068,89 +1068,107 @@ export function LogsPage() {
             </div>
 
             {advancedFiltersOpen ? (
-              <div id="logs-advanced-filters" className="space-y-2 border-t border-line-subtle pt-2">
-                <div className="grid items-start gap-2.5 md:grid-cols-3">
-                  <div className="space-y-1">
-                    <Input
-                      aria-label="Status"
-                      aria-invalid={!statusFilterValid}
-                      aria-describedby={!statusFilterValid ? "logs-status-filter-error" : undefined}
-                      value={statusFilter}
-                      onChange={(event) =>
-                        dispatch({ type: "setStatusFilter", statusFilter: event.target.value })
-                      }
-                      placeholder="例：499 / 524 / !200 / >=400"
-                      mono
-                      className="h-8 text-xs"
-                      disabled={requestLogsAvailable === false}
-                    />
-                    {!statusFilterValid ? (
-                      <div
-                        id="logs-status-filter-error"
-                        className="text-[11px] leading-4 text-rose-600 dark:text-rose-400"
-                      >
-                        表达式不合法：支持 499 / !200 / &gt;=400 / &lt;=399
-                      </div>
-                    ) : null}
+              <div
+                id="logs-advanced-filters"
+                className="space-y-1.5 border-t border-line-subtle bg-surface-inset/45 px-2.5 py-1.5"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5">
+                  <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1.5 font-mono text-xs">
+                    <label className="inline-flex items-baseline gap-1.5 text-muted-foreground">
+                      <span className="shrink-0 text-[11px]">status:</span>
+                      <Input
+                        aria-label="Status"
+                        aria-invalid={!statusFilterValid}
+                        aria-describedby={
+                          !statusFilterValid ? "logs-status-filter-error" : undefined
+                        }
+                        value={statusFilter}
+                        onChange={(event) =>
+                          dispatch({ type: "setStatusFilter", statusFilter: event.target.value })
+                        }
+                        placeholder="例：499 / 524 / !200 / >=400"
+                        mono
+                        className="h-6 w-44 rounded-none border-0 border-b border-line-strong bg-transparent px-1 py-0 text-xs shadow-none focus-visible:border-primary focus-visible:ring-0"
+                        disabled={requestLogsAvailable === false}
+                      />
+                    </label>
+
+                    <label className="inline-flex items-baseline gap-1.5 text-muted-foreground">
+                      <span className="shrink-0 text-[11px]">error_code:</span>
+                      <Input
+                        aria-label="error_code"
+                        value={errorCodeFilter}
+                        onChange={(event) =>
+                          dispatch({
+                            type: "setErrorCodeFilter",
+                            errorCodeFilter: event.target.value,
+                          })
+                        }
+                        placeholder={`例：${GatewayErrorCodes.UPSTREAM_TIMEOUT}`}
+                        mono
+                        className="h-6 w-44 rounded-none border-0 border-b border-line-strong bg-transparent px-1 py-0 text-xs shadow-none focus-visible:border-primary focus-visible:ring-0"
+                        disabled={requestLogsAvailable === false}
+                      />
+                    </label>
+
+                    <label className="inline-flex items-baseline gap-1.5 text-muted-foreground">
+                      <span className="shrink-0 text-[11px]">path:</span>
+                      <Input
+                        aria-label="Path"
+                        value={pathFilter}
+                        onChange={(event) =>
+                          dispatch({ type: "setPathFilter", pathFilter: event.target.value })
+                        }
+                        placeholder="例：/v1/messages"
+                        mono
+                        className="h-6 w-36 rounded-none border-0 border-b border-line-strong bg-transparent px-1 py-0 text-xs shadow-none focus-visible:border-primary focus-visible:ring-0"
+                        disabled={requestLogsAvailable === false}
+                      />
+                    </label>
                   </div>
 
-                  <Input
-                    aria-label="error_code"
-                    value={errorCodeFilter}
-                    onChange={(event) =>
-                      dispatch({ type: "setErrorCodeFilter", errorCodeFilter: event.target.value })
-                    }
-                    placeholder={`例：${GatewayErrorCodes.UPSTREAM_TIMEOUT}`}
-                    mono
-                    className="h-8 text-xs"
-                    disabled={requestLogsAvailable === false}
-                  />
-
-                  <Input
-                    aria-label="Path"
-                    value={pathFilter}
-                    onChange={(event) =>
-                      dispatch({ type: "setPathFilter", pathFilter: event.target.value })
-                    }
-                    placeholder="例：/v1/messages"
-                    mono
-                    className="h-8 text-xs"
-                    disabled={requestLogsAvailable === false}
-                  />
+                  <div
+                    role="group"
+                    aria-label="观测快捷筛选"
+                    className="flex flex-wrap items-center gap-1"
+                  >
+                    {OBSERVATION_FILTERS.map(({ key, label }) => {
+                      const active = observationFilters[key];
+                      return (
+                        <Button
+                          key={key}
+                          variant="ghost"
+                          size="sm"
+                          aria-pressed={active}
+                          onClick={() => dispatch({ type: "toggleObservationFilter", key })}
+                          disabled={requestLogsAvailable === false}
+                          className={cn(
+                            "h-6 gap-1.5 px-2 text-xs",
+                            active
+                              ? "font-semibold text-foreground"
+                              : "text-muted-foreground hover:text-foreground"
+                          )}
+                        >
+                          {active ? (
+                            <span
+                              aria-hidden="true"
+                              className="h-1.5 w-1.5 shrink-0 rounded-full bg-primary"
+                            />
+                          ) : null}
+                          {label}
+                        </Button>
+                      );
+                    })}
+                  </div>
                 </div>
-                <div
-                  role="group"
-                  aria-label="观测快捷筛选"
-                  className="flex flex-wrap items-center gap-1.5"
-                >
-                  {OBSERVATION_FILTERS.map(({ key, label }) => {
-                    const active = observationFilters[key];
-                    return (
-                      <Button
-                        key={key}
-                        variant="ghost"
-                        size="sm"
-                        aria-pressed={active}
-                        onClick={() => dispatch({ type: "toggleObservationFilter", key })}
-                        disabled={requestLogsAvailable === false}
-                        className={cn(
-                          "h-7 gap-1.5 px-2 text-xs",
-                          active
-                            ? "bg-surface-raised font-semibold text-foreground"
-                            : "text-muted-foreground hover:text-foreground"
-                        )}
-                      >
-                        {active ? (
-                          <span
-                            aria-hidden="true"
-                            className="h-1.5 w-1.5 shrink-0 rounded-full bg-primary"
-                          />
-                        ) : null}
-                        {label}
-                      </Button>
-                    );
-                  })}
-                </div>
+                {!statusFilterValid ? (
+                  <div
+                    id="logs-status-filter-error"
+                    className="text-[11px] leading-4 text-rose-600 dark:text-rose-400"
+                  >
+                    表达式不合法：支持 499 / !200 / &gt;=400 / &lt;=399
+                  </div>
+                ) : null}
               </div>
             ) : null}
           </div>

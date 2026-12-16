@@ -618,7 +618,15 @@ describe("components/home/HomeRequestLogsPanel", () => {
     const historicalLogButton = screen.getByText("$0.123456").closest("button");
     expect(historicalLogButton).not.toBeNull();
     fireEvent.click(historicalLogButton!);
+    expect(historicalLogButton).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByTestId("request-log-inline-detail-1")).toBeInTheDocument();
+    expect(onSelectLogId).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "完整详情 / 原始数据" }));
     expect(onSelectLogId).toHaveBeenCalledWith(1);
+
+    fireEvent.click(screen.getByRole("button", { name: "收起" }));
+    expect(screen.queryByTestId("request-log-inline-detail-1")).not.toBeInTheDocument();
   });
 
   it("shows canonical cache buckets, preserves zero, and hides missing cache creation", () => {
@@ -1802,8 +1810,12 @@ describe("components/home/HomeRequestLogsPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: "刷新" }));
     expect(onRefreshRequestLogs).toHaveBeenCalled();
 
-    // selection click hits the row onClick handler
-    fireEvent.click(screen.getByRole("button", { name: /claude-3-opus/ }));
+    // row click expands inline detail; action button opens the full detail dialog
+    const claudeRowButton = screen.getByRole("button", { name: /claude-3-opus/ });
+    fireEvent.click(claudeRowButton);
+    expect(claudeRowButton).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByTestId("request-log-inline-detail-1")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "完整详情 / 原始数据" }));
     expect(onSelectLogId).toHaveBeenCalledWith(1);
 
     // spot-check some conditional text rendering paths

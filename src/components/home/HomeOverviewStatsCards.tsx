@@ -22,7 +22,7 @@ const DETAIL_PERIODS: Array<TabListItem<HomeOverviewDetailPeriod>> = [
 ];
 
 const KPI_VALUE =
-  "font-mono text-2xl font-semibold leading-[1.1] tracking-tight tabular-nums text-foreground [overflow-wrap:anywhere]";
+  "font-mono text-[22px] font-semibold leading-[1.1] tracking-tight tabular-nums text-foreground [overflow-wrap:anywhere]";
 const KPI_NOTE = "font-mono text-[11px] tabular-nums text-muted-foreground [overflow-wrap:anywhere]";
 const FAILED_TONE = "font-mono text-[11px] font-medium tabular-nums text-rose-600 dark:text-rose-400";
 
@@ -49,7 +49,20 @@ function CacheHitRing({ rate }: { rate: number }) {
   );
 }
 
-export function HomeOverviewKpis({ stats }: { stats: HomeOverviewStats }) {
+export type HomeOverviewRuntimeSummary = {
+  concurrency: number | null;
+  activeSessionCount: number;
+  providerLimitCount: number;
+  oauthQuotaCount: number;
+};
+
+export function HomeOverviewKpis({
+  stats,
+  runtimeSummary,
+}: {
+  stats: HomeOverviewStats;
+  runtimeSummary?: HomeOverviewRuntimeSummary;
+}) {
   const {
     todayCostUsd,
     allTimeCostUsd,
@@ -62,9 +75,16 @@ export function HomeOverviewKpis({ stats }: { stats: HomeOverviewStats }) {
     rpm,
     tpm,
   } = stats;
+  const isLiveActive = runtimeSummary != null && (runtimeSummary.concurrency ?? 0) > 0;
+
   return (
-    <section className="grid shrink-0 grid-cols-1 divide-y divide-line-subtle border-y border-line-subtle bg-background sm:grid-cols-3 sm:divide-x sm:divide-y-0">
-      <div className="min-w-0 space-y-1 px-4 py-3">
+    <section
+      className={cn(
+        "grid shrink-0 grid-cols-1 divide-y divide-line-subtle border-y border-line-subtle bg-background sm:divide-x sm:divide-y-0",
+        runtimeSummary ? "sm:grid-cols-2 lg:grid-cols-4" : "sm:grid-cols-3"
+      )}
+    >
+      <div className="min-w-0 space-y-0.5 px-4 py-2">
         <div className="flex items-center justify-between gap-2">
           <h2 className="text-xs font-medium text-muted-foreground">今日消费</h2>
           <span className="font-mono text-[11px] text-muted-foreground">USD</span>
@@ -72,7 +92,7 @@ export function HomeOverviewKpis({ stats }: { stats: HomeOverviewStats }) {
         <p className={KPI_VALUE}>{formatUsdCompact(todayCostUsd)}</p>
         <p className={KPI_NOTE}>总计 {formatUsdCompact(allTimeCostUsd)}</p>
       </div>
-      <div className="min-w-0 space-y-1 px-4 py-3">
+      <div className="min-w-0 space-y-0.5 px-4 py-2">
         <div className="flex items-center justify-between gap-2">
           <h2 className="text-xs font-medium text-muted-foreground">缓存命中率</h2>
           <CacheHitRing rate={todayCacheHitRate} />
@@ -83,7 +103,7 @@ export function HomeOverviewKpis({ stats }: { stats: HomeOverviewStats }) {
           <span>累计 {formatPercent(allTimeCacheHitRate, 1)}</span>
         </div>
       </div>
-      <div className="min-w-0 space-y-1 px-4 py-3">
+      <div className="min-w-0 space-y-0.5 px-4 py-2">
         <div className="flex items-center justify-between gap-2">
           <h2 className="text-xs font-medium text-muted-foreground">今日请求</h2>
           {todayRequestsFailed > 0 ? (
@@ -98,6 +118,38 @@ export function HomeOverviewKpis({ stats }: { stats: HomeOverviewStats }) {
           {formatInteger(rpm)} RPM · {formatCompactTokens(tpm)} TPM
         </p>
       </div>
+      {runtimeSummary ? (
+        <div className="min-w-0 space-y-0.5 px-4 py-2">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-xs font-medium text-muted-foreground">实时并发</h2>
+            <span
+              className={cn(
+                "inline-flex items-center gap-1 font-mono text-[11px]",
+                isLiveActive ? "text-primary" : "text-muted-foreground"
+              )}
+            >
+              <span
+                aria-hidden="true"
+                className={cn(
+                  "h-[5px] w-[5px] rounded-full",
+                  isLiveActive ? "bg-primary" : "bg-line-strong"
+                )}
+              />
+              {runtimeSummary.concurrency == null ? "—" : isLiveActive ? "实时" : "空闲"}
+            </span>
+          </div>
+          <p className={KPI_VALUE}>
+            {runtimeSummary.concurrency == null
+              ? "--"
+              : formatInteger(runtimeSummary.concurrency)}
+          </p>
+          <p className={KPI_NOTE}>
+            会话 {formatInteger(runtimeSummary.activeSessionCount)} · 限额{" "}
+            {formatInteger(runtimeSummary.providerLimitCount)} · OAuth{" "}
+            {formatInteger(runtimeSummary.oauthQuotaCount)}
+          </p>
+        </div>
+      ) : null}
     </section>
   );
 }
@@ -136,8 +188,8 @@ export function HomeOverviewUsageDetails({ stats }: { stats: HomeOverviewStats }
   ];
 
   return (
-    <div className="shrink-0 px-4 py-2.5">
-      <div className="mb-2 flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+    <div className="shrink-0 px-4 py-2">
+      <div className="mb-1.5 flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
         <div className="flex flex-wrap items-baseline gap-2">
           <h2 className="text-xs font-semibold tracking-[-0.015em] text-foreground">用量明细</h2>
           <span
@@ -159,7 +211,7 @@ export function HomeOverviewUsageDetails({ stats }: { stats: HomeOverviewStats }
       </div>
       <dl
         aria-busy={detailLoading}
-        className="grid grid-cols-3 gap-x-4 gap-y-2 sm:grid-cols-6 lg:grid-cols-3"
+        className="grid grid-cols-3 gap-x-3 gap-y-1.5 sm:grid-cols-6"
       >
         {cells.map(({ label, value, title, tone, failed }) => (
           <div key={label} className="min-w-0">
@@ -190,15 +242,15 @@ export function HomeOverviewPlatforms({ rows }: { rows: HomeOverviewStats["platf
   const totalRequests = rows.reduce((sum, row) => sum + (row.allTimeRequests ?? 0), 0);
 
   return (
-    <div className="shrink-0 px-4 py-2.5">
-      <div className="mb-2 flex items-center justify-between gap-2">
+    <div className="shrink-0 px-4 py-2">
+      <div className="mb-1.5 flex items-center justify-between gap-2">
         <h2 className="text-xs font-semibold tracking-[-0.015em] text-foreground">按平台拆分</h2>
         <span className={KPI_NOTE}>{formatInteger(rows.length)} 个平台</span>
       </div>
       {rows.length === 0 ? (
         <p className="py-1 text-xs text-muted-foreground">暂无平台用量记录</p>
       ) : (
-        <div className="flex flex-col gap-1.5">
+        <div className="flex flex-col gap-1">
           {rows.map((row, idx) => {
             const rawShare =
               maxCost > 0
