@@ -15,6 +15,7 @@ import {
   useState,
   type ReactElement,
   type ReactNode,
+  type Ref,
 } from "react";
 import { useNavigate } from "react-router-dom";
 import { useVirtualizer } from "@tanstack/react-virtual";
@@ -41,6 +42,7 @@ import { Button } from "../../ui/Button";
 import { EmptyState } from "../../ui/EmptyState";
 import { Spinner } from "../../ui/Spinner";
 import { Switch } from "../../ui/Switch";
+import { TabList, type TabListItem } from "../../ui/TabList";
 import { Tooltip } from "../../ui/Tooltip";
 import { cn } from "../../utils/cn";
 import {
@@ -709,6 +711,7 @@ export type HomeRequestLogsDisplayOptions = {
   openLogsPageButton: boolean;
   refreshButton: boolean;
   compactModeToggle: boolean;
+  quickFilters?: boolean;
 };
 
 const DEFAULT_HOME_REQUEST_LOGS_DISPLAY_OPTIONS: HomeRequestLogsDisplayOptions = {
@@ -718,7 +721,80 @@ const DEFAULT_HOME_REQUEST_LOGS_DISPLAY_OPTIONS: HomeRequestLogsDisplayOptions =
   openLogsPageButton: true,
   refreshButton: true,
   compactModeToggle: true,
+  quickFilters: false,
 };
+
+type HomeLogQuickFilter = "all" | "failoverOrRetry" | "modelRouteAnomaly";
+
+const HOME_LOG_QUICK_FILTER_ITEMS: Array<TabListItem<HomeLogQuickFilter>> = [
+  { key: "all", label: "全部" },
+  { key: "failoverOrRetry", label: "切换 / 重试" },
+  { key: "modelRouteAnomaly", label: "模型路由异常" },
+];
+
+function matchesRequestLogQuickFilter(
+  log: RequestLogSummary,
+  filter: HomeLogQuickFilter
+): boolean {
+  if (filter === "all") return true;
+  if (filter === "failoverOrRetry") {
+    if (log.attempt_count > 1) return true;
+    const routeMeta = buildRequestRouteMeta({
+      route: log.route,
+      status: log.status,
+      hasFailover: log.attempt_count > 1,
+      attemptCount: log.attempt_count,
+    });
+    return (
+      routeMeta.hasRoute &&
+      ((routeMeta.transitionCount ?? 0) > 0 ||
+        (routeMeta.retryCount ?? 0) > 0 ||
+        (routeMeta.skippedCount ?? 0) > 0)
+    );
+  }
+  return resolveRequestLogModelDisplayMeta(
+    log.cli_key,
+    log.requested_model,
+    log.special_settings_json,
+    null,
+    log.final_provider_id
+  ).isSevereRouteMismatch;
+}
+
+function matchesRealtimeCardQuickFilter(
+  card: ProjectedRealtimeCard,
+  filter: HomeLogQuickFilter
+): boolean {
+  if (filter === "all") return true;
+  if (filter === "failoverOrRetry") {
+    return (
+      card.trace.attempts.length > 1 ||
+      (card.activeRequest?.current_attempt ?? 0) > 1
+    );
+  }
+  let latestAttempt: (typeof card.trace.attempts)[number] | undefined;
+  let successfulAttempt: (typeof card.trace.attempts)[number] | undefined;
+  for (const attempt of card.trace.attempts ?? []) {
+    if (!latestAttempt || attempt.attempt_index > latestAttempt.attempt_index) {
+      latestAttempt = attempt;
+    }
+    if (
+      (attempt.outcome === "success" || attempt.status === 200) &&
+      (!successfulAttempt || attempt.attempt_index > successfulAttempt.attempt_index)
+    ) {
+      successfulAttempt = attempt;
+    }
+  }
+  const routeProviderId =
+    successfulAttempt?.provider_id ?? latestAttempt?.provider_id ?? null;
+  return resolveRequestLogModelDisplayMeta(
+    card.trace.cli_key,
+    card.trace.requested_model ?? card.activeRequest?.requested_model ?? null,
+    card.trace.special_settings_json ?? card.activeRequest?.special_settings_json ?? null,
+    card.trace.claude_model_mapping ?? null,
+    routeProviderId
+  ).isSevereRouteMismatch;
+}
 
 const CURRENT_CONCURRENCY_DESCRIPTION = "按活跃模型推理请求统计；同一会话与子代理的每个请求均计 1";
 const REQUEST_LOGS_TOP_THRESHOLD_PX = 4;
@@ -751,6 +827,8 @@ export type HomeRequestLogsPanelProps = {
   onShowNewRequestLogs?: () => void;
   presentationResetKey?: number;
   activityClockNowMs?: number;
+  headerRightSlotRef?: Ref<HTMLDivElement>;
+  overlaySlotRef?: Ref<HTMLDivElement>;
 
   selectedLogId: number | null;
   onSelectLogId: (id: number | null) => void;
@@ -780,6 +858,8 @@ export function HomeRequestLogsPanel({
   onShowNewRequestLogs,
   presentationResetKey = 0,
   activityClockNowMs,
+  headerRightSlotRef,
+  overlaySlotRef,
   selectedLogId,
   onSelectLogId,
 }: HomeRequestLogsPanelProps) {
@@ -805,6 +885,10 @@ export function HomeRequestLogsPanel({
       // ignore
     }
   };
+  const [quickFilter, setQuickFilter] = useState<HomeLogQuickFilter>("all");
+  const effectiveQuickFilter: HomeLogQuickFilter = resolvedDisplayOptions.quickFilters
+    ? quickFilter
+    : "all";
   const effectiveCompactMode = compactModeOverride ?? compactMode;
   const previewTraces = useMemo(
     () => (devPreviewEnabled && traces.length === 0 ? buildPreviewTraces() : []),
@@ -866,6 +950,30 @@ export function HomeRequestLogsPanel({
     () => projectIndexedRequestActivity(activityIndex, nextExpiry - 1, 5),
     [activityIndex, nextExpiry]
   );
+  const filteredRealtimeCards = useMemo(
+    () =>
+      effectiveQuickFilter === "all"
+        ? activityProjection.realtimeCards
+        : activityProjection.realtimeCards.filter((card) =>
+            matchesRealtimeCardQuickFilter(card, effectiveQuickFilter)
+          ),
+    [activityProjection.realtimeCards, effectiveQuickFilter]
+  );
+  const filteredRequestRows = useMemo(
+    () =>
+      effectiveQuickFilter === "all"
+        ? activityProjection.requestRows
+        : activityProjection.requestRows.filter((row) =>
+            matchesRequestLogQuickFilter(row.log, effectiveQuickFilter)
+          ),
+    [activityProjection.requestRows, effectiveQuickFilter]
+  );
+  const effectiveEmptyStateTitle =
+    effectiveQuickFilter === "failoverOrRetry"
+      ? "当前没有切换或重试记录"
+      : effectiveQuickFilter === "modelRouteAnomaly"
+        ? "当前没有模型路由异常记录"
+        : emptyStateTitle;
   const summaryText =
     summaryTextOverride ??
     (requestLogsAvailable === false
@@ -877,13 +985,25 @@ export function HomeRequestLogsPanel({
           : `共 ${activityProjection.summaryCount} 条`);
 
   return (
-    <div className="aio-log-container flex h-full min-h-0 flex-1 flex-col border-t border-line-subtle bg-background">
+    <div className="aio-log-container flex h-full min-h-0 flex-1 flex-col bg-background">
       {resolvedDisplayOptions.header !== false ? (
-        <div className="flex min-h-9 shrink-0 flex-wrap items-center justify-between gap-3 border-b border-line-subtle bg-surface-inset/50 px-4 py-1.5 sm:px-[22px]">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <div className="text-[12.5px] font-semibold tracking-[-0.015em] text-foreground">
+        <div className="flex min-h-9 shrink-0 flex-wrap items-center justify-between gap-3 border-b border-line-subtle bg-surface-inset/50 px-5 sm:px-[22px]">
+          <div className="flex flex-wrap items-center gap-4">
+            <div className="py-1.5 text-[12.5px] font-semibold tracking-[-0.015em] text-foreground">
               {title ?? "最近代理记录"}
             </div>
+            {resolvedDisplayOptions.quickFilters ? (
+              <TabList
+                ariaLabel="代理记录快捷筛选"
+                items={HOME_LOG_QUICK_FILTER_ITEMS}
+                value={effectiveQuickFilter}
+                onChange={setQuickFilter}
+                variant="underline"
+                size="sm"
+                className="border-b-0"
+                buttonClassName="py-2 text-[11.5px]"
+              />
+            ) : null}
             {showCurrentConcurrency ? (
               <div
                 className="inline-flex items-baseline gap-1 text-xs text-muted-foreground"
@@ -902,7 +1022,10 @@ export function HomeRequestLogsPanel({
             ) : null}
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-1.5 py-1">
+            {headerRightSlotRef ? (
+              <div ref={headerRightSlotRef} className="flex items-center" />
+            ) : null}
             {resolvedDisplayOptions.summaryText ? (
               <div className="font-mono text-xs tabular-nums text-muted-foreground">
                 {summaryText}
@@ -955,18 +1078,24 @@ export function HomeRequestLogsPanel({
         </div>
       ) : null}
 
-      <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+      <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
+        {overlaySlotRef ? (
+          <div
+            ref={overlaySlotRef}
+            className="pointer-events-none absolute inset-0 z-20 flex flex-col items-stretch overflow-hidden"
+          />
+        ) : null}
         <RequestLogsList
           richMetricsRow={richMetricsRow}
-          realtimeCards={activityProjection.realtimeCards}
+          realtimeCards={filteredRealtimeCards}
           formatUnixSeconds={formatUnixSecondsStable}
           showCustomTooltip={resolvedDisplayOptions.customTooltip}
           compactMode={effectiveCompactMode}
           activityClockNowMs={activityClockNowMs}
           requestLogsAvailable={requestLogsAvailable}
-          requestRows={activityProjection.requestRows}
+          requestRows={filteredRequestRows}
           requestLogsLoading={requestLogsLoading}
-          emptyStateTitle={emptyStateTitle}
+          emptyStateTitle={effectiveEmptyStateTitle}
           pendingNewRequestCount={pendingNewRequestCount}
           onRequestLogsTopChange={onRequestLogsTopChange}
           onRequestLogsScrollMetrics={onRequestLogsScrollMetrics}

@@ -212,21 +212,23 @@ export function NetworkSettingsCard({
   }
 
   return (
-    <section className="grid grid-cols-1 gap-x-10 gap-y-3 border-b border-line-subtle py-5 xl:grid-cols-[240px_minmax(0,1fr)]">
-      <div className="min-w-0 space-y-1 xl:pt-2">
-        <h2 className="text-[13px] font-semibold tracking-tight text-foreground">网络设置</h2>
-        <p className="text-xs leading-relaxed text-muted-foreground">
+    <section className="border-b border-line-subtle py-5">
+      <div className="min-w-0 pb-2.5">
+        <h2 className="text-[12.5px] font-semibold tracking-[-0.015em] text-foreground">
+          网络设置
+        </h2>
+        <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
           配置本地或局域网监听地址与远程访问鉴权令牌。
         </p>
       </div>
 
-      <div className="min-w-0">
+      <div className="min-w-0 border-t border-line-subtle">
         {!available ? (
-          <div className="py-4 text-sm font-medium text-muted-foreground">数据不可用</div>
+          <div className="py-4 text-xs font-medium text-muted-foreground">数据不可用</div>
         ) : (
           <div className="divide-y divide-line-subtle">
             <SettingsRow label="监听模式">
-              <div className="flex min-h-9 flex-wrap items-center justify-end gap-2">
+              <div className="flex min-h-7 flex-wrap items-center justify-end gap-2">
                 <Select
                   aria-label="监听模式"
                   value={listenMode}
@@ -234,7 +236,7 @@ export function NetworkSettingsCard({
                     void commitListenMode(e.currentTarget.value as GatewayListenMode)
                   }
                   disabled={networkSettingsPending}
-                  className="w-56"
+                  className="h-7 w-52 text-xs"
                 >
                   <option value="localhost">仅本地 (127.0.0.1)</option>
                   <option value="lan">局域网 (0.0.0.0)</option>
@@ -260,6 +262,7 @@ export function NetworkSettingsCard({
                   onChange={(e) => setCustomAddress(e.currentTarget.value)}
                   onBlur={() => void commitCustomAddress()}
                   disabled={networkSettingsPending}
+                  className="h-7 w-64 max-w-full text-xs"
                   mono
                 />
               </SettingsRow>

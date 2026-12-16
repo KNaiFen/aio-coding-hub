@@ -6,10 +6,10 @@ import { cn } from "../../utils/cn";
 import { formatPercent } from "../../utils/formatters";
 
 export const TABLE_TH_CLASS =
-  "border-b border-line-subtle bg-surface-panel/75 px-3 py-2 text-left text-[11px] font-medium tracking-wide text-muted-foreground backdrop-blur-sm";
-export const TABLE_TD_CLASS = "border-b border-line-subtle px-3 py-2";
+  "border-b border-line-subtle bg-surface-panel/75 px-3 py-2 text-left text-[11px] font-medium tracking-wide text-muted-foreground backdrop-blur-sm first:pl-5 last:pr-5";
+export const TABLE_TD_CLASS = "border-b border-line-subtle px-3 py-2 first:pl-5 last:pr-5";
 export const TABLE_MONO_TD_CLASS =
-  "border-b border-line-subtle px-3 py-2 font-mono text-xs tabular-nums text-foreground";
+  "border-b border-line-subtle px-3 py-2 font-mono text-xs tabular-nums text-foreground first:pl-5 last:pr-5";
 
 export type UsageTokenMetricRow = Pick<
   UsageLeaderboardRow,

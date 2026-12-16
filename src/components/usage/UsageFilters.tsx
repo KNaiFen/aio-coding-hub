@@ -40,7 +40,7 @@ function FilterButtonGroup<T extends string>({
   loading: boolean;
 }) {
   return (
-    <fieldset className="inline-flex flex-wrap items-center gap-0.5 rounded-md border border-line-subtle bg-surface-inset/70 p-0.5">
+    <fieldset className="inline-flex flex-wrap items-center gap-3.5 border-0 p-0">
       <legend className="sr-only">{ariaLabel}</legend>
       {items.map((item) => {
         const active = value === item.key;
@@ -52,10 +52,10 @@ function FilterButtonGroup<T extends string>({
             onClick={() => onChange(item.key)}
             disabled={loading}
             className={cn(
-              "inline-flex h-6 items-center justify-center whitespace-nowrap rounded px-2 text-xs transition-colors",
+              "relative inline-flex h-6 items-center justify-center whitespace-nowrap text-xs transition-colors",
               active
-                ? "cursor-default bg-surface-panel font-medium text-foreground ring-1 ring-inset ring-line-subtle"
-                : "cursor-pointer font-normal text-muted-foreground hover:text-foreground",
+                ? "cursor-default font-semibold text-foreground after:pointer-events-none after:absolute after:inset-x-0 after:-bottom-1.5 after:h-[2px] after:bg-primary"
+                : "cursor-pointer font-medium text-muted-foreground hover:text-foreground",
               "disabled:cursor-not-allowed disabled:opacity-50",
               "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/35 focus-visible:ring-offset-1 focus-visible:ring-offset-background"
             )}

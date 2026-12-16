@@ -839,70 +839,74 @@ export function LogsPage() {
   }
 
   return (
-    <div className="flex h-full flex-col gap-2 overflow-hidden">
+    <div className="flex h-full flex-col overflow-hidden">
       <PageHeader
         title="代理记录"
-        actions={
-          <div className="flex flex-wrap items-center gap-3">
-            <span role="status" className="font-mono text-xs tabular-nums text-muted-foreground">
-              {logsSummaryText}
-            </span>
-            <div className="flex h-7 items-center gap-1.5 text-xs text-muted-foreground">
-              <span>自动刷新</span>
-              <Switch
-                aria-label="自动刷新"
-                checked={autoRefresh}
-                onCheckedChange={(nextAutoRefresh) =>
-                  dispatch({ type: "setAutoRefresh", autoRefresh: nextAutoRefresh })
-                }
-                size="sm"
-                disabled={requestLogsAvailable === false}
-              />
-            </div>
-            <Button
-              variant="ghost"
-              size="sm"
-              className={cn(
-                "h-7 gap-1 px-2 text-xs",
-                filtersVisible
-                  ? "font-medium text-foreground"
-                  : "text-muted-foreground hover:text-foreground"
-              )}
-              aria-controls="logs-filters"
-              aria-expanded={filtersVisible}
-              onClick={() => {
-                setFiltersMode(filtersVisible ? "collapsed" : "pinned");
-                if (filtersVisible) setAdvancedFiltersOpen(false);
-              }}
-            >
-              {filtersVisible ? "筛选" : "展开筛选"}
-              {activeFilterCount > 0 ? (
-                <span className="font-mono text-[11px] tabular-nums text-primary">
-                  {activeFilterCount}
-                </span>
-              ) : null}
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              className="h-7 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground"
-              onClick={resetFilters}
-              disabled={activeFilterCount === 0}
-            >
-              清空筛选
-              {activeFilterCount > 0 ? (
-                <span className="font-mono text-[11px] tabular-nums text-foreground">
-                  {activeFilterCount}
-                </span>
-              ) : null}
-            </Button>
-          </div>
+        meta={
+          <span role="status" className="font-mono text-[11.5px] tabular-nums text-muted-foreground">
+            {logsSummaryText}
+          </span>
         }
       />
 
+      <div className="flex min-h-9 shrink-0 flex-wrap items-center justify-between gap-2 border-b border-line-subtle bg-surface-inset/40 px-5 py-1">
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="flex h-7 items-center gap-1.5 text-xs text-muted-foreground">
+            <span>自动刷新</span>
+            <Switch
+              aria-label="自动刷新"
+              checked={autoRefresh}
+              onCheckedChange={(nextAutoRefresh) =>
+                dispatch({ type: "setAutoRefresh", autoRefresh: nextAutoRefresh })
+              }
+              size="sm"
+              disabled={requestLogsAvailable === false}
+            />
+          </div>
+          <span className="hidden h-3.5 w-px bg-line-subtle sm:inline-block" aria-hidden="true" />
+          <Button
+            variant="ghost"
+            size="sm"
+            className={cn(
+              "h-7 gap-1 px-2 text-xs",
+              filtersVisible
+                ? "font-medium text-foreground"
+                : "text-muted-foreground hover:text-foreground"
+            )}
+            aria-controls="logs-filters"
+            aria-expanded={filtersVisible}
+            onClick={() => {
+              setFiltersMode(filtersVisible ? "collapsed" : "pinned");
+              if (filtersVisible) setAdvancedFiltersOpen(false);
+            }}
+          >
+            {filtersVisible ? "筛选" : "展开筛选"}
+            {activeFilterCount > 0 ? (
+              <span className="font-mono text-[11px] tabular-nums text-primary">
+                {activeFilterCount}
+              </span>
+            ) : null}
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="h-7 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground"
+            onClick={resetFilters}
+            disabled={activeFilterCount === 0}
+          >
+            清空筛选
+            {activeFilterCount > 0 ? (
+              <span className="font-mono text-[11px] tabular-nums text-foreground">
+                {activeFilterCount}
+              </span>
+            ) : null}
+          </Button>
+        </div>
+      </div>
+
       {filtersVisible ? (
         <div id="logs-filters" ref={filtersRef} className="shrink-0">
-          <div className="flex flex-col gap-2 border-b border-line-subtle pb-2.5">
+          <div className="flex flex-col gap-2 border-b border-line-subtle bg-background px-5 py-2">
             <div className="flex flex-wrap items-center gap-3">
               <TabList
                 ariaLabel="CLI 过滤"
@@ -1204,7 +1208,7 @@ export function LogsPage() {
         onSelectLogId={setSelectedLogId}
       />
 
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-line-subtle pt-2">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-line-subtle bg-surface-inset/40 px-5 py-2">
         <div className="flex flex-wrap items-center gap-3">
           <span className="font-mono text-xs tabular-nums text-muted-foreground">
             本页 {displayedPresentation.requestLogs.length} 条

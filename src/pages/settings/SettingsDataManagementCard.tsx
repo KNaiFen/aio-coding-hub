@@ -37,8 +37,10 @@ export function SettingsDataManagementCard({
 }) {
   return (
     <section className="py-5">
-      <div className="flex items-center justify-between gap-2 pb-2">
-        <div className="text-[13px] font-semibold tracking-tight text-foreground">数据管理</div>
+      <div className="flex items-center justify-between gap-2 pb-2.5">
+        <div className="text-[12.5px] font-semibold tracking-[-0.015em] text-foreground">
+          数据管理
+        </div>
         <Button
           onClick={() => void openAppDataDir()}
           variant="secondary"
@@ -108,9 +110,9 @@ export function SettingsDataManagementCard({
             清理
           </Button>
         </SettingsRow>
-        <div className="flex flex-col gap-3 py-3 sm:flex-row sm:items-start sm:justify-between sm:gap-6">
+        <div className="flex flex-col gap-2 py-2.5 sm:flex-row sm:items-start sm:justify-between sm:gap-6">
           <div className="min-w-0 sm:flex-1 sm:pr-2">
-            <div className="text-sm font-medium text-foreground">导出配置</div>
+            <div className="text-[13px] font-medium leading-snug text-foreground">导出配置</div>
             <div className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
               导出供应商、网关策略和路由等配置
             </div>

@@ -166,13 +166,15 @@ describe("components/home/HomeOverviewPanel", () => {
       homeRequestLogsPanelMock.mock.calls[homeRequestLogsPanelMock.mock.calls.length - 1]?.[0];
     expect(latestCall).toMatchObject({
       activeRequestsAvailable: false,
-      showCurrentConcurrency: true,
+      showCurrentConcurrency: false,
       displayOptions: {
         compactModeToggle: true,
         refreshButton: true,
+        quickFilters: true,
       },
     });
     expect(latestCall).not.toHaveProperty("compactModeOverride");
+    expect(screen.getByText("实时并发")).toBeInTheDocument();
   });
 
   it("hides the trend without affecting the runtime tray or request logs", () => {

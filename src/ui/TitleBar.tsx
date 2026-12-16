@@ -1,4 +1,4 @@
-import { useEffect, useState, type MouseEvent as ReactMouseEvent } from "react";
+import { useEffect, useState, type MouseEvent as ReactMouseEvent, type Ref } from "react";
 import { Monitor, Moon, PanelLeftClose, PanelLeftOpen, Sun } from "lucide-react";
 import { AIO_REPO_URL } from "../constants/urls";
 import { useDevPreviewData } from "../hooks/useDevPreviewData";
@@ -27,6 +27,7 @@ export type TitleBarProps = {
   onToggleSidebar?: () => void;
   onGatewayStatusClick?: () => void;
   showWindowControls?: boolean;
+  pageSlotRef?: Ref<HTMLDivElement>;
   className?: string;
 };
 
@@ -35,6 +36,7 @@ export function TitleBar({
   onToggleSidebar,
   onGatewayStatusClick,
   showWindowControls,
+  pageSlotRef,
   className,
 }: TitleBarProps) {
   const {
@@ -142,7 +144,7 @@ export function TitleBar({
     >
       <div
         data-tauri-drag-region
-        className={cn("flex h-full min-w-0 items-center gap-2", isMac ? "pl-[76px]" : "pl-3")}
+        className={cn("flex h-full shrink-0 items-center gap-2", isMac ? "pl-[76px]" : "pl-3")}
       >
         <div data-tauri-drag-region className="flex items-center gap-2">
           <div className="h-[18px] w-[18px] shrink-0 overflow-hidden rounded-[5px] border border-line-subtle">
@@ -150,7 +152,7 @@ export function TitleBar({
           </div>
           <span
             data-tauri-drag-region
-            className="truncate text-[12.5px] font-semibold tracking-tight text-foreground"
+            className="hidden truncate text-[12.5px] font-semibold tracking-tight text-foreground md:inline"
           >
             AIO Coding Hub
           </span>
@@ -176,7 +178,13 @@ export function TitleBar({
         </button>
       </div>
 
-      <div data-tauri-drag-region className="h-full flex-1" />
+      <div
+        ref={pageSlotRef}
+        data-testid="titlebar-page-slot"
+        className="flex h-full min-w-0 items-center overflow-hidden"
+      />
+
+      <div data-tauri-drag-region className="h-full min-w-[32px] flex-1" />
 
       <div className={cn("flex h-full shrink-0 items-center gap-2", !showControls && "pr-3")}>
         <GatewayStatus
@@ -203,10 +211,10 @@ export function TitleBar({
                     : "bg-muted-foreground/50"
             )}
           />
-          <span className="whitespace-nowrap font-medium text-foreground/90">
+          <span className="hidden whitespace-nowrap font-medium text-foreground/90 lg:inline">
             {gatewayDisplayText}
           </span>
-          <span className="h-2.5 w-px bg-line-subtle" aria-hidden="true" />
+          <span className="hidden h-2.5 w-px bg-line-subtle lg:inline-block" aria-hidden="true" />
           <span className="whitespace-nowrap font-mono text-[10.5px] tabular-nums text-muted-foreground">
             Port: {portText}
           </span>

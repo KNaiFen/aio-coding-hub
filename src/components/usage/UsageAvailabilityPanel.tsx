@@ -213,7 +213,7 @@ function AvailabilitySummaryCards({
     return (
       <div className="grid grid-cols-3 divide-x divide-line-subtle border-b border-line-subtle bg-background">
         {[0, 1, 2].map((key) => (
-          <div key={key} className="min-w-0 animate-pulse space-y-1.5 px-4 py-2.5 first:pl-1">
+          <div key={key} className="min-w-0 animate-pulse space-y-1.5 px-5 py-2.5">
             <div className="h-3 w-16 rounded bg-surface-muted" />
             <div className="h-6 w-20 rounded bg-surface-muted" />
           </div>
@@ -224,7 +224,7 @@ function AvailabilitySummaryCards({
 
   return (
     <div className="grid grid-cols-3 divide-x divide-line-subtle border-b border-line-subtle bg-background">
-      <div className="min-w-0 space-y-1 px-4 py-2.5 first:pl-1">
+      <div className="min-w-0 space-y-1 px-5 py-2.5">
         <div className="truncate text-[11px] font-medium text-muted-foreground">总体可用率</div>
         <div className="font-mono text-xl font-semibold leading-[1.15] tracking-tight tabular-nums text-foreground">
           {formatPercent(overallRate, 2)}
@@ -269,9 +269,9 @@ export function UsageAvailabilityPanel({
 }: UsageAvailabilityPanelProps) {
   if (loading || !data) {
     return (
-      <div className="flex flex-col gap-4 px-1 pb-4 pt-3">
+      <div className="flex flex-col gap-4 pb-4">
         <AvailabilitySummaryCards providers={[]} loading />
-        <div className="flex items-center gap-2 text-sm text-muted-foreground">
+        <div className="flex items-center gap-2 px-5 text-sm text-muted-foreground">
           <Spinner size="sm" />
           加载可用率数据中...
         </div>
@@ -281,7 +281,7 @@ export function UsageAvailabilityPanel({
 
   if (data.providers.length === 0) {
     return (
-      <div className="flex flex-col gap-4 px-1 pb-4 pt-3">
+      <div className="flex flex-col gap-4 pb-4">
         <AvailabilitySummaryCards providers={[]} loading={false} />
         <EmptyState title="暂无请求记录" description="当有请求经过网关后，可用率数据将自动展示。" />
       </div>
@@ -297,11 +297,11 @@ export function UsageAvailabilityPanel({
   const rangeMs = data.bucketEndMs - data.bucketStartMs;
 
   return (
-    <div className="flex flex-col gap-3 px-1 pb-4 pt-1">
+    <div className="flex flex-col gap-3 pb-4">
       <AvailabilitySummaryCards providers={data.providers} loading={false} />
 
       {/* Timeline section */}
-      <section className="flex flex-col">
+      <section className="flex flex-col px-5">
         <div className="flex items-center justify-between border-b border-line-subtle py-2">
           <h3 className="text-xs font-semibold text-foreground">供应商可用性时间线</h3>
           <div className="flex items-center gap-2">

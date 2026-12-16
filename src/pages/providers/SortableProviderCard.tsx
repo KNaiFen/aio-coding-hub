@@ -325,7 +325,7 @@ const ProviderCard = memo(function ProviderCard({
     <>
       <div
         className={cn(
-          "group flex flex-col gap-2 bg-background px-2.5 py-2.5 transition-colors duration-100 hover:bg-state-hover/50 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between",
+          "group flex flex-col gap-2 bg-background px-5 py-2.5 transition-colors duration-100 hover:bg-state-hover/50 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between",
           displayState === "open" && "border-l-2 border-l-rose-500 pl-2",
           displayState === "half_open" && "border-l-2 border-l-amber-500 pl-2",
           !provider.enabled && displayState === "healthy" && "opacity-75 hover:opacity-100",

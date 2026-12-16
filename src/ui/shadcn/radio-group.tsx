@@ -50,10 +50,10 @@ export function RadioGroup({
             key={option.value}
             title={option.description ?? undefined}
             className={cn(
-              "flex items-center gap-2 px-2.5 py-1.5 rounded-md border cursor-pointer transition-all duration-200 select-none",
+              "flex items-center gap-2 px-2.5 py-1 rounded-md border cursor-pointer transition-colors duration-150 select-none",
               isSelected
-                ? "bg-state-selected border-state-selected-border text-state-selected-foreground shadow-md shadow-primary/10"
-                : "bg-card border-line-subtle hover:bg-state-hover hover:border-line text-muted-foreground hover:text-foreground",
+                ? "border-primary/45 bg-state-selected text-state-selected-foreground"
+                : "border-line-subtle bg-transparent text-muted-foreground hover:border-line hover:bg-state-hover hover:text-foreground",
               disabled && "opacity-50 cursor-not-allowed"
             )}
           >

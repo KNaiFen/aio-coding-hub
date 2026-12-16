@@ -2270,4 +2270,91 @@ describe("components/home/HomeRequestLogsPanel", () => {
     expect(screen.getByText(/网关未继续向已熔断或冷却中的供应商发起上游请求/)).toBeInTheDocument();
     expect(screen.queryByText("Unknown")).not.toBeInTheDocument();
   });
+
+  it("filters failover/retry and model route anomalies via quick filters without CLI tabs", () => {
+    render(
+      <MemoryRouter>
+        <HomeRequestLogsPanel
+          displayOptions={{ customTooltip: false, quickFilters: true }}
+          compactModeOverride={false}
+          traces={[]}
+          requestLogs={makeRequestLogs([
+            {
+              id: 1,
+              trace_id: "t-normal",
+              cli_key: "codex",
+              requested_model: "gpt-5.4-high",
+              status: 200,
+              attempt_count: 1,
+              has_failover: false,
+              route: [{ provider_id: 1, provider_name: "Direct", ok: true, attempts: 1 }],
+              created_at: TEST_CREATED_AT_SECONDS,
+            },
+            {
+              id: 2,
+              trace_id: "t-failover",
+              cli_key: "claude",
+              requested_model: "claude-opus-4",
+              status: 200,
+              attempt_count: 2,
+              has_failover: true,
+              route: [
+                { provider_id: 1, provider_name: "Main", ok: false, attempts: 1, status: 500 },
+                { provider_id: 2, provider_name: "Backup", ok: true, attempts: 1, status: 200 },
+              ],
+              created_at: TEST_CREATED_AT_SECONDS - 10,
+            },
+            {
+              id: 3,
+              trace_id: "t-anomaly",
+              cli_key: "codex",
+              requested_model: "gpt-6.2-sol",
+              status: 200,
+              attempt_count: 1,
+              has_failover: false,
+              special_settings_json: JSON.stringify([
+                {
+                  type: "model_route_mapping",
+                  cliKey: "codex",
+                  requestedModel: "gpt-6.2-sol",
+                  requestedReasoningEffort: "low",
+                  requestedReasoningEffortSource: "request",
+                  actualModel: "gpt-6.2-sol",
+                  actualReasoningEffort: "medium",
+                  actualReasoningEffortSource: "response",
+                  modelMismatch: false,
+                  effortMismatch: true,
+                  mismatch: true,
+                  providerId: 3,
+                  providerName: "AIHub",
+                },
+              ]),
+              final_provider_id: 3,
+              final_provider_name: "AIHub",
+              route: [{ provider_id: 3, provider_name: "AIHub", ok: true, attempts: 1 }],
+              created_at: TEST_CREATED_AT_SECONDS - 20,
+            },
+          ])}
+          requestLogsLoading={false}
+          requestLogsRefreshing={false}
+          requestLogsAvailable={true}
+          onRefreshRequestLogs={vi.fn()}
+          selectedLogId={null}
+          onSelectLogId={vi.fn()}
+        />
+      </MemoryRouter>
+    );
+
+    const filterTabs = screen.getByRole("tablist", { name: "代理记录快捷筛选" });
+    expect(within(filterTabs).queryByRole("tab", { name: "Claude" })).not.toBeInTheDocument();
+    expect(within(filterTabs).queryByRole("tab", { name: "Codex" })).not.toBeInTheDocument();
+
+    fireEvent.click(within(filterTabs).getByRole("tab", { name: "切换 / 重试" }));
+    expect(screen.getByText(/claude-opus-4/)).toBeInTheDocument();
+    expect(screen.queryByText(/gpt-5\.4-high/)).not.toBeInTheDocument();
+
+    fireEvent.click(within(filterTabs).getByRole("tab", { name: "模型路由异常" }));
+    expect(screen.getByText(/gpt-6\.2-sol-low/)).toBeInTheDocument();
+    expect(screen.queryByText(/claude-opus-4/)).not.toBeInTheDocument();
+  });
 });

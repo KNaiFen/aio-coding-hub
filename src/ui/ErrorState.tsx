@@ -12,7 +12,7 @@ export function ErrorState({ title = "加载失败", message, onRetry, className
   return (
     <div
       className={cn(
-        "rounded-xl border border-rose-200 bg-rose-50 p-4 shadow-card dark:border-rose-800 dark:bg-rose-950",
+        "border-y border-rose-500/30 bg-rose-500/[0.05] px-5 py-3 dark:border-rose-500/35 dark:bg-rose-500/10",
         className
       )}
     >

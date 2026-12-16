@@ -33,8 +33,10 @@ export class AppErrorBoundary extends Component<Props, State> {
         <div className="flex min-h-screen flex-col bg-background text-foreground">
           <MinimalWindowHeader />
           <main className="flex flex-1 items-center justify-center p-6">
-            <div className="max-w-md rounded-2xl border border-line-subtle bg-surface-panel p-6 shadow-card">
-              <div className="text-base font-semibold text-foreground">页面渲染异常</div>
+            <div className="max-w-md rounded-md border border-line-subtle bg-surface-panel p-6">
+              <div className="text-[15px] font-semibold tracking-tight text-foreground">
+                页面渲染异常
+              </div>
               <div className="mt-2 text-xs leading-relaxed text-muted-foreground">
                 已记录错误日志，请重启应用后重试。如果问题重复出现，请在"设置 →
                 数据管理"打开数据目录并提供 logs 文件。
@@ -42,7 +44,7 @@ export class AppErrorBoundary extends Component<Props, State> {
               <button
                 type="button"
                 onClick={this.handleReload}
-                className="mt-4 inline-flex h-8 items-center justify-center rounded-lg bg-primary px-3.5 text-sm font-medium text-primary-foreground shadow-sm transition-colors hover:bg-primary/90"
+                className="mt-4 inline-flex h-8 items-center justify-center rounded-md bg-primary px-3.5 text-[13px] font-medium text-primary-foreground transition-colors hover:bg-primary/90"
               >
                 重新加载
               </button>

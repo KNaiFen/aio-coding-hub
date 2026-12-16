@@ -115,9 +115,11 @@ function GatewayServiceCard({
   gatewayStopMutation: ReturnType<typeof useGatewayStopMutation>;
 }) {
   return (
-    <section className="py-5 first:pt-1">
-      <div className="flex items-center justify-between gap-2 pb-2">
-        <div className="text-[13px] font-semibold tracking-tight text-foreground">网关服务</div>
+    <section className="py-5 first:pt-0">
+      <div className="flex items-center justify-between gap-2 pb-2.5">
+        <div className="text-[12.5px] font-semibold tracking-[-0.015em] text-foreground">
+          网关服务
+        </div>
         <span
           className={cn(
             "inline-flex items-center gap-1.5 font-mono text-xs font-medium",
@@ -223,7 +225,7 @@ function GatewayServiceCard({
               })
             }
             onKeyDown={blurOnEnter}
-            className="w-28 font-mono tabular-nums"
+            className="h-7 w-24 font-mono text-xs tabular-nums"
             min={1024}
             max={65535}
             disabled={settingsInputsDisabled}
@@ -299,8 +301,8 @@ function SystemSettingsPanel({
   settingsInputsDisabled: boolean;
 }) {
   return (
-    <section className="min-w-0">
-      <h3 className="pb-2 text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">
+    <section className="min-w-0 py-5">
+      <h3 className="pb-2.5 text-[12.5px] font-semibold tracking-[-0.015em] text-foreground">
         系统设置
       </h3>
       <div className="divide-y divide-line-subtle border-t border-line-subtle">
@@ -358,7 +360,7 @@ function SystemSettingsPanel({
                 })
               }
               onKeyDown={blurOnEnter}
-              className="h-8 w-16 text-xs tabular-nums"
+              className="h-7 w-16 text-xs tabular-nums"
               min={1}
               max={3650}
               disabled={settingsInputsDisabled}
@@ -386,7 +388,7 @@ function SystemSettingsPanel({
                 })
               }
               onKeyDown={blurOnEnter}
-              className="h-8 w-16 text-xs tabular-nums"
+              className="h-7 w-16 text-xs tabular-nums"
               min={1}
               max={3650}
               disabled={settingsInputsDisabled}
@@ -414,8 +416,8 @@ function NotificationSettingsPanel({
   | "sendSystemNotificationTest"
 >) {
   return (
-    <section className="min-w-0">
-      <h3 className="pb-2 text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">
+    <section className="min-w-0 py-5">
+      <h3 className="pb-2.5 text-[12.5px] font-semibold tracking-[-0.015em] text-foreground">
         系统通知
       </h3>
       <div className="divide-y divide-line-subtle border-t border-line-subtle">
@@ -495,22 +497,19 @@ function SegmentedButtonGroup<T extends string | number>({
   buttonClassName?: string;
 }) {
   return (
-    <div
-      className={cn(
-        "inline-flex items-center gap-0.5 rounded border border-line-subtle bg-surface-inset p-0.5",
-        className
-      )}
-    >
+    <div className={cn("inline-flex items-center gap-3.5", className)}>
       {options.map((option) => (
         <button
           key={option.value}
           type="button"
           className={cn(
-            "flex items-center justify-center whitespace-nowrap rounded-[3px] border px-2.5 py-1 text-xs transition-colors",
+            "relative flex items-center justify-center whitespace-nowrap py-1 text-xs transition-colors",
+            "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/35",
+            "disabled:cursor-not-allowed disabled:opacity-50",
             buttonClassName,
             value === option.value
-              ? "cursor-default border-line-subtle bg-surface-panel font-semibold text-foreground"
-              : "cursor-pointer border-transparent font-medium text-muted-foreground hover:bg-state-hover/60 hover:text-foreground"
+              ? "cursor-default font-semibold text-foreground after:pointer-events-none after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-primary"
+              : "cursor-pointer font-medium text-muted-foreground hover:text-foreground"
           )}
           aria-pressed={pressed ? value === option.value : undefined}
           disabled={disabled}
@@ -631,8 +630,8 @@ function UiPreferencesPanel({
   settingsInputsDisabled: boolean;
 }) {
   return (
-    <section className="min-w-0">
-      <h3 className="pb-2 text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">
+    <section className="min-w-0 py-5">
+      <h3 className="pb-2.5 text-[12.5px] font-semibold tracking-[-0.015em] text-foreground">
         UI 偏好
       </h3>
       <div className="divide-y divide-line-subtle border-t border-line-subtle">
@@ -683,19 +682,11 @@ function SettingsConfigCard({
   uiPreferencesProps: Parameters<typeof UiPreferencesPanel>[0];
 }) {
   return (
-    <section className="py-5">
-      <div className="pb-3">
-        <div className="text-[13px] font-semibold tracking-tight text-foreground">参数配置</div>
-      </div>
-
-      <div className="space-y-6">
-        <div className="grid gap-x-8 gap-y-6 xl:grid-cols-2 xl:items-start">
-          <SystemSettingsPanel {...systemSettingsProps} />
-          <NotificationSettingsPanel {...notificationSettingsProps} />
-        </div>
-        <UiPreferencesPanel {...uiPreferencesProps} />
-      </div>
-    </section>
+    <div className="divide-y divide-line-subtle">
+      <SystemSettingsPanel {...systemSettingsProps} />
+      <UiPreferencesPanel {...uiPreferencesProps} />
+      <NotificationSettingsPanel {...notificationSettingsProps} />
+    </div>
   );
 }
 
@@ -746,7 +737,7 @@ export function SettingsMainColumn({
     gatewayAvailable !== "available" || !gateway?.running || settingsSaving;
 
   return (
-    <div className="min-w-0 divide-y divide-line-subtle pb-8">
+    <div className="min-w-0 divide-y divide-line-subtle">
       {settingsReadErrorMessage ? (
         <div
           role="alert"

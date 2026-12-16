@@ -50,7 +50,7 @@ function CircuitAlert({
   return (
     <section
       aria-label="熔断告警"
-      className="shrink-0 space-y-1 border-y border-rose-500/25 bg-rose-500/[0.04] px-3 py-1.5"
+      className="shrink-0 space-y-1 border-b border-rose-500/25 bg-rose-500/[0.04] px-5 py-1.5"
     >
       {(expanded ? rows : rows.slice(0, 2)).map((row) => {
         const status = CIRCUIT_ROW_STATUS[row.displayState];
@@ -189,6 +189,8 @@ export function HomeOverviewPanel({
   selectedLogId,
   onSelectLogId,
 }: HomeOverviewPanelProps) {
+  const [runtimeTriggersSlot, setRuntimeTriggersSlot] = useState<HTMLDivElement | null>(null);
+  const [runtimeOverlaySlot, setRuntimeOverlaySlot] = useState<HTMLDivElement | null>(null);
   const circuitPreviewActive = openCircuits.length === 0 && devPreviewEnabled;
   const displayedCircuits = circuitPreviewActive ? PREVIEW_CIRCUITS : openCircuits;
   const displayedActiveSessions =
@@ -216,22 +218,25 @@ export function HomeOverviewPanel({
       openLogsPageButton: false,
       refreshButton: true,
       compactModeToggle: true,
+      quickFilters: true,
     },
     devPreviewEnabled,
     requestLogs,
     activeRequests,
     activeRequestsAvailable,
-    showCurrentConcurrency: true,
+    showCurrentConcurrency: false,
     requestLogsLoading,
     requestLogsRefreshing,
     requestLogsAvailable,
     onRefreshRequestLogs,
+    headerRightSlotRef: setRuntimeTriggersSlot,
+    overlaySlotRef: setRuntimeOverlaySlot,
     selectedLogId,
     onSelectLogId,
   };
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-2 overflow-y-auto scrollbar-overlay pr-1">
+    <div className="flex h-full min-h-0 flex-col overflow-y-auto scrollbar-overlay lg:overflow-hidden">
       {displayedCircuits.length > 0 ? (
         <CircuitAlert
           rows={displayedCircuits}
@@ -273,7 +278,7 @@ export function HomeOverviewPanel({
         </div>
       </div>
 
-      <div className="flex min-h-[380px] flex-1 flex-col">
+      <div className="flex min-h-[280px] flex-1 flex-col lg:min-h-0">
         {traces ? (
           <HomeRequestLogsPanel {...requestLogsProps} traces={traces} />
         ) : (
@@ -282,6 +287,8 @@ export function HomeOverviewPanel({
       </div>
 
       <HomeRuntimeStatusBar
+        triggersSlot={runtimeTriggersSlot}
+        overlaySlot={runtimeOverlaySlot}
         sessions={{
           activeSessions: displayedActiveSessions,
           activeSessionsLoading,

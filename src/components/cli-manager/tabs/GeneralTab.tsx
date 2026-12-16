@@ -123,15 +123,21 @@ function PolicySplitSection({
   children: ReactNode;
 }) {
   return (
-    <section className="grid grid-cols-1 gap-x-10 gap-y-3 border-b border-line-subtle py-5 xl:grid-cols-[240px_minmax(0,1fr)]">
-      <div className="min-w-0 space-y-1.5 xl:pt-2">
-        <h3 className="text-[13px] font-semibold tracking-tight text-foreground">{title}</h3>
-        {description ? (
-          <div className="text-xs leading-relaxed text-muted-foreground">{description}</div>
-        ) : null}
-        {aside ? <div className="pt-1">{aside}</div> : null}
+    <section className="border-b border-line-subtle py-5 first:pt-0">
+      <div className="flex flex-wrap items-start justify-between gap-2 pb-2.5">
+        <div className="min-w-0">
+          <h3 className="text-[12.5px] font-semibold tracking-[-0.015em] text-foreground">
+            {title}
+          </h3>
+          {description ? (
+            <div className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
+              {description}
+            </div>
+          ) : null}
+        </div>
+        {aside ? <div className="shrink-0">{aside}</div> : null}
       </div>
-      <div className="min-w-0">{children}</div>
+      <div className="min-w-0 border-t border-line-subtle">{children}</div>
     </section>
   );
 }
@@ -201,7 +207,7 @@ export function GatewayPolicyGeneralTab({
           <Input
             type="number"
             mono
-            className={unit === "毫秒" ? "w-24 tabular-nums" : "w-20 tabular-nums"}
+            className={unit === "毫秒" ? "h-7 w-24 text-xs tabular-nums" : "h-7 w-20 text-xs tabular-nums"}
             value={draft.value}
             onChange={(e) => {
               const next = e.currentTarget.valueAsNumber;
@@ -234,7 +240,7 @@ export function GatewayPolicyGeneralTab({
   }
 
   return (
-    <div className="max-w-5xl pb-8">
+    <div className="mx-auto w-full max-w-[920px] px-6 py-5 pb-10">
       <PolicySplitSection
         title="本地接入端点"
         description={
@@ -256,7 +262,7 @@ export function GatewayPolicyGeneralTab({
             return (
               <li
                 key={channel}
-                className="flex items-center gap-3 py-2 transition-colors first:pt-0 hover:bg-state-hover/35"
+                className="flex items-center gap-3 py-2 transition-colors hover:bg-state-hover/35"
               >
                 <div className="min-w-0 flex-1">
                   <code className="break-all font-mono text-xs text-foreground">
@@ -430,7 +436,7 @@ export function GatewayPolicyGeneralTab({
               </SettingsRow>
               {rectifier.enable_response_fixer && (
                 <>
-                  <SettingsRow label="修复编码问题" className="pl-5">
+                  <SettingsRow label="修复编码问题" className="border-l-2 border-line-subtle pl-4">
                     <Switch
                       checked={rectifier.response_fixer_fix_encoding}
                       onCheckedChange={(checked) =>
@@ -439,7 +445,7 @@ export function GatewayPolicyGeneralTab({
                       disabled={rectifierDisabled}
                     />
                   </SettingsRow>
-                  <SettingsRow label="修复 SSE 格式" className="pl-5">
+                  <SettingsRow label="修复 SSE 格式" className="border-l-2 border-line-subtle pl-4">
                     <Switch
                       checked={rectifier.response_fixer_fix_sse_format}
                       onCheckedChange={(checked) =>
@@ -448,7 +454,10 @@ export function GatewayPolicyGeneralTab({
                       disabled={rectifierDisabled}
                     />
                   </SettingsRow>
-                  <SettingsRow label="修复截断的 JSON" className="pl-5">
+                  <SettingsRow
+                    label="修复截断的 JSON"
+                    className="border-l-2 border-line-subtle pl-4"
+                  >
                     <Switch
                       checked={rectifier.response_fixer_fix_truncated_json}
                       onCheckedChange={(checked) =>
@@ -608,7 +617,7 @@ export function GatewayPolicyGeneralTab({
                     aria-label="Codex 默认探活模型"
                     value={providerTestModel}
                     placeholder={DEFAULT_CODEX_PROVIDER_TEST_MODEL}
-                    className="w-56 max-w-full"
+                    className="h-7 w-56 max-w-full text-xs"
                     onChange={(e) => setProviderTestModel(e.currentTarget.value)}
                     onBlur={() => void saveProviderTestModel()}
                     onKeyDown={blurOnEnter}
@@ -834,7 +843,9 @@ function CollapsibleSettingsCard({
         onClick={() => setOpen((prev) => !prev)}
       >
         <div className="min-w-0">
-          <div className="text-[13px] font-semibold tracking-tight text-foreground">{title}</div>
+          <div className="text-[12.5px] font-semibold tracking-[-0.015em] text-foreground">
+            {title}
+          </div>
           <div className="mt-0.5 text-xs text-muted-foreground">{subtitle}</div>
         </div>
         <ChevronDown
@@ -1089,7 +1100,7 @@ function UpstreamProxySettingsCard({
                 })
               }
               placeholder="http://127.0.0.1:7890"
-              style={{ width: "16rem" }}
+              className="h-7 w-64 max-w-full text-xs"
               disabled={disabled}
             />
             <Button
@@ -1124,7 +1135,7 @@ function UpstreamProxySettingsCard({
               })
             }
             placeholder="proxy-user"
-            style={{ width: "16rem" }}
+            className="h-7 w-64 max-w-full text-xs"
             disabled={disabled}
           />
         </SettingsRow>
@@ -1148,7 +1159,7 @@ function UpstreamProxySettingsCard({
                   ? "留空表示保留已保存密码"
                   : "proxy-password"
               }
-              style={{ width: "16rem" }}
+              className="h-7 w-64 max-w-full text-xs"
               disabled={disabled}
             />
             {settings.upstream_proxy_password_configured ? (

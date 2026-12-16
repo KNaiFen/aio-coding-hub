@@ -84,7 +84,7 @@ function TauriUnavailableHint({ open }: { open: boolean }) {
   if (!open) return null;
 
   return (
-    <div className="shrink-0 border-b border-line-subtle py-2.5 text-xs text-muted-foreground">
+    <div className="shrink-0 border-b border-line-subtle px-5 py-2.5 text-xs text-muted-foreground">
       当前环境未检测到 Tauri Runtime。请通过桌面端查看用量。
     </div>
   );
@@ -98,9 +98,9 @@ function UsagePageHeader({
   filters: UsagePageFiltersState;
 }) {
   return (
-    <PageHeader
-      title="用量分析"
-      actions={
+    <>
+      <PageHeader title="用量分析" />
+      <div className="shrink-0 border-b border-line-subtle bg-surface-inset/40 px-5 py-1.5">
         <UsageFilters
           cliKey={filters.cliKey}
           onCliKeyChange={filters.setCliKey}
@@ -116,8 +116,8 @@ function UsagePageHeader({
           onApplyCustomRange={filters.applyCustomRange}
           onClearCustomRange={filters.clearCustomRange}
         />
-      }
-    />
+      </div>
+    </>
   );
 }
 

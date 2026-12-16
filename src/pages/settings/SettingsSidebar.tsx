@@ -18,12 +18,12 @@ export function SettingsSidebar({
 
   return (
     <>
-      <div className="min-w-0 divide-y divide-line-subtle border-t border-line-subtle pb-8 pt-4 lg:border-l lg:border-t-0 lg:pl-7 lg:pt-0">
-        <SettingsAboutCard {...sidebar.aboutCardProps} />
-
+      <div className="min-w-0 divide-y divide-line-subtle pb-6">
         <SettingsDataManagementCard {...sidebar.dataManagementCardProps} />
 
         <SettingsDataSyncCard {...sidebar.dataSyncCardProps} />
+
+        <SettingsAboutCard {...sidebar.aboutCardProps} />
       </div>
 
       <SettingsDialogs {...sidebar.dialogsProps} />

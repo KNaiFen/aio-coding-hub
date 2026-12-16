@@ -104,8 +104,10 @@ export function ObserverLanSettings() {
   }
   return (
     <section aria-label="局域网观察" className="py-5">
-      <div className="flex items-center justify-between gap-2 pb-2">
-        <h2 className="text-[13px] font-semibold tracking-tight text-foreground">局域网观察</h2>
+      <div className="flex items-center justify-between gap-2 pb-2.5">
+        <h2 className="text-[12.5px] font-semibold tracking-[-0.015em] text-foreground">
+          局域网观察
+        </h2>
         <span
           className={cn(
             "inline-flex items-center gap-1.5 font-mono text-xs font-medium",
@@ -145,7 +147,7 @@ export function ObserverLanSettings() {
                 value={port}
                 disabled={busy}
                 onChange={(event) => setPort(event.target.value)}
-                className="w-28 tabular-nums"
+                className="h-7 w-24 text-xs tabular-nums"
               />
               <Button
                 variant="secondary"
@@ -172,12 +174,12 @@ export function ObserverLanSettings() {
                 value={token ?? ""}
                 type={token ? "text" : "password"}
                 mono
-                className="min-w-0 text-xs"
+                className="h-7 min-w-0 text-xs"
               />
               <Button
                 size="icon"
                 variant="secondary"
-                className="h-8 w-8 shrink-0"
+                className="h-7 w-7 shrink-0"
                 title={token ? "隐藏令牌" : "查看令牌"}
                 aria-label={token ? "隐藏令牌" : "查看令牌"}
                 disabled={busy || !status}
@@ -190,7 +192,7 @@ export function ObserverLanSettings() {
               <Button
                 size="icon"
                 variant="secondary"
-                className="h-8 w-8 shrink-0"
+                className="h-7 w-7 shrink-0"
                 title="复制令牌"
                 aria-label="复制令牌"
                 disabled={busy || !status}
@@ -206,7 +208,7 @@ export function ObserverLanSettings() {
               <Button
                 size="icon"
                 variant="secondary"
-                className="h-8 w-8 shrink-0"
+                className="h-7 w-7 shrink-0"
                 title="重置令牌"
                 aria-label="重置令牌"
                 disabled={busy || !status}

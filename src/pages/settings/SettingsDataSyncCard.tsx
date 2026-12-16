@@ -46,7 +46,7 @@ export function SettingsDataSyncCard({
 }) {
   return (
     <section className="py-5">
-      <div className="pb-2 text-[13px] font-semibold tracking-tight text-foreground">
+      <div className="pb-2.5 text-[12.5px] font-semibold tracking-[-0.015em] text-foreground">
         数据与同步
       </div>
       <div className="divide-y divide-line-subtle border-t border-line-subtle">

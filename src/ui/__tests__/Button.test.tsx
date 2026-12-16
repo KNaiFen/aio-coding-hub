@@ -50,7 +50,7 @@ describe("ui/Button", () => {
     expect(screen.getByRole("button")).toHaveClass("text-xs");
 
     rerender(<Button size="md">Medium</Button>);
-    expect(screen.getByRole("button")).toHaveClass("text-sm");
+    expect(screen.getByRole("button")).toHaveClass("text-[13px]");
 
     rerender(<Button size="icon">Icon</Button>);
     expect(screen.getByRole("button")).toHaveClass("h-8", "w-8");
@@ -79,7 +79,7 @@ describe("ui/Button", () => {
     // secondary variant class
     expect(btn).toHaveClass("bg-surface-panel");
     // md size class
-    expect(btn).toHaveClass("text-sm");
+    expect(btn).toHaveClass("text-[13px]");
   });
 
   it("renders as child when asChild is enabled", () => {

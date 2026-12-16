@@ -85,7 +85,7 @@ export function HomeUsageSection({
   );
 
   return (
-    <div className="flex h-[138px] min-h-[138px] shrink-0 flex-col px-4 py-2 lg:h-full">
+    <div className="flex h-[136px] min-h-[136px] shrink-0 flex-col px-5 py-2 lg:h-full">
       <div className="mb-1.5 flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
         <div className="flex flex-wrap items-baseline gap-x-2">
           <h2 className="text-xs font-semibold tracking-[-0.015em] text-foreground">用量统计</h2>

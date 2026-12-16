@@ -85,23 +85,25 @@ function HomePageHeaderActions({
 }) {
   return (
     <>
-      {isDevMode ? (
-        <Button
-          variant={devPreviewEnabled ? "primary" : "secondary"}
-          size="md"
-          onClick={onToggleDevPreview}
-        >
-          {devPreviewEnabled ? "Dev关闭预览数据" : "Dev开启预览数据"}
-        </Button>
-      ) : null}
       <TabList
         ariaLabel="首页视图切换"
         items={tabs}
         value={tab}
         onChange={onTabChange}
         variant="underline"
-        className="border-b-0"
+        className="h-full border-b-0"
+        buttonClassName="h-full py-0 after:bottom-0"
       />
+      {isDevMode ? (
+        <Button
+          variant={devPreviewEnabled ? "primary" : "ghost"}
+          size="sm"
+          className="h-6 px-2 text-[11px]"
+          onClick={onToggleDevPreview}
+        >
+          {devPreviewEnabled ? "Dev关闭预览数据" : "Dev开启预览数据"}
+        </Button>
+      ) : null}
     </>
   );
 }
@@ -180,12 +182,10 @@ function HomePageFrame({
   onSelectLogId: (id: number | null) => void;
 }) {
   return (
-    <div className="flex h-full flex-col gap-4 overflow-hidden">
-      <div className="shrink-0">
-        <PageHeader title="首页" actions={headerActions} />
-      </div>
+    <div className="flex h-full flex-col overflow-hidden">
+      <PageHeader title="首页" actions={headerActions} />
 
-      <div className="flex-1 min-h-0">{tabContent}</div>
+      <div className="min-h-0 flex-1">{tabContent}</div>
 
       <RequestLogDetailDialogSlot selectedLogId={selectedLogId} onSelectLogId={onSelectLogId} />
     </div>

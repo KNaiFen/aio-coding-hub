@@ -34,7 +34,7 @@ export function Switch({
           "data-[state=checked]:bg-primary",
           "data-[state=unchecked]:bg-line-strong/75 dark:data-[state=unchecked]:bg-line-strong",
         ].join(" "),
-        isSmall ? "h-5 w-9" : "h-6 w-11",
+        isSmall ? "h-4 w-7" : "h-[18px] w-8",
         className
       )}
       {...props}
@@ -43,8 +43,8 @@ export function Switch({
         className={cn(
           "pointer-events-none block rounded-full bg-white shadow-sm transition-transform",
           isSmall
-            ? "h-4 w-4 data-[state=checked]:translate-x-4"
-            : "h-5 w-5 data-[state=checked]:translate-x-5"
+            ? "h-3 w-3 data-[state=checked]:translate-x-3"
+            : "h-3.5 w-3.5 data-[state=checked]:translate-x-3.5"
         )}
       />
     </SwitchPrimitive.Root>
