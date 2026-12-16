@@ -769,7 +769,7 @@ function matchesRealtimeCardQuickFilter(
   if (filter === "failoverOrRetry") {
     return (
       card.trace.attempts.length > 1 ||
-      (card.activeRequest?.current_attempt ?? 0) > 1
+      (card.activeRequest?.current_attempt?.attempt_index ?? 0) > 1
     );
   }
   let latestAttempt: (typeof card.trace.attempts)[number] | undefined;
