@@ -35,21 +35,9 @@ import {
   formatProxySummary,
   formatStopReasonLabel,
   isTruncatedStopReason,
+  REQUEST_TIMING_WATERFALL_COLORS,
   STREAM_PAUSE_THRESHOLD_MS,
 } from "./requestTelemetryPresentation";
-
-const WATERFALL_COLORS = {
-  prepare: "bg-muted-foreground/45",
-  failover: "bg-amber-500",
-  connect: "bg-muted-foreground/65",
-  upload: "bg-amber-400/80",
-  headers: "bg-sky-500/75",
-  uploadAndHeaders: "bg-sky-500/75",
-  firstByte: "bg-primary",
-  firstOutput: "bg-sky-400",
-  decode: "bg-emerald-600 dark:bg-emerald-400",
-  finish: "bg-muted-foreground/50",
-};
 
 export type RequestLogDetailSummaryTabProps = {
   selectedLog: RequestLogDetail;
@@ -105,6 +93,7 @@ export function RequestLogDetailSummaryTab({
   const ttfbMs = sanitizeTtfbMs(selectedLog.ttfb_ms, displayDurationMs);
   const cacheCreation = resolveCacheCreationDisplay(selectedLog);
   const { segments, totalMs, points } = waterfall;
+  const barSegments = segments.filter((segment) => segment.durationMs > 0);
   const timingMetrics = [
     ["网关准备", points.prepareMs == null ? null : formatDurationMs(points.prepareMs)],
     ["切换损耗", points.failoverMs == null ? null : formatDurationMs(points.failoverMs)],
@@ -182,12 +171,13 @@ export function RequestLogDetailSummaryTab({
               </span>
             ) : null}
           </div>
-          {totalMs != null && totalMs > 0 && (
-            <div aria-hidden className="relative mt-2 h-1.5 overflow-hidden rounded-[1px] bg-surface-muted">
-              {segments.map((segment) => (
+          {totalMs != null && totalMs > 0 && barSegments.length > 0 && (
+            <div aria-hidden="true" className="relative mt-2 h-1.5 overflow-hidden rounded-[1px] bg-surface-muted">
+              {barSegments.map((segment) => (
                 <span
                   key={segment.id}
-                  className={cn("absolute inset-y-0", WATERFALL_COLORS[segment.id])}
+                  className={cn("absolute inset-y-0", REQUEST_TIMING_WATERFALL_COLORS[segment.id])}
+                  title={`${segment.label} ${formatDurationMs(segment.durationMs)}`}
                   style={{
                     left: `${(100 * segment.startMs) / totalMs}%`,
                     width: `${(100 * segment.durationMs) / totalMs}%`,
@@ -199,7 +189,10 @@ export function RequestLogDetailSummaryTab({
           <ul className="mt-2 flex flex-wrap gap-x-3 gap-y-1 font-mono text-[11px] tabular-nums text-muted-foreground">
             {segments.map((segment) => (
               <li key={segment.id} className="flex items-center gap-1.5" title={`${segment.durationMs} ms`}>
-                <span className={cn("size-1.5 rounded-full", WATERFALL_COLORS[segment.id])} />
+                <span
+                  aria-hidden="true"
+                  className={cn("size-1.5 rounded-full", REQUEST_TIMING_WATERFALL_COLORS[segment.id])}
+                />
                 {segment.label} {formatDurationMs(segment.durationMs)}
               </li>
             ))}

@@ -629,6 +629,80 @@ describe("components/home/HomeRequestLogsPanel", () => {
     expect(screen.queryByTestId("request-log-inline-detail-1")).not.toBeInTheDocument();
   });
 
+  it.each([
+    { scenario: "measured upload", durationMs: 1600, loopback: false },
+    { scenario: "unmeasured loopback upload without headers", durationMs: 1600, loopback: true },
+    { scenario: "invalid total duration", durationMs: -1, loopback: false },
+  ])("labels positive inline waterfall stages and marks matching metrics: $scenario", ({ durationMs, loopback }) => {
+    const log = createRequestLogSummary({
+      requested_model: "waterfall-model",
+      duration_ms: durationMs,
+      ttfb_ms: 200,
+      upstream_stream_duration_ms: 1000,
+      upstream_stream_timing_version: 1,
+      request_telemetry_json: JSON.stringify({
+        v: 1,
+        timing: {
+          gateway_prepare_ms: 8,
+          final_attempt_send_offset_ms: 16,
+          connect_wait_ms: 0,
+          upload_ms: 1,
+          ...(loopback ? {} : { response_headers_ms: 150 }),
+          first_output_ms: 300,
+        },
+        payload: { request_wire_bytes: 1024 },
+        network: loopback ? { proxy_mode: "explicit", proxy_label: "http://127.0.0.1:7890" } : undefined,
+      }),
+    });
+
+    render(
+      <MemoryRouter>
+        <HomeRequestLogsPanel
+          displayOptions={{ customTooltip: false }}
+          traces={[]}
+          requestLogs={[log]}
+          requestLogsLoading={false}
+          requestLogsRefreshing={false}
+          requestLogsAvailable
+          onRefreshRequestLogs={vi.fn()}
+          selectedLogId={null}
+          onSelectLogId={vi.fn()}
+        />
+      </MemoryRouter>
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /waterfall-model/ }));
+    const inlineDetail = within(screen.getByTestId(`request-log-inline-detail-${log.id}`));
+    const segmentTitles = ["准备 8ms", "请求体上传 1ms", "流式吐字 1.00s"];
+    const findDot = (label: string) => inlineDetail.getByText(label).querySelector('[aria-hidden="true"]');
+    if (durationMs === -1) {
+      for (const title of segmentTitles) {
+        expect(inlineDetail.queryByTitle(title)).not.toBeInTheDocument();
+      }
+      expect(findDot("切换损耗")).not.toBeInTheDocument();
+      expect(findDot("上传耗时")).not.toBeInTheDocument();
+      expect(findDot("纯吐字")).not.toBeInTheDocument();
+      return;
+    }
+
+    for (const title of segmentTitles) {
+      expect(inlineDetail.getByTitle(title)).toBeInTheDocument();
+    }
+    expect(inlineDetail.queryByTitle("建连等待 0ms")).not.toBeInTheDocument();
+
+    expect(findDot("切换损耗")).toBeInTheDocument();
+    expect(findDot("纯吐字")).toBeInTheDocument();
+    expect(findDot("建连等待")).not.toBeInTheDocument();
+    expect(findDot("首包 TTFB")).not.toBeInTheDocument();
+    expect(findDot("真首字 TTFT")).not.toBeInTheDocument();
+    if (loopback) {
+      expect(inlineDetail.getByText("未单独测得（回环代理）")).toBeInTheDocument();
+      expect(findDot("上传耗时")).not.toBeInTheDocument();
+    } else {
+      expect(findDot("上传耗时")).toBeInTheDocument();
+    }
+  });
+
   it("shows canonical cache buckets, preserves zero, and hides missing cache creation", () => {
     const renderPanel = (requestLog: RequestLogSummary) => (
       <MemoryRouter>

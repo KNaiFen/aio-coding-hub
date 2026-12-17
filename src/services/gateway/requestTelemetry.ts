@@ -233,6 +233,8 @@ const PHASE_LABELS = {
   finish: "收尾",
 };
 
+export type RequestTimingPhaseId = keyof typeof PHASE_LABELS;
+
 export function buildRequestTimingWaterfall(input: {
   telemetry: RequestTelemetry | null;
   durationMs: Metric;
@@ -260,12 +262,12 @@ export function buildRequestTimingWaterfall(input: {
     ? within(input.streamDurationMs, attemptMax)
     : null;
   const segments: {
-    id: keyof typeof PHASE_LABELS;
+    id: RequestTimingPhaseId;
     label: string;
     startMs: number;
     durationMs: number;
   }[] = [];
-  const add = (id: keyof typeof PHASE_LABELS, start: Metric, end: Metric) => {
+  const add = (id: RequestTimingPhaseId, start: Metric, end: Metric) => {
     if (start == null || end == null || end < start || within(end) == null) return;
     if (id === "failover" && end === start) return;
     const previous = segments[segments.length - 1];

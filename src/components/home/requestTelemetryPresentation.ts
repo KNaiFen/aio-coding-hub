@@ -5,10 +5,24 @@ import {
   computeUploadBytesPerSecond,
   parseRequestTelemetry,
 } from "../../services/gateway/requestTelemetry";
+import type { RequestTimingPhaseId } from "../../services/gateway/requestTelemetry";
 import { formatBytes, formatDurationMs } from "../../utils/formatters";
 import { computeCacheHitRate } from "../../utils/cacheRateMetrics";
 
 export const STREAM_PAUSE_THRESHOLD_MS = 3_000;
+
+export const REQUEST_TIMING_WATERFALL_COLORS: Readonly<Record<RequestTimingPhaseId, string>> = {
+  prepare: "bg-slate-400 dark:bg-slate-500",
+  failover: "bg-rose-500 dark:bg-rose-400",
+  connect: "bg-violet-500 dark:bg-violet-400",
+  upload: "bg-amber-500 dark:bg-amber-400",
+  headers: "bg-blue-600 dark:bg-blue-500",
+  uploadAndHeaders: "bg-blue-600 dark:bg-blue-500",
+  firstByte: "bg-cyan-500 dark:bg-cyan-400",
+  firstOutput: "bg-fuchsia-600 dark:bg-fuchsia-500",
+  decode: "bg-emerald-600 dark:bg-emerald-400",
+  finish: "bg-slate-700 dark:bg-slate-300",
+};
 
 export function isTruncatedStopReason(stopReason: string | null | undefined): boolean {
   return ["max_tokens", "length", "max_output_tokens"].includes(stopReason?.toLowerCase() ?? "");

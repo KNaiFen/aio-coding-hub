@@ -21,6 +21,7 @@ import type {
   RequestLogSummary,
 } from "../../services/gateway/requestLogs";
 import { resolveRequestReasoningEffort } from "../../services/gateway/requestLogSpecialSettings";
+import type { RequestTimingPhaseId } from "../../services/gateway/requestTelemetry";
 import { Spinner } from "../../ui/Spinner";
 import { cn } from "../../utils/cn";
 import {
@@ -42,21 +43,9 @@ import {
   formatProxySummary,
   formatStopReasonLabel,
   isTruncatedStopReason,
+  REQUEST_TIMING_WATERFALL_COLORS,
   STREAM_PAUSE_THRESHOLD_MS,
 } from "./requestTelemetryPresentation";
-
-const INLINE_WATERFALL_COLORS = {
-  prepare: "bg-muted-foreground/45",
-  failover: "bg-amber-500",
-  connect: "bg-muted-foreground/65",
-  upload: "bg-amber-400/80",
-  headers: "bg-sky-500/75",
-  uploadAndHeaders: "bg-sky-500/75",
-  firstByte: "bg-primary",
-  firstOutput: "bg-sky-400",
-  decode: "bg-foreground/55",
-  finish: "bg-muted-foreground/40",
-} as const;
 
 type InlineChainHop = {
   key: string;
@@ -65,6 +54,12 @@ type InlineChainHop = {
   statusText: string;
   tone: "ok" | "err" | "muted";
   durationText: string | null;
+};
+
+type InlineTimingRow = {
+  label: string;
+  value: string;
+  dotClass?: string;
 };
 
 export type RequestLogInlineDetailProps = {
@@ -202,15 +197,22 @@ function buildInlineChainHops({
 function InlineKvRow({
   label,
   value,
+  dotClass,
   tone = "default",
 }: {
   label: string;
   value: string | number;
+  dotClass?: string;
   tone?: "default" | "warn" | "err";
 }) {
   return (
     <div className="flex min-w-0 items-baseline justify-between gap-2">
-      <span className="shrink-0 text-muted-foreground">{label}</span>
+      <span className="inline-flex shrink-0 items-center gap-1.5 text-muted-foreground">
+        {dotClass && (
+          <span aria-hidden="true" className={cn("size-1.5 shrink-0 rounded-full", dotClass)} />
+        )}
+        {label}
+      </span>
       <span
         className={cn(
           "truncate font-mono font-medium tabular-nums text-foreground",
@@ -241,11 +243,17 @@ function RequestLogInlineDetailBody({
   onCollapse: () => void;
 }) {
   const effectiveSource = detail ?? log;
-  const { telemetry, payload, waterfall, uploadText, decodeRate } =
+  const { telemetry, payload, waterfall, uploadUnmeasured, uploadText, decodeRate } =
     buildRequestTelemetryPresentation(effectiveSource);
   const network = telemetry?.network;
   const responseSemantics = telemetry?.response;
   const { segments, totalMs, points } = waterfall;
+  const barSegments = segments.filter((segment) => segment.durationMs > 0);
+  const waterfallTotalMs =
+    barSegments.length > 0 && totalMs != null && totalMs > 0 ? totalMs : null;
+  const visibleBarPhaseIds = new Set<RequestTimingPhaseId>(
+    waterfallTotalMs != null ? barSegments.map((segment) => segment.id) : []
+  );
   const ttfbMs = sanitizeTtfbMs(effectiveSource.ttfb_ms, effectiveSource.duration_ms);
   const cacheCreation = resolveCacheCreationDisplay(effectiveSource);
   const reasoningEffort = resolveRequestReasoningEffort(
@@ -276,16 +284,49 @@ function RequestLogInlineDetailBody({
     [attemptLogs, detail?.attempts_json, effectiveSource.status, log.route]
   );
 
-  const timingRows = [
-    ["切换损耗", points.failoverMs == null ? null : formatDurationMs(points.failoverMs)],
-    ["建连等待", points.connectMs == null ? null : formatDurationMs(points.connectMs)],
-    ["上传耗时", uploadText],
-    ["首包 TTFB", points.firstByteMs != null ? formatDurationMs(points.firstByteMs) : ttfbMs != null ? formatDurationMs(ttfbMs) : null],
-    ["真首字 TTFT", points.firstOutputMs == null ? null : formatDurationMs(points.firstOutputMs)],
-    ["纯吐字", points.decodeMs == null ? null : formatDurationMs(points.decodeMs)],
-    ["吐字速率", decodeRate == null ? null : formatTokensPerSecond(decodeRate)],
-    ["总耗时", formatDurationMs(effectiveSource.duration_ms)],
-  ].filter((entry): entry is [string, string] => entry[1] != null).slice(0, 6);
+  const timingCandidates: Array<{ label: string; value: string | null; dotClass?: string }> = [
+    {
+      label: "切换损耗",
+      value: points.failoverMs == null ? null : formatDurationMs(points.failoverMs),
+      dotClass: visibleBarPhaseIds.has("failover")
+        ? REQUEST_TIMING_WATERFALL_COLORS.failover
+        : undefined,
+    },
+    {
+      label: "建连等待",
+      value: points.connectMs == null ? null : formatDurationMs(points.connectMs),
+      dotClass: visibleBarPhaseIds.has("connect")
+        ? REQUEST_TIMING_WATERFALL_COLORS.connect
+        : undefined,
+    },
+    {
+      label: "上传耗时",
+      value: uploadText,
+      dotClass: !uploadUnmeasured && visibleBarPhaseIds.has("upload")
+        ? REQUEST_TIMING_WATERFALL_COLORS.upload
+        : undefined,
+    },
+    {
+      label: "首包 TTFB",
+      value: points.firstByteMs != null
+        ? formatDurationMs(points.firstByteMs)
+        : ttfbMs != null ? formatDurationMs(ttfbMs) : null,
+    },
+    {
+      label: "真首字 TTFT",
+      value: points.firstOutputMs == null ? null : formatDurationMs(points.firstOutputMs),
+    },
+    {
+      label: "纯吐字",
+      value: points.decodeMs == null ? null : formatDurationMs(points.decodeMs),
+      dotClass: visibleBarPhaseIds.has("decode") ? REQUEST_TIMING_WATERFALL_COLORS.decode : undefined,
+    },
+    { label: "吐字速率", value: decodeRate == null ? null : formatTokensPerSecond(decodeRate) },
+    { label: "总耗时", value: formatDurationMs(effectiveSource.duration_ms) },
+  ];
+  const timingRows: InlineTimingRow[] = timingCandidates
+    .filter((row): row is InlineTimingRow => row.value != null)
+    .slice(0, 6);
 
   const rate = network?.ratelimit;
   const rateRemain =
@@ -468,26 +509,27 @@ function RequestLogInlineDetailBody({
               {formatDurationMs(totalMs ?? effectiveSource.duration_ms)}
             </span>
           </div>
-          {segments.length > 0 && totalMs != null && totalMs > 0 ? (
+          {waterfallTotalMs != null ? (
             <div
               aria-hidden="true"
-              className="relative mb-2.5 h-1 overflow-hidden rounded-[1px] bg-surface-muted"
+              className="relative mb-2.5 h-1.5 overflow-hidden rounded-[1px] bg-surface-muted"
             >
-              {segments.map((segment) => (
+              {barSegments.map((segment) => (
                 <span
                   key={segment.id}
-                  className={cn("absolute inset-y-0", INLINE_WATERFALL_COLORS[segment.id])}
+                  className={cn("absolute inset-y-0", REQUEST_TIMING_WATERFALL_COLORS[segment.id])}
+                  title={`${segment.label} ${formatDurationMs(segment.durationMs)}`}
                   style={{
-                    left: `${(100 * segment.startMs) / totalMs}%`,
-                    width: `${(100 * segment.durationMs) / totalMs}%`,
+                    left: `${(100 * segment.startMs) / waterfallTotalMs}%`,
+                    width: `${(100 * segment.durationMs) / waterfallTotalMs}%`,
                   }}
                 />
               ))}
             </div>
           ) : null}
           <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-[11px]">
-            {timingRows.map(([label, value]) => (
-              <InlineKvRow key={label} label={label} value={value} />
+            {timingRows.map(({ label, value, dotClass }) => (
+              <InlineKvRow key={label} label={label} value={value} dotClass={dotClass} />
             ))}
           </div>
         </div>
