@@ -286,32 +286,27 @@ assert.equal(manual.sharedCi, true);
 assert.equal(manual.reason, "manual-dispatch");
 
 const pushArgs = ["--event", "push", "--before", baseSha, "--head", headSha, "--policy", policyPath];
-const devRef = "refs/heads/dev";
 const mainRef = "refs/heads/main";
-assert.equal(parseCliOptions(pushArgs, { GITHUB_REF: devRef }).ref, devRef);
-assert.equal(parseCliOptions(pushArgs, { CI_REF: mainRef, GITHUB_REF: devRef }).ref, mainRef);
-assert.equal(parseCliOptions([...pushArgs, "--ref", devRef], { CI_REF: mainRef }).ref, devRef);
+const featureRef = "refs/heads/feature";
+assert.equal(parseCliOptions(pushArgs, { GITHUB_REF: featureRef }).ref, featureRef);
+assert.equal(parseCliOptions(pushArgs, { CI_REF: mainRef, GITHUB_REF: featureRef }).ref, mainRef);
+assert.equal(parseCliOptions([...pushArgs, "--ref", featureRef], { CI_REF: mainRef }).ref, featureRef);
 
-for (const [path, domain] of [
-  ["src/styles.css", "frontend"],
-  ["src-tauri/src/lib.rs", "rust"],
-]) {
-  for (const [refArgs, expectedScope] of [
-    [["--ref", devRef], domain],
-    [["--ref", mainRef], "full"],
-    [["--ref", "refs/heads/feature"], "full"],
-    [["--ref", ""], "full"],
-    [[], "full"],
+for (const path of ["src/styles.css", "src-tauri/src/lib.rs"]) {
+  for (const refArgs of [
+    ["--ref", mainRef],
+    ["--ref", featureRef],
+    ["--ref", ""],
+    [],
   ]) {
     const options = parseCliOptions([...pushArgs, ...refArgs], {});
     const result = runClassifier(options, () => `M\0${path}\0`);
-    const full = expectedScope === "full";
-    assert.equal(result.scope, expectedScope, `${options.ref || "missing ref"}: ${path}`);
-    assert.equal(result.reason, full ? "branch-push" : `${domain}-path`);
-    assert.equal(result.fullCi, full);
-    assert.equal(result.frontendCi, full || domain === "frontend");
-    assert.equal(result.rustCi, full || domain === "rust");
-    assert.equal(result.sharedCi, full);
+    assert.equal(result.scope, "full", `${options.ref || "missing ref"}: ${path}`);
+    assert.equal(result.reason, "branch-push");
+    assert.equal(result.fullCi, true);
+    assert.equal(result.frontendCi, true);
+    assert.equal(result.rustCi, true);
+    assert.equal(result.sharedCi, true);
     assert.equal(result.floatCi, false);
     assert.equal(result.providerTrendBenchmark, false);
   }

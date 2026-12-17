@@ -410,7 +410,6 @@ export function runClassifier(options, runGit = runGitCommand) {
     }
     const result = classifyPaths(paths, policy);
     return options.eventName === "push" &&
-      options.ref !== "refs/heads/dev" &&
       (result.frontendCi || result.rustCi)
       ? forceFullResult(result, "branch-push")
       : result;
