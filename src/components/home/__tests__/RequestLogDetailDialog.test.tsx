@@ -193,7 +193,7 @@ describe("home/RequestLogDetailDialog", () => {
         session_id: "session-telemetry",
         query: "beta=true&key=SYNTHETIC_SECRET",
         duration_ms: 1800,
-        ttfb_ms: 900,
+        ttfb_ms: 1000,
         cli_key: "claude",
         usage_json: '{"completion_tokens_details":{"reasoning_tokens":2}}',
         special_settings_json: JSON.stringify([{ type: "request_reasoning_effort", effort: "high" }]),
@@ -244,6 +244,9 @@ describe("home/RequestLogDetailDialog", () => {
 
     render(<RequestLogDetailDialog selectedLogId={1} onSelectLogId={vi.fn()} />);
     expect(screen.getByText("耗时拆解")).toBeInTheDocument();
+    expect(screen.getByTitle("准备 8ms")).toBeInTheDocument();
+    expect(screen.queryByTitle("等待真首字 0ms")).not.toBeInTheDocument();
+    expect(screen.getByText("等待真首字 0ms", { selector: "li" })).toBeInTheDocument();
     expect(screen.getByText("请求与载荷")).toBeInTheDocument();
     expectMetricValue("真首字 TTFT", "1.00s");
     expectMetricValue("上游响应体积", "128 B");
