@@ -2,9 +2,9 @@ name: ci
 
 on:
   push:
-    branches: [dev, main]
+    branches: [main]
   pull_request:
-    branches: [dev, main]
+    branches: [main]
   workflow_dispatch:
     inputs:
       build_release_candidate:
@@ -327,8 +327,6 @@ jobs:
       needs.contracts.result == 'success' &&
       needs.change-scope.outputs.float_ci == 'true'
     uses: ./.github/workflows/float-build.yml
-    with:
-      visual_only: ${{ github.event_name == 'push' && github.ref == 'refs/heads/dev' && needs.change-scope.outputs.rust_ci == 'true' }}
 
   candidate-plan:
     needs: change-scope
