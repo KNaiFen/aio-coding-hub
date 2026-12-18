@@ -9,6 +9,7 @@ import {
   gatewayKeys,
   providerModelsKeys,
   providersKeys,
+  proxyPresetsKeys,
   settingsKeys,
   sortModesKeys,
 } from "./keys";
@@ -43,6 +44,7 @@ export function useConfigImportMutation() {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: settingsKeys.all }),
         queryClient.invalidateQueries({ queryKey: gatewayKeys.all }),
+        queryClient.invalidateQueries({ queryKey: proxyPresetsKeys.all }),
         queryClient.invalidateQueries({ queryKey: providersKeys.all }),
         queryClient.invalidateQueries({ queryKey: providerModelsKeys.all }),
         queryClient.invalidateQueries({ queryKey: sortModesKeys.all }),

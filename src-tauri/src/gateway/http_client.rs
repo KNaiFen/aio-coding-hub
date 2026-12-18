@@ -1,7 +1,4 @@
-//! Global HTTP client module for gateway upstream requests.
-//!
-//! Provides a shared HTTP client with optional proxy support.
-//! The client can be hot-reloaded at runtime when proxy settings change.
+//! Gateway target validation, shared HTTP pools, and proxy diagnostics.
 
 use crate::gateway::listen;
 use crate::settings::{self, AppSettings, GatewayListenMode};
@@ -15,14 +12,14 @@ use std::net::{IpAddr, SocketAddr, ToSocketAddrs};
 use std::sync::{OnceLock, RwLock};
 use std::time::{Duration, Instant};
 
-/// Global HTTP client instance.
-static GLOBAL_CLIENT: OnceLock<RwLock<GatewayClients>> = OnceLock::new();
-
-struct GatewayClients {
-    default: Client,
-    with_custom_headers: Client,
-    proxy_policy: ProxyPolicySnapshot,
-}
+mod proxy_runtime;
+pub(crate) use proxy_runtime::{
+    apply_updater_proxy, build_proxy_snapshot, gateway_pool_client, gateway_replay_client,
+    get_gateway_client_for_route, lock_proxy_writes, proxy_migration_warning,
+    publish_proxy_snapshot, resolve_app_self_proxy, resolve_provider_override,
+    resolve_provider_proxy, runtime_proxy_config, sync_proxy_runtime_on_startup, with_proxy_route,
+    ProxyRouteFingerprint, ResolvedProxyRoute,
+};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct ProxyPolicySnapshot {
@@ -35,18 +32,7 @@ impl ProxyPolicySnapshot {
         mode: "direct",
         label: None,
     };
-
-    const SYSTEM: Self = Self {
-        mode: "system",
-        label: None,
-    };
 }
-
-/// Current proxy URL (for logging and status queries).
-static CURRENT_PROXY_URL: OnceLock<RwLock<Option<String>>> = OnceLock::new();
-
-/// Current raw proxy URL, kept private so scoped clients can preserve credentials.
-static CURRENT_RAW_PROXY_URL: OnceLock<RwLock<Option<String>>> = OnceLock::new();
 
 /// Current gateway self-loop context.
 static GATEWAY_SELF_CONTEXT: OnceLock<RwLock<GatewaySelfCheckContext>> = OnceLock::new();
@@ -90,54 +76,28 @@ struct Ipv4FirstResolver;
 
 impl Resolve for Ipv4FirstResolver {
     fn resolve(&self, name: Name) -> Resolving {
-        let host = name.as_str().to_string();
-
-        Box::pin(async move {
-            let mut addrs: Vec<SocketAddr> =
-                tokio::net::lookup_host((host.as_str(), 0)).await?.collect();
-            sort_socket_addrs_ipv4_first(&mut addrs);
-            let addrs: Addrs = Box::new(addrs.into_iter());
-            Ok(addrs)
-        })
+        resolve_ipv4_first(name.as_str().to_string())
     }
+}
+
+impl reqwest_updater::dns::Resolve for Ipv4FirstResolver {
+    fn resolve(&self, name: reqwest_updater::dns::Name) -> reqwest_updater::dns::Resolving {
+        resolve_ipv4_first(name.as_str().to_string())
+    }
+}
+
+fn resolve_ipv4_first(host: String) -> Resolving {
+    Box::pin(async move {
+        let mut addrs: Vec<SocketAddr> =
+            tokio::net::lookup_host((host.as_str(), 0)).await?.collect();
+        sort_socket_addrs_ipv4_first(&mut addrs);
+        let addrs: Addrs = Box::new(addrs.into_iter());
+        Ok(addrs)
+    })
 }
 
 fn sort_socket_addrs_ipv4_first(addrs: &mut [SocketAddr]) {
     addrs.sort_by_key(|addr| if addr.is_ipv4() { 0 } else { 1 });
-}
-
-/// Initialize the global HTTP client.
-///
-/// Should be called once at application startup.
-///
-/// # Arguments
-/// * `proxy_url` - Proxy URL like `http://127.0.0.1:7890` or `socks5://127.0.0.1:1080`.
-///   Pass None or empty string for direct connection.
-pub fn init(proxy_url: Option<&str>) -> Result<(), String> {
-    let effective_url = proxy_url.filter(|s| !s.trim().is_empty());
-    let client = build_gateway_clients(effective_url)?;
-
-    if GLOBAL_CLIENT.set(RwLock::new(client)).is_err() {
-        tracing::warn!(
-            "[HttpClient] Already initialized, updating instead: {}",
-            effective_url
-                .map(mask_url)
-                .unwrap_or_else(|| "direct connection".to_string())
-        );
-        return apply_proxy(proxy_url);
-    }
-
-    let _ = CURRENT_PROXY_URL.set(RwLock::new(effective_url.map(mask_url)));
-    let _ = CURRENT_RAW_PROXY_URL.set(RwLock::new(effective_url.map(str::to_string)));
-
-    tracing::info!(
-        "[HttpClient] Initialized: {}",
-        effective_url
-            .map(mask_url)
-            .unwrap_or_else(|| "direct connection".to_string())
-    );
-
-    Ok(())
 }
 
 pub(crate) fn runtime_self_check_context(
@@ -148,16 +108,29 @@ pub(crate) fn runtime_self_check_context(
     build_self_check_context(port, &[bind_host.to_string(), base_host.to_string()])
 }
 
+#[cfg(test)]
 pub(crate) fn sync_runtime_context(port: u16, bind_host: &str, base_host: &str) {
     set_gateway_self_context(runtime_self_check_context(port, bind_host, base_host));
 }
 
-pub(crate) fn sync_from_settings(settings: &AppSettings) -> Result<(), String> {
-    let context = self_check_context_from_settings(settings).map_err(|err| err.to_string())?;
-    let proxy_url = effective_proxy_url(settings)?;
-    validate_proxy_with_context(proxy_url.as_deref(), &context)?;
+pub(crate) fn rebind_proxy_runtime(
+    db: &crate::db::Db,
+    port: u16,
+    bind_host: &str,
+    base_host: &str,
+) -> crate::shared::error::AppResult<()> {
+    let _write = lock_proxy_writes();
+    let context = runtime_self_check_context(port, bind_host, base_host);
+    let conn = db.open_connection()?;
+    let config = crate::domain::proxy_presets::load_proxy_config(&conn)?;
+    let snapshot = proxy_runtime::build_proxy_snapshot_for_context(
+        config,
+        proxy_migration_warning(),
+        &context,
+    )?;
     set_gateway_self_context(context);
-    apply_proxy(proxy_url.as_deref())
+    publish_proxy_snapshot(snapshot);
+    Ok(())
 }
 
 pub(crate) fn self_check_context_from_settings(
@@ -188,61 +161,6 @@ pub(crate) fn self_check_context_from_settings(
     };
 
     Ok(build_self_check_context(port, &[bind_host, base_host]))
-}
-
-pub(crate) fn validate_proxy_for_settings(settings: &AppSettings) -> Result<(), String> {
-    let context = self_check_context_from_settings(settings).map_err(|err| err.to_string())?;
-    let proxy_url = effective_proxy_url(settings)?;
-    validate_proxy_with_context(proxy_url.as_deref(), &context)
-}
-
-pub(crate) fn build_effective_proxy_url(
-    proxy_url: Option<&str>,
-    proxy_username: Option<&str>,
-    proxy_password: Option<&str>,
-) -> Result<Option<String>, String> {
-    let Some(raw_url) = proxy_url.map(str::trim).filter(|value| !value.is_empty()) else {
-        return Ok(None);
-    };
-
-    let username = proxy_username
-        .map(str::trim)
-        .filter(|value| !value.is_empty());
-    let password = proxy_password.unwrap_or_default();
-    let has_separate_credentials = username.is_some() || !password.is_empty();
-
-    if !password.is_empty() && username.is_none() {
-        return Err(
-            "upstream_proxy_username cannot be empty when upstream_proxy_password is set"
-                .to_string(),
-        );
-    }
-
-    validate_proxy_url(raw_url)?;
-
-    let mut parsed = Url::parse(raw_url)
-        .map_err(|err| format!("Invalid proxy URL '{}': {err}", mask_url(raw_url)))?;
-    let url_has_credentials = !parsed.username().is_empty() || parsed.password().is_some();
-
-    if url_has_credentials && has_separate_credentials {
-        return Err(
-            "Proxy credentials must be specified either in proxy URL or username/password fields, not both"
-                .to_string(),
-        );
-    }
-
-    if !url_has_credentials {
-        if let Some(username) = username {
-            parsed
-                .set_username(username)
-                .map_err(|_| "Invalid upstream proxy username".to_string())?;
-            parsed
-                .set_password(Some(password))
-                .map_err(|_| "Invalid upstream proxy password".to_string())?;
-        }
-    }
-
-    Ok(Some(parsed.to_string()))
 }
 
 pub(crate) fn validate_proxy_with_context(
@@ -371,7 +289,6 @@ pub(crate) async fn detect_proxy_exit_ip_with_context(
     })
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
 struct LimitedProbeBody {
     text: String,
     truncated: bool,
@@ -527,12 +444,19 @@ fn build_socks5_local_dns_hint(test_url: &str) -> String {
 }
 
 fn default_proxy_request_error(operation: &str, proxy_url: &str, err: &reqwest::Error) -> String {
-    format!(
-        "{} for '{}': {}",
-        operation,
-        mask_url(proxy_url),
-        format_error_chain(err)
-    )
+    let reason = if format_error_chain(err)
+        .to_ascii_lowercase()
+        .contains("proxy authentication required")
+    {
+        "HTTP 407: proxy authentication required"
+    } else if err.is_timeout() {
+        "request timed out"
+    } else if err.is_connect() {
+        "connection failed"
+    } else {
+        "request failed"
+    };
+    format!("{} for '{}': {}", operation, mask_url(proxy_url), reason)
 }
 
 async fn format_proxy_request_error(
@@ -566,19 +490,11 @@ fn parse_exit_ip_response(body: &str) -> Option<String> {
 }
 
 fn summarize_probe_body(body: &LimitedProbeBody) -> String {
-    let normalized = body.text.split_whitespace().collect::<Vec<_>>().join(" ");
-    let mut snippet = if normalized.is_empty() {
-        "<empty>".to_string()
-    } else {
-        normalized.chars().take(80).collect::<String>()
-    };
-    if normalized.chars().count() > 80 {
-        snippet.push_str("...");
-    }
     if body.truncated {
-        snippet.push_str(&format!("; truncated after {} bytes", body.limit));
+        format!("truncated after {} bytes", body.limit)
+    } else {
+        format!("{} bytes read", body.text.len())
     }
-    snippet
 }
 
 /// Validate proxy URL format without building a client.
@@ -598,129 +514,6 @@ fn validate_proxy_url(url: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Apply proxy configuration (assumes already validated).
-///
-/// Should be called after validate_proxy succeeds.
-pub fn apply_proxy(proxy_url: Option<&str>) -> Result<(), String> {
-    let effective_url = proxy_url.filter(|s| !s.trim().is_empty());
-    let new_client = build_gateway_clients(effective_url)?;
-
-    if let Some(lock) = GLOBAL_CLIENT.get() {
-        let mut client = lock.write().unwrap_or_else(|poisoned| {
-            tracing::warn!("[HttpClient] Recovered poisoned client lock");
-            poisoned.into_inner()
-        });
-        *client = new_client;
-    } else {
-        return init(proxy_url);
-    }
-
-    if let Some(lock) = CURRENT_PROXY_URL.get() {
-        let mut url = lock.write().unwrap_or_else(|poisoned| {
-            tracing::warn!("[HttpClient] Recovered poisoned proxy URL lock");
-            poisoned.into_inner()
-        });
-        *url = effective_url.map(mask_url);
-    }
-    if let Some(lock) = CURRENT_RAW_PROXY_URL.get() {
-        let mut url = lock.write().unwrap_or_else(|poisoned| {
-            tracing::warn!("[HttpClient] Recovered poisoned raw proxy URL lock");
-            poisoned.into_inner()
-        });
-        *url = effective_url.map(str::to_string);
-    } else {
-        let _ = CURRENT_RAW_PROXY_URL.set(RwLock::new(effective_url.map(str::to_string)));
-    }
-
-    tracing::info!(
-        "[HttpClient] Proxy applied: {}",
-        effective_url
-            .map(mask_url)
-            .unwrap_or_else(|| "direct connection".to_string())
-    );
-
-    Ok(())
-}
-
-/// Get the global HTTP client.
-///
-/// Returns the client configured with proxy (if set), otherwise a direct-connection client.
-pub fn get() -> Client {
-    GLOBAL_CLIENT
-        .get()
-        .and_then(|lock| lock.read().ok())
-        .map(|entry| entry.default.clone())
-        .unwrap_or_else(|| fallback_client().0)
-}
-
-pub(crate) fn get_with_proxy_policy() -> (Client, ProxyPolicySnapshot) {
-    GLOBAL_CLIENT
-        .get()
-        .and_then(|lock| lock.read().ok())
-        .map(|entry| (entry.default.clone(), entry.proxy_policy.clone()))
-        .unwrap_or_else(fallback_client)
-}
-
-fn fallback_client() -> (Client, ProxyPolicySnapshot) {
-    tracing::warn!("[HttpClient] Client not initialized, using fallback");
-    build_client_with_policy(None)
-        .unwrap_or_else(|_| (Client::default(), ProxyPolicySnapshot::SYSTEM))
-}
-
-/// Get the current proxy URL.
-///
-/// Returns None if direct connection is configured.
-pub fn get_current_proxy_url() -> Option<String> {
-    CURRENT_PROXY_URL
-        .get()
-        .and_then(|lock| lock.read().ok())
-        .and_then(|url| url.clone())
-}
-
-/// Build a request-scoped client while preserving the gateway's current proxy policy.
-pub(crate) fn build_client_with_current_proxy(
-    user_agent: &str,
-    connect_timeout: Duration,
-    request_timeout: Duration,
-    redirect_policy: reqwest::redirect::Policy,
-) -> Result<Client, String> {
-    let builder = Client::builder()
-        .user_agent(user_agent)
-        .connect_timeout(connect_timeout)
-        .timeout(request_timeout)
-        .redirect(redirect_policy)
-        .pool_max_idle_per_host(10)
-        .tcp_keepalive(Duration::from_secs(60));
-    with_current_proxy(builder)?
-        .build()
-        .map_err(|error| format!("Failed to build HTTP client: {error}"))
-}
-
-/// Apply the same proxy policy as gateway forwarding without changing caller timeouts or redirects.
-pub(crate) fn with_current_proxy(builder: ClientBuilder) -> Result<ClientBuilder, String> {
-    configure_proxy(builder, current_raw_proxy_url().as_deref()).map(|(builder, _)| builder)
-}
-
-/// Internal only: retains credentials for native updater and child-process proxy configuration.
-pub(crate) fn current_raw_proxy_url() -> Option<String> {
-    CURRENT_RAW_PROXY_URL
-        .get()
-        .and_then(|lock| lock.read().ok())
-        .and_then(|url| url.clone())
-}
-
-fn effective_proxy_url(settings: &AppSettings) -> Result<Option<String>, String> {
-    if !settings.upstream_proxy_enabled {
-        return Ok(None);
-    }
-
-    build_effective_proxy_url(
-        Some(settings.upstream_proxy_url.as_str()),
-        Some(settings.upstream_proxy_username.as_str()),
-        Some(settings.upstream_proxy_password.as_str()),
-    )
-}
-
 fn set_gateway_self_context(context: GatewaySelfCheckContext) {
     if let Some(lock) = GATEWAY_SELF_CONTEXT.get() {
         let mut current = lock.write().unwrap_or_else(|poisoned| {
@@ -735,12 +528,36 @@ fn set_gateway_self_context(context: GatewaySelfCheckContext) {
     clear_gateway_target_resolution_cache();
 }
 
-fn current_self_context() -> GatewaySelfCheckContext {
+pub(crate) fn current_self_context() -> GatewaySelfCheckContext {
     GATEWAY_SELF_CONTEXT
         .get()
         .and_then(|lock| lock.read().ok())
         .map(|ctx| ctx.clone())
         .unwrap_or_else(default_self_check_context)
+}
+
+#[cfg(test)]
+pub(crate) fn set_test_default_proxy(
+    proxy_url: Option<&str>,
+) -> crate::shared::error::AppResult<()> {
+    use crate::domain::proxy_presets::{legacy_proxy_config, StoredProxyConfig};
+    let _write = lock_proxy_writes();
+    let settings = AppSettings {
+        upstream_proxy_enabled: proxy_url.is_some(),
+        upstream_proxy_url: proxy_url.unwrap_or_default().to_string(),
+        ..AppSettings::default()
+    };
+    let (preset, routing, warning) = legacy_proxy_config(&settings, &current_self_context());
+    if let Some(warning) = warning {
+        return Err(warning.into());
+    }
+    let config = StoredProxyConfig {
+        presets: preset.into_iter().collect(),
+        routing,
+        legacy_migrated: true,
+    };
+    publish_proxy_snapshot(build_proxy_snapshot(config, None)?);
+    Ok(())
 }
 
 fn gateway_target_resolution_cache(
@@ -916,25 +733,99 @@ fn resolve_host_tokens(host: &str, local_hosts: &LocalHostTokens) -> BTreeSet<St
 }
 
 fn normalize_host_token(host: &str) -> Option<String> {
-    let trimmed = host.trim().trim_start_matches('[').trim_end_matches(']');
+    let trimmed = host
+        .trim()
+        .trim_start_matches('[')
+        .trim_end_matches(']')
+        .trim_end_matches('.');
     if trimmed.is_empty() {
         return None;
     }
 
     if let Ok(ip) = trimmed.parse::<IpAddr>() {
+        if let IpAddr::V6(value) = ip {
+            if let Some(mapped) = value.to_ipv4_mapped() {
+                return Some(mapped.to_string());
+            }
+        }
         return Some(ip.to_string());
     }
 
     Some(trimmed.to_ascii_lowercase())
 }
 
+pub(crate) fn validate_preset_endpoint(url: &Url) -> crate::shared::error::AppResult<()> {
+    validate_preset_endpoint_in_context(url, &current_self_context())
+}
+
+pub(crate) fn validate_preset_endpoint_in_context(
+    url: &Url,
+    context: &GatewaySelfCheckContext,
+) -> crate::shared::error::AppResult<()> {
+    if url.port_or_known_default() != Some(context.gateway_port) {
+        return Ok(());
+    }
+    let host = url
+        .host_str()
+        .and_then(normalize_host_token)
+        .expect("validated proxy address has a host");
+    let mut all_hosts = collect_local_host_tokens().all;
+    all_hosts.extend(context.hosts.iter().cloned());
+    let is_loopback = |host: &str| {
+        host.parse::<IpAddr>()
+            .is_ok_and(|address| address.is_loopback() || address.is_unspecified())
+    };
+    let self_loop = if all_hosts.contains(&host) || is_loopback(&host) {
+        true
+    } else if host.parse::<IpAddr>().is_ok() {
+        false
+    } else {
+        let (sender, receiver) = std::sync::mpsc::sync_channel(1);
+        std::thread::spawn(move || {
+            let addrs = (host.as_str(), 0u16).to_socket_addrs();
+            let _ = sender.send(addrs.map(|addresses| {
+                addresses
+                    .filter_map(|address| normalize_host_token(&address.ip().to_string()))
+                    .any(|address| all_hosts.contains(&address) || is_loopback(&address))
+            }));
+        });
+        match receiver.recv_timeout(GATEWAY_TARGET_RESOLUTION_TIMEOUT) {
+            Ok(Ok(value)) => value,
+            Ok(Err(_)) | Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                return Err("SEC_INVALID_INPUT: unable to check whether the proxy on the gateway port resolves to this machine".into());
+            }
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+                return Err("INTERNAL_ERROR: proxy address lookup stopped unexpectedly".into());
+            }
+        }
+    };
+    if self_loop {
+        return Err(
+            "SEC_INVALID_INPUT: proxy address points to the gateway itself (self-loop detected)"
+                .into(),
+        );
+    }
+    Ok(())
+}
+
 /// Build HTTP client with optional proxy.
 fn build_client(proxy_url: Option<&str>) -> Result<Client, String> {
-    build_client_with_policy(proxy_url).map(|(client, _)| client)
+    let mut builder = gateway_client_builder().no_proxy();
+    if let Some(proxy_url) = proxy_url {
+        validate_proxy_url(proxy_url)?;
+        if proxy_uses_socks5_local_dns(proxy_url) {
+            builder = builder.dns_resolver2(Ipv4FirstResolver);
+        }
+        builder = builder.proxy(reqwest::Proxy::all(proxy_url).map_err(|_| "Invalid proxy URL")?);
+    }
+    builder
+        .build()
+        .map_err(|_| "Failed to build proxy diagnostic HTTP client".to_string())
 }
 
 fn gateway_client_builder() -> ClientBuilder {
     Client::builder()
+        .no_proxy()
         .user_agent(format!(
             "aio-coding-hub-gateway/{}",
             env!("CARGO_PKG_VERSION")
@@ -944,54 +835,6 @@ fn gateway_client_builder() -> ClientBuilder {
         .tcp_keepalive(Duration::from_secs(60))
 }
 
-fn build_client_with_policy(
-    proxy_url: Option<&str>,
-) -> Result<(Client, ProxyPolicySnapshot), String> {
-    let (builder, policy) = configure_proxy(gateway_client_builder(), proxy_url)?;
-    builder
-        .build()
-        .map(|client| (client, policy))
-        .map_err(|e| format!("Failed to build HTTP client: {e}"))
-}
-
-fn build_gateway_clients(proxy_url: Option<&str>) -> Result<GatewayClients, String> {
-    let (default, proxy_policy) = build_client_with_policy(proxy_url)?;
-    let (with_custom_headers, _) = build_custom_headers_client(proxy_url)?;
-    Ok(GatewayClients {
-        default,
-        with_custom_headers,
-        proxy_policy,
-    })
-}
-
-pub(crate) fn get_gateway_client_for_custom_headers(
-) -> Result<(Client, ProxyPolicySnapshot), String> {
-    if let Some(entry) = GLOBAL_CLIENT.get().and_then(|lock| lock.read().ok()) {
-        return Ok((
-            entry.with_custom_headers.clone(),
-            entry.proxy_policy.clone(),
-        ));
-    }
-    build_custom_headers_client(None)
-}
-
-fn build_custom_headers_client(
-    proxy_url: Option<&str>,
-) -> Result<(Client, ProxyPolicySnapshot), String> {
-    let builder = gateway_client_builder().redirect(reqwest::redirect::Policy::custom(|attempt| {
-        if attempt.previous()[0].origin() == attempt.url().origin() {
-            reqwest::redirect::Policy::limited(10).redirect(attempt)
-        } else {
-            attempt.stop()
-        }
-    }));
-    let (builder, policy) = configure_proxy(builder, proxy_url)?;
-    builder
-        .build()
-        .map(|client| (client, policy))
-        .map_err(|_| "failed to build client for provider custom headers".to_string())
-}
-
 fn safe_proxy_label(raw: &str) -> Option<String> {
     let url = Url::parse(raw).ok()?;
     let host = url.host_str()?;
@@ -999,54 +842,6 @@ fn safe_proxy_label(raw: &str) -> Option<String> {
         Some(port) => format!("{}://{host}:{port}", url.scheme()),
         None => format!("{}://{host}", url.scheme()),
     })
-}
-
-fn configure_proxy(
-    mut builder: ClientBuilder,
-    proxy_url: Option<&str>,
-) -> Result<(ClientBuilder, ProxyPolicySnapshot), String> {
-    if let Some(url) = proxy_url {
-        validate_proxy_url(url)?;
-        if proxy_uses_socks5_local_dns(url) {
-            builder = builder.dns_resolver2(Ipv4FirstResolver);
-        }
-        let proxy = reqwest::Proxy::all(url)
-            .map_err(|e| format!("Invalid proxy URL '{}': {}", mask_url(url), e))?;
-        builder = builder.proxy(proxy);
-        tracing::debug!("[HttpClient] Proxy configured: {}", mask_url(url));
-        Ok((
-            builder,
-            ProxyPolicySnapshot {
-                mode: "explicit",
-                label: safe_proxy_label(url),
-            },
-        ))
-    } else if system_proxy_points_to_gateway() {
-        tracing::warn!("[HttpClient] System proxy points to gateway, bypassing to avoid recursion");
-        Ok((builder.no_proxy(), ProxyPolicySnapshot::DIRECT))
-    } else {
-        tracing::debug!("[HttpClient] Following system proxy (no explicit proxy configured)");
-        Ok((builder, ProxyPolicySnapshot::SYSTEM))
-    }
-}
-
-/// Check if system proxy environment variables point to the gateway.
-fn system_proxy_points_to_gateway() -> bool {
-    const KEYS: [&str; 6] = [
-        "HTTP_PROXY",
-        "http_proxy",
-        "HTTPS_PROXY",
-        "https_proxy",
-        "ALL_PROXY",
-        "all_proxy",
-    ];
-
-    let context = current_self_context();
-    KEYS.iter()
-        .filter_map(|key| env::var(key).ok())
-        .map(|value| value.trim().to_string())
-        .filter(|value| !value.is_empty())
-        .any(|value| proxy_points_to_gateway_with_context(&value, &context))
 }
 
 pub(crate) async fn validate_gateway_target(url: &Url) -> Result<(), String> {
@@ -1131,18 +926,10 @@ pub fn mask_url(url: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::io::{Read, Write};
-    use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, TcpListener};
+    use std::io::{BufRead, BufReader, Write};
+    use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, TcpListener, TcpStream};
     use std::sync::{mpsc, MutexGuard};
     use std::thread;
-
-    fn settings_with_listen_mode(listen_mode: GatewayListenMode) -> AppSettings {
-        AppSettings {
-            gateway_listen_mode: listen_mode,
-            preferred_port: 37123,
-            ..AppSettings::default()
-        }
-    }
 
     struct ProxyTestUrlGuard<'a> {
         _guard: MutexGuard<'a, ()>,
@@ -1176,9 +963,7 @@ mod tests {
 
         thread::spawn(move || {
             let (mut stream, _) = listener.accept().expect("accept proxy request");
-            let mut buf = [0_u8; 4096];
-            let size = stream.read(&mut buf).expect("read proxy request");
-            let request = String::from_utf8_lossy(&buf[..size]).to_string();
+            let request = read_request_headers(&stream);
             tx.send(request).expect("send proxy request");
             stream.write_all(&response).expect("write proxy response");
         });
@@ -1199,9 +984,7 @@ mod tests {
 
         thread::spawn(move || {
             let (mut stream, _) = listener.accept().expect("accept origin request");
-            let mut buf = [0_u8; 4096];
-            let size = stream.read(&mut buf).expect("read origin request");
-            let request = String::from_utf8_lossy(&buf[..size]).to_string();
+            let request = read_request_headers(&stream);
             tx.send(request).expect("send origin request");
             stream
                 .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok")
@@ -1209,6 +992,21 @@ mod tests {
         });
 
         (format!("http://127.0.0.1:{}/", addr.port()), rx)
+    }
+
+    fn read_request_headers(stream: &TcpStream) -> String {
+        stream
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        let mut stream = BufReader::new(stream);
+        let mut request = String::new();
+        while !request.ends_with("\r\n\r\n") {
+            let size = stream
+                .read_line(&mut request)
+                .expect("read complete request headers");
+            assert!(size != 0 && request.len() <= 16 * 1024);
+        }
+        request
     }
 
     #[test]
@@ -1424,171 +1222,6 @@ mod tests {
     }
 
     #[test]
-    fn test_system_proxy_points_to_gateway() {
-        let _guard = crate::test_support::test_env_lock();
-
-        set_gateway_self_context(build_self_check_context(
-            37123,
-            &["127.0.0.1".to_string(), "localhost".to_string()],
-        ));
-
-        let keys = [
-            "HTTP_PROXY",
-            "http_proxy",
-            "HTTPS_PROXY",
-            "https_proxy",
-            "ALL_PROXY",
-            "all_proxy",
-        ];
-
-        for key in &keys {
-            std::env::remove_var(key);
-        }
-
-        std::env::set_var("HTTP_PROXY", "http://127.0.0.1:37123");
-        assert!(system_proxy_points_to_gateway());
-        let (_, direct) = configure_proxy(Client::builder(), None).unwrap();
-        assert_eq!(direct, ProxyPolicySnapshot::DIRECT);
-        let (_, explicit) = configure_proxy(
-            Client::builder(),
-            Some("http://user:password@127.0.0.1:7890"),
-        )
-        .unwrap();
-        assert_eq!(
-            explicit,
-            ProxyPolicySnapshot {
-                mode: "explicit",
-                label: Some("http://127.0.0.1:7890".to_string()),
-            }
-        );
-
-        std::env::set_var("HTTP_PROXY", "http://127.0.0.1:7890");
-        assert!(!system_proxy_points_to_gateway());
-        let (_, system) = configure_proxy(Client::builder(), None).unwrap();
-        assert_eq!(system, ProxyPolicySnapshot::SYSTEM);
-
-        for key in &keys {
-            std::env::remove_var(key);
-        }
-    }
-
-    #[test]
-    fn test_validate_proxy_for_settings_rejects_lan_self_loop() {
-        let mut settings = settings_with_listen_mode(GatewayListenMode::Lan);
-        settings.upstream_proxy_enabled = true;
-        settings.upstream_proxy_url = "http://127.0.0.1:37123".to_string();
-        let result = validate_proxy_for_settings(&settings);
-        assert!(result.is_err());
-        assert!(result.unwrap_err().contains("self-loop"));
-    }
-
-    #[test]
-    fn test_validate_proxy_for_settings_rejects_custom_host_self_loop() {
-        let mut settings = settings_with_listen_mode(GatewayListenMode::Custom);
-        settings.gateway_custom_listen_address = "devbox.internal:37123".to_string();
-        settings.upstream_proxy_enabled = true;
-        settings.upstream_proxy_url = "http://devbox.internal:37123".to_string();
-        let result = validate_proxy_for_settings(&settings);
-        assert!(result.is_err());
-    }
-
-    #[test]
-    fn test_build_effective_proxy_url_with_separate_http_credentials() {
-        let effective = build_effective_proxy_url(
-            Some("http://127.0.0.1:7890"),
-            Some("proxy-user"),
-            Some("secret"),
-        )
-        .expect("build proxy url")
-        .expect("proxy url should exist");
-        let parsed = Url::parse(&effective).expect("parse effective proxy url");
-
-        assert_eq!(parsed.scheme(), "http");
-        assert_eq!(parsed.username(), "proxy-user");
-        assert_eq!(parsed.password(), Some("secret"));
-        assert_eq!(parsed.host_str(), Some("127.0.0.1"));
-        assert_eq!(parsed.port(), Some(7890));
-    }
-
-    #[test]
-    fn test_build_effective_proxy_url_with_separate_socks_credentials() {
-        let effective = build_effective_proxy_url(
-            Some("socks5://127.0.0.1:1080"),
-            Some("proxy-user"),
-            Some("secret"),
-        )
-        .expect("build proxy url")
-        .expect("proxy url should exist");
-        let parsed = Url::parse(&effective).expect("parse effective proxy url");
-
-        assert_eq!(parsed.scheme(), "socks5");
-        assert_eq!(parsed.username(), "proxy-user");
-        assert_eq!(parsed.password(), Some("secret"));
-        assert_eq!(parsed.host_str(), Some("127.0.0.1"));
-        assert_eq!(parsed.port(), Some(1080));
-    }
-
-    #[test]
-    fn test_build_effective_proxy_url_preserves_embedded_credentials() {
-        let effective =
-            build_effective_proxy_url(Some("http://inline:secret@127.0.0.1:7890"), None, None)
-                .expect("build proxy url")
-                .expect("proxy url should exist");
-        let parsed = Url::parse(&effective).expect("parse effective proxy url");
-
-        assert_eq!(parsed.username(), "inline");
-        assert_eq!(parsed.password(), Some("secret"));
-        assert_eq!(parsed.host_str(), Some("127.0.0.1"));
-        assert_eq!(parsed.port(), Some(7890));
-    }
-
-    #[test]
-    fn test_build_effective_proxy_url_rejects_password_without_username() {
-        let err =
-            build_effective_proxy_url(Some("http://127.0.0.1:7890"), Some("   "), Some("secret"))
-                .expect_err("password without username should fail");
-
-        assert!(err.contains("upstream_proxy_username cannot be empty"));
-    }
-
-    #[test]
-    fn test_build_effective_proxy_url_rejects_mixed_embedded_and_separate_credentials() {
-        let err = build_effective_proxy_url(
-            Some("http://inline:secret@127.0.0.1:7890"),
-            Some("proxy-user"),
-            Some("override"),
-        )
-        .expect_err("mixed credentials should fail");
-
-        assert!(err.contains("either in proxy URL or username/password fields"));
-    }
-
-    #[test]
-    fn test_validate_proxy_for_settings_accepts_separate_credentials() {
-        let mut settings = settings_with_listen_mode(GatewayListenMode::Localhost);
-        settings.upstream_proxy_enabled = true;
-        settings.upstream_proxy_url = "https://proxy.example.com:8443".to_string();
-        settings.upstream_proxy_username = "proxy-user".to_string();
-        settings.upstream_proxy_password = "secret".to_string();
-
-        let result = validate_proxy_for_settings(&settings);
-        assert!(result.is_ok(), "expected settings validation to succeed");
-    }
-
-    #[test]
-    fn test_validate_proxy_for_settings_rejects_conflicting_credentials() {
-        let mut settings = settings_with_listen_mode(GatewayListenMode::Localhost);
-        settings.upstream_proxy_enabled = true;
-        settings.upstream_proxy_url = "http://inline:secret@proxy.example.com:7890".to_string();
-        settings.upstream_proxy_username = "proxy-user".to_string();
-        settings.upstream_proxy_password = "override".to_string();
-
-        let err = validate_proxy_for_settings(&settings)
-            .expect_err("mixed credentials should be rejected");
-        assert!(err.contains("either in proxy URL or username/password fields"));
-    }
-
-    #[test]
     fn test_validate_proxy_self_loop_uses_current_context() {
         set_gateway_self_context(build_self_check_context(
             37123,
@@ -1640,47 +1273,7 @@ mod tests {
             limit: 12,
         });
 
-        assert_eq!(summary, "<html>not an ip</html>; truncated after 12 bytes");
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn ping_and_oauth_clients_follow_current_upstream_proxy() {
-        let _guard = use_http_proxy_test_url();
-        let _oauth_override = crate::test_support::ScopedTestEnvVar::set("AIO_OAUTH_PROXY_URL", "");
-        for oauth in [false, true] {
-            let (proxy_url, request_rx) = if oauth {
-                spawn_http_proxy_server_with_response(
-                    b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
-                        .to_vec(),
-                )
-            } else {
-                spawn_http_proxy_server()
-            };
-            init(Some(&proxy_url)).expect("init proxy");
-            if oauth {
-                // The proxy rejects the HTTPS tunnel after capturing CONNECT;
-                // no external DNS or TLS server is needed to prove proxy use.
-                crate::gateway::oauth::build_default_oauth_http_client()
-                    .expect("oauth client")
-                    .get("https://oauth.invalid/token")
-                    .send()
-                    .await
-                    .expect_err("test proxy rejects the HTTPS tunnel");
-            } else {
-                crate::commands::providers::base_url_ping_ms("http://provider.invalid".into())
-                    .await
-                    .expect("proxied ping");
-            }
-            let request = request_rx
-                .recv_timeout(Duration::from_secs(3))
-                .expect("proxy request");
-            assert!(request.contains(if oauth {
-                "CONNECT oauth.invalid:443 HTTP/1.1"
-            } else {
-                "http://provider.invalid"
-            }));
-        }
-        apply_proxy(None).expect("reset proxy");
+        assert_eq!(summary, "truncated after 12 bytes");
     }
 
     #[tokio::test(flavor = "current_thread")]
@@ -1739,14 +1332,20 @@ mod tests {
             37123,
             &["127.0.0.1".to_string(), "localhost".to_string()],
         ));
-        init(Some(&credentialed_proxy_url)).expect("init credentialed proxy");
+        set_test_default_proxy(Some(&credentialed_proxy_url)).expect("init credentialed proxy");
 
-        let client = build_client_with_current_proxy(
-            "aio-model-discovery-test",
-            Duration::from_secs(1),
-            Duration::from_secs(2),
-            reqwest::redirect::Policy::none(),
+        let route =
+            resolve_provider_proxy(crate::providers::ProviderProxyMode::FollowDefault, None);
+        let client = with_proxy_route(
+            Client::builder()
+                .user_agent("aio-model-discovery-test")
+                .connect_timeout(Duration::from_secs(1))
+                .timeout(Duration::from_secs(2))
+                .redirect(reqwest::redirect::Policy::none()),
+            &route,
         )
+        .unwrap()
+        .build()
         .expect("build scoped client");
         let response = client
             .get("http://example.com/models")
@@ -1759,46 +1358,61 @@ mod tests {
             .recv_timeout(Duration::from_secs(3))
             .expect("proxy should receive scoped request");
         assert!(request.starts_with("GET http://example.com/models HTTP/1.1"));
-        let public_proxy_url = get_current_proxy_url().expect("masked proxy status");
+        let (_, policy) = get_gateway_client_for_route(&route, false, response.url()).unwrap();
+        let public_proxy_url = policy.label.expect("masked proxy status");
         assert!(!public_proxy_url.contains("proxy-user"));
         assert!(!public_proxy_url.contains("proxy-secret"));
 
-        apply_proxy(None).expect("restore direct client");
+        set_test_default_proxy(None).expect("restore direct client");
     }
 
     #[tokio::test(flavor = "current_thread")]
-    async fn test_apply_proxy_none_restores_direct_connection() {
+    async fn explicit_proxy_and_direct_oauth_ignore_environment_proxy_settings() {
         let _guard = use_http_proxy_test_url();
-        for key in [
+        use crate::test_support::ScopedTestEnvVar;
+        let _env = [
             "HTTP_PROXY",
-            "http_proxy",
             "HTTPS_PROXY",
-            "https_proxy",
             "ALL_PROXY",
-            "all_proxy",
-        ] {
-            std::env::remove_var(key);
-        }
-
-        let (proxy_url, proxy_request_rx) = spawn_http_proxy_server();
+            "AIO_OAUTH_PROXY_URL",
+        ]
+        .map(|key| ScopedTestEnvVar::set(key, "http://127.0.0.1:1"));
+        let _no_proxy = ScopedTestEnvVar::set("NO_PROXY", "*");
+        let (proxy_url, proxy_request_rx) = spawn_http_proxy_server_with_response(
+            b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_vec(),
+        );
         let (origin_url, origin_request_rx) = spawn_http_origin_server();
 
-        init(Some(&proxy_url)).expect("init proxy");
+        let proxy_url = proxy_url.replacen("http://", "http://proxy-user:secret%25%40%3A@", 1);
+        set_test_default_proxy(Some(&proxy_url)).expect("init proxy");
+        let build = |route: &ResolvedProxyRoute| {
+            crate::gateway::oauth::build_default_oauth_http_client(route)
+                .expect("OAuth HTTP client")
+        };
+        let route =
+            resolve_provider_proxy(crate::providers::ProviderProxyMode::FollowDefault, None);
 
-        let proxied_response = get()
-            .get("http://example.com/")
+        build(&route)
+            .get("https://oauth.invalid/token")
             .send()
             .await
-            .expect("proxied request");
-        assert_eq!(proxied_response.status(), StatusCode::OK);
+            .expect_err("test proxy refuses the CONNECT tunnel");
         let proxied_request = proxy_request_rx
             .recv_timeout(Duration::from_secs(3))
             .expect("proxy should receive proxied request");
-        assert!(proxied_request.starts_with("GET http://example.com/ HTTP/1.1"));
+        use base64::Engine as _;
+        let auth = base64::engine::general_purpose::STANDARD.encode("proxy-user:secret%@:");
+        assert!(proxied_request.starts_with("CONNECT oauth.invalid:443 HTTP/1.1"));
+        assert!(proxied_request.lines().any(|line| {
+            line.split_once(':').is_some_and(|(name, value)| {
+                name.eq_ignore_ascii_case("proxy-authorization")
+                    && value.trim() == format!("Basic {auth}")
+            })
+        }));
 
-        apply_proxy(None).expect("disable proxy");
-
-        let direct_response = get()
+        let _no_proxy = ScopedTestEnvVar::set("NO_PROXY", "");
+        set_test_default_proxy(None).expect("disable proxy");
+        let direct_response = build(&ResolvedProxyRoute::Direct)
             .get(&origin_url)
             .send()
             .await

@@ -13,6 +13,10 @@ use tauri::Manager;
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ProviderUpsertInput {
     #[serde(default)]
+    pub proxy_mode: Option<providers::ProviderProxyMode>,
+    #[serde(default)]
+    pub proxy_preset_uuid: Option<String>,
+    #[serde(default)]
     pub oauth_min_remaining_percent: Option<f64>,
     #[serde(default)]
     pub oauth_min_remaining_percent_specified: Option<bool>,
@@ -141,6 +145,8 @@ fn provider_runtime_reset_decision(
         || previous.source_provider_id != next.source_provider_id
         || previous.bridge_type != next.bridge_type
         || previous.custom_headers != next.custom_headers
+        || previous.proxy_mode != next.proxy_mode
+        || previous.proxy_preset_uuid != next.proxy_preset_uuid
         || previous.model_mapping != next.model_mapping
         || previous.upstream_retry_policy_override != next.upstream_retry_policy_override
         || previous.model_routing_policy_override != next.model_routing_policy_override;
@@ -242,6 +248,8 @@ pub(crate) async fn provider_upsert(
     }
 
     let ProviderUpsertInput {
+        proxy_mode,
+        proxy_preset_uuid,
         oauth_min_remaining_percent,
         oauth_min_remaining_percent_specified,
         oauth_use_credits,
@@ -321,6 +329,8 @@ pub(crate) async fn provider_upsert(
         let saved = providers::upsert(
             &db,
             providers::ProviderUpsertParams {
+                proxy_mode,
+                proxy_preset_uuid,
                 oauth_min_remaining_percent,
                 oauth_min_remaining_percent_specified: oauth_min_remaining_percent_specified
                     .unwrap_or(false),
@@ -495,6 +505,8 @@ fn duplicate_provider_in_db(
     providers::upsert(
         db,
         providers::ProviderUpsertParams {
+            proxy_mode: Some(source.proxy_mode),
+            proxy_preset_uuid: source.proxy_preset_uuid.clone(),
             provider_id: None,
             cli_key: source.cli_key.clone(),
             name: build_duplicated_provider_name(&source.name, &siblings),
@@ -739,6 +751,8 @@ mod tests {
         providers::upsert(
             db,
             providers::ProviderUpsertParams {
+                proxy_mode: None,
+                proxy_preset_uuid: None,
                 custom_headers: None,
                 provider_id: None,
                 cli_key: "claude".to_string(),
@@ -934,13 +948,18 @@ mod tests {
             name: "x-tenant".into(),
             value: "synthetic-local-copy".into(),
         }];
-        db.open_connection()
-            .unwrap()
-            .execute(
-                "UPDATE providers SET custom_headers_json = ?1 WHERE id = ?2",
-                rusqlite::params![serde_json::to_string(&custom_headers).unwrap(), source.id],
-            )
-            .unwrap();
+        let preset_uuid = crate::shared::uuid::new_uuid_v4();
+        let conn = db.open_connection().unwrap();
+        conn.execute(
+            "INSERT INTO proxy_presets (preset_uuid, name, name_key, proxy_url, bypass_rules_json, created_at, updated_at)
+             VALUES (?1, 'Fixture Proxy', 'fixture proxy', 'http://localhost:8765/', '[]', 1, 1)",
+            [&preset_uuid],
+        ).unwrap();
+        conn.execute(
+            "UPDATE providers SET custom_headers_json = ?1, proxy_mode='preset', proxy_preset_uuid=?2 WHERE id = ?3",
+            rusqlite::params![serde_json::to_string(&custom_headers).unwrap(), preset_uuid, source.id],
+        ).unwrap();
+        drop(conn);
         let mode = crate::sort_modes::create_mode(&db, "Mode").expect("create mode");
         crate::sort_modes::set_mode_providers_order(
             &db,
@@ -974,6 +993,11 @@ mod tests {
         let duplicate = duplicate_provider_in_db(&db, source.id).expect("duplicate provider");
         assert_ne!(duplicate.provider_uuid, source.provider_uuid);
         assert_eq!(duplicate.custom_headers, custom_headers);
+        assert_eq!(duplicate.proxy_mode, providers::ProviderProxyMode::Preset);
+        assert_eq!(
+            duplicate.proxy_preset_uuid.as_deref(),
+            Some(preset_uuid.as_str())
+        );
         assert_eq!(
             duplicate.model_routing_policy_override.as_ref(),
             Some(&ordinary_policy)
@@ -1003,6 +1027,8 @@ mod tests {
     #[test]
     fn provider_runtime_reset_decision_handles_create_and_non_sensitive_edits() {
         let next = providers::ProviderSummary {
+            proxy_mode: Default::default(),
+            proxy_preset_uuid: None,
             oauth_min_remaining_percent: None,
             oauth_use_credits: false,
             custom_headers: Vec::new(),
@@ -1100,6 +1126,8 @@ mod tests {
     #[test]
     fn provider_runtime_reset_decision_detects_sensitive_claude_changes() {
         let previous = providers::ProviderSummary {
+            proxy_mode: Default::default(),
+            proxy_preset_uuid: None,
             oauth_min_remaining_percent: None,
             oauth_use_credits: false,
             custom_headers: Vec::new(),

@@ -18,17 +18,10 @@ vi.mock("../../../../hooks/useGatewayMeta", () => ({
 
 const navigateMock = vi.fn();
 
-const mockGatewayUpstreamProxyTest = vi.fn();
-const mockGatewayUpstreamProxyDetectIp = vi.fn();
 const mockProvidersList = vi.fn();
 const networkSettingsCardMock = vi.hoisted(() => vi.fn());
 
 vi.mock("sonner", () => ({ toast: Object.assign(vi.fn(), { error: vi.fn(), success: vi.fn() }) }));
-
-vi.mock("../../../../services/gateway/gateway", () => ({
-  gatewayUpstreamProxyDetectIp: (...args: unknown[]) => mockGatewayUpstreamProxyDetectIp(...args),
-  gatewayUpstreamProxyTest: (...args: unknown[]) => mockGatewayUpstreamProxyTest(...args),
-}));
 
 vi.mock("../../../../services/consoleLog", () => ({ logToConsole: vi.fn() }));
 vi.mock("../../../../services/providers/providers", () => ({
@@ -49,8 +42,6 @@ vi.mock("react-router-dom", async () => {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mockGatewayUpstreamProxyTest.mockResolvedValue(undefined);
-  mockGatewayUpstreamProxyDetectIp.mockResolvedValue("203.0.113.42");
   mockProvidersList.mockResolvedValue([]);
 });
 
@@ -65,6 +56,7 @@ type DefaultPropsOverrides = {
   onRotateGatewayToken?: GatewayPolicyGeneralTabProps["gatewayToken"]["onRotateGatewayToken"];
   gatewayTokenActionPending?: boolean;
   policies?: GatewayPolicyGeneralTabProps["policies"];
+  onOpenProxyTab?: () => void;
 };
 
 function createDefaultTabProps(overrides: DefaultPropsOverrides = {}): GatewayPolicyGeneralTabProps {
@@ -111,9 +103,7 @@ function createDefaultTabProps(overrides: DefaultPropsOverrides = {}): GatewayPo
     },
     commonSettings: {
       appSettings:
-        overrides.appSettings === undefined
-          ? createTestAppSettings({ upstream_proxy_enabled: false, upstream_proxy_url: "" })
-          : overrides.appSettings,
+        overrides.appSettings === undefined ? createTestAppSettings() : overrides.appSettings,
       saving: false,
       persist: overrides.onPersistCommonSettings ?? vi.fn(),
     },
@@ -141,6 +131,7 @@ function createDefaultTabProps(overrides: DefaultPropsOverrides = {}): GatewayPo
       setModelRoutingPolicy: vi.fn(),
     },
     blurOnEnter: vi.fn(),
+    onOpenProxyTab: overrides.onOpenProxyTab,
   };
 }
 
@@ -491,333 +482,13 @@ describe("cli-manager/GeneralTab", () => {
     expect(screen.getAllByRole("spinbutton")[0]).toBeDisabled();
   });
 
-  it("tests proxy connectivity with the backend command", async () => {
-    renderTab(<GatewayPolicyGeneralTab {...createDefaultTabProps()} />);
+  it("routes users from the outbound proxy hint row to the proxy management tab", () => {
+    const onOpenProxyTab = vi.fn();
+    renderTab(<GatewayPolicyGeneralTab {...createDefaultTabProps({ onOpenProxyTab })} />);
 
-    expect(screen.getByText("上游代理")).toBeInTheDocument();
+    expect(screen.getByText("出站代理")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "前往代理管理" }));
 
-    const proxyUrlInput = screen.getByPlaceholderText("http://127.0.0.1:7890");
-    expect(proxyUrlInput).toBeInTheDocument();
-
-    fireEvent.change(proxyUrlInput, { target: { value: "http://127.0.0.1:7890" } });
-    fireEvent.change(screen.getByPlaceholderText("proxy-user"), {
-      target: { value: "proxy-user" },
-    });
-    fireEvent.change(screen.getByPlaceholderText("proxy-password"), {
-      target: { value: "secret" },
-    });
-
-    fireEvent.click(screen.getByRole("button", { name: "测试连接" }));
-
-    await waitFor(() => {
-      expect(mockGatewayUpstreamProxyTest).toHaveBeenCalledWith({
-        proxyUrl: "http://127.0.0.1:7890",
-        proxyUsername: "proxy-user",
-        proxyPassword: "secret",
-      });
-    });
-    expect(toast.success).toHaveBeenCalledWith("代理连接测试成功");
-  });
-
-  it("detects proxy exit ip with the backend command", async () => {
-    renderTab(<GatewayPolicyGeneralTab {...createDefaultTabProps()} />);
-
-    fireEvent.change(screen.getByPlaceholderText("http://127.0.0.1:7890"), {
-      target: { value: "socks5://192.168.31.41:6153" },
-    });
-    fireEvent.change(screen.getByPlaceholderText("proxy-user"), {
-      target: { value: "proxy-user" },
-    });
-    fireEvent.change(screen.getByPlaceholderText("proxy-password"), {
-      target: { value: "secret" },
-    });
-
-    fireEvent.click(screen.getByRole("button", { name: "检测出口 IP" }));
-
-    await waitFor(() => {
-      expect(mockGatewayUpstreamProxyDetectIp).toHaveBeenCalledWith({
-        proxyUrl: "socks5://192.168.31.41:6153",
-        proxyUsername: "proxy-user",
-        proxyPassword: "secret",
-      });
-    });
-    expect(toast.success).toHaveBeenCalledWith("代理出口 IP: 203.0.113.42");
-  });
-
-  it("shows error when enabling proxy without URL", async () => {
-    renderTab(<GatewayPolicyGeneralTab {...createDefaultTabProps()} />);
-
-    const switches = screen.getAllByRole("switch");
-    const proxySwitch =
-      switches.find((s) => s.closest("[data-testid]")?.textContent?.includes("上游代理")) ??
-      switches[switches.length - 1];
-    fireEvent.click(proxySwitch);
-
-    await waitFor(() => {
-      expect(toast).toHaveBeenCalledWith("请先输入代理地址");
-    });
-  });
-
-  it("rejects invalid proxy protocol before enabling", async () => {
-    const onPersistCommonSettings = vi.fn();
-
-    renderTab(
-      <GatewayPolicyGeneralTab
-        {...createDefaultTabProps({
-          appSettings: createTestAppSettings({
-            upstream_proxy_enabled: false,
-            upstream_proxy_url: "ftp://proxy.example.com:21",
-          }),
-          onPersistCommonSettings,
-        })}
-      />
-    );
-
-    const switches = screen.getAllByRole("switch");
-    fireEvent.click(switches[switches.length - 1]);
-
-    await waitFor(() => {
-      expect(toast).toHaveBeenCalledWith("代理地址协议仅支持 http/https/socks5/socks5h");
-    });
-    expect(onPersistCommonSettings).not.toHaveBeenCalled();
-  });
-
-  it("rejects invalid proxy protocol before running test command", async () => {
-    renderTab(<GatewayPolicyGeneralTab {...createDefaultTabProps()} />);
-
-    fireEvent.change(screen.getByPlaceholderText("http://127.0.0.1:7890"), {
-      target: { value: "ftp://proxy.example.com:21" },
-    });
-
-    fireEvent.click(screen.getByRole("button", { name: "测试连接" }));
-
-    await waitFor(() => {
-      expect(toast).toHaveBeenCalledWith("代理地址协议仅支持 http/https/socks5/socks5h");
-    });
-    expect(mockGatewayUpstreamProxyTest).not.toHaveBeenCalled();
-  });
-
-  it("handles proxy connectivity failure on test", async () => {
-    mockGatewayUpstreamProxyTest.mockRejectedValue(new Error("connection refused"));
-
-    renderTab(<GatewayPolicyGeneralTab {...createDefaultTabProps()} />);
-
-    fireEvent.change(screen.getByPlaceholderText("http://127.0.0.1:7890"), {
-      target: { value: "socks5://bad-proxy:1080" },
-    });
-
-    fireEvent.click(screen.getByRole("button", { name: "测试连接" }));
-
-    await waitFor(() => {
-      expect(toast.error).toHaveBeenCalledWith(expect.stringContaining("代理连接测试失败"));
-    });
-  });
-
-  it("handles proxy exit ip detection failure", async () => {
-    mockGatewayUpstreamProxyDetectIp.mockRejectedValue(new Error("request timed out"));
-
-    renderTab(<GatewayPolicyGeneralTab {...createDefaultTabProps()} />);
-
-    fireEvent.change(screen.getByPlaceholderText("http://127.0.0.1:7890"), {
-      target: { value: "socks5://bad-proxy:1080" },
-    });
-
-    fireEvent.click(screen.getByRole("button", { name: "检测出口 IP" }));
-
-    await waitFor(() => {
-      expect(toast.error).toHaveBeenCalledWith(expect.stringContaining("代理出口 IP 检测失败"));
-    });
-  });
-
-  it("handles proxy URL blur update through persisted settings", async () => {
-    const onPersistCommonSettings = vi.fn().mockResolvedValue(
-      createTestAppSettings({
-        upstream_proxy_enabled: true,
-        upstream_proxy_url: "http://127.0.0.1:7890",
-      })
-    );
-
-    renderTab(
-      <GatewayPolicyGeneralTab
-        {...createDefaultTabProps({
-          appSettings: createTestAppSettings({
-            upstream_proxy_enabled: true,
-            upstream_proxy_url: "socks5://old-proxy:1080",
-          }),
-          onPersistCommonSettings,
-        })}
-      />
-    );
-
-    const proxyUrlInput = screen.getByDisplayValue("socks5://old-proxy:1080");
-    fireEvent.change(proxyUrlInput, { target: { value: "http://127.0.0.1:7890" } });
-    fireEvent.blur(proxyUrlInput);
-
-    await waitFor(() => {
-      expect(onPersistCommonSettings).toHaveBeenCalledWith({
-        upstream_proxy_url: "http://127.0.0.1:7890",
-        upstream_proxy_username: "",
-        upstream_proxy_password: { mode: "preserve" },
-      });
-    });
-    expect(toast.success).toHaveBeenCalledWith("代理地址已更新");
-  });
-
-  it("persists proxy credentials through common settings", async () => {
-    const onPersistCommonSettings = vi.fn().mockResolvedValue(
-      createTestAppSettings({
-        upstream_proxy_enabled: true,
-        upstream_proxy_url: "http://127.0.0.1:7890",
-        upstream_proxy_username: "proxy-user",
-        upstream_proxy_password_configured: true,
-      })
-    );
-
-    renderTab(
-      <GatewayPolicyGeneralTab
-        {...createDefaultTabProps({
-          appSettings: createTestAppSettings({
-            upstream_proxy_enabled: true,
-            upstream_proxy_url: "http://127.0.0.1:7890",
-            upstream_proxy_username: "",
-            upstream_proxy_password_configured: true,
-          }),
-          onPersistCommonSettings,
-        })}
-      />
-    );
-
-    fireEvent.change(screen.getByPlaceholderText("proxy-user"), {
-      target: { value: " proxy-user " },
-    });
-    fireEvent.change(screen.getByPlaceholderText("留空表示保留已保存密码"), {
-      target: { value: "secret" },
-    });
-    fireEvent.blur(screen.getByPlaceholderText("留空表示保留已保存密码"));
-
-    await waitFor(() => {
-      expect(onPersistCommonSettings).toHaveBeenCalledWith({
-        upstream_proxy_url: "http://127.0.0.1:7890",
-        upstream_proxy_username: "proxy-user",
-        upstream_proxy_password: { mode: "replace", value: "secret" },
-      });
-    });
-    expect(toast.success).toHaveBeenCalledWith("代理认证信息已更新");
-  });
-
-  it("rejects oversized proxy username before persisting", async () => {
-    const onPersistCommonSettings = vi.fn();
-
-    renderTab(
-      <GatewayPolicyGeneralTab
-        {...createDefaultTabProps({
-          appSettings: createTestAppSettings({
-            upstream_proxy_enabled: true,
-            upstream_proxy_url: "http://127.0.0.1:7890",
-          }),
-          onPersistCommonSettings,
-        })}
-      />
-    );
-
-    const usernameInput = screen.getByPlaceholderText("proxy-user");
-    fireEvent.change(usernameInput, { target: { value: "x".repeat(257) } });
-    fireEvent.blur(usernameInput);
-
-    await waitFor(() => {
-      expect(toast).toHaveBeenCalledWith("代理用户名必须 <= 256 字符");
-    });
-    expect(onPersistCommonSettings).not.toHaveBeenCalled();
-  });
-
-  it("prevents clearing proxy URL when proxy is enabled", async () => {
-    renderTab(
-      <GatewayPolicyGeneralTab
-        {...createDefaultTabProps({
-          appSettings: createTestAppSettings({
-            upstream_proxy_enabled: true,
-            upstream_proxy_url: "http://127.0.0.1:7890",
-          }),
-        })}
-      />
-    );
-
-    const proxyUrlInput = screen.getByDisplayValue("http://127.0.0.1:7890");
-    fireEvent.change(proxyUrlInput, { target: { value: "" } });
-    fireEvent.blur(proxyUrlInput);
-
-    await waitFor(() => {
-      expect(toast).toHaveBeenCalledWith("代理已启用时地址不能为空");
-    });
-  });
-
-  it("successfully enables proxy with valid URL", async () => {
-    const onPersistCommonSettings = vi.fn().mockResolvedValue(
-      createTestAppSettings({
-        upstream_proxy_enabled: true,
-        upstream_proxy_url: "http://127.0.0.1:7890",
-      })
-    );
-
-    renderTab(
-      <GatewayPolicyGeneralTab
-        {...createDefaultTabProps({
-          appSettings: createTestAppSettings({
-            upstream_proxy_enabled: false,
-            upstream_proxy_url: "http://127.0.0.1:7890",
-          }),
-          onPersistCommonSettings,
-        })}
-      />
-    );
-
-    const switches = screen.getAllByRole("switch");
-    const proxySwitch = switches[switches.length - 1];
-    fireEvent.click(proxySwitch);
-
-    await waitFor(() => {
-      expect(onPersistCommonSettings).toHaveBeenCalledWith({
-        upstream_proxy_enabled: true,
-        upstream_proxy_url: "http://127.0.0.1:7890",
-        upstream_proxy_username: "",
-        upstream_proxy_password: { mode: "preserve" },
-      });
-    });
-    expect(toast.success).toHaveBeenCalledWith("代理已启用");
-  });
-
-  it("disables proxy successfully", async () => {
-    const onPersistCommonSettings = vi.fn().mockResolvedValue(
-      createTestAppSettings({
-        upstream_proxy_enabled: false,
-        upstream_proxy_url: "http://127.0.0.1:7890",
-      })
-    );
-
-    renderTab(
-      <GatewayPolicyGeneralTab
-        {...createDefaultTabProps({
-          appSettings: createTestAppSettings({
-            upstream_proxy_enabled: true,
-            upstream_proxy_url: "http://127.0.0.1:7890",
-          }),
-          onPersistCommonSettings,
-        })}
-      />
-    );
-
-    const switches = screen.getAllByRole("switch");
-    const proxySwitch = switches[switches.length - 1];
-    fireEvent.click(proxySwitch);
-
-    await waitFor(() => {
-      expect(onPersistCommonSettings).toHaveBeenCalledWith({
-        upstream_proxy_enabled: false,
-        upstream_proxy_url: "http://127.0.0.1:7890",
-        upstream_proxy_username: "",
-        upstream_proxy_password: { mode: "preserve" },
-      });
-    });
-    expect(toast.success).toHaveBeenCalledWith("代理已禁用");
+    expect(onOpenProxyTab).toHaveBeenCalledTimes(1);
   });
 });

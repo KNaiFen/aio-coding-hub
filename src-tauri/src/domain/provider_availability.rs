@@ -229,6 +229,8 @@ struct AvailabilityObservation {
 }
 
 struct LoadedProvider {
+    proxy_mode: crate::providers::ProviderProxyMode,
+    proxy_preset_uuid: Option<String>,
     custom_headers: Vec<ProviderCustomHeader>,
     id: i64,
     transport_provider_id: i64,
@@ -337,10 +339,12 @@ async fn load_provider_for_test(
             Option<i64>,
             Option<String>,
             Vec<ProviderCustomHeader>,
+            crate::providers::ProviderProxyMode,
+            Option<String>,
         )> = conn
             .query_row(
                 r#"
-SELECT id, cli_key, name, base_url, base_urls_json, api_key_plaintext, availability_test_model, model_mapping_json, auth_mode, oauth_provider_type, source_provider_id, bridge_type, custom_headers_json
+SELECT id, cli_key, name, base_url, base_urls_json, api_key_plaintext, availability_test_model, model_mapping_json, auth_mode, oauth_provider_type, source_provider_id, bridge_type, custom_headers_json, proxy_mode, proxy_preset_uuid
 FROM providers
 WHERE id = ?1
 "#,
@@ -360,13 +364,15 @@ WHERE id = ?1
                         row.get(10)?,
                         row.get(11)?,
                         parse_provider_custom_headers_json(&row.get::<_, String>(12)?)?,
+                        crate::providers::ProviderProxyMode::from_db(&row.get::<_, String>(13)?)?,
+                        row.get(14)?,
                     ))
                 },
             )
             .optional()
             .map_err(|e| format!("DB_ERROR: {e}"))?;
 
-        let Some((id, cli_key, name, base_url_fallback, base_urls_json, api_key_plaintext, availability_test_model, model_mapping_json, auth_mode, oauth_provider_type, source_provider_id, bridge_type, custom_headers)) = row else {
+        let Some((id, cli_key, name, base_url_fallback, base_urls_json, api_key_plaintext, availability_test_model, model_mapping_json, auth_mode, oauth_provider_type, source_provider_id, bridge_type, custom_headers, proxy_mode, proxy_preset_uuid)) = row else {
             return Err("DB_NOT_FOUND: provider not found".into());
         };
 
@@ -390,6 +396,8 @@ WHERE id = ?1
             |row| row.get::<_, String>(0),
         ).map_err(|e| db_err!("failed to load probe bridge models: {e}"))?;
         Ok(LoadedProvider {
+            proxy_mode,
+            proxy_preset_uuid,
             custom_headers,
             id,
             transport_provider_id: id,
@@ -439,6 +447,8 @@ async fn load_effective_provider_for_test(
     .await?;
 
     Ok(LoadedProvider {
+        proxy_mode: source.proxy_mode,
+        proxy_preset_uuid: source.proxy_preset_uuid,
         custom_headers: source.custom_headers,
         id: provider.id,
         transport_provider_id: source.id,
@@ -459,6 +469,8 @@ async fn load_effective_provider_for_test(
 impl LoadedProvider {
     fn transport_context(&self) -> crate::providers::ProviderTransportContext {
         crate::providers::ProviderTransportContext {
+            proxy_mode: self.proxy_mode,
+            proxy_preset_uuid: self.proxy_preset_uuid.clone(),
             custom_headers: self.custom_headers.clone(),
             provider_id: self.transport_provider_id,
             base_urls: self.base_urls.clone(),
@@ -1013,7 +1025,11 @@ async fn execute_probe<R: tauri::Runtime>(
         };
         preparation_budget.remember(&result);
 
-        let client = crate::gateway::http_client::with_current_proxy(
+        let route = crate::gateway::http_client::resolve_provider_proxy(
+            provider.proxy_mode,
+            provider.proxy_preset_uuid.as_deref(),
+        );
+        let client = crate::gateway::http_client::with_proxy_route(
             reqwest::Client::builder()
                 .user_agent(format!(
                     "aio-coding-hub-probe/{}",
@@ -1022,6 +1038,7 @@ async fn execute_probe<R: tauri::Runtime>(
                 .connect_timeout(CONNECT_TIMEOUT)
                 .timeout(REQUEST_TIMEOUT)
                 .redirect(reqwest::redirect::Policy::none()),
+            &route,
         )?
         .build()
         .map_err(|e| format!("HTTP_CLIENT_INIT: {e}"))?;
@@ -1819,6 +1836,8 @@ mod tests {
 
     fn default_provider_params(name: &str) -> ProviderUpsertParams {
         ProviderUpsertParams {
+            proxy_mode: None,
+            proxy_preset_uuid: None,
             custom_headers: None,
             provider_id: None,
             cli_key: "codex".to_string(),
@@ -2509,7 +2528,7 @@ mod tests {
             ..Default::default()
         };
         crate::settings::write(app.handle(), &config).unwrap();
-        crate::gateway::http_client::sync_from_settings(&config).unwrap();
+        crate::gateway::http_client::sync_proxy_runtime_on_startup(&db, &config).unwrap();
         let mut params = default_provider_params("proxied");
         params.base_urls = vec!["http://provider.invalid".into()];
         params.availability_test_model = Some("selected-model".into());
@@ -2517,7 +2536,7 @@ mod tests {
         let result = test_provider_availability(app.handle(), db, provider.id)
             .await
             .unwrap();
-        crate::gateway::http_client::apply_proxy(None).unwrap();
+        crate::gateway::http_client::set_test_default_proxy(None).unwrap();
         assert!(result.ok, "{:?}", result.error);
         let request = server.await.unwrap();
         assert!(request.starts_with("POST http://provider.invalid/v1/responses HTTP/1.1"));

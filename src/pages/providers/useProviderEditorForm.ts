@@ -16,6 +16,7 @@ import type {
   ModelRoutingPolicy,
   ProviderAccountUsageResult,
   ProviderOAuthDeviceCodeStartResult,
+  ProviderProxyMode,
   ProviderSummary,
   UpstreamRetryPolicy,
 } from "../../services/providers/providers";
@@ -43,6 +44,7 @@ import {
   useProviderModelsRefreshMutation,
 } from "../../query/providerModels";
 import { useGatewayStatusQuery } from "../../query/gateway";
+import { useProxyConfigQuery } from "../../query/proxyPresets";
 import { useSettingsQuery } from "../../query/settings";
 import {
   DEFAULT_FORM_VALUES,
@@ -53,6 +55,7 @@ import {
   deriveCx2ccSourceValue,
   cliNameFromKey,
   normalizeTagsForCostMultiplier,
+  resolveProviderProxyOverride,
   withCx2ccDefaultModel,
 } from "./providerEditorUtils";
 import { copyApiKey as copyApiKeyAction } from "./useProviderEditorActions";
@@ -270,6 +273,12 @@ export function useProviderEditorForm(props: ProviderEditorDialogProps) {
   const [availabilityProbeIntervalMinutes, setAvailabilityProbeIntervalMinutes] = useState("10");
   const [tags, setTags] = useState<string[]>([]);
   const [customHeaders, setCustomHeaders] = useState<CustomHeaderRow[]>([]);
+  const [proxyMode, setProxyMode] = useState<ProviderProxyMode>(
+    editProvider?.proxy_mode ?? "follow_default"
+  );
+  const [proxyPresetUuid, setProxyPresetUuid] = useState<string | null>(
+    editProvider?.proxy_mode === "preset" ? (editProvider.proxy_preset_uuid ?? null) : null
+  );
   const [tagInput, setTagInput] = useState("");
   const [streamIdleTimeoutSeconds, setStreamIdleTimeoutSeconds] = useState("");
   const [upstreamRetryPolicyOverrideEnabled, setUpstreamRetryPolicyOverrideEnabled] =
@@ -335,6 +344,7 @@ export function useProviderEditorForm(props: ProviderEditorDialogProps) {
   const claudeMetaEnabled = open && cliKey === "claude";
   const settingsQuery = useSettingsQuery({ enabled: claudeMetaEnabled });
   const gatewayStatusQuery = useGatewayStatusQuery({ enabled: claudeMetaEnabled });
+  const proxyConfigQuery = useProxyConfigQuery({ enabled: open });
   const oauthStatusQuery = useProviderOAuthStatusQuery(editingProviderId, {
     enabled: open && editProvider?.auth_mode === "oauth",
   });
@@ -383,6 +393,43 @@ export function useProviderEditorForm(props: ProviderEditorDialogProps) {
         codexProviders.find((provider) => provider.id === sourceProviderId)) ||
       null
     : null;
+  const proxyDisabled = authMode === "cx2cc" || sourceProviderId != null;
+  const normalizedDraftProxyPresetUuid =
+    proxyMode === "preset" ? (proxyPresetUuid?.trim() || null) : null;
+  const savedProxyMode = editProvider?.proxy_mode ?? "follow_default";
+  const savedProxyPresetUuid =
+    savedProxyMode === "preset" ? (editProvider?.proxy_preset_uuid ?? null) : null;
+  const savedWasBridge =
+    editProvider?.source_provider_id != null || Boolean(editProvider?.bridge_type);
+  const hasDirtyProxyOverride =
+    !proxyDisabled &&
+    (mode === "edit" && editProvider
+      ? savedWasBridge ||
+        proxyMode !== savedProxyMode ||
+        normalizedDraftProxyPresetUuid !== savedProxyPresetUuid
+      : proxyMode !== "follow_default");
+  const draftProxyOverride = useMemo(
+    () =>
+      hasDirtyProxyOverride
+        ? resolveProviderProxyOverride({
+            proxyDisabled,
+            proxyMode,
+            proxyPresetUuid: normalizedDraftProxyPresetUuid,
+          })
+        : null,
+    [hasDirtyProxyOverride, normalizedDraftProxyPresetUuid, proxyDisabled, proxyMode]
+  );
+  const baseUrlPingProxyOverride = useMemo(
+    () =>
+      !proxyDisabled && proxyMode !== "follow_default"
+        ? resolveProviderProxyOverride({
+            proxyDisabled,
+            proxyMode,
+            proxyPresetUuid: normalizedDraftProxyPresetUuid,
+          })
+        : null,
+    [normalizedDraftProxyPresetUuid, proxyDisabled, proxyMode]
+  );
   const codexGatewayBaseUrl = codexGatewayBaseOrigin
     ? `${codexGatewayBaseOrigin.replace(/\/$/, "")}/v1`
     : "当前网关 /v1";
@@ -793,7 +840,7 @@ export function useProviderEditorForm(props: ProviderEditorDialogProps) {
 
     let requestPromise: Promise<ProviderAccountUsageResult | null> | null = null;
     try {
-      requestPromise = providerAccountUsageTestCustomScript(editingProviderId, {
+      const customDraft = {
         customScript: truncateProviderAccountUsageCustomScriptUtf8(accountUsageCustomScript),
         customAllowedOrigins: prepareProviderAccountUsageCustomAllowedOrigins(
           accountUsageCustomAllowedOrigins
@@ -801,7 +848,10 @@ export function useProviderEditorForm(props: ProviderEditorDialogProps) {
         customTimeoutSeconds: normalizeProviderAccountUsageCustomTimeoutSeconds(
           accountUsageCustomTimeoutSeconds
         ),
-      });
+      };
+      requestPromise = draftProxyOverride
+        ? providerAccountUsageTestCustomScript(editingProviderId, customDraft, draftProxyOverride)
+        : providerAccountUsageTestCustomScript(editingProviderId, customDraft);
       accountUsageCustomTestPromiseRef.current = requestPromise;
       setAccountUsageCustomTestInFlight(true);
       const result = await requestPromise;
@@ -836,6 +886,7 @@ export function useProviderEditorForm(props: ProviderEditorDialogProps) {
     accountUsageCustomScript,
     accountUsageCustomTimeoutSeconds,
     apiKeyConfigured,
+    draftProxyOverride,
     editingProviderId,
     accountUsageResetKey,
   ]);
@@ -1008,6 +1059,8 @@ export function useProviderEditorForm(props: ProviderEditorDialogProps) {
     setAvailabilityProbeIntervalMinutes,
     setTags,
     setCustomHeaders,
+    setProxyMode,
+    setProxyPresetUuid,
     setTagInput,
     setStreamIdleTimeoutSeconds,
     setUpstreamRetryPolicyOverrideEnabled,
@@ -1051,6 +1104,8 @@ export function useProviderEditorForm(props: ProviderEditorDialogProps) {
       baseUrlRows,
       tags,
       customHeaders,
+      proxyMode,
+      proxyPresetUuid,
       claudeModels,
       modelMapping,
       testModel,
@@ -1100,6 +1155,8 @@ export function useProviderEditorForm(props: ProviderEditorDialogProps) {
       baseUrlRows,
       tags,
       customHeaders,
+      proxyMode,
+      proxyPresetUuid,
       claudeModels,
       modelMapping,
       testModel,
@@ -1209,6 +1266,7 @@ export function useProviderEditorForm(props: ProviderEditorDialogProps) {
       onOpenChange: requestOpenChange,
       onSaved,
       ...buildPayloadContext(),
+      proxyOverride: draftProxyOverride,
       form: { getValues: form.getValues, setValue: form.setValue },
       oauthStatus,
       setOauthStatus,
@@ -1248,6 +1306,7 @@ export function useProviderEditorForm(props: ProviderEditorDialogProps) {
       requestOpenChange,
       onSaved,
       buildPayloadContext,
+      draftProxyOverride,
       form.getValues,
       form.setValue,
       oauthStatus,
@@ -1359,7 +1418,15 @@ export function useProviderEditorForm(props: ProviderEditorDialogProps) {
     setTags,
     customHeaders,
     setCustomHeaders,
-    customHeadersDisabled: authMode === "cx2cc" || sourceProviderId != null,
+    customHeadersDisabled: proxyDisabled,
+    proxyMode,
+    setProxyMode,
+    proxyPresetUuid,
+    setProxyPresetUuid,
+    proxyDisabled,
+    baseUrlPingProxyOverride,
+    proxyConfig: proxyConfigQuery.data ?? null,
+    proxyConfigLoading: proxyConfigQuery.isLoading,
     tagInput,
     setTagInput,
     baseUrlMode,

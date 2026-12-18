@@ -2,7 +2,10 @@
 
 import type { Dispatch, ReactNode, SetStateAction } from "react";
 import { toast } from "sonner";
-import { baseUrlPingMs } from "../../services/providers/providers";
+import {
+  baseUrlPingMs,
+  type ProviderProxyOverrideInput,
+} from "../../services/providers/providers";
 import { Button } from "../../ui/Button";
 import { Input } from "../../ui/Input";
 import { cn } from "../../utils/cn";
@@ -17,12 +20,14 @@ export type BaseUrlEditorProps = {
   disabled?: boolean;
   placeholder?: string;
   footerStart?: ReactNode;
+  proxyOverride?: ProviderProxyOverrideInput | null;
 };
 
 async function pingBaseUrlRow(
   rowId: string,
   url: string,
-  setRows: Dispatch<SetStateAction<BaseUrlRow[]>>
+  setRows: Dispatch<SetStateAction<BaseUrlRow[]>>,
+  proxyOverride?: ProviderProxyOverrideInput | null
 ) {
   const baseUrl = url.trim();
   if (!baseUrl) {
@@ -35,7 +40,9 @@ async function pingBaseUrlRow(
   );
 
   try {
-    const ms = await baseUrlPingMs(baseUrl);
+    const ms = proxyOverride
+      ? await baseUrlPingMs(baseUrl, proxyOverride)
+      : await baseUrlPingMs(baseUrl);
     if (ms == null) {
       setRows((prev) =>
         prev.map((row) =>
@@ -69,12 +76,15 @@ async function pingBaseUrlRow(
 async function pingAllBaseUrlRows(
   rowsSnapshot: BaseUrlRow[],
   setRows: Dispatch<SetStateAction<BaseUrlRow[]>>,
-  setPingingAll: Dispatch<SetStateAction<boolean>>
+  setPingingAll: Dispatch<SetStateAction<boolean>>,
+  proxyOverride?: ProviderProxyOverrideInput | null
 ) {
   if (rowsSnapshot.length === 0) return;
   setPingingAll(true);
   try {
-    await Promise.all(rowsSnapshot.map((row) => pingBaseUrlRow(row.id, row.url, setRows)));
+    await Promise.all(
+      rowsSnapshot.map((row) => pingBaseUrlRow(row.id, row.url, setRows, proxyOverride))
+    );
   } finally {
     setPingingAll(false);
   }
@@ -89,6 +99,7 @@ export function BaseUrlEditor({
   disabled,
   placeholder,
   footerStart,
+  proxyOverride,
 }: BaseUrlEditorProps) {
   return (
     <div className="space-y-2">
@@ -175,7 +186,7 @@ export function BaseUrlEditor({
             </div>
 
             <Button
-              onClick={() => void pingBaseUrlRow(row.id, row.url, setRows)}
+              onClick={() => void pingBaseUrlRow(row.id, row.url, setRows, proxyOverride)}
               variant="secondary"
               size="sm"
               disabled={pinging || pingingAll || disabled}
@@ -212,7 +223,7 @@ export function BaseUrlEditor({
             + 添加
           </Button>
           <Button
-            onClick={() => void pingAllBaseUrlRows(rows, setRows, setPingingAll)}
+            onClick={() => void pingAllBaseUrlRows(rows, setRows, setPingingAll, proxyOverride)}
             variant="secondary"
             size="sm"
             disabled={pingingAll || rows.length === 0 || disabled}

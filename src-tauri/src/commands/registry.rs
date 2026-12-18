@@ -67,8 +67,14 @@ macro_rules! generated_command_registry {
             gateway_circuit_status => crate::commands::gateway::gateway_circuit_status,
             gateway_circuit_reset_provider => crate::commands::gateway::gateway_circuit_reset_provider,
             gateway_circuit_reset_cli => crate::commands::gateway::gateway_circuit_reset_cli,
-            gateway_upstream_proxy_test => crate::commands::gateway::gateway_upstream_proxy_test,
-            gateway_upstream_proxy_detect_ip => crate::commands::gateway::gateway_upstream_proxy_detect_ip,
+            // ── proxy presets ──
+            proxy_config_get => crate::commands::proxy_presets::proxy_config_get,
+            proxy_preset_upsert => crate::commands::proxy_presets::proxy_preset_upsert,
+            proxy_preset_duplicate => crate::commands::proxy_presets::proxy_preset_duplicate,
+            proxy_preset_delete => crate::commands::proxy_presets::proxy_preset_delete,
+            proxy_routing_defaults_set => crate::commands::proxy_presets::proxy_routing_defaults_set,
+            proxy_preset_test_connection => crate::commands::proxy_presets::proxy_preset_test_connection,
+            proxy_preset_detect_exit_ip => crate::commands::proxy_presets::proxy_preset_detect_exit_ip,
             // ── providers ──
             providers_list => crate::commands::providers::providers_list,
             provider_upsert => crate::commands::providers::provider_upsert,

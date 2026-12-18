@@ -13,6 +13,7 @@ pub(crate) mod provider_models;
 pub(crate) mod provider_oauth_limits;
 pub(crate) mod provider_oauth_quota_estimate;
 pub(crate) mod providers;
+pub mod proxy_presets;
 pub(crate) mod sort_modes;
 pub(crate) mod usage;
 pub(crate) mod usage_stats;

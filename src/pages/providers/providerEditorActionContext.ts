@@ -8,6 +8,8 @@ import type {
   ProviderOAuthStatusResult,
   ProviderExtensionValuesInput,
   ProviderCustomHeader,
+  ProviderProxyMode,
+  ProviderProxyOverrideInput,
   ProviderUpsertInput,
   ProviderSummary,
   UpstreamRetryPolicy,
@@ -95,6 +97,8 @@ export type ProviderEditorPayloadContext = {
   baseUrlRows: BaseUrlRow[];
   tags: string[];
   customHeaders: ProviderCustomHeader[];
+  proxyMode?: ProviderProxyMode;
+  proxyPresetUuid?: string | null;
   claudeModels: ClaudeModels;
   modelMapping: ModelMapping;
   testModel: string;
@@ -166,6 +170,7 @@ export type OAuthActionContext = ProviderActionContext &
     | "oauthDeviceError"
     | "setOauthDeviceError"
   > & {
+    proxyOverride?: ProviderProxyOverrideInput | null;
     persistProvider: (input: ProviderUpsertInput) => Promise<ProviderSummary>;
     removeProvider: (providerId: number) => Promise<boolean>;
     clearOauthLimits: (providerId: number) => void;

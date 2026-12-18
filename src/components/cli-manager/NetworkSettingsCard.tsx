@@ -19,9 +19,7 @@ export type NetworkSettingsCardProps = {
   available: boolean;
   saving: boolean;
   settings: AppSettings;
-  onPersistSettings: (
-    patch: Partial<AppSettings> & { upstream_proxy_password?: never }
-  ) => Promise<AppSettings | null>;
+  onPersistSettings: (patch: Partial<AppSettings>) => Promise<AppSettings | null>;
   onGatewayListenSaved: () => Promise<void>;
   onRotateGatewayToken: () => Promise<void>;
   gatewayTokenActionPending: boolean;

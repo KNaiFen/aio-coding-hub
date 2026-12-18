@@ -27,7 +27,11 @@ pub(super) async fn resolve_effective_credential<R: tauri::Runtime>(
     cli_key: &str,
     provider: &crate::providers::ProviderForGateway,
 ) -> crate::shared::error::AppResult<EffectiveCredential> {
-    let client = state.client();
+    let route = crate::gateway::http_client::resolve_provider_proxy(
+        provider.proxy_mode,
+        provider.proxy_preset_uuid.as_deref(),
+    );
+    let client = state.provider_client(&route, false)?;
     let probe_runtime = ProviderAvailabilityProbeRuntimeState::from_app(&state.app);
     crate::providers::resolve_effective_transport_credential_with_probe_runtime(
         &state.db,
@@ -44,6 +48,7 @@ pub(super) async fn refresh_oauth_credential_after_401<R: tauri::Runtime>(
     state: &crate::gateway::runtime::GatewayAppState<R>,
     cli_key: &str,
     provider: &crate::providers::ProviderForGateway,
+    route: &crate::gateway::http_client::ResolvedProxyRoute,
 ) -> crate::shared::error::AppResult<EffectiveCredential> {
     if provider.auth_mode != "oauth" {
         return Err("SEC_INVALID_INPUT: provider is not oauth mode"
@@ -92,7 +97,7 @@ pub(super) async fn refresh_oauth_credential_after_401<R: tauri::Runtime>(
         }
     };
 
-    let client = state.client();
+    let client = state.provider_client(route, false)?;
     let refreshed = crate::gateway::oauth::refresh::refresh_provider_token_with_retry(
         &client,
         token_uri,

@@ -14,7 +14,7 @@ import {
   settingsGatewayRectifierSet,
   type GatewayRectifierSettingsPatch,
 } from "../services/settings/settingsGatewayRectifier";
-import { gatewayKeys, settingsKeys } from "./keys";
+import { gatewayKeys, proxyPresetsKeys, settingsKeys } from "./keys";
 
 export const SETTINGS_READONLY_MESSAGE =
   "设置文件读取失败，已进入只读保护。请先修复或恢复 settings.json 后刷新页面。";
@@ -69,6 +69,9 @@ function syncSettingsMutationCaches(
   if (!result) return;
   queryClient.setQueryData<AppSettings | null>(settingsKeys.get(), result.settings);
   queryClient.setQueryData(gatewayKeys.status(), result.runtime.gateway_status);
+  if (result.runtime.gateway_rebound) {
+    void queryClient.invalidateQueries({ queryKey: proxyPresetsKeys.all });
+  }
 }
 
 export function useSettingsPatchMutation() {

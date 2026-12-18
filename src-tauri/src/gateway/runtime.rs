@@ -266,25 +266,42 @@ mod tests {
 }
 
 impl<R: tauri::Runtime> GatewayAppState<R> {
-    pub(in crate::gateway) fn client(&self) -> reqwest::Client {
+    pub(in crate::gateway) fn provider_client(
+        &self,
+        route: &super::http_client::ResolvedProxyRoute,
+        has_custom_headers: bool,
+    ) -> Result<reqwest::Client, String> {
         #[cfg(test)]
-        if let Some(client) = &self.http_client_override {
-            return client.clone();
+        if let Some(client) = self
+            .http_client_override
+            .as_ref()
+            .filter(|_| !has_custom_headers)
+        {
+            route.fingerprint()?;
+            return Ok(client.clone());
         }
-        super::http_client::get()
+        super::http_client::gateway_pool_client(route, has_custom_headers)
     }
 
-    pub(in crate::gateway) fn client_with_proxy_policy(
+    pub(in crate::gateway) fn provider_client_with_proxy_policy(
         &self,
-    ) -> (reqwest::Client, super::http_client::ProxyPolicySnapshot) {
+        route: &super::http_client::ResolvedProxyRoute,
+        has_custom_headers: bool,
+        target: &reqwest::Url,
+    ) -> Result<(reqwest::Client, super::http_client::ProxyPolicySnapshot), String> {
         #[cfg(test)]
-        if let Some(client) = &self.http_client_override {
-            return (
+        if let Some(client) = self
+            .http_client_override
+            .as_ref()
+            .filter(|_| !has_custom_headers)
+        {
+            route.fingerprint()?;
+            return Ok((
                 client.clone(),
                 super::http_client::ProxyPolicySnapshot::DIRECT,
-            );
+            ));
         }
-        super::http_client::get_with_proxy_policy()
+        super::http_client::get_gateway_client_for_route(route, has_custom_headers, target)
     }
 }
 
@@ -292,7 +309,11 @@ impl<R: tauri::Runtime> GatewayAppState<R> {
 impl GatewayAppState {
     #[cfg(test)]
     pub(in crate::gateway) fn current_client() -> reqwest::Client {
-        super::http_client::get()
+        let route = super::http_client::resolve_provider_proxy(
+            crate::providers::ProviderProxyMode::FollowDefault,
+            None,
+        );
+        super::http_client::gateway_pool_client(&route, false).unwrap()
     }
 }
 

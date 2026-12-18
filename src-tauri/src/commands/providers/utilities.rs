@@ -49,10 +49,22 @@ pub(crate) async fn provider_copy_api_key_to_clipboard(
 
 #[tauri::command]
 #[specta::specta]
-pub(crate) async fn base_url_ping_ms(base_url: String) -> Result<u64, String> {
-    let client = crate::gateway::http_client::with_current_proxy(
+pub(crate) async fn base_url_ping_ms(
+    app: tauri::AppHandle,
+    db_state: tauri::State<'_, DbInitState>,
+    base_url: String,
+    proxy_override: Option<crate::domain::proxy_presets::ProviderProxyOverrideInput>,
+) -> Result<u64, String> {
+    ensure_db_ready(app, db_state.inner()).await?;
+    use crate::gateway::http_client;
+    let route = proxy_override.map_or_else(
+        || http_client::resolve_provider_proxy(providers::ProviderProxyMode::FollowDefault, None),
+        http_client::resolve_provider_override,
+    );
+    let client = http_client::with_proxy_route(
         reqwest::Client::builder()
             .user_agent(format!("aio-coding-hub-ping/{}", env!("CARGO_PKG_VERSION"))),
+        &route,
     )?
     .build()
     .map_err(|error| format!("PING_HTTP_CLIENT_INIT: {error}"))?;

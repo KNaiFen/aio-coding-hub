@@ -9,6 +9,7 @@ pub(crate) mod refresh_loop;
 pub(crate) mod registry;
 pub(crate) mod token_exchange;
 
+use super::http_client::{self, ResolvedProxyRoute};
 use std::sync::Mutex;
 use tokio::sync::watch;
 
@@ -20,6 +21,7 @@ struct ActiveOAuthFlow {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct DeviceOAuthFlowBinding {
+    pub(crate) proxy_route: ResolvedProxyRoute,
     pub(crate) provider_id: i64,
     pub(crate) cli_key: String,
     pub(crate) provider_type: String,
@@ -196,78 +198,30 @@ pub(crate) const DEFAULT_OAUTH_TIMEOUT_SECS: u64 = 30;
 pub(crate) const DEFAULT_OAUTH_CONNECT_TIMEOUT_SECS: u64 = 15;
 
 /// Build an HTTP client with default OAuth settings.
-pub(crate) fn build_default_oauth_http_client() -> Result<reqwest::Client, String> {
+pub(crate) fn build_default_oauth_http_client(
+    route: &ResolvedProxyRoute,
+) -> Result<reqwest::Client, String> {
     build_oauth_http_client(
         DEFAULT_OAUTH_USER_AGENT,
         DEFAULT_OAUTH_TIMEOUT_SECS,
         DEFAULT_OAUTH_CONNECT_TIMEOUT_SECS,
+        route,
     )
 }
 
-fn mask_oauth_proxy_env_value(value: &str) -> String {
-    let trimmed = value.trim();
-    if trimmed.is_empty() {
-        return String::new();
-    }
-    if reqwest::Url::parse(trimmed).is_err() && trimmed.contains('@') {
-        return "[redacted]".to_string();
-    }
-    super::http_client::mask_url(trimmed)
-}
-
 /// Build an HTTP client suitable for OAuth token exchange and refresh requests.
-///
-/// Uses AIO's upstream proxy policy, including standard system proxy defaults
-/// when no explicit proxy is configured. `AIO_OAUTH_PROXY_URL` remains a
-/// dedicated override for OAuth requests.
 pub(crate) fn build_oauth_http_client(
     user_agent: &str,
     timeout_secs: u64,
     connect_timeout_secs: u64,
+    route: &ResolvedProxyRoute,
 ) -> Result<reqwest::Client, String> {
-    let mut builder = reqwest::Client::builder()
+    let builder = reqwest::Client::builder()
         .user_agent(user_agent)
         .timeout(std::time::Duration::from_secs(timeout_secs))
         .connect_timeout(std::time::Duration::from_secs(connect_timeout_secs));
 
-    // Explicit proxy override from dedicated env var.
-    let proxy_override = std::env::var("AIO_OAUTH_PROXY_URL")
-        .ok()
-        .filter(|value| !value.trim().is_empty());
-    if let Some(proxy_url) = proxy_override {
-        let trimmed = proxy_url.trim();
-        let masked = mask_oauth_proxy_env_value(trimmed);
-        tracing::info!(
-            proxy_url = %masked,
-            "oauth: using explicit proxy from AIO_OAUTH_PROXY_URL"
-        );
-        let proxy = reqwest::Proxy::all(trimmed)
-            .map_err(|e| format!("invalid AIO_OAUTH_PROXY_URL={masked}: {e}"))?;
-        builder = builder.proxy(proxy);
-    } else {
-        builder = super::http_client::with_current_proxy(builder)?;
-        // Log which standard proxy env vars are active for diagnostics.
-        for var in [
-            "HTTPS_PROXY",
-            "HTTP_PROXY",
-            "ALL_PROXY",
-            "https_proxy",
-            "http_proxy",
-            "all_proxy",
-        ] {
-            if let Ok(val) = std::env::var(var) {
-                if !val.is_empty() {
-                    tracing::debug!(
-                        env_var = var,
-                        value = %mask_oauth_proxy_env_value(&val),
-                        "oauth: detected proxy env var"
-                    );
-                }
-            }
-        }
-    }
-
-    builder
+    http_client::with_proxy_route(builder, route)?
         .build()
         .map_err(|e| format!("oauth HTTP client init failed: {e}"))
 }
@@ -305,33 +259,11 @@ mod tests {
     }
 
     #[test]
-    fn oauth_proxy_env_mask_redacts_valid_url_credentials() {
-        assert_eq!(
-            mask_oauth_proxy_env_value("http://user:secret@proxy.example.com:7890"),
-            "http://proxy.example.com:7890"
-        );
-    }
-
-    #[test]
-    fn oauth_proxy_env_mask_redacts_invalid_credential_like_values() {
-        assert_eq!(
-            mask_oauth_proxy_env_value("http://user:super-secret@"),
-            "[redacted]"
-        );
-    }
-
-    #[test]
-    fn explicit_oauth_proxy_error_masks_env_value() {
+    fn oauth_client_ignores_invalid_legacy_proxy_environment() {
         let _env_lock = crate::test_support::test_env_lock();
         let _restore = EnvVarRestore::set("AIO_OAUTH_PROXY_URL", "http://user:super-secret@");
 
-        let err = build_oauth_http_client("test-agent", 1, 1)
-            .expect_err("invalid explicit proxy should fail")
-            .to_string();
-
-        assert!(err.contains("[redacted]"));
-        assert!(!err.contains("super-secret"));
-        assert!(!err.contains("user:"));
+        assert!(build_oauth_http_client("test-agent", 1, 1, &ResolvedProxyRoute::Direct).is_ok());
     }
 
     #[tokio::test]
@@ -377,6 +309,7 @@ mod tests {
         reset_oauth_flow_for_test();
         let lifecycle = begin_flow_lifecycle();
         let binding = DeviceOAuthFlowBinding {
+            proxy_route: ResolvedProxyRoute::Direct,
             provider_id: 41,
             cli_key: "codex".to_string(),
             provider_type: "openai".to_string(),
@@ -395,12 +328,44 @@ mod tests {
         assert!(!is_current_flow(&lifecycle.flow_id));
     }
 
+    #[tokio::test(flavor = "current_thread")]
+    #[allow(clippy::await_holding_lock)]
+    async fn device_flow_retains_the_selected_draft_route_after_the_default_changes() {
+        let _flow_lock = oauth_flow_test_lock().await;
+        let _env_lock = crate::test_support::test_env_lock();
+        http_client::set_test_default_proxy(Some("http://127.0.0.1:8765")).unwrap();
+        let route = http_client::resolve_provider_proxy(
+            crate::providers::ProviderProxyMode::FollowDefault,
+            None,
+        );
+        let flow = begin_flow_lifecycle();
+        bind_device_flow(
+            &flow.flow_id,
+            DeviceOAuthFlowBinding {
+                proxy_route: route.clone(),
+                provider_id: 8,
+                cli_key: "codex".to_string(),
+                provider_type: "openai".to_string(),
+                device_code: "fixture-device".to_string(),
+                user_code: "fixture-code".to_string(),
+                deadline_unix: 200,
+            },
+        )
+        .unwrap();
+        http_client::set_test_default_proxy(None).unwrap();
+        let binding = current_device_flow(&flow.flow_id, 199).unwrap();
+        assert!(binding.proxy_route == route);
+        assert!(binding.proxy_route != ResolvedProxyRoute::Direct);
+        assert!(cancel_flow(&flow.flow_id));
+    }
+
     #[tokio::test]
     async fn device_flow_completion_rechecks_binding_and_never_runs_on_failure() {
         let _flow_lock = super::oauth_flow_test_lock().await;
         reset_oauth_flow_for_test();
         let lifecycle = begin_flow_lifecycle();
         let binding = DeviceOAuthFlowBinding {
+            proxy_route: ResolvedProxyRoute::Direct,
             provider_id: 41,
             cli_key: "codex".to_string(),
             provider_type: "openai".to_string(),

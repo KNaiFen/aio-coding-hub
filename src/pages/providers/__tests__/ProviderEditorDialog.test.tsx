@@ -14,9 +14,14 @@ import { ProviderEditorDialog } from "../ProviderEditorDialog";
 import { copyText } from "../../../services/clipboard";
 import { openDesktopUrl } from "../../../services/desktop/opener";
 import { gatewayStatus } from "../../../services/gateway/gateway";
+import {
+  DEFAULT_PROXY_BYPASS_RULES,
+  proxyConfigGet,
+} from "../../../services/gateway/proxyPresets";
 import { DEFAULT_UPSTREAM_RETRY_POLICY } from "../../../services/gateway/upstreamRetryPolicy";
 import { providerModelsRefresh } from "../../../services/providers/providerModels";
 import {
+  baseUrlPingMs,
   providerAccountUsageTestCustomScript,
   providerCopyApiKeyToClipboard,
   providerDelete,
@@ -53,6 +58,10 @@ vi.mock(import("../../../services/settings/settings"), async (importOriginal) =>
 vi.mock(import("../../../services/gateway/gateway"), async (importOriginal) => ({
   ...(await importOriginal()),
   gatewayStatus: vi.fn(),
+}));
+vi.mock(import("../../../services/gateway/proxyPresets"), async (importOriginal) => ({
+  ...(await importOriginal()),
+  proxyConfigGet: vi.fn(),
 }));
 vi.mock("../../../services/providers/providerLimitUsage", async () => {
   const actual = await vi.importActual<typeof import("../../../services/providers/providerLimitUsage")>("../../../services/providers/providerLimitUsage");
@@ -123,6 +132,8 @@ function makeProvider(partial: Partial<ProviderSummary> = {}): ProviderSummary {
     availability_test_model: null,
     availability_probe_enabled: partial.availability_probe_enabled ?? false,
     custom_headers: partial.custom_headers ?? [],
+    proxy_mode: partial.proxy_mode ?? "follow_default",
+    proxy_preset_uuid: partial.proxy_preset_uuid ?? null,
     availability_probe_interval_minutes: partial.availability_probe_interval_minutes ?? 10,
     api_key_configured: partial.api_key_configured ?? false,
     ...partial,
@@ -311,6 +322,17 @@ describe("pages/providers/ProviderEditorDialog", () => {
       base_url: null,
       listen_addr: null,
     });
+    vi.mocked(proxyConfigGet).mockReset().mockResolvedValue({
+      presets: [],
+      routingDefaults: {
+        defaultUpstreamProxyUuid: null,
+        appSelfProxyMode: "direct",
+        appSelfProxyPresetUuid: null,
+      },
+      migrationWarning: null,
+      defaultBypassRules: [...DEFAULT_PROXY_BYPASS_RULES],
+    });
+    vi.mocked(baseUrlPingMs).mockReset();
     vi.mocked(providerLimitReset).mockReset().mockResolvedValue(undefined);
     vi.mocked(providerLimitUsageV1).mockReset().mockResolvedValue([]);
     vi.mocked(providerAccountUsageTestCustomScript).mockReset();
@@ -3661,5 +3683,142 @@ describe("pages/providers/ProviderEditorDialog", () => {
         })
       )
     );
+  });
+
+  it("lets direct providers pick a proxy preset, forwards draft override on ping, and hides selector for bridge mode", async () => {
+    vi.mocked(proxyConfigGet).mockResolvedValueOnce({
+      presets: [
+        {
+          presetUuid: "preset-jp",
+          name: "日本节点",
+          proxyUrl: "socks5h://127.0.0.1:7890",
+          username: "",
+          passwordConfigured: false,
+          bypassRules: ["localhost"],
+          blockedSelfLoop: null,
+          createdAt: 1,
+          updatedAt: 1,
+        },
+      ],
+      routingDefaults: {
+        defaultUpstreamProxyUuid: "preset-jp",
+        appSelfProxyMode: "follow_default",
+        appSelfProxyPresetUuid: null,
+      },
+      migrationWarning: null,
+      defaultBypassRules: [...DEFAULT_PROXY_BYPASS_RULES],
+    });
+    vi.mocked(baseUrlPingMs).mockResolvedValueOnce(64);
+    vi.mocked(providerUpsert).mockResolvedValueOnce(
+      makeProvider({ proxy_mode: "preset", proxy_preset_uuid: "preset-jp" })
+    );
+
+    render(
+      <ProviderEditorDialog
+        mode="edit"
+        provider={makeProvider({ api_key_configured: true })}
+        open
+        onOpenChange={vi.fn()}
+        onSaved={vi.fn()}
+      />
+    );
+
+    const dialog = within(screen.getByRole("dialog"));
+    const proxySelect = await dialog.findByLabelText("网络代理");
+    await waitFor(() =>
+      expect(within(proxySelect).getByText("跟随上游默认（当前：日本节点）")).toBeInTheDocument()
+    );
+
+    fireEvent.change(proxySelect, { target: { value: "preset:preset-jp" } });
+    fireEvent.click(dialog.getByRole("button", { name: "Ping" }));
+    await waitFor(() =>
+      expect(baseUrlPingMs).toHaveBeenCalledWith("https://example.com/v1", {
+        proxyMode: "preset",
+        proxyPresetUuid: "preset-jp",
+      })
+    );
+
+    fireEvent.click(dialog.getByRole("button", { name: "保存" }));
+    await waitFor(() =>
+      expect(providerUpsert).toHaveBeenCalledWith(
+        expect.objectContaining({
+          proxyMode: "preset",
+          proxyPresetUuid: "preset-jp",
+        })
+      )
+    );
+
+    fireEvent.click(dialog.getByRole("tab", { name: "CX2CC 转译" }));
+    expect(dialog.getByText("桥接供应商自动复用源供应商的网络代理配置。")).toBeInTheDocument();
+    expect(dialog.queryByRole("combobox", { name: "网络代理" })).not.toBeInTheDocument();
+  });
+
+  it("sends explicit follow_default proxy override when a saved bridge switches to OAuth before saving", async () => {
+    vi.mocked(providerOAuthStartDeviceFlow).mockResolvedValueOnce({
+      provider_id: 21,
+      provider_type: "codex_oauth",
+      flow_id: "flow-bridge-to-oauth",
+      device_code: "dev-code",
+      user_code: "ABCD-EFGH",
+      verification_uri: "https://auth.openai.com/codex/device",
+      expires_in: 600,
+      interval: 5,
+    });
+    vi.mocked(providerOAuthPollDeviceFlow).mockResolvedValueOnce({
+      completed: true,
+      slow_down: false,
+      provider_id: 21,
+      provider_type: "codex_oauth",
+      expires_at: 1700000000,
+    });
+    vi.mocked(providerOAuthStatus).mockResolvedValueOnce({
+      connected: true,
+      provider_type: "codex_oauth",
+      email: "oauth@example.test",
+      expires_at: 1700000000,
+      has_refresh_token: true,
+    });
+    vi.mocked(providerOAuthFetchLimits).mockResolvedValueOnce({
+      ...EMPTY_OAUTH_LIMITS_FIXTURE,
+    });
+
+    const sourceProvider = makeProvider({
+      id: 7,
+      cli_key: "codex",
+      name: "Upstream Source",
+      proxy_mode: "preset",
+      proxy_preset_uuid: "preset-jp",
+    });
+
+    render(
+      <ProviderEditorDialog
+        mode="edit"
+        provider={makeProvider({
+          id: 21,
+          cli_key: "codex",
+          name: "Codex Bridge",
+          source_provider_id: 7,
+          bridge_type: "codex_to_openai_chat",
+          proxy_mode: "follow_default",
+          proxy_preset_uuid: null,
+        })}
+        bridgeSourceProviders={[sourceProvider]}
+        open
+        onOpenChange={vi.fn()}
+        onSaved={vi.fn()}
+      />
+    );
+
+    const dialog = within(screen.getByRole("dialog"));
+    fireEvent.click(dialog.getByRole("tab", { name: "OAuth 登录" }));
+    fireEvent.click(await dialog.findByRole("button", { name: "设备码登录" }));
+
+    await waitFor(() =>
+      expect(providerOAuthStartDeviceFlow).toHaveBeenCalledWith(21, {
+        proxyMode: "follow_default",
+        proxyPresetUuid: null,
+      })
+    );
+    await waitFor(() => expect(vi.mocked(toast)).toHaveBeenCalledWith("设备码登录成功"));
   });
 });

@@ -167,6 +167,8 @@ struct CatalogProvider {
 
 #[derive(Clone, PartialEq, Eq)]
 struct ProviderConnectionSnapshot {
+    proxy_mode: crate::providers::ProviderProxyMode,
+    proxy_preset_uuid: Option<String>,
     custom_headers: Vec<crate::providers::ProviderCustomHeader>,
     provider_id: i64,
     provider_uuid: String,
@@ -208,6 +210,8 @@ impl ProviderConnectionSnapshot {
             && self.source_provider_id == other.source_provider_id
             && self.bridge_type == other.bridge_type
             && self.custom_headers == other.custom_headers
+            && self.proxy_mode == other.proxy_mode
+            && self.proxy_preset_uuid == other.proxy_preset_uuid
     }
 
     fn matches_effective_credential(&self, credential: &str) -> bool {
@@ -529,13 +533,19 @@ SELECT
   oauth_last_refreshed_at,
   source_provider_id,
   bridge_type,
-  custom_headers_json
+  custom_headers_json,
+  proxy_mode,
+  proxy_preset_uuid
 FROM providers
 WHERE id = ?1
 "#,
         params![provider_id],
         |row| {
             Ok(ProviderConnectionSnapshot {
+                proxy_mode: crate::providers::ProviderProxyMode::from_db(
+                    &row.get::<_, String>(21)?,
+                )?,
+                proxy_preset_uuid: row.get(22)?,
                 provider_id: row.get(0)?,
                 provider_uuid: row.get(1)?,
                 cli_key: row.get(2)?,
@@ -577,6 +587,8 @@ fn discovery_transport(
         ));
     }
     Ok(crate::providers::ProviderTransportContext {
+        proxy_mode: snapshot.proxy_mode,
+        proxy_preset_uuid: snapshot.proxy_preset_uuid.clone(),
         custom_headers: snapshot.custom_headers.clone(),
         provider_id: provider.provider_id,
         base_urls: provider.base_urls.clone(),
@@ -987,17 +999,22 @@ fn parse_openai_models(body: &str) -> Result<Vec<String>, DiscoveryErrorCode> {
     Ok(models)
 }
 
-fn build_discovery_client() -> Result<reqwest::Client, DiscoveryErrorCode> {
+fn build_discovery_client(
+    route: &crate::gateway::http_client::ResolvedProxyRoute,
+) -> Result<reqwest::Client, DiscoveryErrorCode> {
     let user_agent = format!(
         "aio-coding-hub-model-discovery/{}",
         env!("CARGO_PKG_VERSION")
     );
-    crate::gateway::http_client::build_client_with_current_proxy(
-        &user_agent,
-        DISCOVERY_CONNECT_TIMEOUT,
-        DISCOVERY_TOTAL_TIMEOUT,
-        reqwest::redirect::Policy::none(),
+    crate::gateway::http_client::with_proxy_route(
+        reqwest::Client::builder()
+            .user_agent(user_agent)
+            .connect_timeout(DISCOVERY_CONNECT_TIMEOUT)
+            .timeout(DISCOVERY_TOTAL_TIMEOUT)
+            .redirect(reqwest::redirect::Policy::none()),
+        route,
     )
+    .and_then(|builder| builder.build().map_err(|error| error.to_string()))
     .map_err(|_| DiscoveryErrorCode::Network)
 }
 
@@ -1239,7 +1256,12 @@ pub async fn refresh(
 
     let attempt_at = now_unix_seconds();
     let deadline = tokio::time::Instant::now() + DISCOVERY_TOTAL_TIMEOUT;
-    let discovery_client = match build_discovery_client() {
+    let route = crate::gateway::http_client::resolve_provider_proxy(
+        initial_context.transport.proxy_mode,
+        initial_context.transport.proxy_preset_uuid.as_deref(),
+    );
+    route.fingerprint()?;
+    let discovery_client = match build_discovery_client(&route) {
         Ok(client) => client,
         Err(error) => {
             return finish_refresh_attempt(
@@ -1561,6 +1583,8 @@ INSERT INTO providers(
             axum::serve(listener, upstream).await.unwrap();
         });
         let mut input = crate::providers::ProviderUpsertParams {
+            proxy_mode: None,
+            proxy_preset_uuid: None,
             custom_headers: Some(vec![crate::providers::ProviderCustomHeader {
                 name: "X-Tenant".into(),
                 value: "synthetic-model-directory".into(),

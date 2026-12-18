@@ -4,7 +4,10 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { BaseUrlEditor } from "../BaseUrlEditor";
 import type { BaseUrlRow } from "../types";
-import { baseUrlPingMs } from "../../../services/providers/providers";
+import {
+  baseUrlPingMs,
+  type ProviderProxyOverrideInput,
+} from "../../../services/providers/providers";
 
 vi.mock("sonner", () => ({ toast: vi.fn() }));
 
@@ -19,7 +22,13 @@ vi.mock("../../../services/providers/providers", async () => {
   };
 });
 
-function TestWrapper({ initial }: { initial: BaseUrlRow[] }) {
+function TestWrapper({
+  initial,
+  proxyOverride,
+}: {
+  initial: BaseUrlRow[];
+  proxyOverride?: ProviderProxyOverrideInput | null;
+}) {
   const [rows, setRows] = useState<BaseUrlRow[]>(initial);
   const [pingingAll, setPingingAll] = useState(false);
   const newRow = (url = ""): BaseUrlRow => ({
@@ -35,6 +44,7 @@ function TestWrapper({ initial }: { initial: BaseUrlRow[] }) {
       pingingAll={pingingAll}
       setPingingAll={setPingingAll}
       newRow={newRow}
+      proxyOverride={proxyOverride}
     />
   );
 }
@@ -74,5 +84,25 @@ describe("pages/providers/BaseUrlEditor", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "全部 Ping" }));
     await waitFor(() => expect(screen.getAllByText(/ms$/).length).toBeGreaterThanOrEqual(2));
+  });
+
+  it("forwards draft proxyOverride to baseUrlPingMs", async () => {
+    vi.mocked(baseUrlPingMs).mockResolvedValueOnce(42);
+    const proxyOverride: ProviderProxyOverrideInput = {
+      proxyMode: "preset",
+      proxyPresetUuid: "preset-us",
+    };
+
+    render(
+      <TestWrapper
+        initial={[{ id: "1", url: "https://api.example.com", ping: { status: "idle" } }]}
+        proxyOverride={proxyOverride}
+      />
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Ping" }));
+    await waitFor(() =>
+      expect(baseUrlPingMs).toHaveBeenCalledWith("https://api.example.com", proxyOverride)
+    );
   });
 });

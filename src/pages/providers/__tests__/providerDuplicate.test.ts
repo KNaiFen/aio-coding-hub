@@ -28,6 +28,8 @@ function createProvider(overrides: Partial<ProviderSummary> = {}): ProviderSumma
     availability_test_model: null,
     availability_probe_enabled: true,
     custom_headers: [],
+    proxy_mode: "follow_default",
+    proxy_preset_uuid: null,
     availability_probe_interval_minutes: 30,
     tags: ["core"],
     note: "provider note",
@@ -149,5 +151,18 @@ describe("pages/providers/providerDuplicate", () => {
       oauth_use_credits: true,
     });
     expect(duplicate).not.toHaveProperty("oauth_email");
+  });
+
+  it("preserves provider proxy mode and preset uuid when duplicating", () => {
+    const provider = createProvider({
+      proxy_mode: "preset",
+      proxy_preset_uuid: "preset-jp-01",
+    });
+
+    const duplicate = buildDuplicatedProviderInitialValues(provider, [], null);
+    expect(duplicate).toMatchObject({
+      proxy_mode: "preset",
+      proxy_preset_uuid: "preset-jp-01",
+    });
   });
 });

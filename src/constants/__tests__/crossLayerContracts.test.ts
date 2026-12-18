@@ -9,8 +9,10 @@ import { MAX_MODEL_NAME_LEN } from "../../schemas/providerEditorDialog";
 import { DEFAULT_ENABLE_CIRCUIT_BREAKER_NOTICE } from "../../services/gateway/circuitNotice";
 import { CODEX_SYSTEM_REQUEST_SPECIAL_SETTING } from "../../services/gateway/requestLogSpecialSettings";
 import { MAX_ATTEMPTS_PER_TRACE } from "../../services/gateway/traceLimits";
+import { PROXY_PRESET_LIMITS } from "../../services/gateway/proxyPresets";
 import { SETTINGS_VALIDATION_LIMITS } from "../../services/settings/settingsValidation";
 import bindingsSource from "../../generated/bindings.ts?raw";
+import proxyPresetsModSource from "../../../src-tauri/src/domain/proxy_presets/mod.rs?raw";
 import heartbeatSource from "../../../src-tauri/src/app/heartbeat_watchdog.rs?raw";
 import noticeSource from "../../../src-tauri/src/app/notice.rs?raw";
 import settingsServiceSource from "../../../src-tauri/src/app/settings_service.rs?raw";
@@ -196,9 +198,6 @@ describe("cross-layer contracts", () => {
     // Limits with a Rust const of the same name in infra/settings/defaults.rs.
     const rustBackedLimits = [
       "MAX_UPDATE_RELEASES_URL_LEN",
-      "MAX_UPSTREAM_PROXY_URL_LEN",
-      "MAX_UPSTREAM_PROXY_USERNAME_LEN",
-      "MAX_UPSTREAM_PROXY_PASSWORD_LEN",
       "MAX_CX2CC_MODEL_NAME_LEN",
       "MAX_CX2CC_OPTIONAL_FIELD_LEN",
       "MAX_LOG_RETENTION_DAYS",
@@ -312,17 +311,32 @@ describe("cross-layer contracts", () => {
     );
   });
 
-  it("keeps secret-safe upstream proxy fields in the generated settings contract", () => {
+  it("keeps proxy preset validation limits aligned with Rust", () => {
+    for (const [name, frontendValue] of Object.entries(PROXY_PRESET_LIMITS)) {
+      expect(extractRustNumericConst(proxyPresetsModSource, name), name).toBe(frontendValue);
+    }
+  });
+
+  it("keeps secret-safe proxy preset commands and removes legacy settings proxy fields", () => {
     expect(bindingsSource).not.toContain("codex_oauth_compatible_proxy_mode");
     expect(bindingsSource).not.toContain("codexOauthCompatibleProxyMode");
-    expect(bindingsSource).toContain("upstream_proxy_enabled");
-    expect(bindingsSource).toContain("upstream_proxy_url");
-    expect(bindingsSource).toContain("upstream_proxy_username");
-    expect(bindingsSource).toContain("upstream_proxy_password_configured");
-    expect(bindingsSource).toContain("upstreamProxyEnabled");
-    expect(bindingsSource).toContain("upstreamProxyUrl");
-    expect(bindingsSource).toContain("upstreamProxyUsername");
-    expect(bindingsSource).toContain("upstreamProxyPassword: SensitiveStringUpdate | null");
+    expect(bindingsSource).not.toContain("upstream_proxy_enabled");
+    expect(bindingsSource).not.toContain("upstream_proxy_url");
+    expect(bindingsSource).not.toContain("upstream_proxy_username");
+    expect(bindingsSource).not.toContain("upstream_proxy_password_configured");
+    expect(bindingsSource).not.toContain("upstreamProxyEnabled");
+    expect(bindingsSource).not.toContain("upstreamProxyUrl");
+    expect(bindingsSource).not.toContain("upstreamProxyUsername");
+    expect(bindingsSource).not.toContain("upstreamProxyPassword");
+    expect(bindingsSource).toContain("export type ProxyConfigView");
+    expect(bindingsSource).toContain("export type ProxyPresetView");
+    expect(bindingsSource).toContain("export type ProxyPresetDeleteResult");
+    expect(bindingsSource).toContain("export type AppSelfProxyMode");
+    expect(bindingsSource).toContain("export type ProviderProxyMode");
+    expect(bindingsSource).toContain("export type SensitiveStringUpdate");
     expect(bindingsSource).toContain("export type SettingsMutationResult");
+    expect(bindingsSource).toContain("proxy_config_get");
+    expect(bindingsSource).toContain("proxy_preset_upsert");
+    expect(bindingsSource).toContain("proxy_preset_delete");
   });
 });

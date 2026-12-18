@@ -61,8 +61,6 @@ async fn run(app_handle: tauri::AppHandle) {
 
     crate::request_logs::spawn_retention_task(app_handle.clone(), db.clone());
     crate::domain::provider_availability::spawn_retention_task(db.clone());
-    tauri::async_runtime::spawn(crate::app::observer::start_best_effort(app_handle.clone()));
-
     set_startup_stage(&app_handle, AppStartupStage::ReadingSettings);
     let settings = match crate::app::startup_settings::read(&app_handle).await {
         Ok(settings) => settings,
@@ -72,10 +70,21 @@ async fn run(app_handle: tauri::AppHandle) {
         }
     };
 
-    if let Err(err) = crate::gateway::http_client::sync_from_settings(&settings) {
-        fail_startup_run(&app_handle, AppStartupStage::ReadingSettings, err);
+    let proxy_sync = crate::blocking::run("startup_proxy_runtime", {
+        let db = db.clone();
+        let settings = settings.clone();
+        move || crate::gateway::http_client::sync_proxy_runtime_on_startup(&db, &settings)
+    })
+    .await;
+    if let Err(err) = proxy_sync {
+        fail_startup_run(
+            &app_handle,
+            AppStartupStage::ReadingSettings,
+            err.to_string(),
+        );
         return;
     }
+    tauri::async_runtime::spawn(crate::app::observer::start_best_effort(app_handle.clone()));
     if let Some(runtime) = app_handle.try_state::<
         crate::app::provider_availability_probe_runtime::ProviderAvailabilityProbeRuntimeState,
     >() {

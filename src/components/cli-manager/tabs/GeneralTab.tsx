@@ -6,17 +6,9 @@ import { useGatewayMeta } from "../../../hooks/useGatewayMeta";
 import { normalizeCliPriorityOrder } from "../../../services/cli/cliPriorityOrder";
 import { copyText } from "../../../services/clipboard";
 import { CACHE_ANOMALY_MONITOR_GUIDE_COPY } from "../../../services/gateway/cacheAnomalyMonitorConfig";
-import {
-  gatewayUpstreamProxyDetectIp,
-  gatewayUpstreamProxyTest,
-} from "../../../services/gateway/gateway";
-import { logToConsole } from "../../../services/consoleLog";
-import type { AppSettings, SensitiveStringUpdate } from "../../../services/settings/settings";
+import type { AppSettings } from "../../../services/settings/settings";
 import type { GatewayRectifierSettingsPatch } from "../../../services/settings/settingsGatewayRectifier";
-import {
-  MAX_STREAM_INTERNAL_ERROR_GUARD_MS,
-  validateUpstreamProxyFields,
-} from "../../../services/settings/settingsValidation";
+import { MAX_STREAM_INTERNAL_ERROR_GUARD_MS } from "../../../services/settings/settingsValidation";
 import { Button } from "../../../ui/Button";
 import { Input } from "../../../ui/Input";
 import { SettingsRow } from "../../../ui/SettingsRow";
@@ -81,10 +73,9 @@ export type GatewayPolicyGeneralTabProps = {
   commonSettings: {
     appSettings: AppSettings | null;
     saving: boolean;
-    persist: (
-      patch: Partial<AppSettings> & { upstream_proxy_password?: SensitiveStringUpdate }
-    ) => Promise<AppSettings | null>;
+    persist: (patch: Partial<AppSettings>) => Promise<AppSettings | null>;
   };
+  onOpenProxyTab?: () => void;
   gatewayToken: {
     onGatewayListenSaved: () => Promise<void>;
     onRotateGatewayToken: () => Promise<void>;
@@ -149,6 +140,7 @@ export function GatewayPolicyGeneralTab({
   rectifier: { draft: rectifier, saving: rectifierSaving, persist: onPersistRectifier },
   toggles,
   commonSettings: { appSettings, saving: commonSettingsSaving, persist: onPersistCommonSettings },
+  onOpenProxyTab,
   gatewayToken,
   timeouts,
   circuitBreaker,
@@ -638,12 +630,26 @@ export function GatewayPolicyGeneralTab({
                 onPersistSettings={onPersistCommonSettings}
                 {...gatewayToken}
               />
-              <UpstreamProxySettingsCard
-                available={availability === "available"}
-                saving={commonSettingsDisabled}
-                settings={appSettings}
-                onPersistSettings={onPersistCommonSettings}
-              />
+              {onOpenProxyTab ? (
+                <PolicySplitSection
+                  title="出站代理"
+                  description="多预设代理、默认上游代理、AIO 自身代理与 Bypass 规则统一在「代理管理」中配置。"
+                >
+                  <SettingsRow
+                    label="代理管理"
+                    subtitle="AIO 已禁用系统代理，可在代理管理中配置多个预设并按需分流。"
+                  >
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={onOpenProxyTab}
+                      className="whitespace-nowrap"
+                    >
+                      前往代理管理
+                    </Button>
+                  </SettingsRow>
+                </PolicySplitSection>
+              ) : null}
             </>
           ) : null}
 
@@ -857,331 +863,5 @@ function CollapsibleSettingsCard({
       </button>
       {open ? <div className="border-t border-line-subtle py-4">{children}</div> : null}
     </section>
-  );
-}
-
-type UpstreamProxySettingsCardProps = {
-  available: boolean;
-  saving: boolean;
-  settings: AppSettings;
-  onPersistSettings: (
-    patch: Partial<AppSettings> & { upstream_proxy_password?: SensitiveStringUpdate }
-  ) => Promise<AppSettings | null>;
-};
-
-function UpstreamProxySettingsCard({
-  available,
-  saving,
-  settings,
-  onPersistSettings,
-}: UpstreamProxySettingsCardProps) {
-  const [proxyUrl, setProxyUrl] = useState(settings.upstream_proxy_url ?? "");
-  const [proxyUsername, setProxyUsername] = useState(settings.upstream_proxy_username ?? "");
-  const [proxyPassword, setProxyPassword] = useState("");
-  const [clearSavedPassword, setClearSavedPassword] = useState(false);
-  const [testingConnection, setTestingConnection] = useState(false);
-  const [detectingExitIp, setDetectingExitIp] = useState(false);
-  const [hasPendingEdits, setHasPendingEdits] = useState(false);
-  const disabled = !available || saving;
-
-  useEffect(() => {
-    if (hasPendingEdits) return;
-    setProxyUrl(settings.upstream_proxy_url ?? "");
-    setProxyUsername(settings.upstream_proxy_username ?? "");
-    setProxyPassword("");
-    setClearSavedPassword(false);
-  }, [
-    hasPendingEdits,
-    settings.upstream_proxy_password_configured,
-    settings.upstream_proxy_url,
-    settings.upstream_proxy_username,
-  ]);
-
-  function resolveProxyPasswordPatch(): SensitiveStringUpdate {
-    if (clearSavedPassword) {
-      return { mode: "clear" };
-    }
-    if (proxyPassword.trim()) {
-      return { mode: "replace", value: proxyPassword };
-    }
-    return { mode: "preserve" };
-  }
-
-  function resetProxyDraft() {
-    setProxyUrl(settings.upstream_proxy_url);
-    setProxyUsername(settings.upstream_proxy_username);
-    setProxyPassword("");
-    setClearSavedPassword(false);
-    setHasPendingEdits(false);
-  }
-
-  function validateProxyDraft(options: {
-    enabled: boolean;
-    requireUrl?: boolean;
-    validateUrlWhenPresent?: boolean;
-  }) {
-    const message = validateUpstreamProxyFields({
-      enabled: options.enabled,
-      requireUrl: options.requireUrl,
-      validateUrlWhenPresent: options.validateUrlWhenPresent,
-      url: proxyUrl,
-      username: proxyUsername,
-      passwordUpdate: resolveProxyPasswordPatch(),
-    });
-    if (message) {
-      toast(message);
-      return false;
-    }
-    return true;
-  }
-
-  async function handleProxyEnabledChange(enabled: boolean) {
-    if (disabled) return;
-    if (enabled && !proxyUrl.trim()) {
-      toast("请先输入代理地址");
-      return;
-    }
-    if (!validateProxyDraft({ enabled, validateUrlWhenPresent: enabled })) {
-      return;
-    }
-    const updated = await onPersistSettings({
-      upstream_proxy_enabled: enabled,
-      upstream_proxy_url: proxyUrl.trim(),
-      upstream_proxy_username: proxyUsername.trim(),
-      upstream_proxy_password: resolveProxyPasswordPatch(),
-    });
-    if (updated) {
-      setProxyPassword("");
-      setClearSavedPassword(false);
-      toast.success(enabled ? "代理已启用" : "代理已禁用");
-    }
-  }
-
-  async function persistProxyFields(options?: { successMessage?: string }) {
-    if (disabled) return;
-    const trimmedUrl = proxyUrl.trim();
-    const trimmedUsername = proxyUsername.trim();
-    const sensitiveChanged = clearSavedPassword || proxyPassword.trim().length > 0;
-    const fieldsChanged =
-      trimmedUrl !== settings.upstream_proxy_url ||
-      trimmedUsername !== settings.upstream_proxy_username ||
-      sensitiveChanged;
-
-    if (!fieldsChanged) {
-      setHasPendingEdits(false);
-      return;
-    }
-    if (settings.upstream_proxy_enabled && !trimmedUrl) {
-      toast("代理已启用时地址不能为空");
-      resetProxyDraft();
-      return;
-    }
-    if (
-      !validateProxyDraft({
-        enabled: settings.upstream_proxy_enabled,
-        validateUrlWhenPresent: true,
-      })
-    ) {
-      resetProxyDraft();
-      return;
-    }
-    const updated = await onPersistSettings({
-      upstream_proxy_url: trimmedUrl,
-      upstream_proxy_username: trimmedUsername,
-      upstream_proxy_password: resolveProxyPasswordPatch(),
-    });
-    setHasPendingEdits(false);
-    if (!updated) {
-      resetProxyDraft();
-      return;
-    }
-    setProxyPassword("");
-    setClearSavedPassword(false);
-    if (options?.successMessage) {
-      toast.success(options.successMessage);
-    }
-  }
-
-  async function handleTestProxy() {
-    if (disabled || testingConnection || detectingExitIp) return;
-    const trimmed = proxyUrl.trim();
-    if (!trimmed) {
-      toast("请先输入代理地址");
-      return;
-    }
-    const validationMessage = validateUpstreamProxyFields({
-      requireUrl: true,
-      url: trimmed,
-      username: proxyUsername,
-      password: proxyPassword,
-    });
-    if (validationMessage) {
-      toast(validationMessage);
-      return;
-    }
-    setTestingConnection(true);
-    try {
-      await gatewayUpstreamProxyTest({
-        proxyUrl: trimmed,
-        proxyUsername: proxyUsername.trim() || undefined,
-        proxyPassword: proxyPassword || undefined,
-      });
-      toast.success("代理连接测试成功");
-    } catch (err) {
-      logToConsole("error", "代理连接测试失败", { error: String(err) });
-      toast.error(`代理连接测试失败: ${String(err)}`);
-    } finally {
-      setTestingConnection(false);
-    }
-  }
-
-  async function handleDetectProxyExitIp() {
-    if (disabled || testingConnection || detectingExitIp) return;
-    const trimmed = proxyUrl.trim();
-    if (!trimmed) {
-      toast("请先输入代理地址");
-      return;
-    }
-    const validationMessage = validateUpstreamProxyFields({
-      requireUrl: true,
-      url: trimmed,
-      username: proxyUsername,
-      password: proxyPassword,
-    });
-    if (validationMessage) {
-      toast(validationMessage);
-      return;
-    }
-    setDetectingExitIp(true);
-    try {
-      const exitIp = await gatewayUpstreamProxyDetectIp({
-        proxyUrl: trimmed,
-        proxyUsername: proxyUsername.trim() || undefined,
-        proxyPassword: proxyPassword || undefined,
-      });
-      toast.success(`代理出口 IP: ${exitIp}`);
-    } catch (err) {
-      logToConsole("error", "代理出口 IP 检测失败", { error: String(err) });
-      toast.error(`代理出口 IP 检测失败: ${String(err)}`);
-    } finally {
-      setDetectingExitIp(false);
-    }
-  }
-
-  return (
-    <PolicySplitSection
-      title="上游代理"
-      description="网关向上游 AI 服务（Claude/Codex/Gemini）发起请求时使用的代理。支持 http/https/socks5/socks5h 协议。"
-    >
-      <div className="divide-y divide-line-subtle">
-        <SettingsRow label="启用上游代理" subtitle="启用后，所有上游请求将通过指定代理发送。">
-          <Switch
-            checked={settings.upstream_proxy_enabled}
-            onCheckedChange={handleProxyEnabledChange}
-            disabled={disabled}
-          />
-        </SettingsRow>
-        <SettingsRow
-          label="代理地址"
-          subtitle="格式：protocol://host:port（如 socks5://127.0.0.1:1080）"
-        >
-          <div className="flex flex-wrap items-center gap-1.5">
-            <Input
-              type="text"
-              mono
-              value={proxyUrl}
-              onChange={(e) => {
-                setHasPendingEdits(true);
-                setProxyUrl(e.currentTarget.value);
-              }}
-              onBlur={() =>
-                void persistProxyFields({
-                  successMessage: settings.upstream_proxy_enabled ? "代理地址已更新" : undefined,
-                })
-              }
-              placeholder="http://127.0.0.1:7890"
-              className="h-7 w-64 max-w-full text-xs"
-              disabled={disabled}
-            />
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={handleTestProxy}
-              disabled={disabled || testingConnection || detectingExitIp || !proxyUrl.trim()}
-            >
-              {testingConnection ? "测试中…" : "测试连接"}
-            </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={handleDetectProxyExitIp}
-              disabled={disabled || testingConnection || detectingExitIp || !proxyUrl.trim()}
-            >
-              {detectingExitIp ? "检测中…" : "检测出口 IP"}
-            </Button>
-          </div>
-        </SettingsRow>
-        <SettingsRow label="用户名" subtitle="可选。建议在此填写，而不是把用户名写进 URL。">
-          <Input
-            type="text"
-            value={proxyUsername}
-            onChange={(e) => {
-              setHasPendingEdits(true);
-              setProxyUsername(e.currentTarget.value);
-            }}
-            onBlur={() =>
-              void persistProxyFields({
-                successMessage: settings.upstream_proxy_enabled ? "代理认证信息已更新" : undefined,
-              })
-            }
-            placeholder="proxy-user"
-            className="h-7 w-64 max-w-full text-xs"
-            disabled={disabled}
-          />
-        </SettingsRow>
-        <SettingsRow label="密码" subtitle="可选。密码会单独保存，不需要手动写进代理 URL。">
-          <div className="flex flex-col items-end gap-1.5">
-            <Input
-              type="password"
-              value={proxyPassword}
-              onChange={(e) => {
-                setHasPendingEdits(true);
-                setProxyPassword(e.currentTarget.value);
-                setClearSavedPassword(false);
-              }}
-              onBlur={() =>
-                void persistProxyFields({
-                  successMessage: settings.upstream_proxy_enabled ? "代理认证信息已更新" : undefined,
-                })
-              }
-              placeholder={
-                settings.upstream_proxy_password_configured
-                  ? "留空表示保留已保存密码"
-                  : "proxy-password"
-              }
-              className="h-7 w-64 max-w-full text-xs"
-              disabled={disabled}
-            />
-            {settings.upstream_proxy_password_configured ? (
-              <div className="flex items-center gap-3 text-xs text-muted-foreground">
-                <span>{clearSavedPassword ? "保存后会删除已保存密码" : "已保存代理密码"}</span>
-                <button
-                  type="button"
-                  className="text-primary underline-offset-2 hover:underline"
-                  disabled={disabled}
-                  onClick={() => {
-                    setHasPendingEdits(true);
-                    setProxyPassword("");
-                    setClearSavedPassword((prev) => !prev);
-                  }}
-                >
-                  {clearSavedPassword ? "取消清空" : "清空已保存密码"}
-                </button>
-              </div>
-            ) : null}
-          </div>
-        </SettingsRow>
-      </div>
-    </PolicySplitSection>
   );
 }

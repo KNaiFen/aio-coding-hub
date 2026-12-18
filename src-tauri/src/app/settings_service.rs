@@ -100,10 +100,6 @@ pub(crate) struct SettingsUpdate {
     #[serde(rename = "cx2CcFilterBatchTool")]
     #[specta(rename = "cx2CcFilterBatchTool")]
     pub cx2cc_filter_batch_tool: Option<bool>,
-    pub upstream_proxy_enabled: Option<bool>,
-    pub upstream_proxy_url: Option<String>,
-    pub upstream_proxy_username: Option<String>,
-    pub upstream_proxy_password: Option<SensitiveStringUpdate>,
 }
 
 /// Explicit ordinary-owner field token used for equality and rollback.
@@ -153,10 +149,6 @@ struct SettingsServiceOwnedToken {
     cx2cc_drop_stop_sequences: bool,
     cx2cc_clean_schema: bool,
     cx2cc_filter_batch_tool: bool,
-    upstream_proxy_enabled: bool,
-    upstream_proxy_url: String,
-    upstream_proxy_username: String,
-    upstream_proxy_password: String,
 }
 
 impl SettingsServiceOwnedToken {
@@ -209,10 +201,6 @@ impl SettingsServiceOwnedToken {
             cx2cc_drop_stop_sequences: settings.cx2cc_drop_stop_sequences,
             cx2cc_clean_schema: settings.cx2cc_clean_schema,
             cx2cc_filter_batch_tool: settings.cx2cc_filter_batch_tool,
-            upstream_proxy_enabled: settings.upstream_proxy_enabled,
-            upstream_proxy_url: settings.upstream_proxy_url.clone(),
-            upstream_proxy_username: settings.upstream_proxy_username.clone(),
-            upstream_proxy_password: settings.upstream_proxy_password.clone(),
         }
     }
 
@@ -271,19 +259,7 @@ impl SettingsServiceOwnedToken {
         settings.cx2cc_drop_stop_sequences = self.cx2cc_drop_stop_sequences;
         settings.cx2cc_clean_schema = self.cx2cc_clean_schema;
         settings.cx2cc_filter_batch_tool = self.cx2cc_filter_batch_tool;
-        settings.upstream_proxy_enabled = self.upstream_proxy_enabled;
-        settings.upstream_proxy_url = self.upstream_proxy_url.clone();
-        settings.upstream_proxy_username = self.upstream_proxy_username.clone();
-        settings.upstream_proxy_password = self.upstream_proxy_password.clone();
     }
-}
-
-#[derive(Debug, Clone, serde::Deserialize, specta::Type)]
-#[serde(rename_all = "snake_case", tag = "mode", content = "value")]
-pub(crate) enum SensitiveStringUpdate {
-    Preserve,
-    Clear,
-    Replace(String),
 }
 
 #[derive(Debug, Clone, serde::Serialize, specta::Type)]
@@ -352,10 +328,6 @@ pub(crate) struct SettingsView {
     pub cx2cc_drop_stop_sequences: bool,
     pub cx2cc_clean_schema: bool,
     pub cx2cc_filter_batch_tool: bool,
-    pub upstream_proxy_enabled: bool,
-    pub upstream_proxy_url: String,
-    pub upstream_proxy_username: String,
-    pub upstream_proxy_password_configured: bool,
 }
 
 #[derive(Debug, Clone, serde::Serialize, specta::Type)]
@@ -480,22 +452,7 @@ impl From<&settings::AppSettings> for SettingsView {
             cx2cc_drop_stop_sequences: value.cx2cc_drop_stop_sequences,
             cx2cc_clean_schema: value.cx2cc_clean_schema,
             cx2cc_filter_batch_tool: value.cx2cc_filter_batch_tool,
-            upstream_proxy_enabled: value.upstream_proxy_enabled,
-            upstream_proxy_url: value.upstream_proxy_url.clone(),
-            upstream_proxy_username: value.upstream_proxy_username.clone(),
-            upstream_proxy_password_configured: !value.upstream_proxy_password.is_empty(),
         }
-    }
-}
-
-fn apply_sensitive_string_update(
-    update: Option<SensitiveStringUpdate>,
-    previous: String,
-) -> String {
-    match update.unwrap_or(SensitiveStringUpdate::Preserve) {
-        SensitiveStringUpdate::Preserve => previous,
-        SensitiveStringUpdate::Clear => String::new(),
-        SensitiveStringUpdate::Replace(value) => value,
     }
 }
 
@@ -523,7 +480,6 @@ fn sync_runtime_side_effects<R: tauri::Runtime>(
         tracing::debug!("circuit runtime is not active; settings commit remains canonical");
     }
 
-    crate::gateway::http_client::sync_from_settings(next_settings)?;
     Ok(())
 }
 
@@ -777,28 +733,6 @@ fn apply_settings_update_owned_patch(
     let cx2cc_filter_batch_tool = update
         .cx2cc_filter_batch_tool
         .unwrap_or(previous_token.cx2cc_filter_batch_tool);
-    let upstream_proxy_enabled = update
-        .upstream_proxy_enabled
-        .unwrap_or(previous_token.upstream_proxy_enabled);
-    let upstream_proxy_url = update
-        .upstream_proxy_url
-        .clone()
-        .unwrap_or_else(|| previous_token.upstream_proxy_url.clone())
-        .trim()
-        .to_string();
-    let upstream_proxy_username = update
-        .upstream_proxy_username
-        .clone()
-        .unwrap_or_else(|| previous_token.upstream_proxy_username.clone())
-        .trim()
-        .to_string();
-    let upstream_proxy_password = apply_sensitive_string_update(
-        update.upstream_proxy_password.clone(),
-        previous_token.upstream_proxy_password.clone(),
-    );
-    if upstream_proxy_enabled && upstream_proxy_url.is_empty() {
-        return Err("upstream_proxy_url cannot be empty when upstream proxy is enabled".into());
-    }
     let provider_base_url_ping_cache_ttl_seconds = update
         .provider_base_url_ping_cache_ttl_seconds
         .unwrap_or(previous_token.provider_base_url_ping_cache_ttl_seconds);
@@ -895,10 +829,6 @@ fn apply_settings_update_owned_patch(
         cx2cc_drop_stop_sequences,
         cx2cc_clean_schema,
         cx2cc_filter_batch_tool,
-        upstream_proxy_enabled,
-        upstream_proxy_url,
-        upstream_proxy_username,
-        upstream_proxy_password,
     };
 
     committed_token.apply_to(latest);
@@ -907,7 +837,6 @@ fn apply_settings_update_owned_patch(
     }
     latest.schema_version = settings::SCHEMA_VERSION;
     settings::validate_bounds(latest)?;
-    crate::gateway::http_client::validate_proxy_for_settings(latest)?;
     Ok(previous_token)
 }
 
@@ -2142,10 +2071,6 @@ mod tests {
             cx2cc_drop_stop_sequences: Some(settings.cx2cc_drop_stop_sequences),
             cx2cc_clean_schema: Some(settings.cx2cc_clean_schema),
             cx2cc_filter_batch_tool: Some(settings.cx2cc_filter_batch_tool),
-            upstream_proxy_enabled: Some(settings.upstream_proxy_enabled),
-            upstream_proxy_url: Some(settings.upstream_proxy_url.clone()),
-            upstream_proxy_username: Some(settings.upstream_proxy_username.clone()),
-            upstream_proxy_password: Some(SensitiveStringUpdate::Preserve),
         }
     }
 

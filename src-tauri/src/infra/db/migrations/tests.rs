@@ -1,10 +1,78 @@
 use super::*;
 
 #[test]
-fn provider_custom_headers_ensure_keeps_v57_and_existing_values() {
+fn fresh_v58_has_unbound_defaults_and_restrictive_references() {
+    let mut conn = Connection::open_in_memory().unwrap();
+    conn.pragma_update(None, "foreign_keys", true).unwrap();
+    apply_migrations(&mut conn).unwrap();
+    assert_eq!(read_user_version(&conn).unwrap(), 58);
+    let defaults = crate::domain::proxy_presets::load_proxy_config(&conn).unwrap();
+    assert!(!defaults.legacy_migrated);
+    assert!(defaults.presets.is_empty());
+    assert!(defaults.routing.default_upstream_proxy_uuid.is_none());
+    assert_eq!(
+        defaults.routing.app_self_proxy_mode,
+        crate::domain::proxy_presets::AppSelfProxyMode::Direct
+    );
+    assert!(defaults.routing.app_self_proxy_preset_uuid.is_none());
+    assert!(conn
+        .execute(
+            "UPDATE proxy_routing_defaults SET app_self_proxy_mode='preset' WHERE id=1",
+            []
+        )
+        .is_err());
+    assert!(conn
+        .execute(
+            "UPDATE proxy_routing_defaults SET default_upstream_proxy_uuid='missing' WHERE id=1",
+            []
+        )
+        .is_err());
+}
+
+#[test]
+fn v57_to_v58_preserves_providers_and_enforces_proxy_mode_and_uuid_together() {
+    let mut conn = Connection::open_in_memory().unwrap();
+    conn.execute_batch(
+        "PRAGMA foreign_keys=ON; PRAGMA user_version=57;
+         CREATE TABLE providers (id INTEGER PRIMARY KEY, name TEXT NOT NULL);
+         INSERT INTO providers (id, name) VALUES (9, 'unchanged');",
+    )
+    .unwrap();
+    v57_to_v58::migrate_v57_to_v58(&mut conn).unwrap();
+    let row = conn
+        .query_row(
+            "SELECT name, proxy_mode, proxy_preset_uuid FROM providers WHERE id=9",
+            [],
+            |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, Option<String>>(2)?,
+                ))
+            },
+        )
+        .unwrap();
+    assert_eq!(
+        row,
+        ("unchanged".to_string(), "follow_default".to_string(), None)
+    );
+    assert_eq!(read_user_version(&conn).unwrap(), 58);
+    assert!(conn
+        .execute("UPDATE providers SET proxy_mode='preset' WHERE id=9", [])
+        .is_err());
+    assert!(conn
+        .execute(
+            "UPDATE providers SET proxy_mode='preset', proxy_preset_uuid='missing' WHERE id=9",
+            []
+        )
+        .is_err());
+}
+
+#[test]
+fn provider_custom_headers_ensure_keeps_58_and_existing_values() {
     let mut conn = Connection::open_in_memory().unwrap();
     apply_migrations(&mut conn).unwrap();
-    assert_eq!(read_user_version(&conn).unwrap(), 57);
+    assert_eq!(read_user_version(&conn).unwrap(), 58);
     conn.execute(
         "INSERT INTO providers(provider_uuid, cli_key, name, base_url, api_key_plaintext, created_at, updated_at)
          VALUES (?1, 'claude', 'header fixture', 'https://example.invalid', 'test-key', 1, 1)",
@@ -23,7 +91,7 @@ fn provider_custom_headers_ensure_keeps_v57_and_existing_values() {
         .unwrap();
     apply_migrations(&mut conn).unwrap();
     assert_eq!(headers(&conn), "[]");
-    assert_eq!(read_user_version(&conn).unwrap(), 57);
+    assert_eq!(read_user_version(&conn).unwrap(), 58);
 
     let saved = r#"[{"name":"x-tenant","value":"synthetic-tenant"}]"#;
     conn.execute("UPDATE providers SET custom_headers_json = ?1", [saved])
@@ -31,17 +99,17 @@ fn provider_custom_headers_ensure_keeps_v57_and_existing_values() {
     for _ in 0..2 {
         ensure::apply_ensure_patches(&mut conn).unwrap();
         assert_eq!(headers(&conn), saved);
-        assert_eq!(read_user_version(&conn).unwrap(), 57);
+        assert_eq!(read_user_version(&conn).unwrap(), 58);
     }
 }
 
 #[test]
-fn fresh_v57_schema_keeps_profiles_without_foreign_keys() {
+fn fresh_58_schema_keeps_profiles_without_foreign_keys() {
     let mut conn = Connection::open_in_memory().unwrap();
     conn.pragma_update(None, "foreign_keys", true).unwrap();
     apply_migrations(&mut conn).unwrap();
 
-    assert_eq!(read_user_version(&conn).unwrap(), 57);
+    assert_eq!(read_user_version(&conn).unwrap(), 58);
     assert_eq!(
         conn.query_row(
             "SELECT COUNT(*) FROM pragma_foreign_key_list('codex_managed_profiles')",
@@ -641,7 +709,7 @@ CREATE TABLE request_attempt_logs (
 }
 
 #[test]
-fn ensure_v57_oauth_quota_columns_and_partial_index_are_idempotent() {
+fn ensure_58_oauth_quota_columns_and_partial_index_are_idempotent() {
     let mut conn = Connection::open_in_memory().unwrap();
     apply_migrations(&mut conn).unwrap();
     conn.execute_batch(
@@ -660,7 +728,7 @@ fn ensure_v57_oauth_quota_columns_and_partial_index_are_idempotent() {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .unwrap();
-        assert_eq!(version, 57);
+        assert_eq!(version, 58);
         for (table, column) in [
             ("providers", "oauth_min_remaining_percent"),
             ("providers", "oauth_use_credits"),

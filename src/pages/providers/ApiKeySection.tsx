@@ -36,6 +36,7 @@ export function ApiKeySection(props: { form: UseProviderEditorFormReturn }) {
     setCostMultiplierValue,
     syncFreeTagForCostMultiplier,
     copyApiKey,
+    baseUrlPingProxyOverride,
   } = props.form;
   const costMultiplierField = register("cost_multiplier");
 
@@ -101,6 +102,7 @@ export function ApiKeySection(props: { form: UseProviderEditorFormReturn }) {
           placeholder="中转 endpoint（例如：https://example.com/v1）"
           disabled={saving}
           footerStart={baseUrlFooterStart}
+          proxyOverride={baseUrlPingProxyOverride}
         />
       </FormField>
 

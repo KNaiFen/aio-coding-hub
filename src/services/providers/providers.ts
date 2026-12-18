@@ -22,6 +22,8 @@ import {
   type ProviderOAuthResetCodexQuotaResult,
   type ProviderOAuthStartFlowResult,
   type ProviderOAuthStatusResult,
+  type ProviderProxyMode,
+  type ProviderProxyOverrideInput,
   type ProviderSummary as GeneratedProviderSummary,
   type ProviderUpsertInput as GeneratedProviderUpsertInput,
   type UpstreamHttpRetryRule,
@@ -62,6 +64,8 @@ export type {
   ProviderOAuthResetCodexQuotaResult,
   ProviderOAuthStartFlowResult,
   ProviderOAuthStatusResult,
+  ProviderProxyMode,
+  ProviderProxyOverrideInput,
   UpstreamHttpRetryRule,
   UpstreamRetryPolicy,
   UpstreamTransportRetryKind,
@@ -139,6 +143,8 @@ export type ProviderDeleteOptions = {
 };
 
 type ProviderUpsertFieldMap = {
+  proxyMode: "proxyMode";
+  proxyPresetUuid: "proxyPresetUuid";
   oauthMinRemainingPercent: "oauthMinRemainingPercent";
   oauthMinRemainingPercentSpecified: "oauthMinRemainingPercentSpecified";
   oauthUseCredits: "oauthUseCredits";
@@ -275,6 +281,8 @@ function toProviderUpsertPayload(input: ProviderUpsertInput): ProviderUpsertTran
   }
 
   const payloadBase = {
+    proxyMode: input.proxyMode ?? null,
+    proxyPresetUuid: input.proxyPresetUuid ?? null,
     customHeaders: input.custom_headers ?? null,
     providerId,
     cliKey,
@@ -403,12 +411,16 @@ export async function providerUpsert(input: ProviderUpsertInput) {
   });
 }
 
-export async function baseUrlPingMs(baseUrl: string) {
+export async function baseUrlPingMs(
+  baseUrl: string,
+  proxyOverride: ProviderProxyOverrideInput | null = null
+) {
   return invokeGeneratedIpc<number>({
     title: "测试 Base URL 延迟失败",
     cmd: "base_url_ping_ms",
-    args: { baseUrl },
-    invoke: () => commands.baseUrlPingMs(baseUrl) as Promise<GeneratedCommandResult<number>>,
+    args: { baseUrl, proxyOverride },
+    invoke: () =>
+      commands.baseUrlPingMs(baseUrl, proxyOverride) as Promise<GeneratedCommandResult<number>>,
   });
 }
 
@@ -566,7 +578,8 @@ export async function providerCopyApiKeyToClipboard(providerId: number) {
 
 export async function providerOAuthStartFlow(
   cliKey: string,
-  providerId: number
+  providerId: number,
+  proxyOverride: ProviderProxyOverrideInput | null = null
 ): Promise<ProviderOAuthStartFlowResult> {
   const normalizedCliKey = validateProviderCliKey(cliKey);
   const normalizedProviderId = validateProviderId(providerId);
@@ -574,25 +587,28 @@ export async function providerOAuthStartFlow(
   return invokeGeneratedIpc<ProviderOAuthStartFlowResult>({
     title: "启动 OAuth 登录失败",
     cmd: "provider_oauth_start_flow",
-    args: { cliKey: normalizedCliKey, providerId: normalizedProviderId },
+    args: { cliKey: normalizedCliKey, providerId: normalizedProviderId, proxyOverride },
     invoke: () =>
-      commands.providerOauthStartFlow(normalizedCliKey, normalizedProviderId) as Promise<
-        GeneratedCommandResult<ProviderOAuthStartFlowResult>
-      >,
+      commands.providerOauthStartFlow(
+        normalizedCliKey,
+        normalizedProviderId,
+        proxyOverride
+      ) as Promise<GeneratedCommandResult<ProviderOAuthStartFlowResult>>,
   });
 }
 
 export async function providerOAuthStartDeviceFlow(
-  providerId: number
+  providerId: number,
+  proxyOverride: ProviderProxyOverrideInput | null = null
 ): Promise<GeneratedProviderOAuthDeviceCodeStartResult> {
   const normalizedProviderId = validateProviderId(providerId);
 
   return invokeGeneratedIpc<GeneratedProviderOAuthDeviceCodeStartResult>({
     title: "启动设备码登录失败",
     cmd: "provider_oauth_start_device_flow",
-    args: { providerId: normalizedProviderId },
+    args: { providerId: normalizedProviderId, proxyOverride },
     invoke: () =>
-      commands.providerOauthStartDeviceFlow(normalizedProviderId) as Promise<
+      commands.providerOauthStartDeviceFlow(normalizedProviderId, proxyOverride) as Promise<
         GeneratedCommandResult<GeneratedProviderOAuthDeviceCodeStartResult>
       >,
   });
@@ -632,16 +648,17 @@ export async function providerOAuthCancelDeviceFlow(
 }
 
 export async function providerOAuthRefresh(
-  providerId: number
+  providerId: number,
+  proxyOverride: ProviderProxyOverrideInput | null = null
 ): Promise<ProviderOAuthRefreshResult> {
   const normalizedProviderId = validateProviderId(providerId);
 
   return invokeGeneratedIpc<ProviderOAuthRefreshResult>({
     title: "刷新 OAuth 登录失败",
     cmd: "provider_oauth_refresh",
-    args: { providerId: normalizedProviderId },
+    args: { providerId: normalizedProviderId, proxyOverride },
     invoke: () =>
-      commands.providerOauthRefresh(normalizedProviderId) as Promise<
+      commands.providerOauthRefresh(normalizedProviderId, proxyOverride) as Promise<
         GeneratedCommandResult<ProviderOAuthRefreshResult>
       >,
   });
@@ -785,18 +802,21 @@ export async function providerAccountUsageFetch(
 
 export async function providerAccountUsageTestCustomScript(
   providerId: number,
-  draft: ProviderAccountUsageCustomScriptDraft
+  draft: ProviderAccountUsageCustomScriptDraft,
+  proxyOverride: ProviderProxyOverrideInput | null = null
 ): Promise<ProviderAccountUsageResult | null> {
   const normalizedProviderId = validateProviderId(providerId);
 
   return invokeGeneratedIpc<ProviderAccountUsageResult>({
     title: "测试自定义账户用量脚本失败",
     cmd: "provider_account_usage_test_custom_script",
-    args: { providerId: normalizedProviderId, draft },
+    args: { providerId: normalizedProviderId, draft, proxyOverride },
     invoke: () =>
-      commands.providerAccountUsageTestCustomScript(normalizedProviderId, draft) as Promise<
-        GeneratedCommandResult<ProviderAccountUsageResult>
-      >,
+      commands.providerAccountUsageTestCustomScript(
+        normalizedProviderId,
+        draft,
+        proxyOverride
+      ) as Promise<GeneratedCommandResult<ProviderAccountUsageResult>>,
   });
 }
 

@@ -1181,6 +1181,8 @@ mod tests {
         let provider_id = providers::upsert(
             db,
             providers::ProviderUpsertParams {
+                proxy_mode: None,
+                proxy_preset_uuid: None,
                 custom_headers: None,
                 provider_id: None,
                 cli_key: cli_key.to_string(),
@@ -1380,6 +1382,8 @@ WHERE mode_id = ?1 AND cli_key = ?2 AND provider_id = ?3
         let provider_id = providers::upsert(
             db,
             providers::ProviderUpsertParams {
+                proxy_mode: None,
+                proxy_preset_uuid: None,
                 custom_headers: None,
                 provider_id: None,
                 cli_key: "codex".to_string(),
@@ -1445,6 +1449,8 @@ WHERE mode_id = ?1 AND cli_key = ?2 AND provider_id = ?3
         let provider_id = providers::upsert(
             db,
             providers::ProviderUpsertParams {
+                proxy_mode: None,
+                proxy_preset_uuid: None,
                 custom_headers: None,
                 provider_id: None,
                 cli_key: "claude".to_string(),
@@ -3011,6 +3017,8 @@ WHERE mode_id = ?1 AND cli_key = ?2 AND provider_id = ?3
         let bridge_target_id = providers::upsert(
             &db,
             providers::ProviderUpsertParams {
+                proxy_mode: None,
+                proxy_preset_uuid: None,
                 custom_headers: None,
                 provider_id: None,
                 cli_key: "codex".to_string(),

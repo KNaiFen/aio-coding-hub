@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 import { FREE_TAG } from "../../constants/providers";
 import type { GatewayProviderCircuitStatus } from "../../services/gateway/gateway";
+import type { ProxyPresetView } from "../../services/gateway/proxyPresets";
 import type { ProviderAvailabilityTimeline } from "../../generated/bindings";
 import { getGatewayCircuitDerivedState } from "../../query/gateway";
 import {
@@ -146,6 +147,7 @@ export type SortableProviderCardProps = {
   availability?: ProviderAvailabilityTimeline | null;
   sourceProviderName?: string | null;
   sourceProvider?: ProviderSummary | null;
+  proxyPreset?: ProxyPresetView | null;
   trailing?: ReactNode;
   children?: ReactNode;
   circuit: GatewayProviderCircuitStatus | null;
@@ -173,6 +175,7 @@ const ProviderCard = memo(function ProviderCard({
   availability = null,
   sourceProviderName = null,
   sourceProvider = null,
+  proxyPreset = null,
   trailing = null,
   children = null,
   circuit,
@@ -475,6 +478,32 @@ const ProviderCard = memo(function ProviderCard({
                   title={limitChips.join("\n")}
                 >
                   限额
+                </span>
+              ) : null}
+              {!isBridge && provider.proxy_mode === "direct" ? (
+                <span
+                  className="shrink-0 font-mono text-[11px] leading-4 text-muted-foreground"
+                  title="强制直连（绕过默认上游代理）"
+                >
+                  代理: 直连
+                </span>
+              ) : !isBridge && provider.proxy_mode === "preset" ? (
+                <span
+                  className={cn(
+                    "shrink-0 font-mono text-[11px] leading-4",
+                    proxyPreset?.blockedSelfLoop
+                      ? "font-medium text-rose-600 dark:text-rose-400"
+                      : "text-muted-foreground"
+                  )}
+                  title={
+                    proxyPreset?.blockedSelfLoop
+                      ? `代理预设已被自循环保护拦截：${proxyPreset.blockedSelfLoop}`
+                      : proxyPreset
+                        ? `使用代理预设: ${proxyPreset.name} (${proxyPreset.proxyUrl})`
+                        : `使用代理预设: ${provider.proxy_preset_uuid ?? ""}`
+                  }
+                >
+                  代理: {proxyPreset?.name ?? "已绑定预设"}
                 </span>
               ) : null}
               {visibleTags.map((tag) => (

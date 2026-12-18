@@ -160,18 +160,27 @@ describe("generated/bindings.ts contract", () => {
     expect(bindingsSource).not.toContain('"last_30"');
   });
 
-  it("includes secret-safe upstream proxy settings in the generated settings contract", () => {
+  it("includes secret-safe proxy preset contracts and removes legacy settings proxy fields", () => {
     expect(bindingsSource).not.toContain("codex_oauth_compatible_proxy_mode");
     expect(bindingsSource).not.toContain("codexOauthCompatibleProxyMode");
     expect(bindingsSource).not.toContain('"wsl_auto"');
-    expect(bindingsSource).toContain("upstream_proxy_enabled");
-    expect(bindingsSource).toContain("upstream_proxy_url");
-    expect(bindingsSource).toContain("upstream_proxy_username");
-    expect(bindingsSource).toContain("upstream_proxy_password_configured");
-    expect(bindingsSource).toContain("upstreamProxyEnabled");
-    expect(bindingsSource).toContain("upstreamProxyUrl");
-    expect(bindingsSource).toContain("upstreamProxyUsername");
-    expect(bindingsSource).toContain("upstreamProxyPassword: SensitiveStringUpdate | null");
+    expect(bindingsSource).not.toContain("upstream_proxy_enabled");
+    expect(bindingsSource).not.toContain("upstream_proxy_url");
+    expect(bindingsSource).not.toContain("upstream_proxy_username");
+    expect(bindingsSource).not.toContain("upstream_proxy_password_configured");
+    expect(bindingsSource).not.toContain("upstreamProxyEnabled");
+    expect(bindingsSource).not.toContain("upstreamProxyUrl");
+    expect(bindingsSource).not.toContain("upstreamProxyUsername");
+    expect(bindingsSource).not.toContain("upstreamProxyPassword");
+    expect(bindingsSource).not.toContain("gateway_upstream_proxy_test");
+    expect(bindingsSource).not.toContain("gateway_upstream_proxy_detect_ip");
+    expect(bindingsSource).toContain("proxy_config_get");
+    expect(bindingsSource).toContain("proxy_preset_upsert");
+    expect(bindingsSource).toContain("proxy_preset_duplicate");
+    expect(bindingsSource).toContain("proxy_preset_delete");
+    expect(bindingsSource).toContain("proxy_routing_defaults_set");
+    expect(bindingsSource).toContain("proxy_preset_test_connection");
+    expect(bindingsSource).toContain("proxy_preset_detect_exit_ip");
     expect(bindingsSource).toContain("export type SensitiveStringUpdate");
     expect(bindingsSource).toContain("export type SettingsMutationResult");
   });

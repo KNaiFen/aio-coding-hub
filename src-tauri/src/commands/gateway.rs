@@ -8,35 +8,6 @@ use crate::{gateway, settings};
 
 pub(crate) use crate::gateway::access_token::GatewayBearerTokenReveal;
 
-#[derive(Debug, Clone, serde::Deserialize, specta::Type)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct GatewayUpstreamProxyInput {
-    proxy_url: String,
-    proxy_username: Option<String>,
-    proxy_password: Option<String>,
-}
-
-fn resolve_gateway_upstream_proxy_context(
-    app: &tauri::AppHandle,
-    input: &GatewayUpstreamProxyInput,
-) -> Result<
-    (
-        Option<String>,
-        crate::gateway::http_client::GatewaySelfCheckContext,
-    ),
-    String,
-> {
-    let cfg = settings::read(app).map_err(|err| err.to_string())?;
-    let proxy_url = gateway::http_client::build_effective_proxy_url(
-        Some(input.proxy_url.as_str()),
-        input.proxy_username.as_deref(),
-        input.proxy_password.as_deref(),
-    )?;
-    let context = gateway::http_client::self_check_context_from_settings(&cfg)
-        .map_err(|err| err.to_string())?;
-    Ok((proxy_url, context))
-}
-
 #[tauri::command]
 #[specta::specta]
 pub(crate) fn gateway_status(app: tauri::AppHandle) -> gateway::GatewayStatus {
@@ -164,26 +135,6 @@ pub(crate) async fn gateway_start(
 #[specta::specta]
 pub(crate) async fn gateway_stop(app: tauri::AppHandle) -> Result<gateway::GatewayStatus, String> {
     gateway_service::stop(app).await.map_err(Into::into)
-}
-
-#[tauri::command]
-#[specta::specta]
-pub(crate) async fn gateway_upstream_proxy_test(
-    app: tauri::AppHandle,
-    input: GatewayUpstreamProxyInput,
-) -> Result<(), String> {
-    let (proxy_url, context) = resolve_gateway_upstream_proxy_context(&app, &input)?;
-    gateway::http_client::test_proxy_with_context(proxy_url.as_deref(), &context).await
-}
-
-#[tauri::command]
-#[specta::specta]
-pub(crate) async fn gateway_upstream_proxy_detect_ip(
-    app: tauri::AppHandle,
-    input: GatewayUpstreamProxyInput,
-) -> Result<String, String> {
-    let (proxy_url, context) = resolve_gateway_upstream_proxy_context(&app, &input)?;
-    gateway::http_client::detect_proxy_exit_ip_with_context(proxy_url.as_deref(), &context).await
 }
 
 #[cfg(test)]

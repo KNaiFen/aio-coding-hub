@@ -2,7 +2,6 @@ import {
   commands,
   type GatewayActiveSessionSummary,
   type GatewayBearerTokenReveal,
-  type GatewayUpstreamProxyInput,
   type GatewayProviderCircuitStatus,
   type GatewayStatus,
 } from "../../generated/bindings";
@@ -215,54 +214,5 @@ export async function gatewayCircuitResetCli(cliKey: string) {
     args: { cliKey: normalizedCliKey },
     invoke: () =>
       commands.gatewayCircuitResetCli(normalizedCliKey) as Promise<GeneratedCommandResult<number>>,
-  });
-}
-
-type GatewayUpstreamProxyAuthInput = {
-  proxyUrl: string;
-  proxyUsername?: string;
-  proxyPassword?: string;
-};
-
-function buildGatewayUpstreamProxyInput({
-  proxyUrl,
-  proxyUsername,
-  proxyPassword,
-}: GatewayUpstreamProxyAuthInput): GatewayUpstreamProxyInput {
-  return {
-    proxyUrl,
-    proxyUsername: proxyUsername ?? null,
-    proxyPassword: proxyPassword ?? null,
-  };
-}
-
-export async function gatewayUpstreamProxyTest({
-  proxyUrl,
-  proxyUsername,
-  proxyPassword,
-}: GatewayUpstreamProxyAuthInput) {
-  const input = buildGatewayUpstreamProxyInput({ proxyUrl, proxyUsername, proxyPassword });
-  return invokeGeneratedIpc<null, null>({
-    title: "代理连接测试失败",
-    cmd: "gateway_upstream_proxy_test",
-    args: { input },
-    invoke: () => commands.gatewayUpstreamProxyTest(input) as Promise<GeneratedCommandResult<null>>,
-    nullResultBehavior: "return_fallback",
-    fallback: null,
-  });
-}
-
-export async function gatewayUpstreamProxyDetectIp({
-  proxyUrl,
-  proxyUsername,
-  proxyPassword,
-}: GatewayUpstreamProxyAuthInput) {
-  const input = buildGatewayUpstreamProxyInput({ proxyUrl, proxyUsername, proxyPassword });
-  return invokeGeneratedIpc<string>({
-    title: "代理出口 IP 检测失败",
-    cmd: "gateway_upstream_proxy_detect_ip",
-    args: { input },
-    invoke: () =>
-      commands.gatewayUpstreamProxyDetectIp(input) as Promise<GeneratedCommandResult<string>>,
   });
 }

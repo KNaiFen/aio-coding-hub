@@ -1,5 +1,6 @@
 //! Types for provider configuration and gateway selection.
 
+use crate::domain::proxy_presets::ProviderProxyMode;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{BTreeMap, HashSet};
@@ -87,6 +88,8 @@ fn take_first_chars(value: &str, max_chars: usize) -> String {
 
 #[derive(Clone)]
 pub struct ProviderUpsertParams {
+    pub proxy_mode: Option<ProviderProxyMode>,
+    pub proxy_preset_uuid: Option<String>,
     pub oauth_min_remaining_percent: Option<f64>,
     pub oauth_min_remaining_percent_specified: bool,
     pub oauth_use_credits: Option<bool>,
@@ -298,6 +301,8 @@ pub struct ProviderExtensionValuesInput {
 
 #[derive(Debug, Clone, Serialize, specta::Type)]
 pub struct ProviderSummary {
+    pub proxy_mode: ProviderProxyMode,
+    pub proxy_preset_uuid: Option<String>,
     pub oauth_min_remaining_percent: Option<f64>,
     pub oauth_use_credits: bool,
     pub custom_headers: Vec<super::ProviderCustomHeader>,
@@ -371,6 +376,8 @@ pub const MAX_SESSION_REUSE_PRIORITY: i64 = 1000;
 
 #[derive(Debug, Clone)]
 pub(crate) struct ProviderForGateway {
+    pub proxy_mode: ProviderProxyMode,
+    pub proxy_preset_uuid: Option<String>,
     pub oauth_min_remaining_percent: Option<f64>,
     pub oauth_use_credits: bool,
     pub custom_headers: Vec<super::ProviderCustomHeader>,
@@ -404,6 +411,8 @@ pub(crate) struct ProviderForGateway {
 
 #[derive(Debug, Clone)]
 pub(crate) struct ProviderTransportContext {
+    pub proxy_mode: ProviderProxyMode,
+    pub proxy_preset_uuid: Option<String>,
     pub custom_headers: Vec<super::ProviderCustomHeader>,
     pub provider_id: i64,
     pub base_urls: Vec<String>,
@@ -446,6 +455,8 @@ impl ProviderForGateway {
 
     pub(crate) fn transport_context(&self) -> ProviderTransportContext {
         ProviderTransportContext {
+            proxy_mode: self.proxy_mode,
+            proxy_preset_uuid: self.proxy_preset_uuid.clone(),
             custom_headers: self.custom_headers.clone(),
             provider_id: self.id,
             base_urls: self.base_urls.clone(),
@@ -466,6 +477,8 @@ impl ProviderForGateway {
 
 #[derive(Debug, Clone)]
 pub(super) struct DecodedProviderRow {
+    pub proxy_mode: ProviderProxyMode,
+    pub proxy_preset_uuid: Option<String>,
     pub oauth_min_remaining_percent: Option<f64>,
     pub oauth_use_credits: bool,
     pub custom_headers: Vec<super::ProviderCustomHeader>,

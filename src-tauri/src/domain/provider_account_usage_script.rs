@@ -109,8 +109,9 @@ pub(crate) async fn execute_custom_account_usage(
     base_url: &str,
     api_key: &str,
     fetched_at: i64,
+    route: &crate::gateway::http_client::ResolvedProxyRoute,
 ) -> ProviderAccountUsageResult {
-    match execute_custom_account_usage_inner(config, base_url, api_key, fetched_at).await {
+    match execute_custom_account_usage_inner(config, base_url, api_key, fetched_at, route).await {
         Ok(result) => result,
         Err(error) => failed_result(fetched_at, error),
     }
@@ -121,6 +122,7 @@ async fn execute_custom_account_usage_inner(
     base_url: &str,
     api_key: &str,
     fetched_at: i64,
+    route: &crate::gateway::http_client::ResolvedProxyRoute,
 ) -> Result<ProviderAccountUsageResult, CustomScriptError> {
     let _permit = CUSTOM_REQUEST_PERMITS
         .try_acquire()
@@ -139,9 +141,7 @@ async fn execute_custom_account_usage_inner(
     let request_plan: CustomAccountUsageRequestPlan =
         serde_json::from_value(request_plan).map_err(|_| CustomScriptError::InvalidRequest)?;
     let request_plan = materialize_request_plan(request_plan, base_url, api_key)?;
-    let request = validate_and_build_request(config, base_url, request_plan)?;
-
-    let client = crate::gateway::http_client::with_current_proxy(
+    let client = crate::gateway::http_client::with_proxy_route(
         reqwest::Client::builder()
             .timeout(Duration::from_secs(config.timeout_seconds))
             .redirect(reqwest::redirect::Policy::none())
@@ -149,10 +149,12 @@ async fn execute_custom_account_usage_inner(
                 "aio-coding-hub-custom-account-usage/{}",
                 env!("CARGO_PKG_VERSION")
             )),
+        route,
     )
     .map_err(|_| CustomScriptError::Http)?
     .build()
     .map_err(|_| CustomScriptError::Http)?;
+    let request = validate_and_build_request(&client, config, base_url, request_plan)?;
     let response = client
         .execute(request)
         .await
@@ -848,6 +850,7 @@ fn redact_sensitive_text(value: &str, sensitive_values: &[&str]) -> String {
 }
 
 fn validate_and_build_request(
+    client: &reqwest::Client,
     config: &ProviderAccountUsageCustomConfig,
     base_url: &str,
     request: CustomAccountUsageRequestPlan,
@@ -882,7 +885,7 @@ fn validate_and_build_request(
     if request.headers.len() > MAX_REQUEST_HEADERS {
         return Err(CustomScriptError::InvalidHeaders);
     }
-    let mut builder = reqwest::Client::new().request(method, url);
+    let mut builder = client.request(method, url);
     for (name, value) in request.headers {
         if name.len() > MAX_HEADER_NAME_BYTES || value.len() > MAX_HEADER_VALUE_BYTES {
             return Err(CustomScriptError::InvalidHeaders);
@@ -1212,6 +1215,7 @@ mod tests {
                 "https://api.example.test/v1",
                 "SYNTHETIC_SECRET",
                 100,
+                &crate::gateway::http_client::ResolvedProxyRoute::Direct,
             );
             let error = tokio::time::timeout(Duration::from_secs(10), attack)
                 .await
@@ -1257,10 +1261,20 @@ mod tests {
             "https://api.example.test/v1",
             "SYNTHETIC_SECRET",
             101,
+            &crate::gateway::http_client::ResolvedProxyRoute::Direct,
         )
         .await
         .expect_err("the recovery request is intentionally invalid");
         assert_eq!(recovery_error, CustomScriptError::InvalidUrl);
+    }
+
+    fn validate_test_request(
+        config: &ProviderAccountUsageCustomConfig,
+        base_url: &str,
+        request: CustomAccountUsageRequestPlan,
+    ) -> Result<reqwest::Request, CustomScriptError> {
+        let client = reqwest::Client::builder().no_proxy().build().unwrap();
+        validate_and_build_request(&client, config, base_url, request)
     }
 
     #[test]
@@ -1275,7 +1289,7 @@ mod tests {
             body: Some("{}".to_string()),
         };
         let built =
-            validate_and_build_request(&allowed, "https://api.example.test/v1", request).unwrap();
+            validate_test_request(&allowed, "https://api.example.test/v1", request).unwrap();
         assert_eq!(built.method(), reqwest::Method::POST);
         assert_eq!(
             built.url().origin().ascii_serialization(),
@@ -1289,8 +1303,7 @@ mod tests {
             body: None,
         };
         assert_eq!(
-            validate_and_build_request(&allowed, "https://api.example.test/v1", forbidden,)
-                .unwrap_err(),
+            validate_test_request(&allowed, "https://api.example.test/v1", forbidden,).unwrap_err(),
             CustomScriptError::OriginForbidden
         );
 
@@ -1316,7 +1329,7 @@ mod tests {
                 body: None,
             };
             assert_eq!(
-                validate_and_build_request(&allowed, "https://api.example.test/v1", request)
+                validate_test_request(&allowed, "https://api.example.test/v1", request)
                     .unwrap_err(),
                 CustomScriptError::InvalidHeaders,
                 "header {header} must be rejected"
@@ -1356,7 +1369,7 @@ mod tests {
             body: None,
         };
         assert_eq!(
-            validate_and_build_request(&config("({})"), "https://api.example.test/v1", request,)
+            validate_test_request(&config("({})"), "https://api.example.test/v1", request,)
                 .unwrap_err(),
             CustomScriptError::InvalidUrl
         );

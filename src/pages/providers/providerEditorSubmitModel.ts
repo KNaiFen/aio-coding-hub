@@ -212,12 +212,19 @@ export function buildProviderEditorUpsertInput(
           : CODEX_TO_OPENAI_CHAT_BRIDGE_TYPE
         : "cx2cc";
 
-  const customHeaders =
-    ctx.authMode === "cx2cc" || ctx.sourceProviderId != null ? [] : ctx.customHeaders;
+  const isBridge = ctx.authMode === "cx2cc" || ctx.sourceProviderId != null;
+  const customHeaders = isBridge ? [] : ctx.customHeaders;
   const { rowErrors, countError } = validateCustomHeaders(customHeaders);
   const customHeaderError = countError ?? rowErrors.find((error) => error != null);
   if (customHeaderError) {
     return { ok: false, error: { kind: "message", message: customHeaderError } };
+  }
+
+  const proxyMode = isBridge ? "follow_default" : (ctx.proxyMode ?? "follow_default");
+  const proxyPresetUuid =
+    !isBridge && proxyMode === "preset" ? (ctx.proxyPresetUuid?.trim() || null) : null;
+  if (!isBridge && proxyMode === "preset" && !proxyPresetUuid) {
+    return { ok: false, error: { kind: "message", message: "请选择代理预设" } };
   }
 
   const payload = {
@@ -268,6 +275,8 @@ export function buildProviderEditorUpsertInput(
         ? ctx.sourceProviderId
         : null,
     bridgeType,
+    proxyMode,
+    proxyPresetUuid,
     extensionValues: ctx.extensionValues ?? null,
     accountUsageCredentials: ctx.accountUsageCredentials ?? null,
   };

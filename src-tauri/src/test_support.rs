@@ -242,6 +242,8 @@ pub fn provider_upsert_bridge_json<R: tauri::Runtime>(
     let provider = crate::providers::upsert(
         &db,
         crate::providers::ProviderUpsertParams {
+            proxy_mode: None,
+            proxy_preset_uuid: None,
             custom_headers: None,
             provider_id,
             cli_key,
@@ -371,12 +373,51 @@ pub fn settings_set_via_command_json<R: tauri::Runtime>(
     serialize_json(result)
 }
 
-pub fn gateway_upstream_proxy_url_json<R: tauri::Runtime>(
+pub fn initialize_proxy_runtime_json<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
-) -> crate::shared::error::AppResult<Option<String>> {
+) -> crate::shared::error::AppResult<serde_json::Value> {
     let settings = crate::settings::read(app)?;
-    crate::gateway::http_client::sync_from_settings(&settings)?;
-    Ok(crate::gateway::http_client::get_current_proxy_url())
+    let db = crate::infra::db::init(app)?;
+    crate::gateway::http_client::sync_proxy_runtime_on_startup(&db, &settings)?;
+    serialize_json(crate::gateway::http_client::runtime_proxy_config()?)
+}
+
+pub fn proxy_preset_upsert_json<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    input: serde_json::Value,
+) -> crate::shared::error::AppResult<serde_json::Value> {
+    let db = crate::infra::db::init(app)?;
+    let input = serde_json::from_value(input)
+        .map_err(|_| "SEC_INVALID_INPUT: invalid proxy preset input")?;
+    serialize_json(crate::domain::proxy_presets::upsert_preset(&db, input)?)
+}
+
+pub fn proxy_preset_duplicate_json<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    uuid: &str,
+) -> crate::shared::error::AppResult<serde_json::Value> {
+    let db = crate::infra::db::init(app)?;
+    serialize_json(crate::domain::proxy_presets::duplicate_preset(&db, uuid)?)
+}
+
+pub fn proxy_preset_delete_json<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    uuid: &str,
+) -> crate::shared::error::AppResult<serde_json::Value> {
+    let db = crate::infra::db::init(app)?;
+    serialize_json(crate::domain::proxy_presets::delete_preset(&db, uuid)?)
+}
+
+pub fn proxy_routing_defaults_set_json<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    input: serde_json::Value,
+) -> crate::shared::error::AppResult<serde_json::Value> {
+    let db = crate::infra::db::init(app)?;
+    let input = serde_json::from_value(input)
+        .map_err(|_| "SEC_INVALID_INPUT: invalid proxy routing input")?;
+    serialize_json(crate::domain::proxy_presets::set_routing_defaults(
+        &db, input,
+    )?)
 }
 
 // ---------------------------------------------------------------------------

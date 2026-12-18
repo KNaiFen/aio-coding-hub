@@ -157,10 +157,12 @@ async fn refresh_quota_once<R: tauri::Runtime>(
     .await
     .map_err(Into::<String>::into)?;
     let adapter = crate::gateway::oauth::registry::resolve_oauth_adapter_for_details(&details)?;
+    let route = super::provider_proxy_route(db, provider_id, None).await?;
     let client = crate::gateway::oauth::build_oauth_http_client(
         &format!("aio-coding-hub-oauth-command/{}", env!("CARGO_PKG_VERSION")),
         15,
         10,
+        &route,
     )?;
 
     if oauth_details_can_refresh(&details)

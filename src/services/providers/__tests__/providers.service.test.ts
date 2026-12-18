@@ -116,6 +116,8 @@ function createProviderSummary(overrides: Partial<ProviderSummary> = {}): Provid
     availability_test_model: null,
     availability_probe_enabled: false,
     custom_headers: [],
+    proxy_mode: "follow_default",
+    proxy_preset_uuid: null,
     availability_probe_interval_minutes: 10,
     stream_idle_timeout_seconds: null,
     extension_values: [],
@@ -670,7 +672,7 @@ describe("services/providers/providers", () => {
     await providerTestAvailability(5);
 
     expect(commands.providersList).toHaveBeenCalledWith("claude");
-    expect(commands.baseUrlPingMs).toHaveBeenCalledWith("https://api.example.com");
+    expect(commands.baseUrlPingMs).toHaveBeenCalledWith("https://api.example.com", null);
     expect(commands.providerSetEnabled).toHaveBeenCalledWith(1, true);
     expect(commands.providerDelete).toHaveBeenCalledWith(1, false);
     expect(commands.providersReorder).toHaveBeenCalledWith("claude", [2, 1]);
@@ -768,7 +770,7 @@ describe("services/providers/providers", () => {
       expect.objectContaining({ cliKey: "codex" })
     );
     expect(commands.providersReorder).toHaveBeenCalledWith("gemini", [2, 1]);
-    expect(commands.providerOauthStartFlow).toHaveBeenCalledWith("claude", 10);
+    expect(commands.providerOauthStartFlow).toHaveBeenCalledWith("claude", 10, null);
   });
 
   it("rejects invalid provider reorder ids before IPC", async () => {
@@ -929,7 +931,7 @@ describe("services/providers/providers", () => {
       expires_at: 1700000000,
       provider_id: 10,
     });
-    expect(commands.providerOauthStartFlow).toHaveBeenCalledWith("claude", 10);
+    expect(commands.providerOauthStartFlow).toHaveBeenCalledWith("claude", 10, null);
   });
 
   it("providerOAuthStartDeviceFlow uses generated ipc", async () => {
@@ -958,7 +960,7 @@ describe("services/providers/providers", () => {
       expires_in: 900,
       interval: 5,
     });
-    expect(commands.providerOauthStartDeviceFlow).toHaveBeenCalledWith(10);
+    expect(commands.providerOauthStartDeviceFlow).toHaveBeenCalledWith(10, null);
   });
 
   it("providerOAuthPollDeviceFlow uses generated ipc input", async () => {
@@ -1023,7 +1025,7 @@ describe("services/providers/providers", () => {
 
     const result = await providerOAuthRefresh(20);
     expect(result).toEqual({ success: true, expires_at: 1700001000 });
-    expect(commands.providerOauthRefresh).toHaveBeenCalledWith(20);
+    expect(commands.providerOauthRefresh).toHaveBeenCalledWith(20, null);
   });
 
   it("providerOAuthDisconnect uses generated ipc", async () => {
@@ -1160,7 +1162,39 @@ describe("services/providers/providers", () => {
 
     expect(result?.adapter_kind).toBe("custom");
     expect(result?.balance).toBe(9);
-    expect(commands.providerAccountUsageTestCustomScript).toHaveBeenCalledWith(53, draft);
+    expect(commands.providerAccountUsageTestCustomScript).toHaveBeenCalledWith(53, draft, null);
+
+    vi.mocked(commands.providerAccountUsageTestCustomScript).mockResolvedValueOnce({
+      status: "ok",
+      data: {
+        adapter_kind: "custom",
+        status: "available",
+        freshness: "fresh",
+        plan_name: null,
+        balance: 9,
+        plan_remaining: null,
+        used: 1,
+        total: 10,
+        unit: "USD",
+        unit_note: null,
+        daily_used: null,
+        daily_total: null,
+        weekly_used: null,
+        weekly_total: null,
+        monthly_used: null,
+        monthly_total: null,
+        expires_at: null,
+        last_fetched_at: 1_700_000_000,
+        message: null,
+      },
+    });
+    const proxyOverride = { proxyMode: "direct" as const, proxyPresetUuid: null };
+    await providerAccountUsageTestCustomScript(53, draft, proxyOverride);
+    expect(commands.providerAccountUsageTestCustomScript).toHaveBeenLastCalledWith(
+      53,
+      draft,
+      proxyOverride
+    );
   });
 
   it("providerOAuthResetCodexQuota uses risky confirm resource scoped to provider", async () => {

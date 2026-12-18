@@ -64,16 +64,11 @@ export type SettingsMutationResult = Omit<GeneratedSettingsMutationResult, "sett
 };
 export type SettingsSetInput = OptionalNullableGeneratedFields<FrontendSettingsUpdate>;
 
-export type AppSettingsPatch = Partial<AppSettings> & {
-  upstream_proxy_password?: SensitiveStringUpdate;
-};
+export type AppSettingsPatch = Partial<AppSettings>;
 
 type AssertNever<TValue extends never> = TValue;
 
-export type SettingsViewBackedInputKey = Exclude<
-  keyof FrontendSettingsUpdate,
-  "upstreamProxyPassword"
->;
+export type SettingsViewBackedInputKey = keyof FrontendSettingsUpdate;
 
 const SETTINGS_VIEW_TO_UPDATE_FIELD_MAP = {
   preferredPort: "preferred_port",
@@ -122,9 +117,6 @@ const SETTINGS_VIEW_TO_UPDATE_FIELD_MAP = {
   cx2CcDropStopSequences: "cx2cc_drop_stop_sequences",
   cx2CcCleanSchema: "cx2cc_clean_schema",
   cx2CcFilterBatchTool: "cx2cc_filter_batch_tool",
-  upstreamProxyEnabled: "upstream_proxy_enabled",
-  upstreamProxyUrl: "upstream_proxy_url",
-  upstreamProxyUsername: "upstream_proxy_username",
 } as const satisfies Record<SettingsViewBackedInputKey, keyof AppSettings>;
 
 const SETTINGS_VIEW_BACKED_INPUT_KEYS = Object.keys(
@@ -153,8 +145,7 @@ type SettingsViewKeysHandledOutsideCreateInput =
   | "response_fixer_fix_sse_format"
   | "response_fixer_fix_truncated_json"
   | "response_fixer_max_json_depth"
-  | "response_fixer_max_fix_size"
-  | "upstream_proxy_password_configured";
+  | "response_fixer_max_fix_size";
 
 export type __AssertNoUnhandledSettingsViewKeys = AssertNever<
   Exclude<
@@ -251,10 +242,6 @@ function toGeneratedSettingsUpdate(input: SettingsSetInput): FrontendSettingsUpd
     cx2CcDropStopSequences: input.cx2CcDropStopSequences ?? null,
     cx2CcCleanSchema: input.cx2CcCleanSchema ?? null,
     cx2CcFilterBatchTool: input.cx2CcFilterBatchTool ?? null,
-    upstreamProxyEnabled: input.upstreamProxyEnabled ?? null,
-    upstreamProxyUrl: input.upstreamProxyUrl ?? null,
-    upstreamProxyUsername: input.upstreamProxyUsername ?? null,
-    upstreamProxyPassword: input.upstreamProxyPassword ?? null,
   };
   return update;
 }
@@ -266,7 +253,6 @@ export function createSettingsSetInput(
   const next: AppSettings = { ...current, ...patch };
   const input: SettingsSetInput = {
     ...pickSettingsSetInputFieldsFromView(next, SETTINGS_VIEW_BACKED_INPUT_KEYS),
-    upstreamProxyPassword: patch.upstream_proxy_password ?? { mode: "preserve" },
   };
   if (!Object.prototype.hasOwnProperty.call(patch, "auto_start")) {
     delete input.autoStart;

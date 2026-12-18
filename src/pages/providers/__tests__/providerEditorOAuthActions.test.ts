@@ -116,6 +116,8 @@ function makeProvider(partial: Partial<ProviderSummary> = {}): ProviderSummary {
     availability_test_model: partial.availability_test_model ?? null,
     availability_probe_enabled: partial.availability_probe_enabled ?? false,
     custom_headers: partial.custom_headers ?? [],
+    proxy_mode: partial.proxy_mode ?? "follow_default",
+    proxy_preset_uuid: partial.proxy_preset_uuid ?? null,
     availability_probe_interval_minutes: partial.availability_probe_interval_minutes ?? 10,
     upstream_retry_policy_override: partial.upstream_retry_policy_override ?? null,
     api_key_configured: partial.api_key_configured ?? false,
@@ -604,5 +606,45 @@ describe("providerEditorOAuthActions", () => {
     await handleOAuthDisconnect(missing.ctx);
     expect(providerOAuthRefresh).toHaveBeenCalledTimes(3);
     expect(providerOAuthDisconnect).toHaveBeenCalledTimes(3);
+  });
+
+  it("forwards draft proxyOverride to OAuth login, device flow, and refresh", async () => {
+    const proxyOverride = { proxyMode: "preset" as const, proxyPresetUuid: "preset-oauth" };
+    vi.mocked(providerOAuthStartFlow).mockResolvedValueOnce({
+      success: true,
+      provider_type: "google",
+      expires_at: 1234,
+      provider_id: 9,
+    });
+    vi.mocked(providerOAuthStartDeviceFlow).mockResolvedValueOnce({
+      provider_id: 9,
+      provider_type: "codex_oauth",
+      flow_id: "flow-proxy",
+      device_code: "dev",
+      user_code: "USER-1234",
+      verification_uri: "https://example.test/device",
+      expires_in: 60,
+      interval: 1,
+    });
+    vi.mocked(providerOAuthPollDeviceFlow).mockResolvedValueOnce({
+      completed: true,
+      slow_down: false,
+      provider_id: 9,
+      provider_type: "codex_oauth",
+      expires_at: 1234,
+    });
+    vi.mocked(providerOAuthRefresh).mockResolvedValueOnce({
+      success: true,
+      expires_at: 5678,
+    });
+
+    const { ctx } = makeCtx({ mode: "edit", editingProviderId: 9, proxyOverride });
+    await handleOAuthLogin(ctx);
+    await handleOAuthDeviceLogin(ctx);
+    await handleOAuthRefresh(ctx);
+
+    expect(providerOAuthStartFlow).toHaveBeenCalledWith("claude", 9, proxyOverride);
+    expect(providerOAuthStartDeviceFlow).toHaveBeenCalledWith(9, proxyOverride);
+    expect(providerOAuthRefresh).toHaveBeenCalledWith(9, proxyOverride);
   });
 });

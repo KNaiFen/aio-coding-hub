@@ -6,7 +6,6 @@ import { type GatewayRectifierSettingsPatch } from "../../services/settings/sett
 import type {
   AppSettings,
   ModelRoutingPolicy,
-  SensitiveStringUpdate,
   UpstreamRetryPolicy,
 } from "../../services/settings/settings";
 import {
@@ -29,10 +28,11 @@ import {
 } from "../../services/gateway/modelRoutingPolicy";
 import { formatActionFailureToast } from "../../utils/errors";
 
-type GatewayPolicyTabKey = "general" | "cx2cc";
+type GatewayPolicyTabKey = "general" | "proxy" | "cx2cc";
 
 export const GATEWAY_POLICY_TABS: Array<{ key: GatewayPolicyTabKey; label: string }> = [
   { key: "general", label: "通用策略" },
+  { key: "proxy", label: "代理管理" },
   { key: "cx2cc", label: "CX2CC 桥接" },
 ];
 
@@ -76,7 +76,9 @@ function readRectifierSettings(settings: AppSettings): GatewayRectifierSettingsP
 
 export function useGatewayPolicyPageDataModel() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const tab: GatewayPolicyTabKey = searchParams.get("tab") === "cx2cc" ? "cx2cc" : "general";
+  const rawTab = searchParams.get("tab");
+  const tab: GatewayPolicyTabKey =
+    rawTab === "proxy" ? "proxy" : rawTab === "cx2cc" ? "cx2cc" : "general";
 
   function setTab(next: GatewayPolicyTabKey) {
     setSearchParams(
@@ -287,9 +289,7 @@ export function useGatewayPolicyPageDataModel() {
     toast(next ? "已开启通知音效" : "已关闭通知音效");
   }
 
-  async function persistCommonSettings(
-    patch: Partial<AppSettings> & { upstream_proxy_password?: SensitiveStringUpdate }
-  ): Promise<AppSettings | null> {
+  async function persistCommonSettings(patch: Partial<AppSettings>): Promise<AppSettings | null> {
     if (settingsWriteBlocked) {
       blockSettingsWrite();
       return null;
@@ -300,10 +300,7 @@ export function useGatewayPolicyPageDataModel() {
 
     const prev = appSettings;
     try {
-      const updated = await commonSettingsMutation.mutateAsync({
-        ...patch,
-        upstream_proxy_password: patch.upstream_proxy_password ?? { mode: "preserve" },
-      });
+      const updated = await commonSettingsMutation.mutateAsync(patch);
 
       if (!updated) {
         setStreamInternalErrorGuardMs(prev.stream_internal_error_guard_ms);

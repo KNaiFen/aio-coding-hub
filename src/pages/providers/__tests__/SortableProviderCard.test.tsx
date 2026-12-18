@@ -84,6 +84,8 @@ function makeProvider(partial: Partial<ProviderSummary> = {}): ProviderSummary {
     availability_test_model: null,
     availability_probe_enabled: partial.availability_probe_enabled ?? false,
     custom_headers: partial.custom_headers ?? [],
+    proxy_mode: partial.proxy_mode ?? "follow_default",
+    proxy_preset_uuid: partial.proxy_preset_uuid ?? null,
     availability_probe_interval_minutes: partial.availability_probe_interval_minutes ?? 10,
     api_key_configured: partial.api_key_configured ?? false,
     ...partial,
@@ -1200,5 +1202,47 @@ describe("pages/providers/SortableProviderCard", () => {
     });
 
     expect(screen.getByText("限额")).toBeInTheDocument();
+  });
+
+  it("renders proxy metadata badge only for explicit direct or preset overrides", () => {
+    const { rerender } = renderCard({ proxy_mode: "follow_default", proxy_preset_uuid: null });
+    expect(screen.queryByText(/^代理:/)).not.toBeInTheDocument();
+
+    rerender(
+      <SortableProviderCard
+        provider={makeProvider({ proxy_mode: "direct", proxy_preset_uuid: null })}
+        circuit={null}
+        circuitResetting={false}
+        onResetCircuit={vi.fn()}
+        onEdit={vi.fn()}
+        onDelete={vi.fn()}
+      />
+    );
+    expect(screen.getByText("代理: 直连")).toBeInTheDocument();
+
+    rerender(
+      <SortableProviderCard
+        provider={makeProvider({ proxy_mode: "preset", proxy_preset_uuid: "preset-jp" })}
+        proxyPreset={{
+          presetUuid: "preset-jp",
+          name: "日本节点",
+          proxyUrl: "socks5h://127.0.0.1:7890",
+          username: "",
+          passwordConfigured: false,
+          bypassRules: [],
+          blockedSelfLoop: "代理地址指向本地 AIO 网关",
+          createdAt: 1,
+          updatedAt: 1,
+        }}
+        circuit={null}
+        circuitResetting={false}
+        onResetCircuit={vi.fn()}
+        onEdit={vi.fn()}
+        onDelete={vi.fn()}
+      />
+    );
+    const presetBadge = screen.getByText("代理: 日本节点");
+    expect(presetBadge).toBeInTheDocument();
+    expect(presetBadge.className).toContain("text-rose-600");
   });
 });

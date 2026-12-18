@@ -34,11 +34,12 @@ mod v53_to_v54;
 mod v54_to_v55;
 mod v55_to_v56;
 mod v56_to_v57;
+mod v57_to_v58;
 
 use rusqlite::Connection;
 
-const LATEST_SCHEMA_VERSION: i64 = 57;
-const MAX_COMPAT_SCHEMA_VERSION: i64 = 57;
+const LATEST_SCHEMA_VERSION: i64 = 58;
+const MAX_COMPAT_SCHEMA_VERSION: i64 = 58;
 const MIN_SUPPORTED_SCHEMA_VERSION: i64 = 25;
 
 pub(super) fn apply_migrations(conn: &mut Connection) -> crate::shared::error::AppResult<()> {
@@ -67,7 +68,7 @@ pub(super) fn apply_migrations(conn: &mut Connection) -> crate::shared::error::A
         tracing::info!(to_version = user_version, "sqlite baseline schema created");
     }
 
-    // Incremental migrations from v25 to v30
+    // Incremental migrations from the baseline to the current schema.
     while user_version < LATEST_SCHEMA_VERSION {
         let from_version = user_version;
         match user_version {
@@ -105,6 +106,7 @@ pub(super) fn apply_migrations(conn: &mut Connection) -> crate::shared::error::A
             54 => v54_to_v55::migrate_v54_to_v55(conn)?,
             55 => v55_to_v56::migrate_v55_to_v56(conn)?,
             56 => v56_to_v57::migrate_v56_to_v57(conn)?,
+            57 => v57_to_v58::migrate_v57_to_v58(conn)?,
             v => {
                 tracing::error!(
                     version = v,

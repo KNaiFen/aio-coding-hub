@@ -4,6 +4,7 @@ use super::types::*;
 use super::validation::*;
 use crate::db;
 use crate::domain::provider_oauth_limits as oauth_limits;
+use crate::domain::proxy_presets::{self, ProviderProxyMode};
 use crate::shared::error::db_err;
 use crate::shared::provider_headers::{
     normalize_provider_custom_headers, parse_provider_custom_headers_json,
@@ -133,6 +134,8 @@ fn decode_provider_row(
     let daily_reset_time_raw: String = row.get("daily_reset_time")?;
 
     Ok(DecodedProviderRow {
+        proxy_mode: ProviderProxyMode::from_db(&row.get::<_, String>("proxy_mode")?)?,
+        proxy_preset_uuid: row.get("proxy_preset_uuid")?,
         oauth_min_remaining_percent: row.get("oauth_min_remaining_percent")?,
         oauth_use_credits: row.get("oauth_use_credits")?,
         custom_headers: parse_provider_custom_headers_json(
@@ -192,6 +195,8 @@ fn row_to_summary(row: &rusqlite::Row<'_>) -> Result<ProviderSummary, rusqlite::
     let decoded = decode_provider_row(row, &cli_key)?;
 
     Ok(ProviderSummary {
+        proxy_mode: decoded.proxy_mode,
+        proxy_preset_uuid: decoded.proxy_preset_uuid,
         oauth_min_remaining_percent: decoded.oauth_min_remaining_percent,
         oauth_use_credits: decoded.oauth_use_credits,
         custom_headers: decoded.custom_headers,
@@ -535,6 +540,8 @@ SELECT
   bridge_type,
   stream_idle_timeout_seconds,
   custom_headers_json,
+  proxy_mode,
+  proxy_preset_uuid,
   upstream_retry_policy_json,
   model_routing_policy_json,
   CASE WHEN COALESCE(api_key_plaintext, '') = '' THEN 0 ELSE 1 END AS api_key_configured
@@ -834,6 +841,8 @@ SELECT
   bridge_type,
   stream_idle_timeout_seconds,
   custom_headers_json,
+  proxy_mode,
+  proxy_preset_uuid,
   upstream_retry_policy_json,
   model_routing_policy_json,
   CASE WHEN COALESCE(api_key_plaintext, '') = '' THEN 0 ELSE 1 END AS api_key_configured,
@@ -909,6 +918,8 @@ fn map_gateway_provider_row(
         });
 
     Ok(ProviderForGateway {
+        proxy_mode: decoded.proxy_mode,
+        proxy_preset_uuid: decoded.proxy_preset_uuid,
         oauth_min_remaining_percent: decoded.oauth_min_remaining_percent,
         oauth_use_credits: decoded.oauth_use_credits,
         custom_headers: decoded.custom_headers,
@@ -980,6 +991,8 @@ SELECT
   p.bridge_type,
   p.stream_idle_timeout_seconds,
   p.custom_headers_json,
+  p.proxy_mode,
+  p.proxy_preset_uuid,
   p.upstream_retry_policy_json,
   p.model_routing_policy_json,
   mp.cross_provider_model_routing_policy_json
@@ -1049,6 +1062,8 @@ SELECT
   p.bridge_type,
   p.stream_idle_timeout_seconds,
   p.custom_headers_json,
+  p.proxy_mode,
+  p.proxy_preset_uuid,
   p.upstream_retry_policy_json,
   p.model_routing_policy_json
 FROM default_route_providers drp
@@ -1459,6 +1474,8 @@ SELECT
   bridge_type,
   stream_idle_timeout_seconds,
   custom_headers_json,
+  proxy_mode,
+  proxy_preset_uuid,
   upstream_retry_policy_json,
   model_routing_policy_json
 FROM providers
@@ -1810,6 +1827,8 @@ pub fn upsert(
     input: ProviderUpsertParams,
 ) -> crate::shared::error::AppResult<ProviderSummary> {
     let ProviderUpsertParams {
+        proxy_mode,
+        proxy_preset_uuid,
         oauth_min_remaining_percent,
         oauth_min_remaining_percent_specified,
         oauth_use_credits,
@@ -2060,8 +2079,15 @@ pub fn upsert(
             )?;
             let (base_url_primary, base_urls_json) = encode_base_urls(is_oauth)?;
             let tx = conn
-                .transaction()
+                .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
                 .map_err(|e| db_err!("failed to start transaction: {e}"))?;
+            let proxy_mode = proxy_mode.unwrap_or_default();
+            validate_provider_proxy(
+                &tx,
+                proxy_mode,
+                proxy_preset_uuid.as_deref(),
+                has_bridge_identity,
+            )?;
             let priority = priority.unwrap_or(DEFAULT_PRIORITY);
             let api_key = if is_bridge_provider {
                 ""
@@ -2151,8 +2177,10 @@ INSERT INTO providers(
   updated_at,
   oauth_min_remaining_percent,
   oauth_use_credits,
-  oauth_cost_start_at
-) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, '{}', ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32, ?33, ?34, ?35, ?36, ?37)
+  oauth_cost_start_at,
+  proxy_mode,
+  proxy_preset_uuid
+) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, '{}', ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32, ?33, ?34, ?35, ?36, ?37, ?38, ?39)
 "#,
                 params![
                     provider_uuid,
@@ -2192,6 +2220,8 @@ INSERT INTO providers(
                     oauth_min_remaining_percent,
                     oauth_use_credits,
                     direct_oauth.then(crate::shared::time::now_unix_millis),
+                    proxy_mode.as_str(),
+                    proxy_preset_uuid,
                 ],
             )
             .map_err(|e| match e {
@@ -2229,7 +2259,7 @@ INSERT INTO providers(
         }
         Some(id) => {
             let tx = conn
-                .transaction()
+                .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
                 .map_err(|e| db_err!("failed to start transaction: {e}"))?;
 
             type ExistingProviderRow = (
@@ -2255,12 +2285,14 @@ INSERT INTO providers(
                 Option<String>,
                 Option<f64>,
                 bool,
+                ProviderProxyMode,
+                Option<String>,
             );
             let existing: Option<ExistingProviderRow> = tx
                 .query_row(
-                    "SELECT cli_key, api_key_plaintext, priority, claude_models_json, auth_mode, daily_reset_mode, daily_reset_time, tags_json, note, availability_test_model, stream_idle_timeout_seconds, upstream_retry_policy_json, model_routing_policy_json, model_mapping_json, base_urls_json, base_url_mode, source_provider_id, bridge_type, custom_headers_json, oauth_provider_type, oauth_min_remaining_percent, oauth_use_credits FROM providers WHERE id = ?1",
+                    "SELECT cli_key, api_key_plaintext, priority, claude_models_json, auth_mode, daily_reset_mode, daily_reset_time, tags_json, note, availability_test_model, stream_idle_timeout_seconds, upstream_retry_policy_json, model_routing_policy_json, model_mapping_json, base_urls_json, base_url_mode, source_provider_id, bridge_type, custom_headers_json, oauth_provider_type, oauth_min_remaining_percent, oauth_use_credits, proxy_mode, proxy_preset_uuid FROM providers WHERE id = ?1",
                     params![id],
-                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?, row.get(6)?, row.get(7)?, row.get(8)?, row.get(9)?, row.get(10)?, row.get(11)?, row.get(12)?, row.get(13)?, row.get(14)?, row.get(15)?, row.get(16)?, row.get(17)?, row.get(18)?, row.get(19)?, row.get(20)?, row.get(21)?)),
+                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?, row.get(6)?, row.get(7)?, row.get(8)?, row.get(9)?, row.get(10)?, row.get(11)?, row.get(12)?, row.get(13)?, row.get(14)?, row.get(15)?, row.get(16)?, row.get(17)?, row.get(18)?, row.get(19)?, row.get(20)?, row.get(21)?, ProviderProxyMode::from_db(&row.get::<_, String>(22)?)?, row.get(23)?)),
                 )
                 .optional()
                 .map_err(|e| db_err!("failed to query provider: {e}"))?;
@@ -2288,6 +2320,8 @@ INSERT INTO providers(
                 existing_oauth_adapter,
                 existing_oauth_threshold,
                 existing_oauth_use_credits,
+                existing_proxy_mode,
+                existing_proxy_uuid,
             )) = existing
             else {
                 return Err("DB_NOT_FOUND: provider not found".to_string().into());
@@ -2452,13 +2486,27 @@ INSERT INTO providers(
                     "SEC_INVALID_INPUT: bridge providers cannot have custom headers".into(),
                 );
             }
+            let (next_proxy_mode, next_proxy_uuid) =
+                match (proxy_mode, proxy_preset_uuid.as_deref()) {
+                    (None, None) => (existing_proxy_mode, existing_proxy_uuid.as_deref()),
+                    (None, Some(_)) => {
+                        return Err(
+                            "SEC_INVALID_INPUT: proxy preset requires an explicit proxy mode"
+                                .into(),
+                        )
+                    }
+                    (Some(mode), uuid) => (mode, uuid),
+                };
+            validate_provider_proxy(&tx, next_proxy_mode, next_proxy_uuid, has_bridge_identity)?;
             let connection_changed = existing_base_urls_json != base_urls_json
                 || existing_base_url_mode != base_url_mode.as_str()
                 || existing_auth_mode_raw != next_auth_mode
                 || existing_api_key != next_api_key
                 || existing_source_provider_id != source_provider_id
                 || existing_bridge_type != bridge_type
-                || existing_custom_headers_json != next_custom_headers_json;
+                || existing_custom_headers_json != next_custom_headers_json
+                || existing_proxy_mode != next_proxy_mode
+                || existing_proxy_uuid.as_deref() != next_proxy_uuid;
 
             tx.execute(
                 r#"
@@ -2496,7 +2544,9 @@ SET
   updated_at = ?29,
   custom_headers_json = ?31,
   oauth_min_remaining_percent = ?32,
-  oauth_use_credits = ?33
+  oauth_use_credits = ?33,
+  proxy_mode = ?34,
+  proxy_preset_uuid = ?35
 WHERE id = ?30
 "#,
                 params![
@@ -2533,6 +2583,8 @@ WHERE id = ?30
                     next_custom_headers_json,
                     next_threshold,
                     next_use_credits,
+                    next_proxy_mode.as_str(),
+                    next_proxy_uuid,
                 ],
             )
             .map_err(|e| match e {
@@ -3338,6 +3390,55 @@ pub(crate) fn set_oauth_last_error(
     )
     .map_err(|e| db_err!("failed to set oauth_last_error: {e}"))?;
     Ok(())
+}
+
+fn validate_provider_proxy(
+    conn: &Connection,
+    mode: ProviderProxyMode,
+    uuid: Option<&str>,
+    is_bridge: bool,
+) -> crate::shared::error::AppResult<()> {
+    if is_bridge && (mode != ProviderProxyMode::FollowDefault || uuid.is_some()) {
+        return Err("SEC_INVALID_INPUT: bridge providers cannot configure their own proxy".into());
+    }
+    proxy_presets::validate_binding(mode == ProviderProxyMode::Preset, uuid, |uuid| {
+        proxy_presets::preset_exists(conn, uuid)
+    })
+}
+
+pub(crate) fn resolve_provider_proxy_route_with_conn(
+    conn: &Connection,
+    provider_id: i64,
+) -> crate::shared::error::AppResult<crate::gateway::http_client::ResolvedProxyRoute> {
+    let (mode, uuid) = conn
+        .query_row(
+            "SELECT transport.proxy_mode, transport.proxy_preset_uuid
+             FROM providers AS provider JOIN providers AS transport
+             ON transport.id = coalesce(provider.source_provider_id, provider.id)
+             WHERE provider.id = ?1",
+            [provider_id],
+            |row| {
+                Ok((
+                    ProviderProxyMode::from_db(&row.get::<_, String>(0)?)?,
+                    row.get::<_, Option<String>>(1)?,
+                ))
+            },
+        )
+        .optional()
+        .map_err(|error| db_err!("failed to read provider proxy route: {error}"))?
+        .ok_or("DB_NOT_FOUND: provider transport not found")?;
+    Ok(crate::gateway::http_client::resolve_provider_proxy(
+        mode,
+        uuid.as_deref(),
+    ))
+}
+
+pub(crate) fn resolve_provider_proxy_route(
+    db: &db::Db,
+    provider_id: i64,
+) -> crate::shared::error::AppResult<crate::gateway::http_client::ResolvedProxyRoute> {
+    let conn = db.open_connection()?;
+    resolve_provider_proxy_route_with_conn(&conn, provider_id)
 }
 
 #[cfg(test)]

@@ -126,6 +126,8 @@ export function ProviderEditorDialog(props: ProviderEditorDialogProps) {
           <ApiKeySection form={f} />
         )}
 
+        <ProviderProxyField form={f} />
+
         {f.customHeadersDisabled ? null : (
           <CustomHeadersField
             rows={f.customHeaders}
@@ -222,6 +224,93 @@ export function ProviderEditorDialog(props: ProviderEditorDialogProps) {
         </div>
       </div>
     </Dialog>
+  );
+}
+
+function ProviderProxyField({ form }: { form: ReturnType<typeof useProviderEditorForm> }) {
+  if (form.proxyDisabled) {
+    return (
+      <FormField label="网络代理" group>
+        <div className="rounded-md border border-dashed border-line-subtle px-3 py-2 text-xs text-muted-foreground">
+          桥接供应商自动复用源供应商的网络代理配置。
+        </div>
+      </FormField>
+    );
+  }
+
+  const presets = form.proxyConfig?.presets ?? [];
+  const defaultUpstreamUuid = form.proxyConfig?.routingDefaults.defaultUpstreamProxyUuid ?? null;
+  const defaultPreset = defaultUpstreamUuid
+    ? (presets.find((preset) => preset.presetUuid === defaultUpstreamUuid) ?? null)
+    : null;
+  const defaultUpstreamLabel = defaultPreset ? defaultPreset.name : "直连";
+
+  const selectedPreset =
+    form.proxyMode === "preset" && form.proxyPresetUuid
+      ? (presets.find((preset) => preset.presetUuid === form.proxyPresetUuid) ?? null)
+      : null;
+  const selectValue =
+    form.proxyMode === "direct"
+      ? "direct"
+      : form.proxyMode === "preset" && form.proxyPresetUuid
+        ? `preset:${form.proxyPresetUuid}`
+        : "follow_default";
+  const selfLoopBlocked =
+    form.proxyMode === "preset"
+      ? Boolean(selectedPreset?.blockedSelfLoop)
+      : form.proxyMode === "follow_default"
+        ? Boolean(defaultPreset?.blockedSelfLoop)
+        : false;
+
+  return (
+    <FormField
+      label="网络代理"
+      hint="未单独指定时跟随「网关策略 → 代理管理」中的默认上游代理；仅对出站请求生效，不读取系统代理。"
+    >
+      {(id, hintId) => (
+        <div className="space-y-1.5">
+          <Select
+            id={id}
+            aria-describedby={hintId}
+            value={selectValue}
+            disabled={form.saving}
+            onChange={(event) => {
+              const raw = event.currentTarget.value;
+              if (raw === "follow_default") {
+                form.setProxyMode("follow_default");
+                form.setProxyPresetUuid(null);
+              } else if (raw === "direct") {
+                form.setProxyMode("direct");
+                form.setProxyPresetUuid(null);
+              } else if (raw.startsWith("preset:")) {
+                form.setProxyMode("preset");
+                form.setProxyPresetUuid(raw.slice("preset:".length));
+              }
+            }}
+          >
+            <option value="follow_default">跟随上游默认（当前：{defaultUpstreamLabel}）</option>
+            <option value="direct">强制直连</option>
+            {presets.map((preset) => (
+              <option key={preset.presetUuid} value={`preset:${preset.presetUuid}`}>
+                {preset.name}
+                {preset.blockedSelfLoop ? "（已拦截自循环）" : ""}
+              </option>
+            ))}
+            {form.proxyMode === "preset" && form.proxyPresetUuid && !selectedPreset ? (
+              <option value={`preset:${form.proxyPresetUuid}`}>
+                已绑定预设（{form.proxyPresetUuid.slice(0, 8)}…）
+              </option>
+            ) : null}
+          </Select>
+          {selfLoopBlocked ? (
+            <p className="text-xs text-rose-600 dark:text-rose-400">
+              当前生效的代理预设指向本地 AIO 网关，请求将被拦截以避免自循环，请前往「网关策略 →
+              代理管理」调整。
+            </p>
+          ) : null}
+        </div>
+      )}
+    </FormField>
   );
 }
 

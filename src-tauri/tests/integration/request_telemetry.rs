@@ -455,7 +455,7 @@ async fn failover_keeps_send_timings_on_their_attempt_and_reports_the_selected_p
     assert_eq!(network["upstream_request_id"], "winning-attempt");
     assert_eq!(network["cf_ray"], "synthetic-ray");
     assert_eq!(network["upstream_processing_ms"], 23);
-    assert_eq!(network["proxy_mode"], "system");
+    assert_eq!(network["proxy_mode"], "direct");
     assert_eq!(network["auth_mode"], "api_key");
     assert_eq!(network["ratelimit"], json!({"requests_remaining": 5}));
     assert!(logged.telemetry.get("response").is_none());

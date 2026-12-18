@@ -224,10 +224,15 @@ pub(super) struct GeminiOAuthPrepared {
 
 pub(super) async fn prepare_gemini_oauth<R: tauri::Runtime>(
     input: &RequestContext<R>,
+    provider: &crate::providers::ProviderForGateway,
     effective_credential: &str,
     provider_base_url_base: &mut String,
 ) -> Option<GeminiOAuthPrepared> {
-    let client = input.state.client();
+    let route = crate::gateway::http_client::resolve_provider_proxy(
+        provider.proxy_mode,
+        provider.proxy_preset_uuid.as_deref(),
+    );
+    let client = input.state.provider_client(&route, false).ok()?;
     match gemini_oauth::prepare_upstream_request(
         &client,
         effective_credential.trim(),

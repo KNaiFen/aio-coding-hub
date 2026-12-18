@@ -16,6 +16,8 @@ fn insert_provider(db: &crate::db::Db, name: &str, enabled: bool) -> providers::
     let provider = providers::upsert(
         db,
         providers::ProviderUpsertParams {
+            proxy_mode: None,
+            proxy_preset_uuid: None,
             custom_headers: None,
             provider_id: None,
             cli_key: "claude".to_string(),

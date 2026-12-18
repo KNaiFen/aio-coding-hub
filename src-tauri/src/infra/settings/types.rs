@@ -379,7 +379,7 @@ impl Default for GrokProxyPreferences {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[derive(Clone, Serialize, Deserialize, specta::Type)]
 #[serde(default)]
 pub struct AppSettings {
     pub schema_version: u32,
@@ -484,10 +484,19 @@ pub struct AppSettings {
     pub cx2cc_clean_schema: bool,
     pub cx2cc_filter_batch_tool: bool,
     // Upstream proxy settings for gateway outbound requests.
+    // Kept for settings.json and older configuration bundles.
     pub upstream_proxy_enabled: bool,
     pub upstream_proxy_url: String,
     pub upstream_proxy_username: String,
     pub upstream_proxy_password: String,
+}
+
+impl std::fmt::Debug for AppSettings {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AppSettings")
+            .field("schema_version", &self.schema_version)
+            .finish_non_exhaustive()
+    }
 }
 
 impl Default for AppSettings {

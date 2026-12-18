@@ -506,8 +506,9 @@ pub async fn sync_basellm(
         .await?
     };
 
-    let client = crate::gateway::http_client::with_current_proxy(
+    let client = crate::gateway::http_client::with_proxy_route(
         reqwest::Client::builder().timeout(Duration::from_secs(30)),
+        &crate::gateway::http_client::resolve_app_self_proxy(),
     )?
     .build()
     .map_err(|e| format!("SYNC_ERROR: failed to build http client: {e}"))?;

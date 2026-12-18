@@ -56,6 +56,9 @@ vi.mock("../../components/cli-manager/tabs/GeneralTab", async (importOriginal) =
       renderActualGeneralTab ? <actual.GatewayPolicyGeneralTab {...props} /> : <GeneralTabActions {...props} />,
   };
 });
+vi.mock("../../components/cli-manager/tabs/ProxyManagementTab", () => ({
+  GatewayPolicyProxyTab: () => <div data-testid="gateway-policy-proxy-tab">proxy-tab</div>,
+}));
 
 function GeneralTabActions({
     rectifier: { persist: onPersistRectifier },
@@ -206,7 +209,7 @@ beforeEach(() => {
 });
 
 describe("pages/GatewayPolicyPage", () => {
-  it("keeps the two tabs accessible in a narrow window", () => {
+  it("keeps the three tabs accessible in a narrow window", () => {
     renderWithProviders(<GatewayPolicyPage />);
 
     const tabList = screen.getByRole("tablist", { name: "网关策略视图切换" });
@@ -215,6 +218,14 @@ describe("pages/GatewayPolicyPage", () => {
     for (const tab of within(tabList).getAllByRole("tab")) {
       expect(tab).toHaveClass("shrink-0", "whitespace-nowrap");
     }
+    expect(within(tabList).getAllByRole("tab")).toHaveLength(3);
+  });
+
+  it("reads the proxy tab from the URL and renders ProxyManagementTab", async () => {
+    renderWithProviders(<GatewayPolicyPage />, "/gateway?tab=proxy");
+
+    expect(screen.getByRole("tab", { name: "代理管理" })).toHaveAttribute("aria-selected", "true");
+    expect(await screen.findByTestId("gateway-policy-proxy-tab")).toBeInTheDocument();
   });
 
   it("reads the bridge tab from the URL and persists its settings", async () => {
@@ -228,7 +239,7 @@ describe("pages/GatewayPolicyPage", () => {
     await waitFor(() =>
       expect(persist).toHaveBeenCalledWith(expect.objectContaining({ cx2cc_service_tier: "fast" }))
     );
-    expect(screen.getAllByRole("tab")).toHaveLength(2);
+    expect(screen.getAllByRole("tab")).toHaveLength(3);
   });
 
   it("lists and copies runtime client endpoints in normalized CLI priority order", async () => {

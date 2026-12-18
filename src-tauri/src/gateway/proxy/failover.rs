@@ -253,11 +253,19 @@ pub(super) async fn select_provider_base_url_for_request<R: tauri::Runtime>(
     }
 
     let now_unix_ms = now_unix_millis();
+    let route = crate::gateway::http_client::resolve_provider_proxy(
+        provider.proxy_mode,
+        provider.proxy_preset_uuid.as_deref(),
+    );
+    let fingerprint = route.fingerprint()?;
     {
         let mut cache = state.latency_cache.lock_or_recover();
-        if let Some(best) =
-            cache.get_valid_best_base_url(provider.id, now_unix_ms, &provider.base_urls)
-        {
+        if let Some(best) = cache.get_valid_best_base_url(
+            provider.id,
+            now_unix_ms,
+            &provider.base_urls,
+            &fingerprint,
+        ) {
             return Ok(best);
         }
     }
@@ -266,7 +274,7 @@ pub(super) async fn select_provider_base_url_for_request<R: tauri::Runtime>(
     let expires_at_unix_ms = now_unix_ms.saturating_add(ttl_ms);
     let timeout = Duration::from_millis(PROVIDER_BASE_URL_PING_TIMEOUT_MS);
 
-    let client = state.client();
+    let client = state.provider_client(&route, false)?;
     let Some((best_base_url, _best_latency_ms)) =
         first_successful_base_url_probe(&provider.base_urls, |base_url| {
             let client = client.clone();
@@ -284,6 +292,7 @@ pub(super) async fn select_provider_base_url_for_request<R: tauri::Runtime>(
             best_base_url.clone(),
             expires_at_unix_ms,
             now_unix_ms,
+            fingerprint,
         );
     }
 

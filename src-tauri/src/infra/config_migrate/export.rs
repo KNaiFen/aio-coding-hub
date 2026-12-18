@@ -85,6 +85,8 @@ SELECT
     AS source_provider_uuid,
   bridge_type,
   custom_headers_json,
+  proxy_mode,
+  proxy_preset_uuid,
   model_routing_policy_json
 FROM providers
 ORDER BY cli_key ASC, sort_order ASC, id ASC
@@ -104,6 +106,10 @@ ORDER BY cli_key ASC, sort_order ASC, id ASC
             }
 
             Ok(ProviderExport {
+                proxy_mode: Some(crate::domain::proxy_presets::ProviderProxyMode::from_db(
+                    &row.get::<_, String>("proxy_mode")?,
+                )?),
+                proxy_preset_uuid: row.get("proxy_preset_uuid")?,
                 oauth_min_remaining_percent: row.get("oauth_min_remaining_percent")?,
                 oauth_use_credits: row.get("oauth_use_credits")?,
                 id: row.get("id")?,

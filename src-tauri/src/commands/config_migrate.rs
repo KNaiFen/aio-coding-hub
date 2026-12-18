@@ -25,8 +25,30 @@ fn read_config_import_bundle_with_max_len(
         .map_err(map_config_import_read_error)?;
     let raw = String::from_utf8(bytes)
         .map_err(|err| format!("SEC_INVALID_INPUT: config import file must be UTF-8: {err}"))?;
-    serde_json::from_str(&raw)
-        .map_err(|_| "SEC_INVALID_INPUT: invalid config import json".to_string())
+    parse_config_import_json(&raw)
+}
+
+fn parse_config_import_json(raw: &str) -> Result<config_migrate::ConfigBundle, String> {
+    let invalid = |_| "SEC_INVALID_INPUT: invalid config import json".to_string();
+    let mut value: serde_json::Value = serde_json::from_str(raw).map_err(invalid)?;
+    if matches!(value["schema_version"].as_u64(), Some(1..=5)) {
+        let object = value
+            .as_object_mut()
+            .expect("bundle with schema_version is an object");
+        object.remove("proxy_presets");
+        object.remove("proxy_routing_defaults");
+        for provider in object
+            .get_mut("providers")
+            .and_then(serde_json::Value::as_array_mut)
+            .into_iter()
+            .flatten()
+            .filter_map(serde_json::Value::as_object_mut)
+        {
+            provider.remove("proxy_mode");
+            provider.remove("proxy_preset_uuid");
+        }
+    }
+    serde_json::from_value(value).map_err(invalid)
 }
 
 pub(crate) fn read_config_import_bundle(
@@ -257,6 +279,8 @@ mod tests {
             providers: Vec::new(),
             sort_modes: Vec::new(),
             sort_mode_active: std::collections::HashMap::new(),
+            proxy_presets: Vec::new(),
+            proxy_routing_defaults: None,
         };
         let expected = serde_json::to_string_pretty(&bundle).expect("serialize bundle");
         let exact = serialize_config_bundle_pretty_capped(&bundle, expected.len()).expect("exact");
