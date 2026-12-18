@@ -4,6 +4,8 @@ import {
   getProviderTypeInfo,
   type ClaudeModels,
   type CliKey,
+  type ProviderProxyMode,
+  type ProviderProxyOverrideInput,
   type ProviderSummary,
 } from "../../services/providers/providers";
 import { cliLongLabel } from "../../constants/clis";
@@ -140,6 +142,19 @@ export function tagRemoveButtonClassName(tag: string) {
   return "inline-flex h-3.5 w-3.5 items-center justify-center rounded-full hover:bg-state-selected-foreground/15";
 }
 
+export function resolveProviderProxyOverride(input: {
+  proxyDisabled: boolean;
+  proxyMode: ProviderProxyMode;
+  proxyPresetUuid: string | null;
+}): ProviderProxyOverrideInput | null {
+  if (input.proxyDisabled) return null;
+  if (input.proxyMode === "preset") {
+    const presetUuid = input.proxyPresetUuid?.trim() ?? "";
+    return presetUuid ? { proxyMode: "preset", proxyPresetUuid: presetUuid } : null;
+  }
+  return { proxyMode: input.proxyMode, proxyPresetUuid: null };
+}
+
 export function buildProviderEditorInitialDraft(
   input:
     | { mode: "create"; values: ProviderEditorInitialValues | null }
@@ -183,10 +198,19 @@ export function buildProviderEditorInitialDraft(
       }
     : { ...DEFAULT_FORM_VALUES };
 
+  const isBridgeDraft = authMode === "cx2cc" || values?.source_provider_id != null;
+  const proxyMode: ProviderProxyMode = isBridgeDraft
+    ? "follow_default"
+    : (values?.proxy_mode ?? "follow_default");
+  const proxyPresetUuid: string | null =
+    !isBridgeDraft && proxyMode === "preset" ? (values?.proxy_preset_uuid ?? null) : null;
+
   return {
     authMode,
     cx2ccSourceValue,
     codexBridgeTarget: deriveCodexBridgeTarget(values),
+    proxyMode,
+    proxyPresetUuid,
     baseUrlMode:
       input.mode === "edit" ? input.values.base_url_mode : (values?.base_url_mode ?? "order"),
     baseUrls:

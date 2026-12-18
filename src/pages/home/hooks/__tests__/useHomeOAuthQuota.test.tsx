@@ -72,6 +72,8 @@ function makeProvider(
     availability_test_model: partial.availability_test_model ?? null,
     availability_probe_enabled: partial.availability_probe_enabled ?? false,
     custom_headers: partial.custom_headers ?? [],
+    proxy_mode: partial.proxy_mode ?? "follow_default",
+    proxy_preset_uuid: partial.proxy_preset_uuid ?? null,
     availability_probe_interval_minutes: partial.availability_probe_interval_minutes ?? 10,
     model_mapping: partial.model_mapping ?? { default_model: null, exact: {} },
     stream_idle_timeout_seconds: partial.stream_idle_timeout_seconds ?? null,

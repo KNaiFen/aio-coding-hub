@@ -16,6 +16,7 @@ pub(crate) mod observer;
 pub(crate) mod provider_availability;
 pub(crate) mod provider_limit_usage;
 pub(crate) mod providers;
+pub(crate) mod proxy_presets;
 pub(crate) mod registry;
 pub(crate) mod request_logs;
 pub(crate) mod settings;

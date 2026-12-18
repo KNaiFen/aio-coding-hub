@@ -25,6 +25,7 @@ pub(crate) async fn refresh(
     app: tauri::AppHandle,
     db_state: &DbInitState,
     provider_id: i64,
+    proxy_override: Option<super::ProviderProxyOverrideInput>,
 ) -> Result<ProviderOAuthRefreshResult, String> {
     let db = ensure_db_ready(app.clone(), db_state).await?;
 
@@ -51,7 +52,8 @@ pub(crate) async fn refresh(
         .ok_or("provider missing refresh_token")?
         .to_string();
 
-    let client = crate::gateway::oauth::build_default_oauth_http_client()?;
+    let route = super::provider_proxy_route(&db, provider_id, proxy_override).await?;
+    let client = crate::gateway::oauth::build_default_oauth_http_client(&route)?;
     let token_set = crate::gateway::oauth::refresh::refresh_provider_token_with_retry(
         &client,
         &token_uri,

@@ -1,7 +1,6 @@
 import type {
   GatewayListenMode,
   ModelRoutingPolicy,
-  SensitiveStringUpdate,
   UpstreamRetryPolicy,
 } from "../../generated/bindings";
 import {
@@ -32,9 +31,6 @@ import {
 } from "../gateway/upstreamErrorResponseRules";
 
 export const MAX_UPDATE_RELEASES_URL_LEN = 2048;
-export const MAX_UPSTREAM_PROXY_URL_LEN = 2048;
-export const MAX_UPSTREAM_PROXY_USERNAME_LEN = 256;
-export const MAX_UPSTREAM_PROXY_PASSWORD_LEN = 4096;
 export const MAX_CX2CC_MODEL_NAME_LEN = 128;
 export const MAX_CX2CC_OPTIONAL_FIELD_LEN = 64;
 export const MAX_CODEX_PROVIDER_TEST_MODEL_NAME_LEN = 128;
@@ -70,9 +66,6 @@ export const MAX_CIRCUIT_BREAKER_OPEN_DURATION_MINUTES = 24 * 60;
  */
 export const SETTINGS_VALIDATION_LIMITS = {
   MAX_UPDATE_RELEASES_URL_LEN,
-  MAX_UPSTREAM_PROXY_URL_LEN,
-  MAX_UPSTREAM_PROXY_USERNAME_LEN,
-  MAX_UPSTREAM_PROXY_PASSWORD_LEN,
   MAX_CX2CC_MODEL_NAME_LEN,
   MAX_CX2CC_OPTIONAL_FIELD_LEN,
   MIN_PREFERRED_PORT,
@@ -120,7 +113,6 @@ export const SETTINGS_VALIDATION_LIMITS = {
 
 const CONTROL_CHAR_PATTERN = /[\u0000-\u001f\u007f-\u009f]/u;
 const DECIMAL_INTEGER_PATTERN = /^\d+$/u;
-const SUPPORTED_PROXY_SCHEMES = new Set(["http", "https", "socks5", "socks5h"]);
 
 export type ParsedCustomListenAddress = {
   host: string;
@@ -227,62 +219,6 @@ export function validateUpdateReleasesUrl(value: string): string | null {
   return null;
 }
 
-type UpstreamProxyValidationInput = {
-  enabled?: boolean | null;
-  requireUrl?: boolean;
-  validateUrlWhenPresent?: boolean;
-  url?: string | null;
-  username?: string | null;
-  password?: string | null;
-  passwordUpdate?: SensitiveStringUpdate | null;
-};
-
-function resolveProxyPasswordValue(input: UpstreamProxyValidationInput): string {
-  if (input.passwordUpdate?.mode === "replace") return input.passwordUpdate.value;
-  return input.password ?? "";
-}
-
-export function validateUpstreamProxyFields(input: UpstreamProxyValidationInput): string | null {
-  const rawUrl = input.url ?? "";
-  const url = rawUrl.trim();
-  const username = (input.username ?? "").trim();
-  const password = resolveProxyPasswordValue(input);
-
-  if (utf8Length(url) > MAX_UPSTREAM_PROXY_URL_LEN) {
-    return `代理地址必须 <= ${MAX_UPSTREAM_PROXY_URL_LEN} 字符`;
-  }
-  if (utf8Length(username) > MAX_UPSTREAM_PROXY_USERNAME_LEN) {
-    return `代理用户名必须 <= ${MAX_UPSTREAM_PROXY_USERNAME_LEN} 字符`;
-  }
-  if (utf8Length(password) > MAX_UPSTREAM_PROXY_PASSWORD_LEN) {
-    return `代理密码必须 <= ${MAX_UPSTREAM_PROXY_PASSWORD_LEN} 字符`;
-  }
-
-  const needsUrl = input.enabled === true || input.requireUrl === true;
-  if (needsUrl && !url) return "代理地址不能为空";
-
-  const hasSeparateCredentials = Boolean(username) || password.length > 0;
-  if (password.length > 0 && !username) return "填写代理密码时也需要填写用户名";
-
-  if (!url) return null;
-  if (!needsUrl && !input.validateUrlWhenPresent && !hasSeparateCredentials) return null;
-
-  const parsed = parseUrl(url);
-  if (!parsed) return "代理地址不是有效 URL";
-
-  const scheme = parsed.protocol.replace(/:$/u, "");
-  if (!SUPPORTED_PROXY_SCHEMES.has(scheme)) {
-    return "代理地址协议仅支持 http/https/socks5/socks5h";
-  }
-
-  const urlHasCredentials = Boolean(parsed.username) || Boolean(parsed.password);
-  if (urlHasCredentials && hasSeparateCredentials) {
-    return "代理认证信息不要同时写在 URL 和用户名/密码里";
-  }
-
-  return null;
-}
-
 function validateNoControlChars(fieldLabel: string, value: string): string | null {
   return CONTROL_CHAR_PATTERN.test(value) ? `${fieldLabel}不能包含控制字符` : null;
 }
@@ -365,10 +301,6 @@ export type SettingsSetValidationInput = {
   gatewayListenMode?: GatewayListenMode | null;
   gatewayCustomListenAddress?: string | null;
   updateReleasesUrl?: string | null;
-  upstreamProxyEnabled?: boolean | null;
-  upstreamProxyUrl?: string | null;
-  upstreamProxyUsername?: string | null;
-  upstreamProxyPassword?: SensitiveStringUpdate | null;
   cx2CcFallbackModelOpus?: string | null;
   cx2CcFallbackModelSonnet?: string | null;
   cx2CcFallbackModelHaiku?: string | null;
@@ -480,14 +412,6 @@ export function validateSettingsSetInput(input: SettingsSetValidationInput): str
     const message = validateUpdateReleasesUrl(input.updateReleasesUrl);
     if (message) return message;
   }
-
-  const proxyMessage = validateUpstreamProxyFields({
-    enabled: input.upstreamProxyEnabled,
-    url: input.upstreamProxyUrl,
-    username: input.upstreamProxyUsername,
-    passwordUpdate: input.upstreamProxyPassword,
-  });
-  if (proxyMessage) return proxyMessage;
 
   for (const [fieldLabel, value] of [
     ["CX2CC Opus 默认模型", input.cx2CcFallbackModelOpus],

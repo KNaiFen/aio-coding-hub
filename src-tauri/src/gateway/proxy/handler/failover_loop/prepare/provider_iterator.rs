@@ -15,10 +15,7 @@ pub(super) struct PreparedProvider {
     pub(super) oauth_version: Option<crate::domain::provider_oauth_limits::QuotaVersion>,
     pub(super) oauth_cost_source_provider_id: Option<i64>,
     pub(super) custom_headers: HeaderMap,
-    pub(super) custom_headers_client: Option<(
-        reqwest::Client,
-        crate::gateway::http_client::ProxyPolicySnapshot,
-    )>,
+    pub(super) proxy_route: crate::gateway::http_client::ResolvedProxyRoute,
     pub(super) provider_id: i64,
     pub(super) provider_name_base: String,
     pub(super) provider_base_url_base: String,
@@ -273,6 +270,7 @@ pub(super) async fn prepare_provider<R: tauri::Runtime>(
         if adapter.provider_type() == "gemini_oauth" {
             match provider_checks::prepare_gemini_oauth(
                 input,
+                provider,
                 &effective_credential,
                 &mut provider_base_url_base,
             )
@@ -395,24 +393,18 @@ pub(super) async fn prepare_provider<R: tauri::Runtime>(
         }
     }
 
-    let transport_headers = bridge_source
+    let transport = bridge_source
         .as_ref()
-        .map_or(provider.custom_headers.as_slice(), |(source, _)| {
-            source.custom_headers.as_slice()
-        });
+        .map_or(provider, |(source, _)| source);
+    let proxy_route = crate::gateway::http_client::resolve_provider_proxy(
+        transport.proxy_mode, transport.proxy_preset_uuid.as_deref(),
+    );
     let mut custom_headers = HeaderMap::new();
-    let custom_headers_client =
-        match crate::shared::provider_headers::inject_provider_custom_headers(
-            &mut custom_headers,
-            transport_headers,
-        )
-        .map_err(String::from)
-        .and_then(|()| {
-            (!custom_headers.is_empty())
-                .then(crate::gateway::http_client::get_gateway_client_for_custom_headers)
-                .transpose()
-        }) {
-            Ok(client) => client,
+    match crate::shared::provider_headers::inject_provider_custom_headers(
+        &mut custom_headers,
+        &transport.custom_headers,
+    ).map_err(String::from).and_then(|()| proxy_route.fingerprint().map(|_| ())) {
+            Ok(()) => {}
             Err(error) => {
                 provider_checks::skip_with_reason(
                     attempts,
@@ -428,7 +420,7 @@ pub(super) async fn prepare_provider<R: tauri::Runtime>(
                 );
                 return PreparationOutcome::Skipped;
             }
-        };
+        }
 
     let circuit_snapshot = gate_allow.circuit_after;
     if counters.providers_tried >= counters.ready_limit {
@@ -548,7 +540,7 @@ pub(super) async fn prepare_provider<R: tauri::Runtime>(
         oauth_version: gate_allow.oauth_version,
         oauth_cost_source_provider_id,
         custom_headers,
-        custom_headers_client,
+        proxy_route,
         provider_id,
         provider_name_base,
         provider_base_url_base,

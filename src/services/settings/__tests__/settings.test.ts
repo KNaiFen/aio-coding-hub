@@ -108,7 +108,6 @@ describe("services/settings/settings", () => {
           message_behavior: { mode: "passthrough" },
         },
       ],
-      upstream_proxy_password: { mode: "clear" },
     });
 
     expect(input).toMatchObject({
@@ -117,7 +116,6 @@ describe("services/settings/settings", () => {
       forwardCodexModelCatalog: false,
       enableCodexResponsesOverloadErrorRewrite: true,
       cx2CcFallbackModelMain: "gpt-5.4",
-      upstreamProxyPassword: { mode: "clear" },
       upstreamErrorResponseRules: [expect.objectContaining({ name: "限额响应" })],
     });
     expect(input).not.toHaveProperty("autoStart");
@@ -174,13 +172,6 @@ describe("services/settings/settings", () => {
         gatewayCustomListenAddress: "http://127.0.0.1:37123",
       } as any)
     ).rejects.toThrow("自定义地址仅支持 host 或 host:port");
-
-    await expect(
-      settingsSet({
-        ...required,
-        upstreamProxyUsername: "x".repeat(257),
-      } as any)
-    ).rejects.toThrow("代理用户名必须 <= 256 字符");
 
     await expect(
       settingsSet({

@@ -33,13 +33,13 @@ mod tests {
 
     impl Drop for HttpClientTestGuard {
         fn drop(&mut self) {
-            let _ = crate::gateway::http_client::apply_proxy(None);
+            crate::gateway::http_client::set_test_default_proxy(None).unwrap();
         }
     }
 
     fn http_client_test_guard() -> HttpClientTestGuard {
         let env_guard = crate::test_support::test_env_lock();
-        let _ = crate::gateway::http_client::apply_proxy(None);
+        crate::gateway::http_client::set_test_default_proxy(None).unwrap();
         HttpClientTestGuard {
             _env_guard: env_guard,
         }
@@ -331,6 +331,8 @@ mod tests {
         providers::upsert(
             db,
             providers::ProviderUpsertParams {
+                proxy_mode: None,
+                proxy_preset_uuid: None,
                 custom_headers: None,
                 provider_id: None,
                 cli_key: cli_key.to_string(),
@@ -450,7 +452,7 @@ mod tests {
         let (proxy_b, rx_b) = spawn_http_proxy_server();
 
         crate::gateway::http_client::sync_runtime_context(37123, "127.0.0.1", "127.0.0.1");
-        crate::gateway::http_client::init(Some(&proxy_a)).expect("init proxy a");
+        crate::gateway::http_client::set_test_default_proxy(Some(&proxy_a)).expect("init proxy a");
 
         let response = GatewayAppState::current_client()
             .get("http://example.com/")
@@ -463,7 +465,7 @@ mod tests {
             .expect("proxy a should receive request");
         assert!(first_request.starts_with("GET http://example.com/ HTTP/1.1"));
 
-        crate::gateway::http_client::apply_proxy(Some(&proxy_b)).expect("switch to proxy b");
+        crate::gateway::http_client::set_test_default_proxy(Some(&proxy_b)).expect("switch to proxy b");
 
         let response = GatewayAppState::current_client()
             .get("http://example.com/")

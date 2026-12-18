@@ -137,7 +137,97 @@ fn make_test_bundle(schema_version: u32) -> ConfigBundle {
         providers: Vec::new(),
         sort_modes: Vec::new(),
         sort_mode_active: HashMap::new(),
+        proxy_presets: Vec::new(),
+        proxy_routing_defaults: None,
     }
+}
+
+#[test]
+fn v6_proxy_bundle_round_trip_and_failed_commit_keep_the_active_snapshot() {
+    use crate::domain::proxy_presets::{ProxyPresetUpsertInput, ProxyRoutingDefaultsInput, SensitiveStringUpdate};
+    let test = ConfigMigrateTestApp::new();
+    let app = test.handle();
+    let db = &test.db;
+    http_client::sync_proxy_runtime_on_startup(db, &settings::AppSettings::default()).unwrap();
+    let saved = proxy_presets::upsert_preset(db, ProxyPresetUpsertInput {
+        preset_uuid: None,
+        name: "Fixture".to_string(),
+        proxy_url: "http://localhost:8765".to_string(),
+        username: "fixture-user".to_string(),
+        password: Some(SensitiveStringUpdate::Replace("synthetic-auth".to_string())),
+        bypass_rules: vec!["*.local".to_string()],
+    }).unwrap();
+    let uuid = &saved.presets[0].preset_uuid;
+    proxy_presets::set_routing_defaults(db, ProxyRoutingDefaultsInput {
+        default_upstream_proxy_uuid: Some(uuid.clone()),
+        app_self_proxy_mode: AppSelfProxyMode::Preset,
+        app_self_proxy_preset_uuid: Some(uuid.clone()),
+    }).unwrap();
+    let provider = seed_direct_codex_provider(&test, "proxied");
+    db.open_connection().unwrap().execute(
+        "UPDATE providers SET proxy_mode='preset', proxy_preset_uuid=?1 WHERE id=?2",
+        params![uuid, provider.id],
+    ).unwrap();
+    let original = http_client::resolve_app_self_proxy().fingerprint().unwrap();
+    let bundle = config_export(&app, db).unwrap();
+    assert_eq!(bundle.schema_version, 6);
+    let settings: serde_json::Value = serde_json::from_str(&bundle.settings).unwrap();
+    for key in LEGACY_PROXY_SETTINGS_KEYS {
+        assert!(settings.get(key).is_none());
+    }
+    assert_eq!(bundle.providers[0].proxy_preset_uuid.as_ref(), Some(uuid));
+    assert!(bundle.proxy_presets[0].password == "synthetic-auth");
+    let json = serde_json::to_string(&bundle).unwrap();
+    let mut replacement: ConfigBundle = serde_json::from_str(&json).unwrap();
+    replacement.proxy_presets[0].bypass_rules.clear();
+    set_config_import_db_commit_test_hook(Box::new(|| Some("DB_ERROR: synthetic commit failure".to_string())));
+    let failed = config_import(&app, db, replacement);
+    clear_config_import_db_commit_test_hook();
+    assert!(failed.is_err());
+    assert!(http_client::resolve_app_self_proxy().fingerprint().unwrap() == original);
+
+    config_import(&app, db, serde_json::from_str(&json).unwrap()).unwrap();
+    let exported = config_export(&app, db).unwrap();
+    assert_eq!(&exported.proxy_presets[0].preset_uuid, uuid);
+    assert_eq!(exported.proxy_presets[0].bypass_rules, ["*.local"]);
+    assert!(exported.proxy_presets[0].password == "synthetic-auth");
+    assert_eq!(exported.providers[0].proxy_mode, Some(ProviderProxyMode::Preset));
+    assert_eq!(exported.providers[0].proxy_preset_uuid.as_ref(), Some(uuid));
+    assert!(http_client::resolve_app_self_proxy().fingerprint().unwrap() == original);
+    http_client::set_test_default_proxy(None).unwrap();
+}
+
+#[test]
+fn older_bundles_only_migrate_the_legacy_settings_proxy() {
+    let test = ConfigMigrateTestApp::new();
+    let app = test.handle();
+    for version in 1..=5 {
+        let mut bundle = make_test_bundle(version);
+        bundle.settings = serde_json::json!({
+            "upstream_proxy_enabled": true,
+            "upstream_proxy_url": "http://fixture-user:encoded%25secret@localhost:8765",
+        }).to_string();
+        bundle.proxy_presets.push(proxy_presets::ProxyPresetExport {
+            preset_uuid: "ignored".to_string(),
+            name: String::new(),
+            proxy_url: String::new(),
+            username: String::new(),
+            password: String::new(),
+            bypass_rules: vec!["*".to_string()],
+            created_at: 0,
+            updated_at: 0,
+        });
+        config_import(&app, &test.db, bundle).unwrap();
+        let exported = config_export(&app, &test.db).unwrap();
+        assert_eq!(exported.proxy_presets.len(), 1);
+        assert!(exported.proxy_presets[0].bypass_rules.is_empty());
+        assert_eq!(exported.proxy_presets[0].username, "fixture-user");
+        assert!(exported.proxy_presets[0].password == "encoded%secret");
+        let routing = exported.proxy_routing_defaults.unwrap();
+        assert_eq!(routing.app_self_proxy_mode, AppSelfProxyMode::Preset);
+        assert_eq!(routing.default_upstream_proxy_uuid, routing.app_self_proxy_preset_uuid);
+    }
+    http_client::set_test_default_proxy(None).unwrap();
 }
 
 fn seed_direct_codex_provider(
@@ -147,6 +237,8 @@ fn seed_direct_codex_provider(
     crate::providers::upsert(
         &test_app.db,
         crate::providers::ProviderUpsertParams {
+            proxy_mode: None,
+            proxy_preset_uuid: None,
             custom_headers: None,
             provider_id: None,
             cli_key: "codex".to_string(),
@@ -210,7 +302,7 @@ fn config_bundle_custom_headers_round_trip_default_and_reject_before_replacement
         .unwrap();
 
     let original = config_export(&app, &test_app.db).unwrap();
-    assert_eq!(original.schema_version, 5);
+    assert_eq!(original.schema_version, CONFIG_BUNDLE_SCHEMA_VERSION);
     assert_eq!(original.providers[0].custom_headers, headers);
     let encoded = serde_json::to_value(&original).unwrap();
     for (name, bridge_type) in [("authorization", None), ("x-tenant", Some("cx2cc"))] {
@@ -264,7 +356,7 @@ fn oauth_policy_bundle_v5_round_trips_and_legacy_defaults_are_validated() {
         .unwrap();
     crate::domain::provider_oauth_limits::save_exhausted_snapshot(db, provider.id, None).unwrap();
     let encoded = serde_json::to_value(config_export(&app, db).unwrap()).unwrap();
-    assert_eq!(encoded["schema_version"], 5);
+    assert_eq!(encoded["schema_version"], CONFIG_BUNDLE_SCHEMA_VERSION);
     assert_eq!(encoded["providers"][0]["oauth_min_remaining_percent"], 12.5);
     assert_eq!(encoded["providers"][0]["oauth_use_credits"], true);
     assert!(encoded["providers"][0].get("oauth_cost_start_at").is_none());
@@ -530,6 +622,8 @@ fn config_v3_round_trips_private_account_usage_snapshot_while_v2_ignores_it() {
     let provider = crate::providers::upsert(
         &test_app.db,
         crate::providers::ProviderUpsertParams {
+            proxy_mode: None,
+            proxy_preset_uuid: None,
             custom_headers: None,
             provider_id: None,
             cli_key: "codex".to_string(),
@@ -1375,6 +1469,7 @@ fn config_import_db_commit_failure_same_value_auto_start_aba_keeps_field_winner(
 #[test]
 fn validate_bundle_schema_version_accepts_current_version() {
     assert!(super::validate_bundle_schema_version(CONFIG_BUNDLE_SCHEMA_VERSION).is_ok());
+    assert!(super::validate_bundle_schema_version(CONFIG_BUNDLE_SCHEMA_VERSION_V5).is_ok());
     assert!(super::validate_bundle_schema_version(CONFIG_BUNDLE_SCHEMA_VERSION_V4).is_ok());
     assert!(super::validate_bundle_schema_version(CONFIG_BUNDLE_SCHEMA_VERSION_V3).is_ok());
     assert!(super::validate_bundle_schema_version(CONFIG_BUNDLE_SCHEMA_VERSION_V2).is_ok());
@@ -1880,6 +1975,10 @@ CREATE TABLE codex_managed_profiles (
   FOREIGN KEY(model_uuid) REFERENCES provider_models(model_uuid) ON DELETE RESTRICT
 );
 CREATE INDEX idx_codex_managed_profiles_model_uuid ON codex_managed_profiles(model_uuid);
+ALTER TABLE providers DROP COLUMN proxy_preset_uuid;
+ALTER TABLE providers DROP COLUMN proxy_mode;
+DROP TABLE proxy_routing_defaults;
+DROP TABLE proxy_presets;
 PRAGMA user_version = 56;
 "#,
     )

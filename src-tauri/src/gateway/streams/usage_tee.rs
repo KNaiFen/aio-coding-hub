@@ -1794,7 +1794,7 @@ mod tests {
             )))
             .await
             .expect("send unterminated event");
-        let read_error = reqwest::Client::new()
+        let read_error = reqwest::Client::builder().no_proxy().build().unwrap()
             .get("://invalid-url")
             .build()
             .expect_err("invalid URL should produce a reqwest error");
@@ -2317,7 +2317,7 @@ mod tests {
             .expect("completion chunk should succeed");
         assert!(timing.final_attempt_duration_ms().is_some());
 
-        let read_error = reqwest::Client::new()
+        let read_error = reqwest::Client::builder().no_proxy().build().unwrap()
             .get("://invalid-url")
             .build()
             .expect_err("invalid URL should produce a reqwest error");
@@ -2577,7 +2577,7 @@ mod tests {
             )))
             .await
             .expect("send completion");
-        let read_error = reqwest::Client::new()
+        let read_error = reqwest::Client::builder().no_proxy().build().unwrap()
             .get("://invalid-url")
             .build()
             .expect_err("invalid URL should produce a reqwest error");

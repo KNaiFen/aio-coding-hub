@@ -50,6 +50,8 @@ function makeSavedProvider(partial: Partial<ProviderSummary> = {}): ProviderSumm
     availability_test_model: partial.availability_test_model ?? null,
     availability_probe_enabled: partial.availability_probe_enabled ?? false,
     custom_headers: partial.custom_headers ?? [],
+    proxy_mode: partial.proxy_mode ?? "follow_default",
+    proxy_preset_uuid: partial.proxy_preset_uuid ?? null,
     availability_probe_interval_minutes: partial.availability_probe_interval_minutes ?? 10,
     api_key_configured: partial.api_key_configured ?? true,
     newapi_account_user_id: partial.newapi_account_user_id ?? null,

@@ -1275,7 +1275,7 @@ mod tests {
             let _ = socket.write_all(headers.as_bytes()).await;
             let _ = socket.write_all(&body).await;
         });
-        let response = reqwest::Client::new()
+        let response = reqwest::Client::builder().no_proxy().build().unwrap()
             .get(format!("http://{addr}/error"))
             .send()
             .await

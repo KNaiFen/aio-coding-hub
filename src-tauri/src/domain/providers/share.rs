@@ -1469,7 +1469,9 @@ INSERT INTO providers(
   upstream_retry_policy_json,
   model_routing_policy_json,
   created_at,
-  updated_at
+  updated_at,
+  proxy_mode,
+  proxy_preset_uuid
 ) VALUES (
   :provider_uuid,
   :cli_key,
@@ -1514,7 +1516,9 @@ INSERT INTO providers(
   :upstream_retry_policy_json,
   :model_routing_policy_json,
   :now,
-  :now
+  :now,
+  'follow_default',
+  NULL
 )
 "#,
         named_params! {
@@ -1597,6 +1601,8 @@ mod tests {
 
     fn provider_params(name: &str, cli_key: &str) -> super::super::types::ProviderUpsertParams {
         super::super::types::ProviderUpsertParams {
+            proxy_mode: None,
+            proxy_preset_uuid: None,
             custom_headers: None,
             provider_id: None,
             cli_key: cli_key.to_string(),
@@ -1979,6 +1985,31 @@ mod tests {
                     .unwrap();
                 assert_eq!(error.code(), "SEC_INVALID_INPUT");
             }
+        }
+    }
+
+    #[test]
+    fn share_excludes_provider_proxy_selection_and_rejects_it_on_import() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = crate::db::init_for_tests(&dir.path().join("share-proxy.db")).unwrap();
+        let mut input = provider_params("direct route", "claude");
+        input.proxy_mode = Some(crate::providers::ProviderProxyMode::Direct);
+        let saved = crate::providers::upsert(&db, input).unwrap();
+        let share = export_provider_share_v2(&db, saved.id).unwrap();
+        let bytes = serialize_provider_share_v2(&share).unwrap();
+        let text = std::str::from_utf8(&bytes).unwrap();
+        assert!(!text.contains("proxy_mode"));
+        assert!(!text.contains("proxy_preset_uuid"));
+        let preview = preview_provider_share(&db, &share).unwrap();
+        let imported =
+            import_provider_share(&db, &share, &preview.final_name, &preview.extensions).unwrap();
+        assert_eq!(imported.proxy_mode, crate::providers::ProviderProxyMode::FollowDefault);
+        assert!(imported.proxy_preset_uuid.is_none());
+        for version in [1, 2] {
+            let mut payload: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+            payload["schema_version"] = serde_json::json!(version);
+            payload["provider"]["configuration"]["proxy_mode"] = serde_json::json!("direct");
+            assert!(parse_provider_share(payload.to_string().as_bytes()).is_err());
         }
     }
 

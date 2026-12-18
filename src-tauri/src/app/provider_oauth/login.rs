@@ -43,6 +43,7 @@ pub(crate) async fn start_flow(
     db_state: &DbInitState,
     cli_key: String,
     provider_id: i64,
+    proxy_override: Option<super::ProviderProxyOverrideInput>,
 ) -> Result<ProviderOAuthStartFlowResult, String> {
     let db = ensure_db_ready(app.clone(), db_state).await?;
     let provider_cli_key = blocking::run("provider_oauth_start_flow_load_provider_cli_key", {
@@ -61,6 +62,9 @@ pub(crate) async fn start_flow(
             "SEC_INVALID_INPUT: provider cli_key mismatch for provider_id={provider_id} (expected={provider_cli_key}, got={cli_key})"
         ));
     }
+
+    let route = super::provider_proxy_route(&db, provider_id, proxy_override).await?;
+    let client = crate::gateway::oauth::build_default_oauth_http_client(&route)?;
 
     // 1. Lookup OAuth provider adapter from registry
     let adapter = crate::gateway::oauth::registry::global_registry()
@@ -128,7 +132,6 @@ pub(crate) async fn start_flow(
     ensure_current_oauth_flow(&flow_id)?;
 
     // 8. Exchange code for tokens
-    let client = crate::gateway::oauth::build_default_oauth_http_client()?;
     let token_set = crate::gateway::oauth::token_exchange::exchange_authorization_code(
         &client,
         &crate::gateway::oauth::token_exchange::TokenExchangeRequest {

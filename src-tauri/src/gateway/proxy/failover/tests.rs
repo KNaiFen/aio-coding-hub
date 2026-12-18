@@ -17,6 +17,8 @@ fn provider_for_base_url_test(
     oauth_provider_type: Option<&str>,
 ) -> providers::ProviderForGateway {
     providers::ProviderForGateway {
+        proxy_mode: Default::default(),
+        proxy_preset_uuid: None,
         custom_headers: Vec::new(),
         id: 1,
         provider_uuid: "00000000-0000-4000-8000-000000000001".to_string(),

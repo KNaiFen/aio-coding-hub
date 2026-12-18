@@ -378,15 +378,22 @@ where
         &upstream_body,
     );
 
+    let (client, proxy_policy) = match ctx.state.provider_client_with_proxy_policy(
+        &prepared.proxy_route, !prepared.custom_headers.is_empty(), &url,
+    ) {
+        Ok(selected) => selected,
+        Err(error) => {
+            return PreparedSendOutcome::UrlBuildFailed(PreparedUrlBuildFailure {
+                error,
+                attempt_started_ms,
+                circuit_before,
+            });
+        }
+    };
     if let Some(abort_guard) = abort_guard {
         abort_guard.mark_in_flight_upstream_sent();
     }
-
     let attempt_started = Instant::now();
-    let (client, proxy_policy) = prepared
-        .custom_headers_client
-        .clone()
-        .unwrap_or_else(|| ctx.state.client_with_proxy_policy());
     let upload_probe = input.telemetry.begin_send(
         attempt_started
             .saturating_duration_since(input.started)
@@ -409,6 +416,7 @@ where
     });
     let (send_result, send_timing) = send::send_upstream_with_first_byte_timeout(
         client,
+        &prepared.proxy_route,
         input.req_method.clone(),
         url,
         headers,

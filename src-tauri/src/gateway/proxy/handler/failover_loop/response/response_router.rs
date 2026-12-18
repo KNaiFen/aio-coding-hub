@@ -330,7 +330,9 @@ async fn try_oauth_reactive_refresh<R: tauri::Runtime>(
         cli_key = %target_cli_key,
         "oauth 401 detected, attempting reactive token refresh"
     );
-    match refresh_oauth_credential_after_401(&input.state, target_cli_key, target_provider).await {
+    match refresh_oauth_credential_after_401(
+        &input.state, target_cli_key, target_provider, &prepared.proxy_route,
+    ).await {
         Ok(refreshed_credential) => {
             prepared.effective_credential = refreshed_credential.access_token;
             if prepared.use_codex_chatgpt_backend {

@@ -380,6 +380,8 @@ mod tests {
 
     fn provider(id: i64) -> crate::providers::ProviderForGateway {
         crate::providers::ProviderForGateway {
+            proxy_mode: Default::default(),
+            proxy_preset_uuid: None,
             custom_headers: Vec::new(),
             id,
             provider_uuid: format!("00000000-0000-4000-8000-{id:012}"),

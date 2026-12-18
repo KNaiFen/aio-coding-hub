@@ -1,6 +1,6 @@
 // Usage: Rendered by ProvidersPage when `view === "providers"`.
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { LocateFixed, Search, Upload } from "lucide-react";
 import { DndContext, closestCenter } from "@dnd-kit/core";
 import { SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable";
@@ -23,6 +23,8 @@ import { SortableProviderOrderItem } from "./SortableProviderOrderItem";
 import { SessionReusePriorityInput } from "./SessionReusePriorityInput";
 import { useProvidersViewDataModel } from "./hooks/useProvidersViewDataModel";
 import { isCodexDirectProvider } from "../../services/providers/providerModels";
+import { useProxyConfigQuery } from "../../query/proxyPresets";
+import type { ProxyPresetView } from "../../services/gateway/proxyPresets";
 
 export type ProvidersViewProps = {
   activeCli: CliKey;
@@ -50,6 +52,14 @@ export function ProvidersView({
   availabilityHours = 6,
 }: ProvidersViewProps) {
   const model = useProvidersViewDataModel(activeCli, availabilityHours);
+  const proxyConfigQuery = useProxyConfigQuery();
+  const proxyPresetsByUuid = useMemo(() => {
+    const map: Record<string, ProxyPresetView> = {};
+    for (const preset of proxyConfigQuery.data?.presets ?? []) {
+      map[preset.presetUuid] = preset;
+    }
+    return map;
+  }, [proxyConfigQuery.data?.presets]);
   const {
     providers,
     availabilityByProviderId,
@@ -442,6 +452,11 @@ export function ProvidersView({
                             sourceProvider={
                               provider.source_provider_id != null
                                 ? (sourceProvidersById[provider.source_provider_id] ?? null)
+                                : null
+                            }
+                            proxyPreset={
+                              provider.proxy_mode === "preset" && provider.proxy_preset_uuid
+                                ? (proxyPresetsByUuid[provider.proxy_preset_uuid] ?? null)
                                 : null
                             }
                             circuit={circuitByProviderId[provider.id] ?? null}

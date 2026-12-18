@@ -17,8 +17,6 @@ import {
   gatewayStart,
   gatewayStatus,
   gatewayStop,
-  gatewayUpstreamProxyDetectIp,
-  gatewayUpstreamProxyTest,
   normalizeGatewayPortAvailabilityCheck,
   normalizeGatewayPreferredPort,
   normalizeGatewayProviderId,
@@ -48,8 +46,6 @@ vi.mock("../../../generated/bindings", async () => {
       gatewayCircuitStatus: vi.fn(),
       gatewayCircuitResetProvider: vi.fn(),
       gatewayCircuitResetCli: vi.fn(),
-      gatewayUpstreamProxyTest: vi.fn(),
-      gatewayUpstreamProxyDetectIp: vi.fn(),
     },
   };
 });
@@ -138,14 +134,6 @@ describe("services/gateway/gateway", () => {
       status: "ok",
       data: 1,
     });
-    vi.mocked(commands.gatewayUpstreamProxyTest).mockResolvedValueOnce({
-      status: "ok",
-      data: null,
-    });
-    vi.mocked(commands.gatewayUpstreamProxyDetectIp).mockResolvedValueOnce({
-      status: "ok",
-      data: "203.0.113.42",
-    });
 
     await gatewayStart(37123);
     await gatewayStop();
@@ -156,16 +144,6 @@ describe("services/gateway/gateway", () => {
     await gatewayCircuitStatus("gemini");
     await gatewayCircuitResetProvider(42);
     await gatewayCircuitResetCli(" gemini ");
-    await gatewayUpstreamProxyTest({
-      proxyUrl: "http://127.0.0.1:7890",
-      proxyUsername: "proxy-user",
-      proxyPassword: "secret",
-    });
-    await gatewayUpstreamProxyDetectIp({
-      proxyUrl: "http://127.0.0.1:7890",
-      proxyUsername: "proxy-user",
-      proxyPassword: "secret",
-    });
 
     expect(commands.gatewayStart).toHaveBeenCalledWith(37123);
     expect(commands.gatewayStop).toHaveBeenCalledWith();
@@ -176,16 +154,6 @@ describe("services/gateway/gateway", () => {
     expect(commands.gatewayCircuitStatus).toHaveBeenCalledWith("gemini");
     expect(commands.gatewayCircuitResetProvider).toHaveBeenCalledWith(42);
     expect(commands.gatewayCircuitResetCli).toHaveBeenCalledWith("gemini");
-    expect(commands.gatewayUpstreamProxyTest).toHaveBeenCalledWith({
-      proxyUrl: "http://127.0.0.1:7890",
-      proxyUsername: "proxy-user",
-      proxyPassword: "secret",
-    });
-    expect(commands.gatewayUpstreamProxyDetectIp).toHaveBeenCalledWith({
-      proxyUrl: "http://127.0.0.1:7890",
-      proxyUsername: "proxy-user",
-      proxyPassword: "secret",
-    });
   });
 
   it("maps one-time Gateway token lifecycle responses without persisting the token", async () => {
@@ -337,36 +305,6 @@ describe("services/gateway/gateway", () => {
     expect(commands.gatewaySessionsList).not.toHaveBeenCalled();
   });
 
-  it("treats null results as success for void proxy commands", async () => {
-    vi.mocked(commands.gatewayUpstreamProxyTest).mockResolvedValueOnce({
-      status: "ok",
-      data: null,
-    });
-
-    await expect(
-      gatewayUpstreamProxyTest({
-        proxyUrl: "http://127.0.0.1:7890",
-        proxyUsername: "proxy-user",
-        proxyPassword: "secret",
-      })
-    ).resolves.toBeNull();
-  });
-
-  it("returns proxy exit ip from generated command", async () => {
-    vi.mocked(commands.gatewayUpstreamProxyDetectIp).mockResolvedValueOnce({
-      status: "ok",
-      data: "203.0.113.42",
-    });
-
-    await expect(
-      gatewayUpstreamProxyDetectIp({
-        proxyUrl: "http://127.0.0.1:7890",
-        proxyUsername: "proxy-user",
-        proxyPassword: "secret",
-      })
-    ).resolves.toBe("203.0.113.42");
-  });
-
   it("rethrows invoke errors and logs details", async () => {
     vi.mocked(commands.gatewayStatus).mockRejectedValueOnce(new Error("boom"));
 
@@ -395,34 +333,6 @@ describe("services/gateway/gateway", () => {
         cmd: "gateway_start",
         args: { preferredPort: 37123 },
         error: expect.stringContaining("GW_UPSTREAM_TIMEOUT"),
-      })
-    );
-
-    vi.mocked(commands.gatewayUpstreamProxyTest).mockResolvedValueOnce({
-      status: "error",
-      error: "SEC_INVALID_INPUT: invalid proxy",
-    });
-
-    await expect(
-      gatewayUpstreamProxyTest({
-        proxyUrl: "http://127.0.0.1:7890",
-        proxyUsername: "proxy-user",
-        proxyPassword: "secret",
-      })
-    ).rejects.toThrow("SEC_INVALID_INPUT");
-    expect(logToConsole).toHaveBeenCalledWith(
-      "error",
-      "代理连接测试失败",
-      expect.objectContaining({
-        cmd: "gateway_upstream_proxy_test",
-        args: {
-          input: {
-            proxyUrl: "http://127.0.0.1:7890",
-            proxyUsername: "[String length=10]",
-            proxyPassword: "[REDACTED]",
-          },
-        },
-        error: expect.stringContaining("SEC_INVALID_INPUT"),
       })
     );
   });

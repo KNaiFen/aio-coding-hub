@@ -56,6 +56,12 @@ export const gatewayKeys = {
   circuitStatus: (cliKey: CliKey) => [...gatewayAllKey, "circuitStatus", cliKey] as const,
 };
 
+const proxyPresetsAllKey = ["proxyPresets"] as const;
+export const proxyPresetsKeys = {
+  all: proxyPresetsAllKey,
+  config: () => [...proxyPresetsAllKey, "config"] as const,
+};
+
 const requestLogsAllKey = ["requestLogs"] as const;
 type RequestLogPageKeyFilters = {
   cliKey: CliKey | null;

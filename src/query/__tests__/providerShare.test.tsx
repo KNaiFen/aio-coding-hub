@@ -23,6 +23,8 @@ function provider(id: number, cliKey: ProviderSummary["cli_key"], name: string):
     availability_test_model: null,
     availability_probe_enabled: false,
     custom_headers: [],
+    proxy_mode: "follow_default",
+    proxy_preset_uuid: null,
     availability_probe_interval_minutes: 10,
     enabled: false,
     priority: 0,

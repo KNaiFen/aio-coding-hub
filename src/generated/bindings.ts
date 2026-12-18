@@ -401,21 +401,68 @@ export const commands = {
       else return { status: "error", error: e as any };
     }
   },
-  async gatewayUpstreamProxyTest(input: GatewayUpstreamProxyInput): Promise<Result<null, string>> {
+  async proxyConfigGet(): Promise<Result<ProxyConfigView, string>> {
     try {
-      return { status: "ok", data: await TAURI_INVOKE("gateway_upstream_proxy_test", { input }) };
+      return { status: "ok", data: await TAURI_INVOKE("proxy_config_get") };
     } catch (e) {
       if (e instanceof Error) throw e;
       else return { status: "error", error: e as any };
     }
   },
-  async gatewayUpstreamProxyDetectIp(
-    input: GatewayUpstreamProxyInput
+  async proxyPresetUpsert(input: ProxyPresetUpsertInput): Promise<Result<ProxyConfigView, string>> {
+    try {
+      return { status: "ok", data: await TAURI_INVOKE("proxy_preset_upsert", { input }) };
+    } catch (e) {
+      if (e instanceof Error) throw e;
+      else return { status: "error", error: e as any };
+    }
+  },
+  async proxyPresetDuplicate(presetUuid: string): Promise<Result<ProxyConfigView, string>> {
+    try {
+      return { status: "ok", data: await TAURI_INVOKE("proxy_preset_duplicate", { presetUuid }) };
+    } catch (e) {
+      if (e instanceof Error) throw e;
+      else return { status: "error", error: e as any };
+    }
+  },
+  async proxyPresetDelete(presetUuid: string): Promise<Result<ProxyPresetDeleteResult, string>> {
+    try {
+      return { status: "ok", data: await TAURI_INVOKE("proxy_preset_delete", { presetUuid }) };
+    } catch (e) {
+      if (e instanceof Error) throw e;
+      else return { status: "error", error: e as any };
+    }
+  },
+  async proxyRoutingDefaultsSet(
+    input: ProxyRoutingDefaultsInput
+  ): Promise<Result<ProxyConfigView, string>> {
+    try {
+      return { status: "ok", data: await TAURI_INVOKE("proxy_routing_defaults_set", { input }) };
+    } catch (e) {
+      if (e instanceof Error) throw e;
+      else return { status: "error", error: e as any };
+    }
+  },
+  async proxyPresetTestConnection(
+    input: ProxyPresetDiagnosticInput
+  ): Promise<Result<null, string>> {
+    try {
+      return {
+        status: "ok",
+        data: await TAURI_INVOKE("proxy_preset_test_connection", { input }),
+      };
+    } catch (e) {
+      if (e instanceof Error) throw e;
+      else return { status: "error", error: e as any };
+    }
+  },
+  async proxyPresetDetectExitIp(
+    input: ProxyPresetDiagnosticInput
   ): Promise<Result<string, string>> {
     try {
       return {
         status: "ok",
-        data: await TAURI_INVOKE("gateway_upstream_proxy_detect_ip", { input }),
+        data: await TAURI_INVOKE("proxy_preset_detect_exit_ip", { input }),
       };
     } catch (e) {
       if (e instanceof Error) throw e;
@@ -633,9 +680,15 @@ export const commands = {
       else return { status: "error", error: e as any };
     }
   },
-  async baseUrlPingMs(baseUrl: string): Promise<Result<number, string>> {
+  async baseUrlPingMs(
+    baseUrl: string,
+    proxyOverride: ProviderProxyOverrideInput | null
+  ): Promise<Result<number, string>> {
     try {
-      return { status: "ok", data: await TAURI_INVOKE("base_url_ping_ms", { baseUrl }) };
+      return {
+        status: "ok",
+        data: await TAURI_INVOKE("base_url_ping_ms", { baseUrl, proxyOverride }),
+      };
     } catch (e) {
       if (e instanceof Error) throw e;
       else return { status: "error", error: e as any };
@@ -675,12 +728,17 @@ export const commands = {
   },
   async providerOauthStartFlow(
     cliKey: string,
-    providerId: number
+    providerId: number,
+    proxyOverride: ProviderProxyOverrideInput | null
   ): Promise<Result<ProviderOAuthStartFlowResult, string>> {
     try {
       return {
         status: "ok",
-        data: await TAURI_INVOKE("provider_oauth_start_flow", { cliKey, providerId }),
+        data: await TAURI_INVOKE("provider_oauth_start_flow", {
+          cliKey,
+          providerId,
+          proxyOverride,
+        }),
       };
     } catch (e) {
       if (e instanceof Error) throw e;
@@ -688,12 +746,16 @@ export const commands = {
     }
   },
   async providerOauthStartDeviceFlow(
-    providerId: number
+    providerId: number,
+    proxyOverride: ProviderProxyOverrideInput | null
   ): Promise<Result<ProviderOAuthDeviceCodeStartResult, string>> {
     try {
       return {
         status: "ok",
-        data: await TAURI_INVOKE("provider_oauth_start_device_flow", { providerId }),
+        data: await TAURI_INVOKE("provider_oauth_start_device_flow", {
+          providerId,
+          proxyOverride,
+        }),
       };
     } catch (e) {
       if (e instanceof Error) throw e;
@@ -727,10 +789,14 @@ export const commands = {
     }
   },
   async providerOauthRefresh(
-    providerId: number
+    providerId: number,
+    proxyOverride: ProviderProxyOverrideInput | null
   ): Promise<Result<ProviderOAuthRefreshResult, string>> {
     try {
-      return { status: "ok", data: await TAURI_INVOKE("provider_oauth_refresh", { providerId }) };
+      return {
+        status: "ok",
+        data: await TAURI_INVOKE("provider_oauth_refresh", { providerId, proxyOverride }),
+      };
     } catch (e) {
       if (e instanceof Error) throw e;
       else return { status: "error", error: e as any };
@@ -801,7 +867,8 @@ export const commands = {
   },
   async providerAccountUsageTestCustomScript(
     providerId: number,
-    draft: ProviderAccountUsageCustomScriptDraft
+    draft: ProviderAccountUsageCustomScriptDraft,
+    proxyOverride: ProviderProxyOverrideInput | null
   ): Promise<Result<ProviderAccountUsageResult, string>> {
     try {
       return {
@@ -809,6 +876,7 @@ export const commands = {
         data: await TAURI_INVOKE("provider_account_usage_test_custom_script", {
           providerId,
           draft,
+          proxyOverride,
         }),
       };
     } catch (e) {
@@ -1441,6 +1509,7 @@ export type AppMemoryDiagnosticsSnapshot = {
   app_data_dir: string;
   db: AppMemoryDiagnosticsDbStats;
 };
+export type AppSelfProxyMode = "direct" | "follow_default" | "preset";
 export type AppStartupStage =
   | "idle"
   | "resetting_data"
@@ -1723,11 +1792,6 @@ export type GatewayStatus = {
   port: number | null;
   base_url: string | null;
   listen_addr: string | null;
-};
-export type GatewayUpstreamProxyInput = {
-  proxyUrl: string;
-  proxyUsername: string | null;
-  proxyPassword: string | null;
 };
 export type HomeUsagePeriod = "last7" | "last15" | "last30" | "month";
 export type IpcConfirm = {
@@ -2070,6 +2134,11 @@ export type ProviderOAuthStatusResult = {
   expires_at: number | null;
   has_refresh_token: boolean | null;
 };
+export type ProviderProxyMode = "follow_default" | "direct" | "preset";
+export type ProviderProxyOverrideInput = {
+  proxyMode: ProviderProxyMode;
+  proxyPresetUuid: string | null;
+};
 export type ProviderRouteRow = { provider_id: number; session_reuse_priority: number };
 export type ProviderShareCredentialStatus =
   | "configured"
@@ -2103,6 +2172,8 @@ export type ProviderShareImportPreview = {
   canImport: boolean;
 };
 export type ProviderSummary = {
+  proxy_mode: ProviderProxyMode;
+  proxy_preset_uuid: string | null;
   oauth_min_remaining_percent: number | null;
   oauth_use_credits: boolean;
   custom_headers: ProviderCustomHeader[];
@@ -2147,6 +2218,8 @@ export type ProviderSummary = {
   newapi_account_access_token_configured: boolean;
 };
 export type ProviderUpsertInput = {
+  proxyMode?: ProviderProxyMode | null;
+  proxyPresetUuid?: string | null;
   oauthMinRemainingPercent?: number | null;
   oauthMinRemainingPercentSpecified?: boolean | null;
   oauthUseCredits?: boolean | null;
@@ -2184,6 +2257,58 @@ export type ProviderUpsertInput = {
   upstreamRetryPolicyOverrideSpecified?: boolean;
   modelRoutingPolicyOverride: ModelRoutingPolicy | null;
   modelRoutingPolicyOverrideSpecified?: boolean;
+};
+export type ProxyConfigView = {
+  presets: ProxyPresetView[];
+  routingDefaults: ProxyRoutingDefaultsInput;
+  migrationWarning: string | null;
+  defaultBypassRules: string[];
+};
+export type ProxyPresetDeleteResult = {
+  deleted: boolean;
+  config: ProxyConfigView | null;
+  blockedReferences: ProxyPresetReferences | null;
+};
+export type ProxyPresetDiagnosticInput = {
+  presetUuid: string | null;
+  proxyUrl: string | null;
+  username: string | null;
+  password: SensitiveStringUpdate | null;
+};
+export type ProxyPresetProviderReference = {
+  providerId: number;
+  cliKey: string;
+  name: string;
+  enabled: boolean;
+};
+export type ProxyPresetReferences = {
+  isDefaultUpstream: boolean;
+  isAppSelf: boolean;
+  providers: ProxyPresetProviderReference[];
+};
+export type ProxyPresetUpsertInput = {
+  presetUuid: string | null;
+  name: string;
+  proxyUrl: string;
+  username: string;
+  password: SensitiveStringUpdate | null;
+  bypassRules: string[];
+};
+export type ProxyPresetView = {
+  presetUuid: string;
+  name: string;
+  proxyUrl: string;
+  username: string;
+  passwordConfigured: boolean;
+  bypassRules: string[];
+  createdAt: number;
+  updatedAt: number;
+  blockedSelfLoop: string | null;
+};
+export type ProxyRoutingDefaultsInput = {
+  defaultUpstreamProxyUuid: string | null;
+  appSelfProxyMode: AppSelfProxyMode;
+  appSelfProxyPresetUuid: string | null;
 };
 export type RequestAttemptLog = {
   id: number;
@@ -2406,10 +2531,6 @@ export type SettingsUpdate = {
   cx2CcDropStopSequences: boolean | null;
   cx2CcCleanSchema: boolean | null;
   cx2CcFilterBatchTool: boolean | null;
-  upstreamProxyEnabled: boolean | null;
-  upstreamProxyUrl: string | null;
-  upstreamProxyUsername: string | null;
-  upstreamProxyPassword: SensitiveStringUpdate | null;
 };
 export type SettingsView = {
   schema_version: number;
@@ -2476,10 +2597,6 @@ export type SettingsView = {
   cx2cc_drop_stop_sequences: boolean;
   cx2cc_clean_schema: boolean;
   cx2cc_filter_batch_tool: boolean;
-  upstream_proxy_enabled: boolean;
-  upstream_proxy_url: string;
-  upstream_proxy_username: string;
-  upstream_proxy_password_configured: boolean;
 };
 export type SortModeActiveRow = { cli_key: string; mode_id: number | null; updated_at: number };
 export type SortModeProviderRow = {

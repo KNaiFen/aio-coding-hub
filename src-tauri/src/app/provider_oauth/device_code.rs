@@ -253,6 +253,7 @@ pub(crate) async fn start_device_flow(
     app: tauri::AppHandle,
     db_state: &DbInitState,
     provider_id: i64,
+    proxy_override: Option<super::ProviderProxyOverrideInput>,
 ) -> Result<ProviderOAuthDeviceCodeStartResult, String> {
     let db = ensure_db_ready(app, db_state).await?;
     let provider_cli_key =
@@ -279,11 +280,12 @@ pub(crate) async fn start_device_flow(
         .get_by_cli_key(&provider_cli_key)
         .ok_or_else(|| format!("no OAuth adapter for cli_key={provider_cli_key}"))?;
     let endpoints = adapter.endpoints();
-    let client = crate::gateway::oauth::build_default_oauth_http_client()?;
+    let route = super::provider_proxy_route(&db, provider_id, proxy_override).await?;
+    let client = crate::gateway::oauth::build_default_oauth_http_client(&route)?;
     let flow_id = crate::gateway::oauth::begin_flow_lifecycle().flow_id;
 
     if provider_cli_key == "grok" {
-        return start_grok_device_flow(provider_id, adapter, endpoints, &client, flow_id).await;
+        return start_grok_device_flow(provider_id, adapter, endpoints, &client, flow_id, route).await;
     }
 
     // Codex proprietary device-auth API
@@ -331,6 +333,7 @@ pub(crate) async fn start_device_flow(
     crate::gateway::oauth::bind_device_flow(
         &result.flow_id,
         crate::gateway::oauth::DeviceOAuthFlowBinding {
+            proxy_route: route,
             provider_id,
             cli_key: provider_cli_key,
             provider_type: result.provider_type.clone(),
@@ -349,6 +352,7 @@ async fn start_grok_device_flow(
     endpoints: &crate::gateway::oauth::provider_trait::OAuthEndpoints,
     client: &reqwest::Client,
     flow_id: String,
+    proxy_route: super::ResolvedProxyRoute,
 ) -> Result<ProviderOAuthDeviceCodeStartResult, String> {
     use crate::gateway::oauth::adapters::grok::{
         grok_client_version, GROK_CLIENT_SURFACE_UI, GROK_DEVICE_AUTHORIZATION_URL,
@@ -422,6 +426,7 @@ async fn start_grok_device_flow(
     crate::gateway::oauth::bind_device_flow(
         &result.flow_id,
         crate::gateway::oauth::DeviceOAuthFlowBinding {
+            proxy_route,
             provider_id,
             cli_key: "grok".to_string(),
             provider_type: result.provider_type.clone(),
@@ -473,7 +478,7 @@ pub(crate) async fn poll_device_flow(
         return Err("OAuth device flow provider type changed".to_string());
     }
     let endpoints = adapter.endpoints();
-    let client = crate::gateway::oauth::build_default_oauth_http_client()?;
+    let client = crate::gateway::oauth::build_default_oauth_http_client(&binding.proxy_route)?;
 
     let oauth_token_set = if binding.cli_key == "grok" {
         match poll_grok_device_token(

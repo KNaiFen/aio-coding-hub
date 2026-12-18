@@ -524,6 +524,8 @@ fn claude_models_from_json_empty_object() {
 
 fn default_provider_params(name: &str) -> ProviderUpsertParams {
     ProviderUpsertParams {
+        proxy_mode: None,
+        proxy_preset_uuid: None,
         custom_headers: None,
         provider_id: None,
         cli_key: "claude".to_string(),
@@ -2274,6 +2276,8 @@ fn create_oauth_provider_for_cas_test(db: &crate::db::Db, name: &str) -> i64 {
     upsert(
         db,
         ProviderUpsertParams {
+            proxy_mode: None,
+            proxy_preset_uuid: None,
             custom_headers: None,
             provider_id: None,
             cli_key: "codex".to_string(),

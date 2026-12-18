@@ -37,14 +37,6 @@ async fn run_loop<R: tauri::Runtime>(
     db: crate::db::Db,
     mut shutdown_rx: watch::Receiver<bool>,
 ) {
-    let client = match super::build_default_oauth_http_client() {
-        Ok(client) => client,
-        Err(err) => {
-            tracing::error!("oauth_refresh_loop: failed to build http client: {err}");
-            return;
-        }
-    };
-
     tracing::info!("oauth_refresh_loop: started (poll_interval={POLL_INTERVAL_SECS}s)");
 
     loop {
@@ -99,6 +91,27 @@ async fn run_loop<R: tauri::Runtime>(
             }
 
             let provider_id = details.id;
+            let route = match await_with_shutdown(
+                &mut shutdown_rx,
+                crate::blocking::run("oauth_refresh_loop_proxy_route", {
+                    let db = db.clone();
+                    move || providers::resolve_provider_proxy_route(&db, provider_id)
+                }),
+            ).await {
+                RefreshLoopStep::Completed(Ok(route)) => route,
+                RefreshLoopStep::Completed(Err(error)) => {
+                    tracing::warn!(provider_id, %error, "OAuth refresh could not read provider proxy route");
+                    continue;
+                }
+                RefreshLoopStep::Shutdown => return,
+            };
+            let client = match super::build_default_oauth_http_client(&route) {
+                Ok(client) => client,
+                Err(error) => {
+                    tracing::warn!(provider_id, %error, "OAuth refresh could not use provider proxy route");
+                    continue;
+                }
+            };
             let provider_type = details.oauth_provider_type.clone();
             let oauth_adapter = match super::registry::resolve_oauth_adapter_for_details(&details) {
                 Ok(adapter) => adapter,

@@ -1,6 +1,6 @@
 [package]
 name = "aio-tui"
-version = "0.60.73"
+version = "0.60.74"
 edition = "2021"
 publish = false
 

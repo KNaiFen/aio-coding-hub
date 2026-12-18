@@ -69,12 +69,13 @@ impl GatewayControlService {
             port,
             base_url.clone(),
         );
-        configure_http_client(
-            cfg,
+        super::http_client::rebind_proxy_runtime(
+            &db,
             port,
             binding.bind_host.as_str(),
             binding.base_host.as_str(),
-        )?;
+        )
+        .map_err(|err| format!("{}: {err}", GatewayErrorCode::HttpClientInit.as_str()))?;
 
         let background_tasks = GatewayBackgroundTasks::start(app.clone(), db.clone());
         let circuit = build_circuit_breaker(&db, cfg, background_tasks.circuit_persist_tx());
@@ -272,30 +273,6 @@ fn emit_port_fallback_log(
         };
         crate::app::heartbeat_watchdog::gated_emit(app, GATEWAY_LOG_EVENT_NAME, payload);
     }
-}
-
-fn configure_http_client(
-    cfg: &settings::AppSettings,
-    port: u16,
-    bind_host: &str,
-    base_host: &str,
-) -> crate::shared::error::AppResult<()> {
-    let context = super::http_client::runtime_self_check_context(port, bind_host, base_host);
-    let proxy_url = if cfg.upstream_proxy_enabled {
-        super::http_client::build_effective_proxy_url(
-            Some(cfg.upstream_proxy_url.as_str()),
-            Some(cfg.upstream_proxy_username.as_str()),
-            Some(cfg.upstream_proxy_password.as_str()),
-        )
-        .map_err(|err| format!("{}: {err}", GatewayErrorCode::HttpClientInit.as_str()))?
-    } else {
-        None
-    };
-    super::http_client::validate_proxy_with_context(proxy_url.as_deref(), &context)
-        .map_err(|err| format!("{}: {err}", GatewayErrorCode::HttpClientInit.as_str()))?;
-    super::http_client::sync_runtime_context(port, bind_host, base_host);
-    super::http_client::init(proxy_url.as_deref())
-        .map_err(|err| format!("{}: {err}", GatewayErrorCode::HttpClientInit.as_str()).into())
 }
 
 fn build_circuit_breaker(

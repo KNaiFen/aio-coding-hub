@@ -123,13 +123,14 @@ impl RecentErrorCache {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 struct CachedProviderBaseUrlPing {
+    route: crate::gateway::http_client::ProxyRouteFingerprint,
     best_base_url: String,
     expires_at_unix_ms: u64,
 }
 
-#[derive(Debug, Default)]
+#[derive(Default)]
 pub(in crate::gateway) struct ProviderBaseUrlPingCache {
     entries: HashMap<i64, CachedProviderBaseUrlPing>,
 }
@@ -162,6 +163,7 @@ impl ProviderBaseUrlPingCache {
         provider_id: i64,
         now_unix_ms: u64,
         base_urls: &[String],
+        route: &crate::gateway::http_client::ProxyRouteFingerprint,
     ) -> Option<String> {
         self.prune_expired(now_unix_ms);
 
@@ -171,7 +173,7 @@ impl ProviderBaseUrlPingCache {
             return None;
         }
 
-        if !base_urls.iter().any(|u| u == &entry.best_base_url) {
+        if &entry.route != route || !base_urls.iter().any(|u| u == &entry.best_base_url) {
             self.entries.remove(&provider_id);
             return None;
         }
@@ -185,12 +187,14 @@ impl ProviderBaseUrlPingCache {
         best_base_url: String,
         expires_at_unix_ms: u64,
         now_unix_ms: u64,
+        route: crate::gateway::http_client::ProxyRouteFingerprint,
     ) {
         self.prune_expired(now_unix_ms);
         self.evict_oldest_if_full(provider_id);
         self.entries.insert(
             provider_id,
             CachedProviderBaseUrlPing {
+                route,
                 best_base_url,
                 expires_at_unix_ms,
             },
@@ -205,6 +209,7 @@ mod tests {
         PROVIDER_BASE_URL_PING_CACHE_MAX_ENTRIES, RECENT_ERROR_CACHE_MAX_ENTRIES,
     };
     use axum::http::StatusCode;
+    use crate::gateway::http_client::ProxyRouteFingerprint;
 
     fn cached_error(expires_at_unix: i64, fingerprint_debug: &str) -> CachedGatewayError {
         CachedGatewayError {
@@ -295,22 +300,32 @@ mod tests {
         let mut cache = ProviderBaseUrlPingCache::default();
         let base_url = "https://fast.example".to_string();
 
-        cache.put_best_base_url(1, base_url.clone(), 2000, 1000);
+        cache.put_best_base_url(1, base_url.clone(), 2000, 1000, ProxyRouteFingerprint::Direct);
 
         assert_eq!(
-            cache.get_valid_best_base_url(1, 1500, std::slice::from_ref(&base_url)),
+            cache.get_valid_best_base_url(1, 1500, std::slice::from_ref(&base_url), &ProxyRouteFingerprint::Direct),
             Some(base_url.clone())
         );
         assert_eq!(
-            cache.get_valid_best_base_url(1, 1500, &["https://other.example".to_string()]),
+            cache.get_valid_best_base_url(1, 1500, &["https://other.example".to_string()], &ProxyRouteFingerprint::Direct),
             None
         );
 
-        cache.put_best_base_url(1, base_url.clone(), 2000, 1500);
+        cache.put_best_base_url(1, base_url.clone(), 2000, 1500, ProxyRouteFingerprint::Direct);
         assert_eq!(
-            cache.get_valid_best_base_url(1, 2000, std::slice::from_ref(&base_url)),
+            cache.get_valid_best_base_url(1, 2000, std::slice::from_ref(&base_url), &ProxyRouteFingerprint::Direct),
             None
         );
+    }
+
+    #[test]
+    fn base_url_ping_cache_rejects_results_from_a_previous_route() {
+        let mut cache = ProviderBaseUrlPingCache::default();
+        let base_url = "https://fast.example".to_string();
+        let before = ProxyRouteFingerprint::Preset("preset".to_string(), [1; 32]);
+        let after = ProxyRouteFingerprint::Preset("preset".to_string(), [2; 32]);
+        cache.put_best_base_url(1, base_url.clone(), 2000, 1000, before);
+        assert!(cache.get_valid_best_base_url(1, 1500, &[base_url], &after).is_none());
     }
 
     #[test]
@@ -319,15 +334,15 @@ mod tests {
         let expired_url = "https://expired.example".to_string();
         let fresh_url = "https://fresh.example".to_string();
 
-        cache.put_best_base_url(1, expired_url.clone(), 1000, 0);
-        cache.put_best_base_url(2, fresh_url.clone(), 3000, 1000);
+        cache.put_best_base_url(1, expired_url.clone(), 1000, 0, ProxyRouteFingerprint::Direct);
+        cache.put_best_base_url(2, fresh_url.clone(), 3000, 1000, ProxyRouteFingerprint::Direct);
 
         assert_eq!(
-            cache.get_valid_best_base_url(1, 1000, std::slice::from_ref(&expired_url)),
+            cache.get_valid_best_base_url(1, 1000, std::slice::from_ref(&expired_url), &ProxyRouteFingerprint::Direct),
             None
         );
         assert_eq!(
-            cache.get_valid_best_base_url(2, 1000, std::slice::from_ref(&fresh_url)),
+            cache.get_valid_best_base_url(2, 1000, std::slice::from_ref(&fresh_url), &ProxyRouteFingerprint::Direct),
             Some(fresh_url)
         );
     }
@@ -342,6 +357,7 @@ mod tests {
                 format!("https://p{provider_id}.example"),
                 10_000 + provider_id as u64,
                 0,
+                ProxyRouteFingerprint::Direct,
             );
         }
 
@@ -350,21 +366,23 @@ mod tests {
             "https://new.example".to_string(),
             99_999,
             0,
+            ProxyRouteFingerprint::Direct,
         );
 
         assert_eq!(
-            cache.get_valid_best_base_url(0, 1, &["https://p0.example".to_string()]),
+            cache.get_valid_best_base_url(0, 1, &["https://p0.example".to_string()], &ProxyRouteFingerprint::Direct),
             None
         );
         assert_eq!(
-            cache.get_valid_best_base_url(1, 1, &["https://p1.example".to_string()]),
+            cache.get_valid_best_base_url(1, 1, &["https://p1.example".to_string()], &ProxyRouteFingerprint::Direct),
             Some("https://p1.example".to_string())
         );
         assert_eq!(
             cache.get_valid_best_base_url(
                 PROVIDER_BASE_URL_PING_CACHE_MAX_ENTRIES as i64,
                 1,
-                &["https://new.example".to_string()]
+                &["https://new.example".to_string()],
+                &ProxyRouteFingerprint::Direct,
             ),
             Some("https://new.example".to_string())
         );

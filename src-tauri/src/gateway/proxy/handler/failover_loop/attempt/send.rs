@@ -1,6 +1,7 @@
 //! Usage: Upstream request sending helpers (first-byte timeout aware).
 
 use crate::gateway::active_requests::{ActiveRequestLivePhase, LiveUploadReporter};
+use crate::gateway::http_client::{self, ResolvedProxyRoute};
 use crate::gateway::proxy::telemetry::{SendTiming, UploadProbe};
 use axum::body::Bytes;
 use axum::http::{header, HeaderMap, HeaderValue, Method, StatusCode};
@@ -17,6 +18,7 @@ pub(super) enum SendResult {
 }
 
 const UPLOAD_CHUNK_BYTES: usize = 32 * 1024;
+const MAX_GATEWAY_REDIRECTS: usize = 10;
 
 fn elapsed_ns(started: Instant) -> u64 {
     u64::try_from(started.elapsed().as_nanos()).unwrap_or(u64::MAX - 1)
@@ -68,12 +70,36 @@ impl Stream for MeteredUploadBody {
     }
 }
 
-fn resolve_307_308_redirect_target(
+fn resolve_redirect_target(
     url: &reqwest::Url,
+    method: &Method,
     headers: &HeaderMap,
+    status: StatusCode,
     response_headers: &HeaderMap,
     allow_cross_origin_redirect: bool,
-) -> Option<(reqwest::Url, HeaderMap)> {
+) -> Option<(reqwest::Url, Method, HeaderMap, bool)> {
+    let (next_method, drop_body) = match status {
+        StatusCode::TEMPORARY_REDIRECT | StatusCode::PERMANENT_REDIRECT => (method.clone(), false),
+        StatusCode::SEE_OTHER => (
+            if *method == Method::HEAD {
+                Method::HEAD
+            } else {
+                Method::GET
+            },
+            true,
+        ),
+        StatusCode::MOVED_PERMANENTLY | StatusCode::FOUND => {
+            if *method == Method::POST {
+                (Method::GET, true)
+            } else {
+                (
+                    method.clone(),
+                    matches!(*method, Method::GET | Method::HEAD),
+                )
+            }
+        }
+        _ => return None,
+    };
     let location = response_headers.get(header::LOCATION)?.to_str().ok()?;
     let next_url = url.join(location).ok()?;
     if !matches!(next_url.scheme(), "http" | "https") {
@@ -88,16 +114,25 @@ fn resolve_307_308_redirect_target(
     if !same_origin && !allow_cross_origin_redirect {
         return None;
     }
-    if same_origin && next_url.path() == url.path() && next_url.query() == url.query() {
+    if same_origin
+        && next_url.path() == url.path()
+        && next_url.query() == url.query()
+        && next_method == *method
+    {
         return None;
     }
     let mut next_headers = headers.clone();
     next_headers.remove(header::CONTENT_LENGTH);
     next_headers.remove(header::HOST);
+    next_headers.remove(header::PROXY_AUTHORIZATION);
+    if drop_body {
+        next_headers.remove(header::CONTENT_TYPE);
+        next_headers.remove(header::TRANSFER_ENCODING);
+        next_headers.remove(header::CONTENT_ENCODING);
+    }
     if !same_origin {
         for name in [
             header::AUTHORIZATION,
-            header::PROXY_AUTHORIZATION,
             header::COOKIE,
             header::HeaderName::from_static("x-api-key"),
             header::HeaderName::from_static("x-goog-api-key"),
@@ -105,15 +140,34 @@ fn resolve_307_308_redirect_target(
             next_headers.remove(name);
         }
     }
-    Some((next_url, next_headers))
+    Some((next_url, next_method, next_headers, drop_body))
+}
+
+#[cfg(test)]
+fn resolve_307_308_redirect_target(
+    url: &reqwest::Url,
+    headers: &HeaderMap,
+    response_headers: &HeaderMap,
+    allow_cross_origin_redirect: bool,
+) -> Option<(reqwest::Url, HeaderMap)> {
+    resolve_redirect_target(
+        url,
+        &Method::POST,
+        headers,
+        StatusCode::TEMPORARY_REDIRECT,
+        response_headers,
+        allow_cross_origin_redirect,
+    )
+    .map(|(next_url, _, next_headers, _)| (next_url, next_headers))
 }
 
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn send_upstream_with_first_byte_timeout(
     client: reqwest::Client,
+    proxy_route: &ResolvedProxyRoute,
     method: Method,
     url: reqwest::Url,
-    mut headers: HeaderMap,
+    headers: HeaderMap,
     body: Bytes,
     first_byte_timeout: Option<Duration>,
     attempt_started: Instant,
@@ -122,66 +176,79 @@ pub(super) async fn send_upstream_with_first_byte_timeout(
     allow_cross_origin_redirect: bool,
 ) -> (SendResult, SendTiming) {
     let send = async {
-        if let Some(probe) = &probe {
-            headers.insert(header::CONTENT_LENGTH, HeaderValue::from(body.len() as u64));
+        let mut current_method = method;
+        let mut current_url = url;
+        let mut current_headers = headers;
+        let mut current_body = body;
+        let request_body = if let Some(probe) = &probe {
+            current_headers.insert(
+                header::CONTENT_LENGTH,
+                HeaderValue::from(current_body.len() as u64),
+            );
             let upload = MeteredUploadBody {
-                body: body.clone(),
+                body: current_body.clone(),
                 offset: 0,
                 started: attempt_started,
                 probe: Arc::clone(probe),
                 live_phase: live_phase.cloned(),
                 last_reported_at: None,
             };
-            let resp = client
-                .request(method.clone(), url.clone())
-                .headers(headers.clone())
-                .body(reqwest::Body::wrap_stream(upload))
-                .send()
-                .await?;
-            let headers_ns = elapsed_ns(attempt_started);
-            if matches!(
-                resp.status(),
-                StatusCode::TEMPORARY_REDIRECT | StatusCode::PERMANENT_REDIRECT
-            ) && resp.url() == &url
-            {
-                if let Some((next_url, next_headers)) = resolve_307_308_redirect_target(
-                    &url,
-                    &headers,
-                    resp.headers(),
-                    allow_cross_origin_redirect,
-                ) {
-                    if crate::gateway::http_client::validate_gateway_target(&next_url)
-                        .await
-                        .is_ok()
-                    {
-                        drop(resp);
-                        probe.mark_replayed();
-                        if let Some(reporter) = live_phase {
-                            reporter.report(ActiveRequestLivePhase::WaitingFirstByte, None, None);
-                        }
-                        let resp = client
-                            .request(method, next_url)
-                            .headers(next_headers)
-                            .body(body)
-                            .send()
-                            .await?;
-                        return Ok((resp, elapsed_ns(attempt_started)));
-                    }
-                }
-            }
-            Ok((resp, headers_ns))
+            reqwest::Body::wrap_stream(upload)
         } else {
             if let Some(reporter) = live_phase {
                 reporter.report(ActiveRequestLivePhase::WaitingFirstByte, None, None);
             }
-            let resp = client
-                .request(method, url)
-                .headers(headers)
-                .body(body)
+            current_body.clone().into()
+        };
+        let mut resp = client
+            .request(current_method.clone(), current_url.clone())
+            .headers(current_headers.clone())
+            .body(request_body)
+            .send()
+            .await?;
+        let mut headers_ns = elapsed_ns(attempt_started);
+        for _ in 0..MAX_GATEWAY_REDIRECTS {
+            if resp.url() != &current_url {
+                break;
+            }
+            let Some((next_url, next_method, next_headers, drop_body)) = resolve_redirect_target(
+                &current_url,
+                &current_method,
+                &current_headers,
+                resp.status(),
+                resp.headers(),
+                allow_cross_origin_redirect,
+            ) else {
+                break;
+            };
+            if http_client::validate_gateway_target(&next_url)
+                .await
+                .is_err()
+            {
+                break;
+            }
+            drop(resp);
+            current_url = next_url;
+            current_method = next_method;
+            current_headers = next_headers;
+            if drop_body {
+                current_body = Bytes::new();
+            }
+            if let Some(probe) = &probe {
+                probe.mark_replayed();
+            }
+            if let Some(reporter) = live_phase {
+                reporter.report(ActiveRequestLivePhase::WaitingFirstByte, None, None);
+            }
+            resp = http_client::gateway_replay_client(proxy_route)
+                .request(current_method.clone(), current_url.clone())
+                .headers(current_headers.clone())
+                .body(current_body.clone())
                 .send()
                 .await?;
-            Ok((resp, elapsed_ns(attempt_started)))
+            headers_ns = elapsed_ns(attempt_started);
         }
+        Ok((resp, headers_ns))
     };
     let (result, headers_ns) = if let Some(timeout) = first_byte_timeout {
         match tokio::time::timeout(timeout.saturating_sub(attempt_started.elapsed()), send).await {
@@ -209,7 +276,7 @@ pub(super) async fn send_upstream_with_first_byte_timeout(
 mod tests {
     use super::*;
     use crate::gateway::active_requests::{ActiveRequestRegistry, ActiveRequestStart};
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
     use tokio::net::{TcpListener, TcpStream};
 
     const H2_WINDOW_BYTES: usize = 64 * 1024;
@@ -297,6 +364,7 @@ mod tests {
         let url = format!("http://{}/upload", listener.local_addr().unwrap());
         let (result, timing) = send_upstream_with_first_byte_timeout(
             client,
+            &ResolvedProxyRoute::Direct,
             Method::POST,
             reqwest::Url::parse(&url).unwrap(),
             HeaderMap::new(),
@@ -485,6 +553,190 @@ mod tests {
         );
         assert_eq!(waiting.upload_sent_bytes, None);
         assert_eq!(waiting.upload_total_bytes, None);
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    #[allow(clippy::await_holding_lock)]
+    async fn proxy_auth_is_not_forwarded_when_307_or_308_replays_to_a_bypassed_origin() {
+        use crate::domain::proxy_presets::{self, ProviderProxyMode, ProxyPresetUpsertInput, SensitiveStringUpdate};
+        let _lock = crate::test_support::test_env_lock();
+        let tmp = tempfile::tempdir().unwrap();
+        let db = crate::db::init_for_tests(&tmp.path().join("redirect-proxy.db")).unwrap();
+        http_client::sync_proxy_runtime_on_startup(&db, &crate::settings::AppSettings::default()).unwrap();
+        async fn request_headers(stream: &mut TcpStream) -> String {
+            let mut stream = BufReader::new(stream);
+            let mut headers = String::new();
+            while !headers.ends_with("\r\n\r\n") {
+                assert!(stream.read_line(&mut headers).await.unwrap() != 0 && headers.len() < 16 * 1024);
+            }
+            headers
+        }
+
+        for (index, status) in ["307 Temporary Redirect", "308 Permanent Redirect"].into_iter().enumerate() {
+            let proxy = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let origin = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let origin_addr = origin.local_addr().unwrap();
+            let proxy_addr = proxy.local_addr().unwrap();
+            let config = proxy_presets::upsert_preset(&db, ProxyPresetUpsertInput {
+                preset_uuid: None, name: format!("redirect fixture {index}"), proxy_url: format!("http://{proxy_addr}"),
+                username: "fixture-user".to_string(), password: Some(SensitiveStringUpdate::Replace("fixture%@:pass".to_string())),
+                bypass_rules: vec![origin_addr.to_string()],
+            }).unwrap();
+            let route = http_client::resolve_provider_proxy(
+                ProviderProxyMode::Preset, Some(&config.presets[index].preset_uuid),
+            );
+            let target = reqwest::Url::parse("http://upstream.invalid/first").unwrap();
+            let (client, policy) = http_client::get_gateway_client_for_route(&route, false, &target).unwrap();
+            assert_eq!(policy.mode, "explicit");
+            tokio::time::timeout(Duration::from_secs(5), async {
+                let serve_proxy = async {
+                    let (mut conn, _) = proxy.accept().await.unwrap();
+                    let request = request_headers(&mut conn).await;
+                    assert!(request.starts_with("GET http://upstream.invalid/first HTTP/1.1"));
+                    assert!(request.to_ascii_lowercase().contains("\r\nproxy-authorization: basic "));
+                    let response = format!("HTTP/1.1 {status}\r\nLocation: http://{origin_addr}/next\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                    conn.write_all(response.as_bytes()).await.unwrap();
+                };
+                let serve_origin = async {
+                    let (mut conn, _) = origin.accept().await.unwrap();
+                    let request = request_headers(&mut conn).await;
+                    assert!(request.starts_with("GET /next HTTP/1.1"));
+                    assert!(!request.to_ascii_lowercase().contains("proxy-authorization"));
+                    conn.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await.unwrap();
+                };
+                let ((), (), (result, _)) = tokio::join!(
+                    serve_proxy,
+                    serve_origin,
+                    send_upstream_with_first_byte_timeout(
+                        client, &route, Method::GET, target, HeaderMap::new(), Bytes::new(),
+                        Some(Duration::from_secs(4)), Instant::now(), None, None, true,
+                    ),
+                );
+                assert!(matches!(result, SendResult::Ok(response) if response.status() == StatusCode::OK));
+            }).await.unwrap();
+        }
+        http_client::set_test_default_proxy(None).unwrap();
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn gateway_follows_multi_hop_redirects_preserving_method_and_body_semantics() {
+        async fn read_request(stream: &mut TcpStream) -> (String, String) {
+            let mut reader = BufReader::new(stream);
+            let mut headers = String::new();
+            while !headers.ends_with("\r\n\r\n") {
+                assert!(reader.read_line(&mut headers).await.unwrap() != 0);
+            }
+            let content_len = headers
+                .lines()
+                .find_map(|line| {
+                    let (k, v) = line.split_once(':')?;
+                    k.eq_ignore_ascii_case("content-length")
+                        .then(|| v.trim().parse::<usize>().ok())
+                        .flatten()
+                })
+                .unwrap_or(0);
+            let mut body = vec![0_u8; content_len];
+            if content_len > 0 {
+                reader.read_exact(&mut body).await.unwrap();
+            }
+            (headers, String::from_utf8(body).unwrap())
+        }
+
+        // Case 1: POST -> 307 -> 308 -> 200 preserves method and body across hops.
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let route = ResolvedProxyRoute::Direct;
+        let target = reqwest::Url::parse(&format!("http://{addr}/step1")).unwrap();
+        let (client, _) = http_client::get_gateway_client_for_route(&route, false, &target).unwrap();
+        let mut init_headers = HeaderMap::new();
+        init_headers.insert(header::CONTENT_TYPE, HeaderValue::from_static("application/json"));
+
+        tokio::time::timeout(Duration::from_secs(5), async {
+            let serve = async {
+                let (mut s1, _) = listener.accept().await.unwrap();
+                let (h1, b1) = read_request(&mut s1).await;
+                assert!(h1.starts_with("POST /step1 HTTP/1.1"));
+                assert_eq!(b1, "{\"ok\":1}");
+                s1.write_all(b"HTTP/1.1 307 Temporary Redirect\r\nLocation: /step2\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await.unwrap();
+
+                let (mut s2, _) = listener.accept().await.unwrap();
+                let (h2, b2) = read_request(&mut s2).await;
+                assert!(h2.starts_with("POST /step2 HTTP/1.1"));
+                assert_eq!(b2, "{\"ok\":1}");
+                s2.write_all(b"HTTP/1.1 308 Permanent Redirect\r\nLocation: /step3\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await.unwrap();
+
+                let (mut s3, _) = listener.accept().await.unwrap();
+                let (h3, b3) = read_request(&mut s3).await;
+                assert!(h3.starts_with("POST /step3 HTTP/1.1"));
+                assert_eq!(b3, "{\"ok\":1}");
+                s3.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await.unwrap();
+            };
+            let ((), (result, _)) = tokio::join!(
+                serve,
+                send_upstream_with_first_byte_timeout(
+                    client,
+                    &route,
+                    Method::POST,
+                    target,
+                    init_headers.clone(),
+                    Bytes::from_static(b"{\"ok\":1}"),
+                    Some(Duration::from_secs(4)),
+                    Instant::now(),
+                    None,
+                    None,
+                    true,
+                ),
+            );
+            assert!(matches!(result, SendResult::Ok(resp) if resp.status() == StatusCode::OK));
+        })
+        .await
+        .unwrap();
+
+        // Case 2: POST -> 302 -> 307 -> 200 converts POST to GET with empty body and keeps GET across 307.
+        let target2 = reqwest::Url::parse(&format!("http://{addr}/start")).unwrap();
+        let (client2, _) =
+            http_client::get_gateway_client_for_route(&route, false, &target2).unwrap();
+        tokio::time::timeout(Duration::from_secs(5), async {
+            let serve = async {
+                let (mut s1, _) = listener.accept().await.unwrap();
+                let (h1, b1) = read_request(&mut s1).await;
+                assert!(h1.starts_with("POST /start HTTP/1.1"));
+                assert_eq!(b1, "{\"ok\":2}");
+                s1.write_all(b"HTTP/1.1 302 Found\r\nLocation: /mid\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await.unwrap();
+
+                let (mut s2, _) = listener.accept().await.unwrap();
+                let (h2, b2) = read_request(&mut s2).await;
+                assert!(h2.starts_with("GET /mid HTTP/1.1"));
+                assert!(b2.is_empty());
+                assert!(!h2.to_ascii_lowercase().contains("content-type:"));
+                s2.write_all(b"HTTP/1.1 307 Temporary Redirect\r\nLocation: /end\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await.unwrap();
+
+                let (mut s3, _) = listener.accept().await.unwrap();
+                let (h3, b3) = read_request(&mut s3).await;
+                assert!(h3.starts_with("GET /end HTTP/1.1"));
+                assert!(b3.is_empty());
+                s3.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await.unwrap();
+            };
+            let ((), (result, _)) = tokio::join!(
+                serve,
+                send_upstream_with_first_byte_timeout(
+                    client2,
+                    &route,
+                    Method::POST,
+                    target2,
+                    init_headers,
+                    Bytes::from_static(b"{\"ok\":2}"),
+                    Some(Duration::from_secs(4)),
+                    Instant::now(),
+                    None,
+                    None,
+                    true,
+                ),
+            );
+            assert!(matches!(result, SendResult::Ok(resp) if resp.status() == StatusCode::OK));
+        })
+        .await
+        .unwrap();
     }
 
     #[test]

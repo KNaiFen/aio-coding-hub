@@ -306,25 +306,6 @@ pub(crate) fn validate_bounds(settings: &AppSettings) -> AppResult<()> {
         )?;
     }
 
-    if settings.upstream_proxy_url.len() > MAX_UPSTREAM_PROXY_URL_LEN {
-        return Err(format!(
-            "SEC_INVALID_INPUT: upstream_proxy_url must be <= {MAX_UPSTREAM_PROXY_URL_LEN} characters"
-        )
-        .into());
-    }
-    if settings.upstream_proxy_username.len() > MAX_UPSTREAM_PROXY_USERNAME_LEN {
-        return Err(format!(
-            "SEC_INVALID_INPUT: upstream_proxy_username must be <= {MAX_UPSTREAM_PROXY_USERNAME_LEN} characters"
-        )
-        .into());
-    }
-    if settings.upstream_proxy_password.len() > MAX_UPSTREAM_PROXY_PASSWORD_LEN {
-        return Err(format!(
-            "SEC_INVALID_INPUT: upstream_proxy_password must be <= {MAX_UPSTREAM_PROXY_PASSWORD_LEN} characters"
-        )
-        .into());
-    }
-
     for (field, value) in [
         (
             "cx2cc_fallback_model_opus",
@@ -522,8 +503,6 @@ fn write_unlocked<R: tauri::Runtime>(
     let mut settings = settings.clone();
     settings.cli_priority_order = normalize_cli_priority_order(&settings.cli_priority_order);
     settings.update_releases_url = settings.update_releases_url.trim().to_string();
-    settings.upstream_proxy_url = settings.upstream_proxy_url.trim().to_string();
-    settings.upstream_proxy_username = settings.upstream_proxy_username.trim().to_string();
     settings.codex_provider_test_model = settings.codex_provider_test_model.trim().to_string();
     settings.cx2cc_fallback_model_opus = settings.cx2cc_fallback_model_opus.trim().to_string();
     settings.cx2cc_fallback_model_sonnet = settings.cx2cc_fallback_model_sonnet.trim().to_string();
@@ -1184,30 +1163,6 @@ mod tests {
 
         let err = validate_bounds(&settings).unwrap_err().to_string();
         assert!(err.contains("update_releases_url must not include credentials"));
-    }
-
-    #[test]
-    fn validate_bounds_rejects_oversized_upstream_proxy_fields() {
-        let settings = AppSettings {
-            upstream_proxy_url: "x".repeat(MAX_UPSTREAM_PROXY_URL_LEN + 1),
-            ..Default::default()
-        };
-        let err = validate_bounds(&settings).unwrap_err().to_string();
-        assert!(err.contains("upstream_proxy_url must be <="));
-
-        let settings = AppSettings {
-            upstream_proxy_username: "x".repeat(MAX_UPSTREAM_PROXY_USERNAME_LEN + 1),
-            ..Default::default()
-        };
-        let err = validate_bounds(&settings).unwrap_err().to_string();
-        assert!(err.contains("upstream_proxy_username must be <="));
-
-        let settings = AppSettings {
-            upstream_proxy_password: "x".repeat(MAX_UPSTREAM_PROXY_PASSWORD_LEN + 1),
-            ..Default::default()
-        };
-        let err = validate_bounds(&settings).unwrap_err().to_string();
-        assert!(err.contains("upstream_proxy_password must be <="));
     }
 
     #[test]

@@ -18,6 +18,8 @@ function makeContext(
     baseUrlRows: [{ id: "1", url: "https://example.com/v1", ping: { status: "idle" } }],
     tags: [],
     customHeaders: [],
+    proxyMode: "follow_default",
+    proxyPresetUuid: null,
     claudeModels: {},
     modelMapping: { default_model: null, exact: {} },
     testModel: "",
@@ -434,6 +436,39 @@ describe("pages/providers/providerEditorSubmitModel", () => {
         kind: "message",
         message: "请选择上游来源",
       },
+    });
+  });
+
+  it("emits explicit proxy selection for direct providers and clears it for bridge providers", () => {
+    const presetResult = buildProviderEditorUpsertInput(
+      makeContext({ proxyMode: "preset", proxyPresetUuid: "preset-jp" })
+    );
+    expect(presetResult).toMatchObject({
+      ok: true,
+      value: { payload: { proxyMode: "preset", proxyPresetUuid: "preset-jp" } },
+    });
+
+    const missingPreset = buildProviderEditorUpsertInput(
+      makeContext({ proxyMode: "preset", proxyPresetUuid: "" })
+    );
+    expect(missingPreset).toEqual({
+      ok: false,
+      error: { kind: "message", message: "请选择代理预设" },
+    });
+
+    const bridgeResult = buildProviderEditorUpsertInput(
+      makeContext({
+        cliKey: "claude",
+        authMode: "cx2cc",
+        sourceProviderId: 7,
+        proxyMode: "preset",
+        proxyPresetUuid: "preset-jp",
+        formValues: { ...DEFAULT_FORM_VALUES, name: "Bridge", api_key: "" },
+      })
+    );
+    expect(bridgeResult).toMatchObject({
+      ok: true,
+      value: { payload: { proxyMode: "follow_default", proxyPresetUuid: null } },
     });
   });
 });

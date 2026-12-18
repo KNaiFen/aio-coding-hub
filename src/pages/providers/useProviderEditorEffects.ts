@@ -7,6 +7,7 @@ import {
   type ClaudeModels,
   type ModelMapping,
   type ModelRoutingPolicy,
+  type ProviderProxyMode,
   type ProviderSummary,
   type UpstreamRetryPolicy,
 } from "../../services/providers/providers";
@@ -56,6 +57,8 @@ export type EffectDeps = {
   setAvailabilityProbeIntervalMinutes: (v: string) => void;
   setTags: React.Dispatch<React.SetStateAction<string[]>>;
   setCustomHeaders: (rows: CustomHeaderRow[]) => void;
+  setProxyMode: (v: ProviderProxyMode) => void;
+  setProxyPresetUuid: (v: string | null) => void;
   setTagInput: (v: string) => void;
   setStreamIdleTimeoutSeconds: (v: string) => void;
   setUpstreamRetryPolicyOverrideEnabled: (v: boolean) => void;
@@ -114,6 +117,8 @@ export function useProviderEditorEffects(d: EffectDeps) {
     setAvailabilityProbeIntervalMinutes,
     setTags,
     setCustomHeaders,
+    setProxyMode,
+    setProxyPresetUuid,
     setTagInput,
     setStreamIdleTimeoutSeconds,
     setUpstreamRetryPolicyOverrideEnabled,
@@ -182,6 +187,8 @@ export function useProviderEditorEffects(d: EffectDeps) {
       setCustomHeaders(
         (snapshot?.custom_headers ?? []).map((header, index) => ({ ...header, id: index + 1 }))
       );
+      setProxyMode(draft.proxyMode);
+      setProxyPresetUuid(draft.proxyPresetUuid);
       setTagInput("");
       setStreamIdleTimeoutSeconds(draft.streamIdleTimeoutSeconds);
       setUpstreamRetryPolicyOverrideEnabled(draft.upstreamRetryPolicyOverrideEnabled);
@@ -214,6 +221,8 @@ export function useProviderEditorEffects(d: EffectDeps) {
     setBaseUrlRows,
     setCodexBridgeTarget,
     setCustomHeaders,
+    setProxyMode,
+    setProxyPresetUuid,
     setClaudeModels,
     setModelMapping,
     setTestModel,

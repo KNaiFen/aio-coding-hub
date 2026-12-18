@@ -9,6 +9,8 @@ use crate::domain::provider_account_usage::{
     SUB2API_RESPONSE_BODY_LIMIT,
 };
 use crate::domain::provider_account_usage_script::execute_custom_account_usage;
+use crate::domain::proxy_presets::ProviderProxyOverrideInput;
+use crate::gateway::http_client;
 use tauri::Manager;
 
 fn account_usage_provider_snapshot_matches(
@@ -172,6 +174,11 @@ pub(crate) async fn fetch_account_usage_uncached<R: tauri::Runtime>(
         None
     };
 
+    let route = blocking::run("provider_account_usage_proxy_route", {
+        let db = db.clone();
+        move || crate::providers::resolve_provider_proxy_route(&db, provider_id)
+    }).await?;
+    route.fingerprint()?;
     let fetched_at = crate::shared::time::now_unix_seconds();
     if config.adapter_kind == ProviderAccountUsageAdapterKind::Newapi
         && config.new_api_query_mode == NewapiQueryMode::Account
@@ -199,6 +206,7 @@ pub(crate) async fn fetch_account_usage_uncached<R: tauri::Runtime>(
             ));
         };
         return Ok(fetch_newapi_user_account_usage(
+            &route,
             base_url,
             access_token,
             user_id,
@@ -251,7 +259,7 @@ pub(crate) async fn fetch_account_usage_uncached<R: tauri::Runtime>(
             ));
         }
         return Ok(
-            execute_custom_account_usage(custom, current_base_url, api_key, fetched_at).await,
+            execute_custom_account_usage(custom, current_base_url, api_key, fetched_at, &route).await,
         );
     }
 
@@ -272,16 +280,17 @@ pub(crate) async fn fetch_account_usage_uncached<R: tauri::Runtime>(
     }
 
     if config.adapter_kind == ProviderAccountUsageAdapterKind::Newapi {
-        return Ok(fetch_newapi_account_usage(base_url, &api_key, fetched_at, fetched_at).await);
+        return Ok(fetch_newapi_account_usage(&route, base_url, &api_key, fetched_at, fetched_at).await);
     }
 
-    let client = crate::gateway::http_client::with_current_proxy(
+    let client = http_client::with_proxy_route(
         reqwest::Client::builder()
             .timeout(std::time::Duration::from_secs(15))
             .user_agent(format!(
                 "aio-coding-hub-provider-account-usage/{}",
                 env!("CARGO_PKG_VERSION")
             )),
+        &route,
     )?
     .build()
     .map_err(|err| format!("SYSTEM_ERROR: failed to build HTTP client: {err}"))?;
@@ -367,6 +376,7 @@ pub(crate) async fn provider_account_usage_test_custom_script(
     db_state: tauri::State<'_, DbInitState>,
     provider_id: i64,
     draft: ProviderAccountUsageCustomScriptDraft,
+    proxy_override: Option<ProviderProxyOverrideInput>,
 ) -> Result<ProviderAccountUsageResult, String> {
     if provider_id <= 0 {
         return Err(format!(
@@ -428,11 +438,16 @@ pub(crate) async fn provider_account_usage_test_custom_script(
                 .to_string(),
         );
     }
-    let credential_context = blocking::run(
+    let (credential_context, route) = blocking::run(
         "provider_account_usage_test_custom_script_load_credential_context",
         move || {
             let conn = db.open_connection()?;
-            crate::providers::get_account_usage_credential_context(&conn, provider_id)
+            let context = crate::providers::get_account_usage_credential_context(&conn, provider_id)?;
+            let route = match proxy_override {
+                Some(input) => http_client::resolve_provider_override(input),
+                None => crate::providers::resolve_provider_proxy_route_with_conn(&conn, provider_id)?,
+            };
+            Ok::<_, crate::shared::error::AppError>((context, route))
         },
     )
     .await
@@ -460,7 +475,8 @@ pub(crate) async fn provider_account_usage_test_custom_script(
         ));
     }
     let fetched_at = crate::shared::time::now_unix_seconds();
-    Ok(execute_custom_account_usage(&custom, current_base_url, api_key, fetched_at).await)
+    route.fingerprint()?;
+    Ok(execute_custom_account_usage(&custom, current_base_url, api_key, fetched_at, &route).await)
 }
 
 fn query_failed_result(

@@ -11,6 +11,12 @@ import {
   useGatewayPolicyPageDataModel,
 } from "./gateway-policy/useGatewayPolicyPageDataModel";
 
+const LazyProxyTab = lazy(() =>
+  import("../components/cli-manager/tabs/ProxyManagementTab").then((m) => ({
+    default: m.GatewayPolicyProxyTab,
+  }))
+);
+
 const LazyCx2ccTab = lazy(() =>
   import("../components/cli-manager/tabs/Cx2ccTab").then((m) => ({
     default: m.CliManagerCx2ccTab,
@@ -46,12 +52,17 @@ export function GatewayPolicyPage() {
         {model.tab === "general" ? (
           <GatewayPolicyGeneralTab
             {...model.generalTabProps}
+            onOpenProxyTab={() => model.setTab("proxy")}
             gatewayToken={{
               onGatewayListenSaved: gatewayTokenController.revealPendingGatewayTokenAfterSave,
               onRotateGatewayToken: gatewayTokenController.rotateGatewayToken,
               gatewayTokenActionPending: gatewayTokenController.tokenActionPending,
             }}
           />
+        ) : model.tab === "proxy" ? (
+          <Suspense fallback={<div className="p-6 text-sm text-muted-foreground">加载中…</div>}>
+            <LazyProxyTab />
+          </Suspense>
         ) : (
           <Suspense fallback={<div className="p-6 text-sm text-muted-foreground">加载中…</div>}>
             <LazyCx2ccTab {...model.cx2ccTabProps} />

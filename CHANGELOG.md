@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.60.74](https://github.com/KNaiFen/aio-coding-hub/releases/tag/aio-coding-hub-v0.60.74) (2026-12-18)
+
+### 多预设代理系统与三级出站路由重构
+
+* 彻底禁用系统代理与环境变量代理（忽略操作系统代理及 `HTTP_PROXY`/`HTTPS_PROXY`/`ALL_PROXY`/`NO_PROXY`，同时废弃 `AIO_OAUTH_PROXY_URL`），未配置代理时一律直连；本机与局域网观测通道保持固定直连。
+* 在「网关策略（`/gateway`）」新增「代理管理」页签，支持创建与维护多条命名代理预设（`http` / `https` / `socks5` / `socks5h`，独立用户名密码字段、禁止 URL 内联账密、单条连通性测试与出口 IP 检测），每条预设独立配置不走代理地址（Bypass）规则且新建时默认预填本地与私网地址；删除预设时严格拦截并展示所有引用该预设的默认路由与供应商（含已停用）。
+* 落地三级出站代理路由（SQLite 升级至 `v58`，整包导入导出升级至 Bundle `v6` 并向下兼容 `v1–v6`）：支持独立设置「上游默认代理」「单供应商代理（跟随上游默认 / 强制直连 / 指定预设，桥接供应商自动继承源供应商，编辑草稿即时作用于 Base URL Ping、OAuth 操作与自定义账户用量脚本测试）」与「AIO 自身代理（覆盖仅 HTTPS 的自动更新检查与下载、Release Notes 与模型价格同步）」。
+* 自动将旧版单一全局上游代理配置迁移为命名预设（保留原有空 Bypass 语义，非法旧配置安全降级直连并在界面提示）；增强本地网关自环拦截保护与多级重定向处理语义。
+
 ## [0.60.73](https://github.com/KNaiFen/aio-coding-hub/releases/tag/aio-coding-hub-v0.60.73) (2026-12-17)
 
 ### 细节修正与交互优化

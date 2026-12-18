@@ -284,10 +284,12 @@ pub(crate) async fn reset_codex_quota(
     let _reset_guard = try_enter_codex_reset(provider_id)?;
 
     let adapter = crate::gateway::oauth::registry::resolve_oauth_adapter_for_details(&details)?;
+    let route = super::provider_proxy_route(&db, provider_id, None).await?;
     let client = crate::gateway::oauth::build_oauth_http_client(
         &format!("aio-coding-hub-oauth-reset/{}", env!("CARGO_PKG_VERSION")),
         20,
         10,
+        &route,
     )?;
 
     if oauth_details_can_refresh(&details)
@@ -537,7 +539,7 @@ mod tests {
     #[tokio::test]
     async fn consume_success_and_usage_refresh_failure_returns_partial_success() {
         let (endpoints, requests) = start_quota_server(StatusCode::INTERNAL_SERVER_ERROR).await;
-        let client = reqwest::Client::new();
+        let client = reqwest::Client::builder().no_proxy().build().unwrap();
 
         let consumed = consume_codex_reset_credit(&client, &endpoints, "access-token", "acct_123")
             .await
@@ -572,7 +574,7 @@ mod tests {
     #[tokio::test]
     async fn consume_success_refreshes_limits_and_reset_count() {
         let (endpoints, _requests) = start_quota_server(StatusCode::OK).await;
-        let client = reqwest::Client::new();
+        let client = reqwest::Client::builder().no_proxy().build().unwrap();
 
         let consumed = consume_codex_reset_credit(&client, &endpoints, "access-token", "acct_123")
             .await

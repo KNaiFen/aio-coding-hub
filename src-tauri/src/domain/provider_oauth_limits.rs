@@ -613,6 +613,8 @@ INSERT INTO provider_oauth_limit_snapshots(
         crate::providers::upsert(
             db,
             crate::providers::ProviderUpsertParams {
+                proxy_mode: None,
+                proxy_preset_uuid: None,
                 custom_headers: None,
                 provider_id: None,
                 cli_key: "codex".to_string(),

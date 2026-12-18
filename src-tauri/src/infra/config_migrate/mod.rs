@@ -8,23 +8,31 @@ mod rollback;
 #[cfg(test)]
 mod tests;
 
+use crate::domain::proxy_presets::{self, AppSelfProxyMode, ProviderProxyMode};
+use crate::gateway::http_client;
 use crate::resident;
 use crate::shared::error::{db_err, AppResult};
 use crate::{db, settings};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 
-pub const CONFIG_BUNDLE_SCHEMA_VERSION: u32 = 5;
+pub const CONFIG_BUNDLE_SCHEMA_VERSION: u32 = 6;
 pub const CONFIG_BUNDLE_SCHEMA_VERSION_V1: u32 = 1;
 pub const CONFIG_BUNDLE_SCHEMA_VERSION_V2: u32 = 2;
 pub const CONFIG_BUNDLE_SCHEMA_VERSION_V3: u32 = 3;
 pub const CONFIG_BUNDLE_SCHEMA_VERSION_V4: u32 = 4;
+pub const CONFIG_BUNDLE_SCHEMA_VERSION_V5: u32 = 5;
 pub(crate) const CONFIG_BUNDLE_ACCOUNT_USAGE_SNAPSHOT_MIN_VERSION: u32 = 3;
 pub(crate) const CONFIG_BUNDLE_PROVIDER_UUID_MIN_VERSION: u32 = 4;
 pub(crate) const CONFIG_BUNDLE_SORT_MODE_UUID_MIN_VERSION: u32 = 5;
+pub(crate) const CONFIG_BUNDLE_PROXY_PRESETS_MIN_VERSION: u32 = 6;
 /// Shared encoded budget for config export serialization and import file reads.
 pub(crate) const CONFIG_BUNDLE_ENCODED_MAX_BYTES: usize = 64 * 1024 * 1024;
 const LOCAL_SETTINGS_KEYS: [&str; 2] = ["image_gen_storage_dir", "image_gen_storage_roots"];
+const LEGACY_PROXY_SETTINGS_KEYS: [&str; 4] = [
+    "upstream_proxy_enabled", "upstream_proxy_url", "upstream_proxy_username",
+    "upstream_proxy_password",
+];
 
 fn default_empty_json_object() -> String {
     "{}".to_string()
@@ -43,10 +51,18 @@ pub struct ConfigBundle {
     pub providers: Vec<ProviderExport>,
     pub sort_modes: Vec<SortModeExport>,
     pub sort_mode_active: HashMap<String, String>,
+    #[serde(default)]
+    pub proxy_presets: Vec<proxy_presets::ProxyPresetExport>,
+    #[serde(default)]
+    pub proxy_routing_defaults: Option<proxy_presets::ProxyRoutingDefaultsExport>,
 }
 
 #[derive(Serialize, Deserialize, specta::Type)]
 pub struct ProviderExport {
+    #[serde(default)]
+    pub proxy_mode: Option<ProviderProxyMode>,
+    #[serde(default)]
+    pub proxy_preset_uuid: Option<String>,
     #[serde(default)]
     pub oauth_min_remaining_percent: Option<f64>,
     #[serde(default)]
@@ -202,15 +218,17 @@ fn validate_bundle_schema_version(schema_version: u32) -> AppResult<()> {
             | CONFIG_BUNDLE_SCHEMA_VERSION_V2
             | CONFIG_BUNDLE_SCHEMA_VERSION_V3
             | CONFIG_BUNDLE_SCHEMA_VERSION_V4
+            | CONFIG_BUNDLE_SCHEMA_VERSION_V5
             | CONFIG_BUNDLE_SCHEMA_VERSION
     ) {
         return Err(format!(
-            "SEC_INVALID_INPUT: unsupported config bundle schema_version={}, expected one of [{}, {}, {}, {}, {}]",
+            "SEC_INVALID_INPUT: unsupported config bundle schema_version={}, expected one of [{}, {}, {}, {}, {}, {}]",
             schema_version,
             CONFIG_BUNDLE_SCHEMA_VERSION_V1,
             CONFIG_BUNDLE_SCHEMA_VERSION_V2,
             CONFIG_BUNDLE_SCHEMA_VERSION_V3,
             CONFIG_BUNDLE_SCHEMA_VERSION_V4,
+            CONFIG_BUNDLE_SCHEMA_VERSION_V5,
             CONFIG_BUNDLE_SCHEMA_VERSION
         )
         .into());
@@ -398,22 +416,28 @@ pub fn config_export<R: tauri::Runtime>(
     let settings_fields = bundle_settings
         .as_object_mut()
         .expect("AppSettings serializes as a JSON object");
-    for key in LOCAL_SETTINGS_KEYS {
+    for key in LOCAL_SETTINGS_KEYS.into_iter().chain(LEGACY_PROXY_SETTINGS_KEYS) {
         settings_fields.remove(key);
     }
 
-    let conn = db.open_connection()?;
-    let provider_cli_key_by_id = export::load_provider_cli_key_by_id(&conn)?;
+    let mut conn = db.open_connection()?;
+    let tx = conn.transaction().map_err(|error| db_err!("failed to start config export: {error}"))?;
+    let provider_cli_key_by_id = export::load_provider_cli_key_by_id(&tx)?;
+    let proxies = proxy_presets::load_proxy_config(&tx)?;
 
-    Ok(ConfigBundle {
+    let result = ConfigBundle {
         schema_version: CONFIG_BUNDLE_SCHEMA_VERSION,
-        exported_at: export::query_exported_at(&conn)?,
+        exported_at: export::query_exported_at(&tx)?,
         app_version: app.package_info().version.to_string(),
         settings: bundle_settings.to_string(),
-        providers: export::export_providers(&conn, &provider_cli_key_by_id)?,
-        sort_modes: export::export_sort_modes(&conn)?,
-        sort_mode_active: export::export_sort_mode_active(&conn)?,
-    })
+        providers: export::export_providers(&tx, &provider_cli_key_by_id)?,
+        sort_modes: export::export_sort_modes(&tx)?,
+        sort_mode_active: export::export_sort_mode_active(&tx)?,
+        proxy_presets: proxies.presets,
+        proxy_routing_defaults: Some(proxies.routing),
+    };
+    tx.commit().map_err(|error| db_err!("failed to finish config export: {error}"))?;
+    Ok(result)
 }
 
 fn config_import_lock() -> &'static std::sync::Mutex<()> {
@@ -435,7 +459,7 @@ pub(crate) fn config_import_lock_attempts_for_test() -> usize {
     CONFIG_IMPORT_LOCK_ATTEMPTS.load(std::sync::atomic::Ordering::SeqCst)
 }
 
-/// Pure payload preflight that does not read or mutate current process state.
+/// Preflight validates portable data before acquiring either write lock.
 pub(crate) fn prepare_config_import(bundle: ConfigBundle) -> AppResult<PreparedConfigImport> {
     let bundle_schema_version = bundle.schema_version;
     validate_bundle_schema_version(bundle_schema_version)?;
@@ -450,13 +474,57 @@ pub(crate) fn prepare_config_import(bundle: ConfigBundle) -> AppResult<PreparedC
         mut providers,
         mut sort_modes,
         sort_mode_active,
+        mut proxy_presets,
+        proxy_routing_defaults,
     } = bundle;
 
+    let imports_proxy_presets = bundle_schema_version >= CONFIG_BUNDLE_PROXY_PRESETS_MIN_VERSION;
+    let proxy_routing_defaults = if imports_proxy_presets {
+        Some(proxy_routing_defaults.unwrap_or_default())
+    } else {
+        proxy_presets.clear();
+        None
+    };
+    if proxy_presets.len() > proxy_presets::MAX_PROXY_PRESETS {
+        return Err("SEC_INVALID_INPUT: too many proxy presets in config bundle".into());
+    }
+    let mut proxy_names = HashSet::new();
+    let mut proxy_uuids = HashSet::new();
+    for preset in &mut proxy_presets {
+        proxy_presets::normalize_preset(preset)?;
+        if !proxy_names.insert(preset.name.to_lowercase()) || !proxy_uuids.insert(preset.preset_uuid.clone()) {
+            return Err("SEC_INVALID_INPUT: duplicate proxy preset name or UUID in config bundle".into());
+        }
+        let url = reqwest::Url::parse(&preset.proxy_url).expect("normalized proxy endpoint");
+        http_client::validate_preset_endpoint(&url)?;
+    }
+    let proxy_exists = |uuid: &str| Ok(proxy_uuids.contains(uuid));
+    if let Some(routing) = &proxy_routing_defaults {
+        if let Some(uuid) = routing.default_upstream_proxy_uuid.as_deref() {
+            proxy_presets::validate_binding(true, Some(uuid), proxy_exists)?;
+        }
+        proxy_presets::validate_binding(
+            routing.app_self_proxy_mode == AppSelfProxyMode::Preset,
+            routing.app_self_proxy_preset_uuid.as_deref(), proxy_exists,
+        )?;
+    }
     prepare_provider_identities(bundle_schema_version, &mut providers)?;
     for provider in &mut providers {
         let is_bridge = provider.source_provider_id.is_some()
             || provider.source_provider_uuid.is_some()
             || provider.bridge_type.is_some();
+        if imports_proxy_presets {
+            let mode = provider.proxy_mode.unwrap_or_default();
+            if is_bridge && (mode != ProviderProxyMode::FollowDefault || provider.proxy_preset_uuid.is_some()) {
+                return Err("SEC_INVALID_INPUT: bridge providers cannot configure their own proxy".into());
+            }
+            proxy_presets::validate_binding(
+                mode == ProviderProxyMode::Preset, provider.proxy_preset_uuid.as_deref(), proxy_exists,
+            )?;
+        } else {
+            provider.proxy_mode = None;
+            provider.proxy_preset_uuid = None;
+        }
         crate::domain::provider_oauth_limits::validate_policy(
             provider.auth_mode == "oauth" && !is_bridge,
             crate::domain::provider_oauth_limits::policy_allows_credits(
@@ -499,6 +567,11 @@ pub(crate) fn prepare_config_import(bundle: ConfigBundle) -> AppResult<PreparedC
     for key in LOCAL_SETTINGS_KEYS {
         settings_fields.remove(key);
     }
+    if imports_proxy_presets {
+        for key in LEGACY_PROXY_SETTINGS_KEYS {
+            settings_fields.remove(key);
+        }
+    }
     let mut settings_to_write: settings::AppSettings =
         serde_json::from_value(serde_json::Value::Object(settings_fields))
             .map_err(|_| "SEC_INVALID_INPUT: invalid settings bundle".to_string())?;
@@ -510,6 +583,8 @@ pub(crate) fn prepare_config_import(bundle: ConfigBundle) -> AppResult<PreparedC
         providers,
         sort_modes,
         sort_mode_active,
+        proxy_presets,
+        proxy_routing_defaults,
     })
 }
 
@@ -519,6 +594,8 @@ pub(crate) struct PreparedConfigImport {
     providers: Vec<ProviderExport>,
     sort_modes: Vec<SortModeExport>,
     sort_mode_active: HashMap<String, String>,
+    proxy_presets: Vec<proxy_presets::ProxyPresetExport>,
+    proxy_routing_defaults: Option<proxy_presets::ProxyRoutingDefaultsExport>,
 }
 
 pub fn config_import<R: tauri::Runtime>(
@@ -537,15 +614,35 @@ pub fn config_import<R: tauri::Runtime>(
     #[cfg(test)]
     run_after_config_import_lock_acquired_test_hook();
 
+    let _proxy_write = http_client::lock_proxy_writes();
     let PreparedConfigImport {
         bundle_schema_version,
         mut settings_to_write,
         providers,
         sort_modes,
         sort_mode_active,
+        mut proxy_presets,
+        proxy_routing_defaults,
     } = prepared;
 
     let previous_settings = settings::read(app)?;
+    let (routing, migration_warning) = if let Some(routing) = proxy_routing_defaults {
+        for preset in &proxy_presets {
+            let url = reqwest::Url::parse(&preset.proxy_url).expect("normalized proxy endpoint");
+            http_client::validate_preset_endpoint(&url)?;
+        }
+        (routing, None)
+    } else {
+        let (preset, routing, warning) = proxy_presets::legacy_proxy_config(
+            &settings_to_write, &http_client::current_self_context(),
+        );
+        proxy_presets.extend(preset);
+        (routing, warning)
+    };
+    settings_to_write.upstream_proxy_enabled = previous_settings.upstream_proxy_enabled;
+    settings_to_write.upstream_proxy_url.clone_from(&previous_settings.upstream_proxy_url);
+    settings_to_write.upstream_proxy_username.clone_from(&previous_settings.upstream_proxy_username);
+    settings_to_write.upstream_proxy_password.clone_from(&previous_settings.upstream_proxy_password);
     settings_to_write
         .image_gen_storage_dir
         .clone_from(&previous_settings.image_gen_storage_dir);
@@ -564,6 +661,10 @@ pub fn config_import<R: tauri::Runtime>(
     let eligible_provider_uuids = provider_local_state::eligible_provider_uuids(&providers);
 
     import::clear_existing_config_data(&tx)?;
+    proxy_presets::clear_proxy_config(&tx)?;
+    for preset in &proxy_presets {
+        proxy_presets::write_preset(&tx, preset)?;
+    }
 
     let imported = import::import_into_transaction(
         &tx,
@@ -581,6 +682,8 @@ pub fn config_import<R: tauri::Runtime>(
         )?;
     }
     let result = imported.result;
+    proxy_presets::write_routing_defaults(&tx, &routing, true)?;
+    let candidate = http_client::build_proxy_snapshot(proxy_presets::load_proxy_config(&tx)?, migration_warning)?;
 
     #[cfg(test)]
     run_before_config_import_settings_cas_test_hook();
@@ -633,6 +736,8 @@ pub fn config_import<R: tauri::Runtime>(
         ));
     }
 
+    http_client::publish_proxy_snapshot(candidate);
+    drop(_proxy_write);
     resident::sync_tray_enabled_from_canonical(app).map_err(|error| {
         format!(
             "CONFIG_IMPORT_RECOVERY_REQUIRED: config import committed but tray runtime convergence failed: {error}"

@@ -28,6 +28,7 @@ import {
   useGatewayCircuitStatusQuery,
   useGatewaySessionsListQuery,
 } from "../../../query/gateway";
+import { useProxyConfigQuery } from "../../../query/proxyPresets";
 import {
   useDefaultRouteProviderSetSessionReusePriorityMutation,
   useDefaultRouteProvidersQuery,
@@ -175,6 +176,16 @@ vi.mock("../../../query/gateway", async () => {
   };
 });
 
+vi.mock("../../../query/proxyPresets", async () => {
+  const actual = await vi.importActual<typeof import("../../../query/proxyPresets")>(
+    "../../../query/proxyPresets"
+  );
+  return {
+    ...actual,
+    useProxyConfigQuery: vi.fn(),
+  };
+});
+
 vi.mock("../../../query/providers", async () => {
   const actual = await vi.importActual<typeof import("../../../query/providers")>(
     "../../../query/providers"
@@ -271,6 +282,8 @@ function renderAlphaProviders() {
     newapi_account_user_id: null,
     newapi_account_access_token_configured: false,
     custom_headers: [],
+    proxy_mode: "follow_default",
+    proxy_preset_uuid: null,
   };
   vi.mocked(useProvidersListQuery).mockReturnValue({
     data: [
@@ -315,6 +328,19 @@ beforeEach(() => {
   vi.mocked(useGatewaySessionsListQuery).mockReturnValue({
     data: [],
     isFetching: false,
+  } as any);
+  vi.mocked(useProxyConfigQuery).mockReturnValue({
+    data: {
+      presets: [],
+      routingDefaults: {
+        defaultUpstreamProxyUuid: null,
+        appSelfProxyMode: "direct",
+        appSelfProxyPresetUuid: null,
+      },
+      migrationWarning: null,
+      defaultBypassRules: [],
+    },
+    isLoading: false,
   } as any);
   vi.mocked(useDefaultRouteProvidersQuery).mockReturnValue({
     data: [],

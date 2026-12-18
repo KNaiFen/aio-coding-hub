@@ -134,8 +134,11 @@ export async function handleOAuthLogin(ctx: OAuthActionContext) {
     if (!targetProviderUuid) {
       throw new Error("SEC_INVALID_STATE: provider UUID is unavailable");
     }
+    const proxyOverride = ctx.proxyOverride ?? null;
     const result = await whenOAuthAttemptCurrent(
-      providerOAuthStartFlow(ctx.cliKey, targetProviderId),
+      proxyOverride
+        ? providerOAuthStartFlow(ctx.cliKey, targetProviderId, proxyOverride)
+        : providerOAuthStartFlow(ctx.cliKey, targetProviderId),
       isCurrentAttempt,
       rollbackAutoSavedProvider
     );
@@ -335,7 +338,10 @@ export async function handleOAuthDeviceLogin(ctx: OAuthActionContext) {
       throw new Error("SEC_INVALID_STATE: provider UUID is unavailable");
     }
 
-    const start = await providerOAuthStartDeviceFlow(targetProviderId);
+    const proxyOverride = ctx.proxyOverride ?? null;
+    const start = proxyOverride
+      ? await providerOAuthStartDeviceFlow(targetProviderId, proxyOverride)
+      : await providerOAuthStartDeviceFlow(targetProviderId);
     activeFlowId = start.flow_id;
     if (!isCurrentAttempt()) {
       ctx.cancelOAuthDeviceFlow(start.flow_id);
@@ -463,7 +469,10 @@ export async function handleOAuthRefresh(ctx: OAuthActionContext) {
   if (!ctx.editingProviderId) return;
   ctx.setOauthLoading(true);
   try {
-    const result = await providerOAuthRefresh(ctx.editingProviderId);
+    const proxyOverride = ctx.proxyOverride ?? null;
+    const result = proxyOverride
+      ? await providerOAuthRefresh(ctx.editingProviderId, proxyOverride)
+      : await providerOAuthRefresh(ctx.editingProviderId);
     if (result.success) {
       const status = await ctx.refreshOauthStatus(ctx.editingProviderId);
       ctx.setOauthStatus(status);

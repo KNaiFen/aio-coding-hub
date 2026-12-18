@@ -1654,7 +1654,7 @@ mod tests {
                 let _ = socket.shutdown().await;
             }
         });
-        let response = reqwest::Client::new()
+        let response = reqwest::Client::builder().no_proxy().build().unwrap()
             .get(format!("http://{addr}/ok"))
             .send()
             .await
@@ -1681,7 +1681,7 @@ mod tests {
             let _ = socket.write_all(&sent_body).await;
             let _ = socket.shutdown().await;
         });
-        let response = reqwest::Client::new()
+        let response = reqwest::Client::builder().no_proxy().build().unwrap()
             .get(format!("http://{addr}/ok"))
             .send()
             .await
