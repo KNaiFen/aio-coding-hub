@@ -3392,38 +3392,6 @@ pub(crate) fn set_oauth_last_error(
     Ok(())
 }
 
-#[cfg(test)]
-mod model_routing_policy_tests {
-    use super::model_routing_policy_override_from_json;
-
-    #[test]
-    fn historical_ordinary_policy_drops_cross_fields_without_failing_read() {
-        let raw = serde_json::json!({
-            "enabled": true,
-            "rules": [
-                {
-                    "source_model": "invalid-cross-rule",
-                    "target_model": "target",
-                    "target_provider_uuid": "11111111-1111-4111-8111-111111111111"
-                },
-                {
-                    "source_model": "valid-legacy-rule",
-                    "target_model": "target",
-                    "reasoning_effort": "low"
-                }
-            ]
-        })
-        .to_string();
-
-        let policy = model_routing_policy_override_from_json(Some(raw))
-            .expect("historical provider override remains fail-open");
-        assert!(policy.enabled);
-        assert_eq!(policy.rules.len(), 1);
-        assert_eq!(policy.rules[0].source_model, "valid-legacy-rule");
-        assert!(policy.rules[0].unrecognized_fields.is_empty());
-    }
-}
-
 fn validate_provider_proxy(
     conn: &Connection,
     mode: ProviderProxyMode,
@@ -3471,4 +3439,36 @@ pub(crate) fn resolve_provider_proxy_route(
 ) -> crate::shared::error::AppResult<crate::gateway::http_client::ResolvedProxyRoute> {
     let conn = db.open_connection()?;
     resolve_provider_proxy_route_with_conn(&conn, provider_id)
+}
+
+#[cfg(test)]
+mod model_routing_policy_tests {
+    use super::model_routing_policy_override_from_json;
+
+    #[test]
+    fn historical_ordinary_policy_drops_cross_fields_without_failing_read() {
+        let raw = serde_json::json!({
+            "enabled": true,
+            "rules": [
+                {
+                    "source_model": "invalid-cross-rule",
+                    "target_model": "target",
+                    "target_provider_uuid": "11111111-1111-4111-8111-111111111111"
+                },
+                {
+                    "source_model": "valid-legacy-rule",
+                    "target_model": "target",
+                    "reasoning_effort": "low"
+                }
+            ]
+        })
+        .to_string();
+
+        let policy = model_routing_policy_override_from_json(Some(raw))
+            .expect("historical provider override remains fail-open");
+        assert!(policy.enabled);
+        assert_eq!(policy.rules.len(), 1);
+        assert_eq!(policy.rules[0].source_model, "valid-legacy-rule");
+        assert!(policy.rules[0].unrecognized_fields.is_empty());
+    }
 }
