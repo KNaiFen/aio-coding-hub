@@ -302,20 +302,48 @@ fn build_circuit_breaker(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::domain::proxy_presets::{self, ProviderProxyMode, ProxyPresetUpsertInput};
 
     #[test]
-    fn configure_http_client_rejects_runtime_self_loop_proxy() {
-        let cfg = settings::AppSettings {
-            upstream_proxy_enabled: true,
-            upstream_proxy_url: "http://127.0.0.1:37123".to_string(),
-            ..settings::AppSettings::default()
-        };
+    fn rebind_proxy_runtime_blocks_runtime_self_loop_preset() {
+        let _guard = crate::test_support::test_env_lock();
+        let temp = tempfile::tempdir().expect("tempdir");
+        let db = db::init_for_tests(&temp.path().join("control-service-rebind.db"))
+            .expect("init test db");
+        crate::gateway::http_client::sync_proxy_runtime_on_startup(
+            &db,
+            &settings::AppSettings::default(),
+        )
+        .expect("sync proxy runtime");
 
-        let err = configure_http_client(&cfg, 37123, "127.0.0.1", "127.0.0.1")
-            .expect_err("runtime self-loop proxy should be rejected")
-            .to_string();
+        let config = proxy_presets::upsert_preset(
+            &db,
+            ProxyPresetUpsertInput {
+                preset_uuid: None,
+                name: "Self loop candidate".to_string(),
+                proxy_url: "http://127.0.0.1:38193".to_string(),
+                username: String::new(),
+                password: None,
+                bypass_rules: Vec::new(),
+            },
+        )
+        .expect("insert preset");
+        let preset_uuid = config.presets[0].preset_uuid.as_str();
 
-        assert!(err.contains(GatewayErrorCode::HttpClientInit.as_str()));
+        crate::gateway::http_client::rebind_proxy_runtime(&db, 38193, "127.0.0.1", "127.0.0.1")
+            .expect("rebind should succeed while marking self-loop preset blocked");
+
+        let route = crate::gateway::http_client::resolve_provider_proxy(
+            ProviderProxyMode::Preset,
+            Some(preset_uuid),
+        );
+        let err = crate::gateway::http_client::gateway_pool_client(&route, false)
+            .expect_err("runtime self-loop proxy preset should be blocked");
         assert!(err.contains("self-loop"));
+
+        crate::gateway::http_client::rebind_proxy_runtime(&db, 37123, "127.0.0.1", "127.0.0.1")
+            .expect("restore gateway self context");
+        crate::gateway::http_client::set_test_default_proxy(None)
+            .expect("reset test proxy runtime");
     }
 }

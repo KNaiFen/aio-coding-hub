@@ -6,6 +6,7 @@ import {
   gatewayKeys,
   providerModelsKeys,
   providersKeys,
+  proxyPresetsKeys,
   settingsKeys,
   sortModesKeys,
 } from "../keys";
@@ -65,8 +66,9 @@ describe("query/configMigrate", () => {
 
     expect(configImport).toHaveBeenCalledWith("/tmp/import.json");
     expect(cancelSpy).toHaveBeenCalledWith({ queryKey: providerModelsKeys.all });
-    expect(invalidateSpy).toHaveBeenCalledTimes(5);
+    expect(invalidateSpy).toHaveBeenCalledTimes(6);
     expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: settingsKeys.all });
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: proxyPresetsKeys.all });
     expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: gatewayKeys.all });
     expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: providersKeys.all });
     expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: providerModelsKeys.all });

@@ -36,6 +36,7 @@ pub(crate) use observer::*;
 pub(crate) use provider_availability::*;
 pub(crate) use provider_limit_usage::*;
 pub(crate) use providers::*;
+pub(crate) use proxy_presets::*;
 pub(crate) use request_logs::*;
 pub(crate) use settings::*;
 pub(crate) use sort_modes::*;

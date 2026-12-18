@@ -3750,7 +3750,7 @@ describe("pages/providers/ProviderEditorDialog", () => {
 
     fireEvent.click(dialog.getByRole("tab", { name: "CX2CC 转译" }));
     expect(dialog.getByText("桥接供应商自动复用源供应商的网络代理配置。")).toBeInTheDocument();
-    expect(dialog.queryByLabelText("网络代理")).not.toBeInTheDocument();
+    expect(dialog.queryByRole("combobox", { name: "网络代理" })).not.toBeInTheDocument();
   });
 
   it("sends explicit follow_default proxy override when a saved bridge switches to OAuth before saving", async () => {
