@@ -71,11 +71,11 @@ CREATE TABLE IF NOT EXISTS providers (
   proxy_mode TEXT NOT NULL DEFAULT 'follow_default'
     CHECK (proxy_mode IN ('follow_default', 'direct', 'preset')),
   proxy_preset_uuid TEXT DEFAULT NULL
-    REFERENCES proxy_presets(preset_uuid) ON DELETE RESTRICT,
-  CHECK (
-    (proxy_mode = 'preset' AND proxy_preset_uuid IS NOT NULL) OR
-    (proxy_mode != 'preset' AND proxy_preset_uuid IS NULL)
-  ),
+    REFERENCES proxy_presets(preset_uuid) ON DELETE RESTRICT
+    CHECK (
+      (proxy_mode = 'preset' AND proxy_preset_uuid IS NOT NULL) OR
+      (proxy_mode != 'preset' AND proxy_preset_uuid IS NULL)
+    ),
   UNIQUE(cli_key, name)
 );
 

@@ -1997,10 +1997,6 @@ CREATE TABLE codex_managed_profiles (
   FOREIGN KEY(model_uuid) REFERENCES provider_models(model_uuid) ON DELETE RESTRICT
 );
 CREATE INDEX idx_codex_managed_profiles_model_uuid ON codex_managed_profiles(model_uuid);
-ALTER TABLE providers DROP COLUMN proxy_preset_uuid;
-ALTER TABLE providers DROP COLUMN proxy_mode;
-DROP TABLE proxy_routing_defaults;
-DROP TABLE proxy_presets;
 PRAGMA user_version = 56;
 "#,
     )
@@ -2033,7 +2029,7 @@ PRAGMA user_version = 56;
     assert_eq!(
         conn.pragma_query_value(None, "user_version", |row| row.get::<_, i64>(0))
             .unwrap(),
-        57
+        58
     );
     assert_eq!(
         conn.pragma_query_value(None, "foreign_keys", |row| row.get::<_, i64>(0))
