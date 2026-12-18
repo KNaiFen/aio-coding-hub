@@ -19,6 +19,32 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
   applied_at INTEGER NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS proxy_presets (
+  preset_uuid TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  name_key TEXT NOT NULL UNIQUE,
+  proxy_url TEXT NOT NULL,
+  username TEXT NOT NULL DEFAULT '',
+  password TEXT NOT NULL DEFAULT '',
+  bypass_rules_json TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS proxy_routing_defaults (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  default_upstream_proxy_uuid TEXT REFERENCES proxy_presets(preset_uuid) ON DELETE RESTRICT,
+  app_self_proxy_mode TEXT NOT NULL DEFAULT 'direct'
+    CHECK (app_self_proxy_mode IN ('direct', 'follow_default', 'preset')),
+  app_self_proxy_preset_uuid TEXT REFERENCES proxy_presets(preset_uuid) ON DELETE RESTRICT,
+  legacy_migrated INTEGER NOT NULL DEFAULT 0 CHECK (legacy_migrated IN (0, 1)),
+  updated_at INTEGER NOT NULL,
+  CHECK (
+    (app_self_proxy_mode = 'preset' AND app_self_proxy_preset_uuid IS NOT NULL) OR
+    (app_self_proxy_mode != 'preset' AND app_self_proxy_preset_uuid IS NULL)
+  )
+);
+
 CREATE TABLE IF NOT EXISTS providers (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   provider_uuid TEXT NOT NULL UNIQUE,
@@ -42,6 +68,14 @@ CREATE TABLE IF NOT EXISTS providers (
   availability_test_model TEXT DEFAULT NULL,
   availability_probe_enabled INTEGER NOT NULL DEFAULT 0 CHECK(availability_probe_enabled IN (0, 1)),
   availability_probe_interval_minutes INTEGER NOT NULL DEFAULT 10 CHECK(availability_probe_interval_minutes BETWEEN 1 AND 1440),
+  proxy_mode TEXT NOT NULL DEFAULT 'follow_default'
+    CHECK (proxy_mode IN ('follow_default', 'direct', 'preset')),
+  proxy_preset_uuid TEXT DEFAULT NULL
+    REFERENCES proxy_presets(preset_uuid) ON DELETE RESTRICT,
+  CHECK (
+    (proxy_mode = 'preset' AND proxy_preset_uuid IS NOT NULL) OR
+    (proxy_mode != 'preset' AND proxy_preset_uuid IS NULL)
+  ),
   UNIQUE(cli_key, name)
 );
 
@@ -464,6 +498,11 @@ INSERT OR IGNORE INTO usage_ledger_backfill_state(
         [now],
     )
     .map_err(|e| format!("failed to initialize fresh usage ledger state: {e}"))?;
+    tx.execute(
+        "INSERT OR IGNORE INTO proxy_routing_defaults (id, updated_at) VALUES (1, ?1)",
+        [now],
+    )
+    .map_err(|e| format!("failed to initialize proxy routing defaults: {e}"))?;
     super::v42_to_v43::recreate_usage_events_view(&tx)?;
     super::v46_to_v47::create_provider_daily_rollup_schema(&tx)?;
     super::v49_to_v50::create_recovery_journal_schema(&tx)?;
