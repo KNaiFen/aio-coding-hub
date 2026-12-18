@@ -208,8 +208,8 @@ mod tests {
         CachedGatewayError, ProviderBaseUrlPingCache, RecentErrorCache,
         PROVIDER_BASE_URL_PING_CACHE_MAX_ENTRIES, RECENT_ERROR_CACHE_MAX_ENTRIES,
     };
-    use axum::http::StatusCode;
     use crate::gateway::http_client::ProxyRouteFingerprint;
+    use axum::http::StatusCode;
 
     fn cached_error(expires_at_unix: i64, fingerprint_debug: &str) -> CachedGatewayError {
         CachedGatewayError {
@@ -300,20 +300,47 @@ mod tests {
         let mut cache = ProviderBaseUrlPingCache::default();
         let base_url = "https://fast.example".to_string();
 
-        cache.put_best_base_url(1, base_url.clone(), 2000, 1000, ProxyRouteFingerprint::Direct);
+        cache.put_best_base_url(
+            1,
+            base_url.clone(),
+            2000,
+            1000,
+            ProxyRouteFingerprint::Direct,
+        );
 
         assert_eq!(
-            cache.get_valid_best_base_url(1, 1500, std::slice::from_ref(&base_url), &ProxyRouteFingerprint::Direct),
+            cache.get_valid_best_base_url(
+                1,
+                1500,
+                std::slice::from_ref(&base_url),
+                &ProxyRouteFingerprint::Direct
+            ),
             Some(base_url.clone())
         );
         assert_eq!(
-            cache.get_valid_best_base_url(1, 1500, &["https://other.example".to_string()], &ProxyRouteFingerprint::Direct),
+            cache.get_valid_best_base_url(
+                1,
+                1500,
+                &["https://other.example".to_string()],
+                &ProxyRouteFingerprint::Direct
+            ),
             None
         );
 
-        cache.put_best_base_url(1, base_url.clone(), 2000, 1500, ProxyRouteFingerprint::Direct);
+        cache.put_best_base_url(
+            1,
+            base_url.clone(),
+            2000,
+            1500,
+            ProxyRouteFingerprint::Direct,
+        );
         assert_eq!(
-            cache.get_valid_best_base_url(1, 2000, std::slice::from_ref(&base_url), &ProxyRouteFingerprint::Direct),
+            cache.get_valid_best_base_url(
+                1,
+                2000,
+                std::slice::from_ref(&base_url),
+                &ProxyRouteFingerprint::Direct
+            ),
             None
         );
     }
@@ -325,7 +352,9 @@ mod tests {
         let before = ProxyRouteFingerprint::Preset("preset".to_string(), [1; 32]);
         let after = ProxyRouteFingerprint::Preset("preset".to_string(), [2; 32]);
         cache.put_best_base_url(1, base_url.clone(), 2000, 1000, before);
-        assert!(cache.get_valid_best_base_url(1, 1500, &[base_url], &after).is_none());
+        assert!(cache
+            .get_valid_best_base_url(1, 1500, &[base_url], &after)
+            .is_none());
     }
 
     #[test]
@@ -334,15 +363,37 @@ mod tests {
         let expired_url = "https://expired.example".to_string();
         let fresh_url = "https://fresh.example".to_string();
 
-        cache.put_best_base_url(1, expired_url.clone(), 1000, 0, ProxyRouteFingerprint::Direct);
-        cache.put_best_base_url(2, fresh_url.clone(), 3000, 1000, ProxyRouteFingerprint::Direct);
+        cache.put_best_base_url(
+            1,
+            expired_url.clone(),
+            1000,
+            0,
+            ProxyRouteFingerprint::Direct,
+        );
+        cache.put_best_base_url(
+            2,
+            fresh_url.clone(),
+            3000,
+            1000,
+            ProxyRouteFingerprint::Direct,
+        );
 
         assert_eq!(
-            cache.get_valid_best_base_url(1, 1000, std::slice::from_ref(&expired_url), &ProxyRouteFingerprint::Direct),
+            cache.get_valid_best_base_url(
+                1,
+                1000,
+                std::slice::from_ref(&expired_url),
+                &ProxyRouteFingerprint::Direct
+            ),
             None
         );
         assert_eq!(
-            cache.get_valid_best_base_url(2, 1000, std::slice::from_ref(&fresh_url), &ProxyRouteFingerprint::Direct),
+            cache.get_valid_best_base_url(
+                2,
+                1000,
+                std::slice::from_ref(&fresh_url),
+                &ProxyRouteFingerprint::Direct
+            ),
             Some(fresh_url)
         );
     }
@@ -370,11 +421,21 @@ mod tests {
         );
 
         assert_eq!(
-            cache.get_valid_best_base_url(0, 1, &["https://p0.example".to_string()], &ProxyRouteFingerprint::Direct),
+            cache.get_valid_best_base_url(
+                0,
+                1,
+                &["https://p0.example".to_string()],
+                &ProxyRouteFingerprint::Direct
+            ),
             None
         );
         assert_eq!(
-            cache.get_valid_best_base_url(1, 1, &["https://p1.example".to_string()], &ProxyRouteFingerprint::Direct),
+            cache.get_valid_best_base_url(
+                1,
+                1,
+                &["https://p1.example".to_string()],
+                &ProxyRouteFingerprint::Direct
+            ),
             Some("https://p1.example".to_string())
         );
         assert_eq!(

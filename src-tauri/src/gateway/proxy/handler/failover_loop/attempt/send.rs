@@ -558,35 +558,52 @@ mod tests {
     #[tokio::test(flavor = "current_thread")]
     #[allow(clippy::await_holding_lock)]
     async fn proxy_auth_is_not_forwarded_when_307_or_308_replays_to_a_bypassed_origin() {
-        use crate::domain::proxy_presets::{self, ProviderProxyMode, ProxyPresetUpsertInput, SensitiveStringUpdate};
+        use crate::domain::proxy_presets::{
+            self, ProviderProxyMode, ProxyPresetUpsertInput, SensitiveStringUpdate,
+        };
         let _lock = crate::test_support::test_env_lock();
         let tmp = tempfile::tempdir().unwrap();
         let db = crate::db::init_for_tests(&tmp.path().join("redirect-proxy.db")).unwrap();
-        http_client::sync_proxy_runtime_on_startup(&db, &crate::settings::AppSettings::default()).unwrap();
+        http_client::sync_proxy_runtime_on_startup(&db, &crate::settings::AppSettings::default())
+            .unwrap();
         async fn request_headers(stream: &mut TcpStream) -> String {
             let mut stream = BufReader::new(stream);
             let mut headers = String::new();
             while !headers.ends_with("\r\n\r\n") {
-                assert!(stream.read_line(&mut headers).await.unwrap() != 0 && headers.len() < 16 * 1024);
+                assert!(
+                    stream.read_line(&mut headers).await.unwrap() != 0 && headers.len() < 16 * 1024
+                );
             }
             headers
         }
 
-        for (index, status) in ["307 Temporary Redirect", "308 Permanent Redirect"].into_iter().enumerate() {
+        for (index, status) in ["307 Temporary Redirect", "308 Permanent Redirect"]
+            .into_iter()
+            .enumerate()
+        {
             let proxy = TcpListener::bind("127.0.0.1:0").await.unwrap();
             let origin = TcpListener::bind("127.0.0.1:0").await.unwrap();
             let origin_addr = origin.local_addr().unwrap();
             let proxy_addr = proxy.local_addr().unwrap();
-            let config = proxy_presets::upsert_preset(&db, ProxyPresetUpsertInput {
-                preset_uuid: None, name: format!("redirect fixture {index}"), proxy_url: format!("http://{proxy_addr}"),
-                username: "fixture-user".to_string(), password: Some(SensitiveStringUpdate::Replace("fixture%@:pass".to_string())),
-                bypass_rules: vec![origin_addr.to_string()],
-            }).unwrap();
+            let config = proxy_presets::upsert_preset(
+                &db,
+                ProxyPresetUpsertInput {
+                    preset_uuid: None,
+                    name: format!("redirect fixture {index}"),
+                    proxy_url: format!("http://{proxy_addr}"),
+                    username: "fixture-user".to_string(),
+                    password: Some(SensitiveStringUpdate::Replace("fixture%@:pass".to_string())),
+                    bypass_rules: vec![origin_addr.to_string()],
+                },
+            )
+            .unwrap();
             let route = http_client::resolve_provider_proxy(
-                ProviderProxyMode::Preset, Some(&config.presets[index].preset_uuid),
+                ProviderProxyMode::Preset,
+                Some(&config.presets[index].preset_uuid),
             );
             let target = reqwest::Url::parse("http://upstream.invalid/first").unwrap();
-            let (client, policy) = http_client::get_gateway_client_for_route(&route, false, &target).unwrap();
+            let (client, policy) =
+                http_client::get_gateway_client_for_route(&route, false, &target).unwrap();
             assert_eq!(policy.mode, "explicit");
             tokio::time::timeout(Duration::from_secs(5), async {
                 let serve_proxy = async {
@@ -647,9 +664,13 @@ mod tests {
         let addr = listener.local_addr().unwrap();
         let route = ResolvedProxyRoute::Direct;
         let target = reqwest::Url::parse(&format!("http://{addr}/step1")).unwrap();
-        let (client, _) = http_client::get_gateway_client_for_route(&route, false, &target).unwrap();
+        let (client, _) =
+            http_client::get_gateway_client_for_route(&route, false, &target).unwrap();
         let mut init_headers = HeaderMap::new();
-        init_headers.insert(header::CONTENT_TYPE, HeaderValue::from_static("application/json"));
+        init_headers.insert(
+            header::CONTENT_TYPE,
+            HeaderValue::from_static("application/json"),
+        );
 
         tokio::time::timeout(Duration::from_secs(5), async {
             let serve = async {

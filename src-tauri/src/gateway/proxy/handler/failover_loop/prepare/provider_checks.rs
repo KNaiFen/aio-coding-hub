@@ -229,7 +229,8 @@ pub(super) async fn prepare_gemini_oauth<R: tauri::Runtime>(
     provider_base_url_base: &mut String,
 ) -> Option<GeminiOAuthPrepared> {
     let route = crate::gateway::http_client::resolve_provider_proxy(
-        provider.proxy_mode, provider.proxy_preset_uuid.as_deref(),
+        provider.proxy_mode,
+        provider.proxy_preset_uuid.as_deref(),
     );
     let client = input.state.provider_client(&route, false).ok()?;
     match gemini_oauth::prepare_upstream_request(

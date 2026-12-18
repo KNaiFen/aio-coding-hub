@@ -447,10 +447,7 @@ export const commands = {
     input: ProxyPresetDiagnosticInput
   ): Promise<Result<null, string>> {
     try {
-      return {
-        status: "ok",
-        data: await TAURI_INVOKE("proxy_preset_test_connection", { input }),
-      };
+      return { status: "ok", data: await TAURI_INVOKE("proxy_preset_test_connection", { input }) };
     } catch (e) {
       if (e instanceof Error) throw e;
       else return { status: "error", error: e as any };
@@ -460,10 +457,7 @@ export const commands = {
     input: ProxyPresetDiagnosticInput
   ): Promise<Result<string, string>> {
     try {
-      return {
-        status: "ok",
-        data: await TAURI_INVOKE("proxy_preset_detect_exit_ip", { input }),
-      };
+      return { status: "ok", data: await TAURI_INVOKE("proxy_preset_detect_exit_ip", { input }) };
     } catch (e) {
       if (e instanceof Error) throw e;
       else return { status: "error", error: e as any };
@@ -752,10 +746,7 @@ export const commands = {
     try {
       return {
         status: "ok",
-        data: await TAURI_INVOKE("provider_oauth_start_device_flow", {
-          providerId,
-          proxyOverride,
-        }),
+        data: await TAURI_INVOKE("provider_oauth_start_device_flow", { providerId, proxyOverride }),
       };
     } catch (e) {
       if (e instanceof Error) throw e;

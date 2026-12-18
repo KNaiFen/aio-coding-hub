@@ -2609,13 +2609,21 @@ mod tests {
         });
 
         let credentialed = fetch_newapi_account_usage(
-            &crate::gateway::http_client::ResolvedProxyRoute::Direct, &format!("http://user:SYNTHETIC_SECRET@{address}"),
+            &crate::gateway::http_client::ResolvedProxyRoute::Direct,
+            &format!("http://user:SYNTHETIC_SECRET@{address}"),
             "SYNTHETIC_KEY",
             1,
             1,
         )
         .await;
-        let invalid = fetch_newapi_account_usage(&crate::gateway::http_client::ResolvedProxyRoute::Direct, "not a url", "SYNTHETIC_KEY", 1, 1).await;
+        let invalid = fetch_newapi_account_usage(
+            &crate::gateway::http_client::ResolvedProxyRoute::Direct,
+            "not a url",
+            "SYNTHETIC_KEY",
+            1,
+            1,
+        )
+        .await;
         assert_eq!(
             credentialed.status,
             ProviderAccountUsageStatus::ConfigurationRequired
@@ -2674,8 +2682,14 @@ mod tests {
             .unwrap()
             .timestamp();
 
-        let result =
-            fetch_newapi_account_usage(&crate::gateway::http_client::ResolvedProxyRoute::Direct, &format!("{base}/v1"), "synthetic-test-key", now, now).await;
+        let result = fetch_newapi_account_usage(
+            &crate::gateway::http_client::ResolvedProxyRoute::Direct,
+            &format!("{base}/v1"),
+            "synthetic-test-key",
+            now,
+            now,
+        )
+        .await;
         server.await.unwrap();
 
         assert_eq!(result.status, ProviderAccountUsageStatus::Available);
@@ -2719,9 +2733,14 @@ mod tests {
             (500, json!({ "success": false }).to_string()),
         ];
         let (base, requests, server) = spawn_http_sequence(responses).await;
-        let result =
-            fetch_newapi_account_usage(&crate::gateway::http_client::ResolvedProxyRoute::Direct, &base, "synthetic-test-key", 1_800_000_000, 1_800_000_000)
-                .await;
+        let result = fetch_newapi_account_usage(
+            &crate::gateway::http_client::ResolvedProxyRoute::Direct,
+            &base,
+            "synthetic-test-key",
+            1_800_000_000,
+            1_800_000_000,
+        )
+        .await;
         server.await.unwrap();
 
         assert_eq!(result.status, ProviderAccountUsageStatus::QueryFailed);
@@ -2744,9 +2763,14 @@ mod tests {
             ),
         ];
         let (base, requests, server) = spawn_http_sequence(responses).await;
-        let result =
-            fetch_newapi_account_usage(&crate::gateway::http_client::ResolvedProxyRoute::Direct, &base, "synthetic-test-key", 1_800_000_000, 1_800_000_000)
-                .await;
+        let result = fetch_newapi_account_usage(
+            &crate::gateway::http_client::ResolvedProxyRoute::Direct,
+            &base,
+            "synthetic-test-key",
+            1_800_000_000,
+            1_800_000_000,
+        )
+        .await;
         server.await.unwrap();
 
         assert_eq!(result.status, ProviderAccountUsageStatus::AuthFailed);
@@ -2766,9 +2790,14 @@ mod tests {
             "x".repeat(NEWAPI_STATUS_BODY_LIMIT)
         );
         let (base, requests, server) = spawn_http_sequence(vec![(200, oversized)]).await;
-        let result =
-            fetch_newapi_account_usage(&crate::gateway::http_client::ResolvedProxyRoute::Direct, &base, "synthetic-test-key", 1_800_000_000, 1_800_000_000)
-                .await;
+        let result = fetch_newapi_account_usage(
+            &crate::gateway::http_client::ResolvedProxyRoute::Direct,
+            &base,
+            "synthetic-test-key",
+            1_800_000_000,
+            1_800_000_000,
+        )
+        .await;
         server.await.unwrap();
 
         assert_eq!(result.status, ProviderAccountUsageStatus::QueryFailed);
@@ -2815,9 +2844,14 @@ mod tests {
             ),
         ] {
             let (base, requests, server) = spawn_http_sequence(responses).await;
-            let result =
-                fetch_newapi_account_usage(&crate::gateway::http_client::ResolvedProxyRoute::Direct, &base, "SYNTHETIC_KEY", 1_800_000_000, 1_800_000_000)
-                    .await;
+            let result = fetch_newapi_account_usage(
+                &crate::gateway::http_client::ResolvedProxyRoute::Direct,
+                &base,
+                "SYNTHETIC_KEY",
+                1_800_000_000,
+                1_800_000_000,
+            )
+            .await;
             server.await.expect("server");
             assert_eq!(result.status, ProviderAccountUsageStatus::QueryFailed);
             assert!(result.balance.is_none());
@@ -2843,7 +2877,8 @@ mod tests {
         let (base, requests, server) =
             spawn_subscription_redirect(&format!("http://{target_addr}/capture")).await;
         let result = fetch_newapi_account_usage(
-            &crate::gateway::http_client::ResolvedProxyRoute::Direct, &base,
+            &crate::gateway::http_client::ResolvedProxyRoute::Direct,
+            &base,
             "SYNTHETIC_BEARER_SECRET",
             1_800_000_000,
             1_800_000_000,
@@ -3352,7 +3387,8 @@ mod tests {
         ];
         let (base, requests, server) = spawn_http_sequence(responses).await;
         let result = fetch_newapi_user_account_usage(
-            &crate::gateway::http_client::ResolvedProxyRoute::Direct, &format!("{base}/v1"),
+            &crate::gateway::http_client::ResolvedProxyRoute::Direct,
+            &format!("{base}/v1"),
             "SYNTHETIC_ACCOUNT_SECRET",
             "42",
             1_800_000_000,
@@ -3397,7 +3433,8 @@ mod tests {
         ];
         let (base, requests, server) = spawn_http_sequence(responses).await;
         let result = fetch_newapi_user_account_usage(
-            &crate::gateway::http_client::ResolvedProxyRoute::Direct, &base,
+            &crate::gateway::http_client::ResolvedProxyRoute::Direct,
+            &base,
             "SYNTHETIC_ACCOUNT_SECRET",
             "42",
             1_800_000_000,
@@ -3429,7 +3466,8 @@ mod tests {
         let (base, requests, server) =
             spawn_subscription_redirect(&format!("http://{target_addr}/capture")).await;
         let result = fetch_newapi_user_account_usage(
-            &crate::gateway::http_client::ResolvedProxyRoute::Direct, &base,
+            &crate::gateway::http_client::ResolvedProxyRoute::Direct,
+            &base,
             "SYNTHETIC_ACCOUNT_SECRET",
             "42",
             1_800_000_000,
@@ -3452,7 +3490,8 @@ mod tests {
     #[tokio::test]
     async fn newapi_account_missing_credentials_returns_before_network_setup() {
         let result = fetch_newapi_user_account_usage(
-            &crate::gateway::http_client::ResolvedProxyRoute::Direct, "https://example.invalid/v1",
+            &crate::gateway::http_client::ResolvedProxyRoute::Direct,
+            "https://example.invalid/v1",
             "",
             "42",
             1_800_000_000,

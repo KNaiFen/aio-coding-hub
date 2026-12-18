@@ -7,10 +7,10 @@ pub(crate) mod login;
 pub(crate) mod reset;
 
 use crate::blocking;
-use base64::Engine as _;
-use serde::{de::DeserializeOwned, Deserialize};
 use crate::domain::proxy_presets::ProviderProxyOverrideInput;
 use crate::gateway::http_client::{self, ResolvedProxyRoute};
+use base64::Engine as _;
+use serde::{de::DeserializeOwned, Deserialize};
 
 async fn provider_proxy_route(
     db: &crate::db::Db,
@@ -23,7 +23,9 @@ async fn provider_proxy_route(
     let db = db.clone();
     blocking::run("provider_oauth_proxy_route", move || {
         crate::providers::resolve_provider_proxy_route(&db, provider_id)
-    }).await.map_err(Into::into)
+    })
+    .await
+    .map_err(Into::into)
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]

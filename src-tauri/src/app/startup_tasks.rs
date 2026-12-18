@@ -74,9 +74,14 @@ async fn run(app_handle: tauri::AppHandle) {
         let db = db.clone();
         let settings = settings.clone();
         move || crate::gateway::http_client::sync_proxy_runtime_on_startup(&db, &settings)
-    }).await;
+    })
+    .await;
     if let Err(err) = proxy_sync {
-        fail_startup_run(&app_handle, AppStartupStage::ReadingSettings, err.to_string());
+        fail_startup_run(
+            &app_handle,
+            AppStartupStage::ReadingSettings,
+            err.to_string(),
+        );
         return;
     }
     tauri::async_runtime::spawn(crate::app::observer::start_best_effort(app_handle.clone()));

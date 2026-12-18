@@ -1026,7 +1026,8 @@ async fn execute_probe<R: tauri::Runtime>(
         preparation_budget.remember(&result);
 
         let route = crate::gateway::http_client::resolve_provider_proxy(
-            provider.proxy_mode, provider.proxy_preset_uuid.as_deref(),
+            provider.proxy_mode,
+            provider.proxy_preset_uuid.as_deref(),
         );
         let client = crate::gateway::http_client::with_proxy_route(
             reqwest::Client::builder()

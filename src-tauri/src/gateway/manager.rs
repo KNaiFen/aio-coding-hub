@@ -465,7 +465,8 @@ mod tests {
             .expect("proxy a should receive request");
         assert!(first_request.starts_with("GET http://example.com/ HTTP/1.1"));
 
-        crate::gateway::http_client::set_test_default_proxy(Some(&proxy_b)).expect("switch to proxy b");
+        crate::gateway::http_client::set_test_default_proxy(Some(&proxy_b))
+            .expect("switch to proxy b");
 
         let response = GatewayAppState::current_client()
             .get("http://example.com/")

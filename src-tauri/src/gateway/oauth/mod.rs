@@ -9,9 +9,9 @@ pub(crate) mod refresh_loop;
 pub(crate) mod registry;
 pub(crate) mod token_exchange;
 
+use super::http_client::{self, ResolvedProxyRoute};
 use std::sync::Mutex;
 use tokio::sync::watch;
-use super::http_client::{self, ResolvedProxyRoute};
 
 struct ActiveOAuthFlow {
     flow_id: String,
@@ -198,7 +198,9 @@ pub(crate) const DEFAULT_OAUTH_TIMEOUT_SECS: u64 = 30;
 pub(crate) const DEFAULT_OAUTH_CONNECT_TIMEOUT_SECS: u64 = 15;
 
 /// Build an HTTP client with default OAuth settings.
-pub(crate) fn build_default_oauth_http_client(route: &ResolvedProxyRoute) -> Result<reqwest::Client, String> {
+pub(crate) fn build_default_oauth_http_client(
+    route: &ResolvedProxyRoute,
+) -> Result<reqwest::Client, String> {
     build_oauth_http_client(
         DEFAULT_OAUTH_USER_AGENT,
         DEFAULT_OAUTH_TIMEOUT_SECS,
@@ -332,17 +334,24 @@ mod tests {
         let _flow_lock = oauth_flow_test_lock().await;
         let _env_lock = crate::test_support::test_env_lock();
         http_client::set_test_default_proxy(Some("http://127.0.0.1:8765")).unwrap();
-        let route = http_client::resolve_provider_proxy(crate::providers::ProviderProxyMode::FollowDefault, None);
+        let route = http_client::resolve_provider_proxy(
+            crate::providers::ProviderProxyMode::FollowDefault,
+            None,
+        );
         let flow = begin_flow_lifecycle();
-        bind_device_flow(&flow.flow_id, DeviceOAuthFlowBinding {
-            proxy_route: route.clone(),
-            provider_id: 8,
-            cli_key: "codex".to_string(),
-            provider_type: "openai".to_string(),
-            device_code: "fixture-device".to_string(),
-            user_code: "fixture-code".to_string(),
-            deadline_unix: 200,
-        }).unwrap();
+        bind_device_flow(
+            &flow.flow_id,
+            DeviceOAuthFlowBinding {
+                proxy_route: route.clone(),
+                provider_id: 8,
+                cli_key: "codex".to_string(),
+                provider_type: "openai".to_string(),
+                device_code: "fixture-device".to_string(),
+                user_code: "fixture-code".to_string(),
+                deadline_unix: 200,
+            },
+        )
+        .unwrap();
         http_client::set_test_default_proxy(None).unwrap();
         let binding = current_device_flow(&flow.flow_id, 199).unwrap();
         assert!(binding.proxy_route == route);

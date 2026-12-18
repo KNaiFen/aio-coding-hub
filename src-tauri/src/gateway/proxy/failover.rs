@@ -254,14 +254,18 @@ pub(super) async fn select_provider_base_url_for_request<R: tauri::Runtime>(
 
     let now_unix_ms = now_unix_millis();
     let route = crate::gateway::http_client::resolve_provider_proxy(
-        provider.proxy_mode, provider.proxy_preset_uuid.as_deref(),
+        provider.proxy_mode,
+        provider.proxy_preset_uuid.as_deref(),
     );
     let fingerprint = route.fingerprint()?;
     {
         let mut cache = state.latency_cache.lock_or_recover();
-        if let Some(best) =
-            cache.get_valid_best_base_url(provider.id, now_unix_ms, &provider.base_urls, &fingerprint)
-        {
+        if let Some(best) = cache.get_valid_best_base_url(
+            provider.id,
+            now_unix_ms,
+            &provider.base_urls,
+            &fingerprint,
+        ) {
             return Ok(best);
         }
     }

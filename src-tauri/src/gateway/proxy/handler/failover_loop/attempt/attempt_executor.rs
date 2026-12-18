@@ -379,7 +379,9 @@ where
     );
 
     let (client, proxy_policy) = match ctx.state.provider_client_with_proxy_policy(
-        &prepared.proxy_route, !prepared.custom_headers.is_empty(), &url,
+        &prepared.proxy_route,
+        !prepared.custom_headers.is_empty(),
+        &url,
     ) {
         Ok(selected) => selected,
         Err(error) => {

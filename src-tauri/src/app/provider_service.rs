@@ -994,7 +994,10 @@ mod tests {
         assert_ne!(duplicate.provider_uuid, source.provider_uuid);
         assert_eq!(duplicate.custom_headers, custom_headers);
         assert_eq!(duplicate.proxy_mode, providers::ProviderProxyMode::Preset);
-        assert_eq!(duplicate.proxy_preset_uuid.as_deref(), Some(preset_uuid.as_str()));
+        assert_eq!(
+            duplicate.proxy_preset_uuid.as_deref(),
+            Some(preset_uuid.as_str())
+        );
         assert_eq!(
             duplicate.model_routing_policy_override.as_ref(),
             Some(&ordinary_policy)

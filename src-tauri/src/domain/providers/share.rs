@@ -2003,7 +2003,10 @@ mod tests {
         let preview = preview_provider_share(&db, &share).unwrap();
         let imported =
             import_provider_share(&db, &share, &preview.final_name, &preview.extensions).unwrap();
-        assert_eq!(imported.proxy_mode, crate::providers::ProviderProxyMode::FollowDefault);
+        assert_eq!(
+            imported.proxy_mode,
+            crate::providers::ProviderProxyMode::FollowDefault
+        );
         assert!(imported.proxy_preset_uuid.is_none());
         for version in [1, 2] {
             let mut payload: serde_json::Value = serde_json::from_slice(&bytes).unwrap();

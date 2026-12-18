@@ -97,7 +97,9 @@ async fn run_loop<R: tauri::Runtime>(
                     let db = db.clone();
                     move || providers::resolve_provider_proxy_route(&db, provider_id)
                 }),
-            ).await {
+            )
+            .await
+            {
                 RefreshLoopStep::Completed(Ok(route)) => route,
                 RefreshLoopStep::Completed(Err(error)) => {
                     tracing::warn!(provider_id, %error, "OAuth refresh could not read provider proxy route");

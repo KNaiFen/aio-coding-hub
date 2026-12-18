@@ -542,7 +542,9 @@ WHERE id = ?1
         params![provider_id],
         |row| {
             Ok(ProviderConnectionSnapshot {
-                proxy_mode: crate::providers::ProviderProxyMode::from_db(&row.get::<_, String>(21)?)?,
+                proxy_mode: crate::providers::ProviderProxyMode::from_db(
+                    &row.get::<_, String>(21)?,
+                )?,
                 proxy_preset_uuid: row.get(22)?,
                 provider_id: row.get(0)?,
                 provider_uuid: row.get(1)?,
@@ -1005,8 +1007,10 @@ fn build_discovery_client(
         env!("CARGO_PKG_VERSION")
     );
     crate::gateway::http_client::with_proxy_route(
-        reqwest::Client::builder().user_agent(user_agent)
-            .connect_timeout(DISCOVERY_CONNECT_TIMEOUT).timeout(DISCOVERY_TOTAL_TIMEOUT)
+        reqwest::Client::builder()
+            .user_agent(user_agent)
+            .connect_timeout(DISCOVERY_CONNECT_TIMEOUT)
+            .timeout(DISCOVERY_TOTAL_TIMEOUT)
             .redirect(reqwest::redirect::Policy::none()),
         route,
     )
@@ -1253,7 +1257,8 @@ pub async fn refresh(
     let attempt_at = now_unix_seconds();
     let deadline = tokio::time::Instant::now() + DISCOVERY_TOTAL_TIMEOUT;
     let route = crate::gateway::http_client::resolve_provider_proxy(
-        initial_context.transport.proxy_mode, initial_context.transport.proxy_preset_uuid.as_deref(),
+        initial_context.transport.proxy_mode,
+        initial_context.transport.proxy_preset_uuid.as_deref(),
     );
     route.fingerprint()?;
     let discovery_client = match build_discovery_client(&route) {

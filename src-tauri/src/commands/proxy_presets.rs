@@ -1,7 +1,7 @@
 use crate::app_state::{ensure_db_ready, DbInitState};
 use crate::domain::proxy_presets::{
-    self, ProxyConfigView, ProxyPresetDeleteResult, ProxyPresetDiagnosticInput, ProxyPresetUpsertInput,
-    ProxyRoutingDefaultsInput,
+    self, ProxyConfigView, ProxyPresetDeleteResult, ProxyPresetDiagnosticInput,
+    ProxyPresetUpsertInput, ProxyRoutingDefaultsInput,
 };
 use crate::gateway::http_client;
 use crate::shared::blocking;
@@ -20,9 +20,11 @@ pub(crate) async fn proxy_preset_upsert(
     input: ProxyPresetUpsertInput,
 ) -> Result<ProxyConfigView, String> {
     let db = ensure_db_ready(app, db_state.inner()).await?;
-    blocking::run("proxy_preset_upsert", move || proxy_presets::upsert_preset(&db, input))
-        .await
-        .map_err(Into::into)
+    blocking::run("proxy_preset_upsert", move || {
+        proxy_presets::upsert_preset(&db, input)
+    })
+    .await
+    .map_err(Into::into)
 }
 
 #[tauri::command]
@@ -33,9 +35,11 @@ pub(crate) async fn proxy_preset_duplicate(
     preset_uuid: String,
 ) -> Result<ProxyConfigView, String> {
     let db = ensure_db_ready(app, db_state.inner()).await?;
-    blocking::run("proxy_preset_duplicate", move || proxy_presets::duplicate_preset(&db, &preset_uuid))
-        .await
-        .map_err(Into::into)
+    blocking::run("proxy_preset_duplicate", move || {
+        proxy_presets::duplicate_preset(&db, &preset_uuid)
+    })
+    .await
+    .map_err(Into::into)
 }
 
 #[tauri::command]
@@ -46,9 +50,11 @@ pub(crate) async fn proxy_preset_delete(
     preset_uuid: String,
 ) -> Result<ProxyPresetDeleteResult, String> {
     let db = ensure_db_ready(app, db_state.inner()).await?;
-    blocking::run("proxy_preset_delete", move || proxy_presets::delete_preset(&db, &preset_uuid))
-        .await
-        .map_err(Into::into)
+    blocking::run("proxy_preset_delete", move || {
+        proxy_presets::delete_preset(&db, &preset_uuid)
+    })
+    .await
+    .map_err(Into::into)
 }
 
 #[tauri::command]
@@ -59,9 +65,11 @@ pub(crate) async fn proxy_routing_defaults_set(
     input: ProxyRoutingDefaultsInput,
 ) -> Result<ProxyConfigView, String> {
     let db = ensure_db_ready(app, db_state.inner()).await?;
-    blocking::run("proxy_routing_defaults_set", move || proxy_presets::set_routing_defaults(&db, input))
-        .await
-        .map_err(Into::into)
+    blocking::run("proxy_routing_defaults_set", move || {
+        proxy_presets::set_routing_defaults(&db, input)
+    })
+    .await
+    .map_err(Into::into)
 }
 
 async fn diagnostic_url(
@@ -87,7 +95,8 @@ pub(crate) async fn proxy_preset_test_connection(
     input: ProxyPresetDiagnosticInput,
 ) -> Result<(), String> {
     let url = diagnostic_url(app, db_state.inner(), input).await?;
-    http_client::test_proxy_with_context(Some(url.as_str()), &http_client::current_self_context()).await
+    http_client::test_proxy_with_context(Some(url.as_str()), &http_client::current_self_context())
+        .await
 }
 
 #[tauri::command]
@@ -98,5 +107,9 @@ pub(crate) async fn proxy_preset_detect_exit_ip(
     input: ProxyPresetDiagnosticInput,
 ) -> Result<String, String> {
     let url = diagnostic_url(app, db_state.inner(), input).await?;
-    http_client::detect_proxy_exit_ip_with_context(Some(url.as_str()), &http_client::current_self_context()).await
+    http_client::detect_proxy_exit_ip_with_context(
+        Some(url.as_str()),
+        &http_client::current_self_context(),
+    )
+    .await
 }

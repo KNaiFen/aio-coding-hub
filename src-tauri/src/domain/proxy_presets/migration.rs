@@ -12,7 +12,11 @@ use rusqlite::TransactionBehavior;
 pub(crate) fn legacy_proxy_config(
     settings: &AppSettings,
     context: &GatewaySelfCheckContext,
-) -> (Option<ProxyPresetExport>, ProxyRoutingDefaultsExport, Option<String>) {
+) -> (
+    Option<ProxyPresetExport>,
+    ProxyRoutingDefaultsExport,
+    Option<String>,
+) {
     let mut routing = ProxyRoutingDefaultsExport::default();
     let raw = settings.upstream_proxy_url.trim();
     if raw.is_empty() && !settings.upstream_proxy_enabled {
@@ -70,7 +74,8 @@ pub(crate) fn migrate_legacy_proxy(
     context: &GatewaySelfCheckContext,
 ) -> AppResult<(bool, Option<String>)> {
     let mut conn = db.open_connection()?;
-    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)
+    let tx = conn
+        .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(|_| db_err!("failed to start legacy proxy migration"))?;
     if load_proxy_config(&tx)?.legacy_migrated {
         return Ok((false, None));
@@ -80,6 +85,7 @@ pub(crate) fn migrate_legacy_proxy(
         write_preset(&tx, &preset)?;
     }
     write_routing_defaults(&tx, &routing, true)?;
-    tx.commit().map_err(|_| db_err!("failed to commit legacy proxy migration"))?;
+    tx.commit()
+        .map_err(|_| db_err!("failed to commit legacy proxy migration"))?;
     Ok((true, warning))
 }

@@ -493,9 +493,15 @@ fn legacy_proxy_fields_survive_settings_save_without_changing_proxy_routes() {
     let mut update = settings_command_update_json(38000);
     update["upstreamProxyEnabled"] = serde_json::json!(false);
     update["upstreamProxyUrl"] = serde_json::json!("ftp://invalid");
-    let result = aio_coding_hub_lib::test_support::settings_set_via_command_json(&handle, update).unwrap();
+    let result =
+        aio_coding_hub_lib::test_support::settings_set_via_command_json(&handle, update).unwrap();
     let view = command_settings(&result);
-    for key in ["upstream_proxy_enabled", "upstream_proxy_url", "upstream_proxy_username", "upstream_proxy_password_configured"] {
+    for key in [
+        "upstream_proxy_enabled",
+        "upstream_proxy_url",
+        "upstream_proxy_username",
+        "upstream_proxy_password_configured",
+    ] {
         assert!(view.get(key).is_none());
     }
     let disk = aio_coding_hub_lib::test_support::settings_get_json(&handle).unwrap();

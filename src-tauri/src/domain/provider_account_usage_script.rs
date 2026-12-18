@@ -1303,8 +1303,7 @@ mod tests {
             body: None,
         };
         assert_eq!(
-            validate_test_request(&allowed, "https://api.example.test/v1", forbidden,)
-                .unwrap_err(),
+            validate_test_request(&allowed, "https://api.example.test/v1", forbidden,).unwrap_err(),
             CustomScriptError::OriginForbidden
         );
 

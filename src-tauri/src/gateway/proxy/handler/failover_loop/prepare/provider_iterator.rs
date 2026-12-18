@@ -397,30 +397,34 @@ pub(super) async fn prepare_provider<R: tauri::Runtime>(
         .as_ref()
         .map_or(provider, |(source, _)| source);
     let proxy_route = crate::gateway::http_client::resolve_provider_proxy(
-        transport.proxy_mode, transport.proxy_preset_uuid.as_deref(),
+        transport.proxy_mode,
+        transport.proxy_preset_uuid.as_deref(),
     );
     let mut custom_headers = HeaderMap::new();
     match crate::shared::provider_headers::inject_provider_custom_headers(
         &mut custom_headers,
         &transport.custom_headers,
-    ).map_err(String::from).and_then(|()| proxy_route.fingerprint().map(|_| ())) {
-            Ok(()) => {}
-            Err(error) => {
-                provider_checks::skip_with_reason(
-                    attempts,
-                    provider_id,
-                    &provider_name_base,
-                    &provider_base_url_display,
-                    input.started.elapsed().as_millis(),
-                    SkipReason {
-                        error_category: ErrorCategory::SystemError.as_str(),
-                        error_code: GatewayErrorCode::InternalError.as_str(),
-                        reason: error,
-                    },
-                );
-                return PreparationOutcome::Skipped;
-            }
+    )
+    .map_err(String::from)
+    .and_then(|()| proxy_route.fingerprint().map(|_| ()))
+    {
+        Ok(()) => {}
+        Err(error) => {
+            provider_checks::skip_with_reason(
+                attempts,
+                provider_id,
+                &provider_name_base,
+                &provider_base_url_display,
+                input.started.elapsed().as_millis(),
+                SkipReason {
+                    error_category: ErrorCategory::SystemError.as_str(),
+                    error_code: GatewayErrorCode::InternalError.as_str(),
+                    reason: error,
+                },
+            );
+            return PreparationOutcome::Skipped;
         }
+    }
 
     let circuit_snapshot = gate_allow.circuit_after;
     if counters.providers_tried >= counters.ready_limit {

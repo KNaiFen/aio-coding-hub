@@ -3,8 +3,8 @@ use super::{
     effective_proxy_url, normalize_preset, validate_binding, AppSelfProxyMode, ProxyConfigView,
     ProxyPresetDeleteResult, ProxyPresetDiagnosticInput, ProxyPresetExport,
     ProxyPresetProviderReference, ProxyPresetReferences, ProxyPresetUpsertInput,
-    ProxyRoutingDefaultsExport, ProxyRoutingDefaultsInput, SensitiveStringUpdate, MAX_PROXY_PRESETS,
-    MAX_PROXY_PRESET_NAME_LEN,
+    ProxyRoutingDefaultsExport, ProxyRoutingDefaultsInput, SensitiveStringUpdate,
+    MAX_PROXY_PRESETS, MAX_PROXY_PRESET_NAME_LEN,
 };
 use crate::db::Db;
 use crate::gateway::http_client;
@@ -69,13 +69,19 @@ pub(crate) fn load_proxy_config(conn: &Connection) -> AppResult<StoredProxyConfi
         )
         .map_err(|_| db_err!("failed to read proxy routing defaults"))?;
     let mut query = conn
-        .prepare(&format!("SELECT {PRESET_COLUMN_LIST} FROM proxy_presets ORDER BY name_key"))
+        .prepare(&format!(
+            "SELECT {PRESET_COLUMN_LIST} FROM proxy_presets ORDER BY name_key"
+        ))
         .map_err(|_| db_err!("failed to prepare proxy preset query"))?;
     let presets = query
         .query_map([], preset_from_row)
         .and_then(|rows| rows.collect::<rusqlite::Result<Vec<_>>>())
         .map_err(|_| db_err!("failed to list proxy presets"))?;
-    Ok(StoredProxyConfig { presets, routing, legacy_migrated })
+    Ok(StoredProxyConfig {
+        presets,
+        routing,
+        legacy_migrated,
+    })
 }
 
 pub(crate) fn preset_exists(conn: &Connection, uuid: &str) -> AppResult<bool> {
@@ -120,8 +126,15 @@ pub(crate) fn write_preset(conn: &Connection, preset: &ProxyPresetExport) -> App
              username = excluded.username, password = excluded.password,
              bypass_rules_json = excluded.bypass_rules_json, updated_at = excluded.updated_at",
         params![
-            preset.preset_uuid, preset.name, preset.name.to_lowercase(), preset.proxy_url,
-            preset.username, preset.password, bypass_json, preset.created_at, preset.updated_at
+            preset.preset_uuid,
+            preset.name,
+            preset.name.to_lowercase(),
+            preset.proxy_url,
+            preset.username,
+            preset.password,
+            bypass_json,
+            preset.created_at,
+            preset.updated_at
         ],
     )
     .map_err(|_| db_err!("failed to write proxy preset"))?;
@@ -146,8 +159,11 @@ pub(crate) fn write_routing_defaults(
              app_self_proxy_mode = ?2, app_self_proxy_preset_uuid = ?3,
              legacy_migrated = ?4, updated_at = ?5 WHERE id = 1",
         params![
-            routing.default_upstream_proxy_uuid, routing.app_self_proxy_mode.as_str(),
-            routing.app_self_proxy_preset_uuid, legacy_migrated, now_unix_seconds()
+            routing.default_upstream_proxy_uuid,
+            routing.app_self_proxy_mode.as_str(),
+            routing.app_self_proxy_preset_uuid,
+            legacy_migrated,
+            now_unix_seconds()
         ],
     )
     .map_err(|_| db_err!("failed to write proxy routing defaults"))?;
@@ -163,9 +179,11 @@ pub(crate) fn clear_proxy_config(conn: &Connection) -> AppResult<()> {
 
 fn commit_change(tx: Transaction<'_>) -> AppResult<ProxyConfigView> {
     let candidate = http_client::build_proxy_snapshot(
-        load_proxy_config(&tx)?, http_client::proxy_migration_warning()
+        load_proxy_config(&tx)?,
+        http_client::proxy_migration_warning(),
     )?;
-    tx.commit().map_err(|_| db_err!("failed to commit proxy configuration"))?;
+    tx.commit()
+        .map_err(|_| db_err!("failed to commit proxy configuration"))?;
     let view = candidate.config_view();
     http_client::publish_proxy_snapshot(candidate);
     Ok(view)
@@ -174,7 +192,8 @@ fn commit_change(tx: Transaction<'_>) -> AppResult<ProxyConfigView> {
 pub(crate) fn upsert_preset(db: &Db, input: ProxyPresetUpsertInput) -> AppResult<ProxyConfigView> {
     let _write = http_client::lock_proxy_writes();
     let mut conn = db.open_connection()?;
-    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)
+    let tx = conn
+        .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(|_| db_err!("failed to start proxy preset transaction"))?;
     let now = now_unix_seconds();
     let (preset_uuid, created_at, password) = if let Some(uuid) = input.preset_uuid {
@@ -202,15 +221,23 @@ pub(crate) fn upsert_preset(db: &Db, input: ProxyPresetUpsertInput) -> AppResult
 pub(crate) fn duplicate_preset(db: &Db, uuid: &str) -> AppResult<ProxyConfigView> {
     let _write = http_client::lock_proxy_writes();
     let mut conn = db.open_connection()?;
-    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)
+    let tx = conn
+        .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(|_| db_err!("failed to start proxy preset transaction"))?;
     let mut preset = load_preset(&tx, uuid)?;
     http_client::validate_preset_endpoint(&proxy_address(&preset.proxy_url)?)?;
     let name = preset.name.clone();
     preset.preset_uuid = new_uuid_v4();
     for index in 1..=MAX_PROXY_PRESETS {
-        let suffix = if index == 1 { " (副本)".to_string() } else { format!(" (副本 {index})") };
-        let stem: String = name.chars().take(MAX_PROXY_PRESET_NAME_LEN - suffix.chars().count()).collect();
+        let suffix = if index == 1 {
+            " (副本)".to_string()
+        } else {
+            format!(" (副本 {index})")
+        };
+        let stem: String = name
+            .chars()
+            .take(MAX_PROXY_PRESET_NAME_LEN - suffix.chars().count())
+            .collect();
         preset.name = format!("{stem}{suffix}");
         if !name_exists(&tx, &preset.name, &preset.preset_uuid)? {
             break;
@@ -226,20 +253,27 @@ pub(crate) fn duplicate_preset(db: &Db, uuid: &str) -> AppResult<ProxyConfigView
 pub(crate) fn delete_preset(db: &Db, uuid: &str) -> AppResult<ProxyPresetDeleteResult> {
     let _write = http_client::lock_proxy_writes();
     let mut conn = db.open_connection()?;
-    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)
+    let tx = conn
+        .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(|_| db_err!("failed to start proxy preset transaction"))?;
     let routing = load_proxy_config(&tx)?.routing;
     let providers = {
-        let mut query = tx.prepare(
-            "SELECT id, cli_key, name, enabled FROM providers
+        let mut query = tx
+            .prepare(
+                "SELECT id, cli_key, name, enabled FROM providers
              WHERE proxy_preset_uuid = ?1 ORDER BY cli_key, name, id",
-        ).map_err(|_| db_err!("failed to prepare proxy references query"))?;
-        let rows = query.query_map([uuid], |row| Ok(ProxyPresetProviderReference {
-            provider_id: row.get(0)?,
-            cli_key: row.get(1)?,
-            name: row.get(2)?,
-            enabled: row.get(3)?,
-        })).map_err(|_| db_err!("failed to query proxy references"))?;
+            )
+            .map_err(|_| db_err!("failed to prepare proxy references query"))?;
+        let rows = query
+            .query_map([uuid], |row| {
+                Ok(ProxyPresetProviderReference {
+                    provider_id: row.get(0)?,
+                    cli_key: row.get(1)?,
+                    name: row.get(2)?,
+                    enabled: row.get(3)?,
+                })
+            })
+            .map_err(|_| db_err!("failed to query proxy references"))?;
         rows.collect::<rusqlite::Result<Vec<_>>>()
             .map_err(|_| db_err!("failed to read proxy references"))?
     };
@@ -248,14 +282,16 @@ pub(crate) fn delete_preset(db: &Db, uuid: &str) -> AppResult<ProxyPresetDeleteR
         is_app_self: routing.app_self_proxy_preset_uuid.as_deref() == Some(uuid),
         providers,
     };
-    if references.is_default_upstream || references.is_app_self || !references.providers.is_empty() {
+    if references.is_default_upstream || references.is_app_self || !references.providers.is_empty()
+    {
         return Ok(ProxyPresetDeleteResult {
             deleted: false,
             config: None,
             blocked_references: Some(references),
         });
     }
-    let removed = tx.execute("DELETE FROM proxy_presets WHERE preset_uuid = ?1", [uuid])
+    let removed = tx
+        .execute("DELETE FROM proxy_presets WHERE preset_uuid = ?1", [uuid])
         .map_err(|_| db_err!("failed to delete proxy preset"))?;
     if removed == 0 {
         return Err("DB_NOT_FOUND: proxy preset not found".into());
@@ -273,7 +309,8 @@ pub(crate) fn set_routing_defaults(
 ) -> AppResult<ProxyConfigView> {
     let _write = http_client::lock_proxy_writes();
     let mut conn = db.open_connection()?;
-    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)
+    let tx = conn
+        .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(|_| db_err!("failed to start proxy routing transaction"))?;
     let migrated = load_proxy_config(&tx)?.legacy_migrated;
     write_routing_defaults(&tx, &input.into(), migrated)?;
@@ -281,7 +318,8 @@ pub(crate) fn set_routing_defaults(
 }
 
 pub(crate) fn diagnostic_proxy_url(db: &Db, input: ProxyPresetDiagnosticInput) -> AppResult<Url> {
-    let previous = input.preset_uuid
+    let previous = input
+        .preset_uuid
         .as_deref()
         .map(|uuid| {
             let conn = db.open_connection()?;

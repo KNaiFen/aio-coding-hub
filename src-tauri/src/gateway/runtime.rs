@@ -272,7 +272,11 @@ impl<R: tauri::Runtime> GatewayAppState<R> {
         has_custom_headers: bool,
     ) -> Result<reqwest::Client, String> {
         #[cfg(test)]
-        if let Some(client) = self.http_client_override.as_ref().filter(|_| !has_custom_headers) {
+        if let Some(client) = self
+            .http_client_override
+            .as_ref()
+            .filter(|_| !has_custom_headers)
+        {
             route.fingerprint()?;
             return Ok(client.clone());
         }
@@ -286,7 +290,11 @@ impl<R: tauri::Runtime> GatewayAppState<R> {
         target: &reqwest::Url,
     ) -> Result<(reqwest::Client, super::http_client::ProxyPolicySnapshot), String> {
         #[cfg(test)]
-        if let Some(client) = self.http_client_override.as_ref().filter(|_| !has_custom_headers) {
+        if let Some(client) = self
+            .http_client_override
+            .as_ref()
+            .filter(|_| !has_custom_headers)
+        {
             route.fingerprint()?;
             return Ok((
                 client.clone(),
@@ -302,7 +310,8 @@ impl GatewayAppState {
     #[cfg(test)]
     pub(in crate::gateway) fn current_client() -> reqwest::Client {
         let route = super::http_client::resolve_provider_proxy(
-            crate::providers::ProviderProxyMode::FollowDefault, None,
+            crate::providers::ProviderProxyMode::FollowDefault,
+            None,
         );
         super::http_client::gateway_pool_client(&route, false).unwrap()
     }

@@ -144,30 +144,43 @@ fn make_test_bundle(schema_version: u32) -> ConfigBundle {
 
 #[test]
 fn v6_proxy_bundle_round_trip_and_failed_commit_keep_the_active_snapshot() {
-    use crate::domain::proxy_presets::{ProxyPresetUpsertInput, ProxyRoutingDefaultsInput, SensitiveStringUpdate};
+    use crate::domain::proxy_presets::{
+        ProxyPresetUpsertInput, ProxyRoutingDefaultsInput, SensitiveStringUpdate,
+    };
     let test = ConfigMigrateTestApp::new();
     let app = test.handle();
     let db = &test.db;
     http_client::sync_proxy_runtime_on_startup(db, &settings::AppSettings::default()).unwrap();
-    let saved = proxy_presets::upsert_preset(db, ProxyPresetUpsertInput {
-        preset_uuid: None,
-        name: "Fixture".to_string(),
-        proxy_url: "http://localhost:8765".to_string(),
-        username: "fixture-user".to_string(),
-        password: Some(SensitiveStringUpdate::Replace("synthetic-auth".to_string())),
-        bypass_rules: vec!["*.local".to_string()],
-    }).unwrap();
+    let saved = proxy_presets::upsert_preset(
+        db,
+        ProxyPresetUpsertInput {
+            preset_uuid: None,
+            name: "Fixture".to_string(),
+            proxy_url: "http://localhost:8765".to_string(),
+            username: "fixture-user".to_string(),
+            password: Some(SensitiveStringUpdate::Replace("synthetic-auth".to_string())),
+            bypass_rules: vec!["*.local".to_string()],
+        },
+    )
+    .unwrap();
     let uuid = &saved.presets[0].preset_uuid;
-    proxy_presets::set_routing_defaults(db, ProxyRoutingDefaultsInput {
-        default_upstream_proxy_uuid: Some(uuid.clone()),
-        app_self_proxy_mode: AppSelfProxyMode::Preset,
-        app_self_proxy_preset_uuid: Some(uuid.clone()),
-    }).unwrap();
+    proxy_presets::set_routing_defaults(
+        db,
+        ProxyRoutingDefaultsInput {
+            default_upstream_proxy_uuid: Some(uuid.clone()),
+            app_self_proxy_mode: AppSelfProxyMode::Preset,
+            app_self_proxy_preset_uuid: Some(uuid.clone()),
+        },
+    )
+    .unwrap();
     let provider = seed_direct_codex_provider(&test, "proxied");
-    db.open_connection().unwrap().execute(
-        "UPDATE providers SET proxy_mode='preset', proxy_preset_uuid=?1 WHERE id=?2",
-        params![uuid, provider.id],
-    ).unwrap();
+    db.open_connection()
+        .unwrap()
+        .execute(
+            "UPDATE providers SET proxy_mode='preset', proxy_preset_uuid=?1 WHERE id=?2",
+            params![uuid, provider.id],
+        )
+        .unwrap();
     let original = http_client::resolve_app_self_proxy().fingerprint().unwrap();
     let bundle = config_export(&app, db).unwrap();
     assert_eq!(bundle.schema_version, 6);
@@ -180,7 +193,9 @@ fn v6_proxy_bundle_round_trip_and_failed_commit_keep_the_active_snapshot() {
     let json = serde_json::to_string(&bundle).unwrap();
     let mut replacement: ConfigBundle = serde_json::from_str(&json).unwrap();
     replacement.proxy_presets[0].bypass_rules.clear();
-    set_config_import_db_commit_test_hook(Box::new(|| Some("DB_ERROR: synthetic commit failure".to_string())));
+    set_config_import_db_commit_test_hook(Box::new(|| {
+        Some("DB_ERROR: synthetic commit failure".to_string())
+    }));
     let failed = config_import(&app, db, replacement);
     clear_config_import_db_commit_test_hook();
     assert!(failed.is_err());
@@ -191,7 +206,10 @@ fn v6_proxy_bundle_round_trip_and_failed_commit_keep_the_active_snapshot() {
     assert_eq!(&exported.proxy_presets[0].preset_uuid, uuid);
     assert_eq!(exported.proxy_presets[0].bypass_rules, ["*.local"]);
     assert!(exported.proxy_presets[0].password == "synthetic-auth");
-    assert_eq!(exported.providers[0].proxy_mode, Some(ProviderProxyMode::Preset));
+    assert_eq!(
+        exported.providers[0].proxy_mode,
+        Some(ProviderProxyMode::Preset)
+    );
     assert_eq!(exported.providers[0].proxy_preset_uuid.as_ref(), Some(uuid));
     assert!(http_client::resolve_app_self_proxy().fingerprint().unwrap() == original);
     http_client::set_test_default_proxy(None).unwrap();
@@ -206,7 +224,8 @@ fn older_bundles_only_migrate_the_legacy_settings_proxy() {
         bundle.settings = serde_json::json!({
             "upstream_proxy_enabled": true,
             "upstream_proxy_url": "http://fixture-user:encoded%25secret@localhost:8765",
-        }).to_string();
+        })
+        .to_string();
         bundle.proxy_presets.push(proxy_presets::ProxyPresetExport {
             preset_uuid: "ignored".to_string(),
             name: String::new(),
@@ -225,7 +244,10 @@ fn older_bundles_only_migrate_the_legacy_settings_proxy() {
         assert!(exported.proxy_presets[0].password == "encoded%secret");
         let routing = exported.proxy_routing_defaults.unwrap();
         assert_eq!(routing.app_self_proxy_mode, AppSelfProxyMode::Preset);
-        assert_eq!(routing.default_upstream_proxy_uuid, routing.app_self_proxy_preset_uuid);
+        assert_eq!(
+            routing.default_upstream_proxy_uuid,
+            routing.app_self_proxy_preset_uuid
+        );
     }
     http_client::set_test_default_proxy(None).unwrap();
 }

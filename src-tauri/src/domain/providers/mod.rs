@@ -42,10 +42,10 @@ pub(crate) use queries::{
     list_oauth_providers_needing_refresh, list_observer_rows,
     model_routing_policy_override_from_json, model_routing_policy_override_to_json,
     replace_extension_values, resolve_effective_transport_credential,
-    resolve_provider_proxy_route, resolve_provider_proxy_route_with_conn,
     resolve_effective_transport_credential_for_probe,
-    resolve_effective_transport_credential_with_probe_runtime, set_enabled, set_oauth_last_error,
-    update_oauth_tokens, update_oauth_tokens_if_last_refreshed_matches, EffectiveCredential,
+    resolve_effective_transport_credential_with_probe_runtime, resolve_provider_proxy_route,
+    resolve_provider_proxy_route_with_conn, set_enabled, set_oauth_last_error, update_oauth_tokens,
+    update_oauth_tokens_if_last_refreshed_matches, EffectiveCredential,
 };
 
 pub(crate) use share::{

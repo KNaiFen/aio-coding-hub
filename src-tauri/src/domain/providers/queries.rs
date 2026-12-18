@@ -2082,7 +2082,12 @@ pub fn upsert(
                 .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
                 .map_err(|e| db_err!("failed to start transaction: {e}"))?;
             let proxy_mode = proxy_mode.unwrap_or_default();
-            validate_provider_proxy(&tx, proxy_mode, proxy_preset_uuid.as_deref(), has_bridge_identity)?;
+            validate_provider_proxy(
+                &tx,
+                proxy_mode,
+                proxy_preset_uuid.as_deref(),
+                has_bridge_identity,
+            )?;
             let priority = priority.unwrap_or(DEFAULT_PRIORITY);
             let api_key = if is_bridge_provider {
                 ""
@@ -2481,11 +2486,17 @@ INSERT INTO providers(
                     "SEC_INVALID_INPUT: bridge providers cannot have custom headers".into(),
                 );
             }
-            let (next_proxy_mode, next_proxy_uuid) = match (proxy_mode, proxy_preset_uuid.as_deref()) {
-                (None, None) => (existing_proxy_mode, existing_proxy_uuid.as_deref()),
-                (None, Some(_)) => return Err("SEC_INVALID_INPUT: proxy preset requires an explicit proxy mode".into()),
-                (Some(mode), uuid) => (mode, uuid),
-            };
+            let (next_proxy_mode, next_proxy_uuid) =
+                match (proxy_mode, proxy_preset_uuid.as_deref()) {
+                    (None, None) => (existing_proxy_mode, existing_proxy_uuid.as_deref()),
+                    (None, Some(_)) => {
+                        return Err(
+                            "SEC_INVALID_INPUT: proxy preset requires an explicit proxy mode"
+                                .into(),
+                        )
+                    }
+                    (Some(mode), uuid) => (mode, uuid),
+                };
             validate_provider_proxy(&tx, next_proxy_mode, next_proxy_uuid, has_bridge_identity)?;
             let connection_changed = existing_base_urls_json != base_urls_json
                 || existing_base_url_mode != base_url_mode.as_str()

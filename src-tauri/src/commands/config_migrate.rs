@@ -32,11 +32,17 @@ fn parse_config_import_json(raw: &str) -> Result<config_migrate::ConfigBundle, S
     let invalid = |_| "SEC_INVALID_INPUT: invalid config import json".to_string();
     let mut value: serde_json::Value = serde_json::from_str(raw).map_err(invalid)?;
     if matches!(value["schema_version"].as_u64(), Some(1..=5)) {
-        let object = value.as_object_mut().expect("bundle with schema_version is an object");
+        let object = value
+            .as_object_mut()
+            .expect("bundle with schema_version is an object");
         object.remove("proxy_presets");
         object.remove("proxy_routing_defaults");
-        for provider in object.get_mut("providers").and_then(serde_json::Value::as_array_mut)
-            .into_iter().flatten().filter_map(serde_json::Value::as_object_mut)
+        for provider in object
+            .get_mut("providers")
+            .and_then(serde_json::Value::as_array_mut)
+            .into_iter()
+            .flatten()
+            .filter_map(serde_json::Value::as_object_mut)
         {
             provider.remove("proxy_mode");
             provider.remove("proxy_preset_uuid");

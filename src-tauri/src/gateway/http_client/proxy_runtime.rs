@@ -1,7 +1,8 @@
 use super::{
-    current_self_context, gateway_client_builder, safe_proxy_label, self_check_context_from_settings,
-    set_gateway_self_context, validate_preset_endpoint_in_context, GatewaySelfCheckContext,
-    Ipv4FirstResolver, ProxyPolicySnapshot,
+    current_self_context, gateway_client_builder, safe_proxy_label,
+    self_check_context_from_settings, set_gateway_self_context,
+    validate_preset_endpoint_in_context, GatewaySelfCheckContext, Ipv4FirstResolver,
+    ProxyPolicySnapshot,
 };
 use crate::db::Db;
 use crate::domain::proxy_presets::{
@@ -18,9 +19,8 @@ use std::sync::{Arc, LazyLock, Mutex, MutexGuard, OnceLock, RwLock};
 
 static SNAPSHOT: OnceLock<RwLock<Arc<ProxyRuntimeSnapshot>>> = OnceLock::new();
 static WRITE_LOCK: Mutex<()> = Mutex::new(());
-static DIRECT: LazyLock<GatewayClientPool> = LazyLock::new(|| {
-    build_endpoint_pool(None).expect("build gateway direct clients")
-});
+static DIRECT: LazyLock<GatewayClientPool> =
+    LazyLock::new(|| build_endpoint_pool(None).expect("build gateway direct clients"));
 
 #[derive(Clone)]
 struct GatewayClientPool {
@@ -104,10 +104,17 @@ impl ResolvedProxyRoute {
 impl ProxyRuntimeSnapshot {
     pub(crate) fn config_view(&self) -> ProxyConfigView {
         ProxyConfigView {
-            presets: self.preset_order.iter().map(|uuid| self.presets[uuid].view.clone()).collect(),
+            presets: self
+                .preset_order
+                .iter()
+                .map(|uuid| self.presets[uuid].view.clone())
+                .collect(),
             routing_defaults: (&self.routing).into(),
             migration_warning: self.migration_warning.clone(),
-            default_bypass_rules: DEFAULT_PROXY_BYPASS_RULES.iter().map(|rule| (*rule).to_string()).collect(),
+            default_bypass_rules: DEFAULT_PROXY_BYPASS_RULES
+                .iter()
+                .map(|rule| (*rule).to_string())
+                .collect(),
         }
     }
 
@@ -115,10 +122,12 @@ impl ProxyRuntimeSnapshot {
         let uuid = match spec {
             ProxyRouteSpec::Direct => return ResolvedProxyRoute::Direct,
             ProxyRouteSpec::Preset(uuid) => uuid,
-            ProxyRouteSpec::FollowDefault => match self.routing.default_upstream_proxy_uuid.as_deref() {
-                Some(uuid) => uuid,
-                None => return ResolvedProxyRoute::Direct,
-            },
+            ProxyRouteSpec::FollowDefault => {
+                match self.routing.default_upstream_proxy_uuid.as_deref() {
+                    Some(uuid) => uuid,
+                    None => return ResolvedProxyRoute::Direct,
+                }
+            }
         };
         match self.presets.get(uuid) {
             Some(entry) => match &entry.view.blocked_self_loop {
@@ -131,7 +140,9 @@ impl ProxyRuntimeSnapshot {
 }
 
 fn snapshot() -> Option<Arc<ProxyRuntimeSnapshot>> {
-    SNAPSHOT.get().map(|lock| Arc::clone(&lock.read().expect("proxy snapshot lock")))
+    SNAPSHOT
+        .get()
+        .map(|lock| Arc::clone(&lock.read().expect("proxy snapshot lock")))
 }
 
 pub(crate) fn lock_proxy_writes() -> MutexGuard<'static, ()> {
@@ -164,13 +175,21 @@ pub(super) fn build_proxy_snapshot_for_context(
     for preset in config.presets {
         let address = Url::parse(&preset.proxy_url)
             .map_err(|_| "DB_ERROR: stored proxy address is invalid")?;
-        let effective_url = proxy_presets::effective_proxy_url(&address, &preset.username, &preset.password)?;
-        let existing = previous.as_ref().and_then(|snapshot| snapshot.presets.get(&preset.preset_uuid));
+        let effective_url =
+            proxy_presets::effective_proxy_url(&address, &preset.username, &preset.password)?;
+        let existing = previous
+            .as_ref()
+            .and_then(|snapshot| snapshot.presets.get(&preset.preset_uuid));
         let same_transport = existing.is_some_and(|entry| {
-            effective_url == entry.proxy.effective_url && preset.bypass_rules == entry.view.bypass_rules
+            effective_url == entry.proxy.effective_url
+                && preset.bypass_rules == entry.view.bypass_rules
         });
         let label = safe_proxy_label(address.as_str()).expect("validated proxy address has a host");
-        let blocked_self_loop = if same_transport && previous.as_ref().is_some_and(|s| &s.self_context == context) {
+        let blocked_self_loop = if same_transport
+            && previous
+                .as_ref()
+                .is_some_and(|s| &s.self_context == context)
+        {
             existing.and_then(|entry| entry.view.blocked_self_loop.clone())
         } else {
             validate_preset_endpoint_in_context(&address, context)
@@ -209,7 +228,14 @@ pub(super) fn build_proxy_snapshot_for_context(
             (proxy, clients)
         };
         preset_order.push(preset.preset_uuid.clone());
-        presets.insert(preset.preset_uuid, Arc::new(PresetRuntimeEntry { view, proxy, clients }));
+        presets.insert(
+            preset.preset_uuid,
+            Arc::new(PresetRuntimeEntry {
+                view,
+                proxy,
+                clients,
+            }),
+        );
     }
     Ok(Arc::new(ProxyRuntimeSnapshot {
         presets,
@@ -224,7 +250,11 @@ pub(crate) fn sync_proxy_runtime_on_startup(db: &Db, settings: &AppSettings) -> 
     let _write = lock_proxy_writes();
     let context = self_check_context_from_settings(settings)?;
     let (migrated, warning) = proxy_presets::migrate_legacy_proxy(db, settings, &context)?;
-    let warning = if migrated { warning } else { proxy_migration_warning() };
+    let warning = if migrated {
+        warning
+    } else {
+        proxy_migration_warning()
+    };
     let conn = db.open_connection()?;
     let config = proxy_presets::load_proxy_config(&conn)?;
     let candidate = build_proxy_snapshot_for_context(config, warning, &context)?;
@@ -238,7 +268,8 @@ pub(crate) fn proxy_migration_warning() -> Option<String> {
 }
 
 pub(crate) fn runtime_proxy_config() -> AppResult<ProxyConfigView> {
-    snapshot().map(|snapshot| snapshot.config_view())
+    snapshot()
+        .map(|snapshot| snapshot.config_view())
         .ok_or_else(|| "INTERNAL_ERROR: proxy configuration is not initialized".into())
 }
 
@@ -246,9 +277,13 @@ fn resolve(spec: ProxyRouteSpec<'_>) -> ResolvedProxyRoute {
     match snapshot() {
         Some(snapshot) => snapshot.resolve(spec),
         None => {
-            tracing::warn!("proxy runtime not initialized; using direct clients where no preset is required");
+            tracing::warn!(
+                "proxy runtime not initialized; using direct clients where no preset is required"
+            );
             match spec {
-                ProxyRouteSpec::Preset(_) => ResolvedProxyRoute::Blocked("Proxy configuration is not initialized".to_string()),
+                ProxyRouteSpec::Preset(_) => ResolvedProxyRoute::Blocked(
+                    "Proxy configuration is not initialized".to_string(),
+                ),
                 _ => ResolvedProxyRoute::Direct,
             }
         }
@@ -281,7 +316,9 @@ pub(crate) fn resolve_app_self_proxy() -> ResolvedProxyRoute {
         AppSelfProxyMode::FollowDefault => ProxyRouteSpec::FollowDefault,
         AppSelfProxyMode::Preset => {
             let Some(uuid) = snapshot.routing.app_self_proxy_preset_uuid.as_deref() else {
-                return ResolvedProxyRoute::Blocked("Application proxy route is invalid".to_string());
+                return ResolvedProxyRoute::Blocked(
+                    "Application proxy route is invalid".to_string(),
+                );
             };
             ProxyRouteSpec::Preset(uuid)
         }
@@ -297,9 +334,16 @@ pub(crate) fn get_gateway_client_for_route(
     let policy = match route {
         ResolvedProxyRoute::Direct => ProxyPolicySnapshot::DIRECT,
         ResolvedProxyRoute::Preset(entry) => {
-            let mode = if entry.proxy.bypass.matches(target_url) { "direct_bypass" } else { "explicit" };
+            let mode = if entry.proxy.bypass.matches(target_url) {
+                "direct_bypass"
+            } else {
+                "explicit"
+            };
             let label = format!("{} ({})", entry.view.name, entry.proxy.masked_url);
-            ProxyPolicySnapshot { mode, label: Some(label) }
+            ProxyPolicySnapshot {
+                mode,
+                label: Some(label),
+            }
         }
         ResolvedProxyRoute::Blocked(reason) => return Err(reason.clone()),
     };
@@ -353,7 +397,9 @@ pub(crate) fn with_proxy_route(
 
 fn check_bound_preset(entry: &PresetRuntimeEntry) -> Result<(), String> {
     if let Some(current) = snapshot() {
-        if let Some(preset) = current.presets.get(&entry.view.preset_uuid)
+        if let Some(preset) = current
+            .presets
+            .get(&entry.view.preset_uuid)
             .filter(|preset| preset.proxy.effective_url == entry.proxy.effective_url)
         {
             if let Some(error) = &preset.view.blocked_self_loop {
@@ -388,7 +434,10 @@ fn build_endpoint_pool(proxy: Option<&ProxyEndpoint>) -> AppResult<GatewayClient
     });
     let default = configure_endpoint(
         gateway_client_builder().redirect(reqwest::redirect::Policy::custom(move |attempt| {
-            let previous = attempt.previous().last().expect("redirect has a previous URL");
+            let previous = attempt
+                .previous()
+                .last()
+                .expect("redirect has a previous URL");
             if proxy_has_http_auth
                 && previous.scheme() == "http"
                 && attempt.url().scheme() == "https"
@@ -410,7 +459,10 @@ fn build_endpoint_pool(proxy: Option<&ProxyEndpoint>) -> AppResult<GatewayClient
     )
     .build()
     .map_err(|_| "INTERNAL_ERROR: failed to build gateway redirect client")?;
-    Ok(GatewayClientPool { default, no_redirect })
+    Ok(GatewayClientPool {
+        default,
+        no_redirect,
+    })
 }
 
 pub(crate) fn apply_updater_proxy(
@@ -421,7 +473,9 @@ pub(crate) fn apply_updater_proxy(
     let entry = match route {
         ResolvedProxyRoute::Direct => return builder,
         ResolvedProxyRoute::Preset(entry) => entry,
-        ResolvedProxyRoute::Blocked(_) => unreachable!("blocked updater routes are rejected before configuring the client"),
+        ResolvedProxyRoute::Blocked(_) => {
+            unreachable!("blocked updater routes are rejected before configuring the client")
+        }
     };
     if entry.proxy.uses_socks5_local_dns {
         builder = builder.dns_resolver(Ipv4FirstResolver);
@@ -444,26 +498,48 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let db = crate::db::init_for_tests(&temp.path().join("proxy-rebind.db")).unwrap();
         sync_proxy_runtime_on_startup(&db, &AppSettings::default()).unwrap();
-        let config = proxy_presets::upsert_preset(&db, ProxyPresetUpsertInput {
-            preset_uuid: None,
-            name: "Local test".to_string(),
-            proxy_url: "http://[::ffff:127.0.0.1]:38192".to_string(),
-            username: String::new(),
-            password: None,
-            bypass_rules: vec!["localhost".to_string()],
-        }).unwrap();
+        let config = proxy_presets::upsert_preset(
+            &db,
+            ProxyPresetUpsertInput {
+                preset_uuid: None,
+                name: "Local test".to_string(),
+                proxy_url: "http://[::ffff:127.0.0.1]:38192".to_string(),
+                username: String::new(),
+                password: None,
+                bypass_rules: vec!["localhost".to_string()],
+            },
+        )
+        .unwrap();
         let uuid = config.presets[0].preset_uuid.as_str();
         let explicit = resolve_provider_proxy(ProviderProxyMode::Preset, Some(uuid));
-        assert!(matches!(resolve_provider_proxy(ProviderProxyMode::FollowDefault, None), ResolvedProxyRoute::Direct));
-        assert!(matches!(resolve_app_self_proxy(), ResolvedProxyRoute::Direct));
-        proxy_presets::set_routing_defaults(&db, ProxyRoutingDefaultsInput {
-            default_upstream_proxy_uuid: Some(uuid.to_string()),
-            app_self_proxy_mode: AppSelfProxyMode::FollowDefault,
-            app_self_proxy_preset_uuid: None,
-        }).unwrap();
+        assert!(matches!(
+            resolve_provider_proxy(ProviderProxyMode::FollowDefault, None),
+            ResolvedProxyRoute::Direct
+        ));
+        assert!(matches!(
+            resolve_app_self_proxy(),
+            ResolvedProxyRoute::Direct
+        ));
+        proxy_presets::set_routing_defaults(
+            &db,
+            ProxyRoutingDefaultsInput {
+                default_upstream_proxy_uuid: Some(uuid.to_string()),
+                app_self_proxy_mode: AppSelfProxyMode::FollowDefault,
+                app_self_proxy_preset_uuid: None,
+            },
+        )
+        .unwrap();
         assert!(resolve_app_self_proxy() == explicit);
-        assert!(matches!(resolve_provider_proxy(ProviderProxyMode::Direct, None), ResolvedProxyRoute::Direct));
-        let (_, bypass) = get_gateway_client_for_route(&explicit, false, &Url::parse("http://localhost/").unwrap()).unwrap();
+        assert!(matches!(
+            resolve_provider_proxy(ProviderProxyMode::Direct, None),
+            ResolvedProxyRoute::Direct
+        ));
+        let (_, bypass) = get_gateway_client_for_route(
+            &explicit,
+            false,
+            &Url::parse("http://localhost/").unwrap(),
+        )
+        .unwrap();
         assert_eq!(bypass.mode, "direct_bypass");
 
         super::super::rebind_proxy_runtime(&db, 38192, "127.0.0.1", "localhost").unwrap();
@@ -471,10 +547,15 @@ mod tests {
         let error = gateway_pool_client(&route, false).unwrap_err();
         assert!(error.contains("self-loop"));
         assert!(gateway_pool_client(&explicit, false).is_err());
-        assert!(runtime_proxy_config().unwrap().presets[0].blocked_self_loop.is_some());
+        assert!(runtime_proxy_config().unwrap().presets[0]
+            .blocked_self_loop
+            .is_some());
         let conn = db.open_connection().unwrap();
         let stored = proxy_presets::load_proxy_config(&conn).unwrap();
-        assert_eq!(stored.routing.default_upstream_proxy_uuid.as_deref(), Some(uuid));
+        assert_eq!(
+            stored.routing.default_upstream_proxy_uuid.as_deref(),
+            Some(uuid)
+        );
         assert_eq!(stored.presets.len(), 1);
         drop(conn);
         super::super::rebind_proxy_runtime(&db, 37123, "127.0.0.1", "localhost").unwrap();

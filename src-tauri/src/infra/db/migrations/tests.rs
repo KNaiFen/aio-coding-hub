@@ -10,10 +10,23 @@ fn fresh_v58_has_unbound_defaults_and_restrictive_references() {
     assert!(!defaults.legacy_migrated);
     assert!(defaults.presets.is_empty());
     assert!(defaults.routing.default_upstream_proxy_uuid.is_none());
-    assert_eq!(defaults.routing.app_self_proxy_mode, crate::domain::proxy_presets::AppSelfProxyMode::Direct);
+    assert_eq!(
+        defaults.routing.app_self_proxy_mode,
+        crate::domain::proxy_presets::AppSelfProxyMode::Direct
+    );
     assert!(defaults.routing.app_self_proxy_preset_uuid.is_none());
-    assert!(conn.execute("UPDATE proxy_routing_defaults SET app_self_proxy_mode='preset' WHERE id=1", []).is_err());
-    assert!(conn.execute("UPDATE proxy_routing_defaults SET default_upstream_proxy_uuid='missing' WHERE id=1", []).is_err());
+    assert!(conn
+        .execute(
+            "UPDATE proxy_routing_defaults SET app_self_proxy_mode='preset' WHERE id=1",
+            []
+        )
+        .is_err());
+    assert!(conn
+        .execute(
+            "UPDATE proxy_routing_defaults SET default_upstream_proxy_uuid='missing' WHERE id=1",
+            []
+        )
+        .is_err());
 }
 
 #[test]
@@ -23,16 +36,36 @@ fn v57_to_v58_preserves_providers_and_enforces_proxy_mode_and_uuid_together() {
         "PRAGMA foreign_keys=ON; PRAGMA user_version=57;
          CREATE TABLE providers (id INTEGER PRIMARY KEY, name TEXT NOT NULL);
          INSERT INTO providers (id, name) VALUES (9, 'unchanged');",
-    ).unwrap();
+    )
+    .unwrap();
     v57_to_v58::migrate_v57_to_v58(&mut conn).unwrap();
-    let row = conn.query_row(
-        "SELECT name, proxy_mode, proxy_preset_uuid FROM providers WHERE id=9", [],
-        |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?, row.get::<_, Option<String>>(2)?)),
-    ).unwrap();
-    assert_eq!(row, ("unchanged".to_string(), "follow_default".to_string(), None));
+    let row = conn
+        .query_row(
+            "SELECT name, proxy_mode, proxy_preset_uuid FROM providers WHERE id=9",
+            [],
+            |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, Option<String>>(2)?,
+                ))
+            },
+        )
+        .unwrap();
+    assert_eq!(
+        row,
+        ("unchanged".to_string(), "follow_default".to_string(), None)
+    );
     assert_eq!(read_user_version(&conn).unwrap(), 58);
-    assert!(conn.execute("UPDATE providers SET proxy_mode='preset' WHERE id=9", []).is_err());
-    assert!(conn.execute("UPDATE providers SET proxy_mode='preset', proxy_preset_uuid='missing' WHERE id=9", []).is_err());
+    assert!(conn
+        .execute("UPDATE providers SET proxy_mode='preset' WHERE id=9", [])
+        .is_err());
+    assert!(conn
+        .execute(
+            "UPDATE providers SET proxy_mode='preset', proxy_preset_uuid='missing' WHERE id=9",
+            []
+        )
+        .is_err());
 }
 
 #[test]

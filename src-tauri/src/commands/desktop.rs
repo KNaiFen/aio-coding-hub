@@ -4,8 +4,8 @@
 //! handwritten IPC family so the renderer does not call plugin commands
 //! directly.
 
-use crate::shared::blocking;
 use crate::gateway::http_client::{self, ProxyRouteFingerprint, ResolvedProxyRoute};
+use crate::shared::blocking;
 use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -638,7 +638,8 @@ pub(crate) async fn desktop_updater_check(
 ) -> Result<Option<DesktopUpdaterMetadata>, String> {
     let route = http_client::resolve_app_self_proxy();
     let fingerprint = route.fingerprint()?;
-    let mut builder = app.updater_builder()
+    let mut builder = app
+        .updater_builder()
         .configure_client(move |builder| configure_updater_client(builder, &route));
     if let Some(timeout) = to_duration(timeout) {
         builder = builder.timeout(timeout);
@@ -657,7 +658,10 @@ pub(crate) async fn desktop_updater_check(
         let version = update.version.clone();
         let body = resolve_release_notes(update.body.clone()).await;
         let date = update.date.map(|value| value.to_string());
-        let rid = app.resources_table().add(DesktopUpdateResource { update, route: fingerprint });
+        let rid = app.resources_table().add(DesktopUpdateResource {
+            update,
+            route: fingerprint,
+        });
 
         return Ok(Some(DesktopUpdaterMetadata {
             rid,
@@ -746,7 +750,9 @@ pub(crate) async fn desktop_updater_download_and_install(
         .get::<DesktopUpdateResource>(rid)
         .map_err(|error| format!("failed to resolve updater resource: {error}"))?;
     validate_update_download(
-        &resource.update.download_url, &resource.route, &http_client::resolve_app_self_proxy(),
+        &resource.update.download_url,
+        &resource.route,
+        &http_client::resolve_app_self_proxy(),
     )?;
     let mut update = resource.update.clone();
     update.timeout = to_duration(timeout);
@@ -781,11 +787,15 @@ mod tests {
         let http = reqwest_updater::Url::parse("http://updates.invalid/latest").unwrap();
         let direct = ResolvedProxyRoute::Direct;
         assert!(validate_update_download(&https, &ProxyRouteFingerprint::Direct, &direct).is_ok());
-        assert!(validate_update_download(&http, &ProxyRouteFingerprint::Direct, &direct)
-            .unwrap_err().contains("HTTPS"));
+        assert!(
+            validate_update_download(&http, &ProxyRouteFingerprint::Direct, &direct)
+                .unwrap_err()
+                .contains("HTTPS")
+        );
         let previous = ProxyRouteFingerprint::Preset("previous".to_string(), [1; 32]);
         assert!(validate_update_download(&https, &previous, &direct)
-            .unwrap_err().contains("重新检查更新"));
+            .unwrap_err()
+            .contains("重新检查更新"));
     }
 
     #[allow(clippy::await_holding_lock)]
@@ -822,7 +832,10 @@ mod tests {
                 let (mut stream, _) = origin.accept().await.unwrap();
                 let mut header = [0_u8; 5];
                 stream.read_exact(&mut header).await.unwrap();
-                assert_eq!(header[0], 22, "direct HTTPS must ignore HTTPS_PROXY and start TLS");
+                assert_eq!(
+                    header[0], 22,
+                    "direct HTTPS must ignore HTTPS_PROXY and start TLS"
+                );
             };
             let ((), https_res) = tokio::join!(
                 accept_tls,
@@ -838,7 +851,9 @@ mod tests {
     #[allow(clippy::await_holding_lock)]
     async fn updater_client_applies_the_preset_and_bypasses_a_matching_https_target() {
         use super::*;
-        use crate::domain::proxy_presets::{self, ProxyPresetUpsertInput, ProxyRoutingDefaultsInput};
+        use crate::domain::proxy_presets::{
+            self, ProxyPresetUpsertInput, ProxyRoutingDefaultsInput,
+        };
         use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
         use tokio::net::TcpListener;
 
@@ -848,28 +863,39 @@ mod tests {
         env.set_var("NO_PROXY", "*");
         let temp = tempfile::tempdir().unwrap();
         let db = crate::db::init_for_tests(&temp.path().join("updater-proxy.db")).unwrap();
-        http_client::sync_proxy_runtime_on_startup(&db, &crate::settings::AppSettings::default()).unwrap();
+        http_client::sync_proxy_runtime_on_startup(&db, &crate::settings::AppSettings::default())
+            .unwrap();
         http_client::rebind_proxy_runtime(&db, 1, "127.0.0.1", "localhost").unwrap();
         let proxy = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let origin = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let origin_addr = origin.local_addr().unwrap();
-        let config = proxy_presets::upsert_preset(&db, ProxyPresetUpsertInput {
-            preset_uuid: None,
-            name: "Updater fixture".to_string(),
-            proxy_url: format!("http://{}", proxy.local_addr().unwrap()),
-            username: String::new(),
-            password: None,
-            bypass_rules: vec![origin_addr.to_string()],
-        }).unwrap();
-        proxy_presets::set_routing_defaults(&db, ProxyRoutingDefaultsInput {
-            default_upstream_proxy_uuid: None,
-            app_self_proxy_mode: proxy_presets::AppSelfProxyMode::Preset,
-            app_self_proxy_preset_uuid: Some(config.presets[0].preset_uuid.clone()),
-        }).unwrap();
+        let config = proxy_presets::upsert_preset(
+            &db,
+            ProxyPresetUpsertInput {
+                preset_uuid: None,
+                name: "Updater fixture".to_string(),
+                proxy_url: format!("http://{}", proxy.local_addr().unwrap()),
+                username: String::new(),
+                password: None,
+                bypass_rules: vec![origin_addr.to_string()],
+            },
+        )
+        .unwrap();
+        proxy_presets::set_routing_defaults(
+            &db,
+            ProxyRoutingDefaultsInput {
+                default_upstream_proxy_uuid: None,
+                app_self_proxy_mode: proxy_presets::AppSelfProxyMode::Preset,
+                app_self_proxy_preset_uuid: Some(config.presets[0].preset_uuid.clone()),
+            },
+        )
+        .unwrap();
         let client = configure_updater_client(
             reqwest_updater::Client::builder().timeout(Duration::from_secs(3)),
             &http_client::resolve_app_self_proxy(),
-        ).build().unwrap();
+        )
+        .build()
+        .unwrap();
 
         tokio::time::timeout(Duration::from_secs(5), async {
             let proxied = async {
@@ -877,30 +903,44 @@ mod tests {
                 let mut request = String::new();
                 let mut reader = BufReader::new(&mut stream);
                 while !request.ends_with("\r\n\r\n") {
-                    assert!(reader.read_line(&mut request).await.unwrap() != 0 && request.len() < 16 * 1024);
+                    assert!(
+                        reader.read_line(&mut request).await.unwrap() != 0
+                            && request.len() < 16 * 1024
+                    );
                 }
                 drop(reader);
                 assert!(request.starts_with("CONNECT updates.invalid:443 HTTP/1.1"));
-                stream.write_all(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await.unwrap();
+                stream
+                    .write_all(
+                        b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                    )
+                    .await
+                    .unwrap();
             };
             let bypassed = async {
                 let (mut stream, _) = origin.accept().await.unwrap();
                 let mut header = [0_u8; 5];
                 stream.read_exact(&mut header).await.unwrap();
-                assert_eq!(header[0], 22, "direct HTTPS should begin with a TLS handshake");
+                assert_eq!(
+                    header[0], 22,
+                    "direct HTTPS should begin with a TLS handshake"
+                );
                 let len = usize::from(u16::from_be_bytes([header[3], header[4]]));
                 let mut hello = vec![0_u8; len];
                 stream.read_exact(&mut hello).await.unwrap();
                 assert_eq!(hello.first(), Some(&1), "expected ClientHello");
             };
             let ((), (), proxy_error, bypass_error) = tokio::join!(
-                proxied, bypassed,
+                proxied,
+                bypassed,
                 client.get("https://updates.invalid/check").send(),
                 client.get(format!("https://{origin_addr}/next")).send(),
             );
             assert!(proxy_error.is_err());
             assert!(bypass_error.is_err());
-        }).await.unwrap();
+        })
+        .await
+        .unwrap();
         http_client::rebind_proxy_runtime(&db, 37123, "127.0.0.1", "localhost").unwrap();
         http_client::set_test_default_proxy(None).unwrap();
     }

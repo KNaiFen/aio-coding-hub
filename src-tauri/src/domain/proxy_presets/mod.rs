@@ -15,10 +15,10 @@ pub(crate) use store::{
 };
 pub use types::ProviderProxyMode;
 pub(crate) use types::{
-    AppSelfProxyMode, ProxyConfigView, ProxyPresetDeleteResult, ProxyPresetDiagnosticInput,
-    ProxyPresetExport, ProxyPresetProviderReference, ProxyPresetReferences, ProxyPresetUpsertInput,
-    ProxyPresetView, ProxyRoutingDefaultsExport, ProxyRoutingDefaultsInput, ProviderProxyOverrideInput,
-    SensitiveStringUpdate,
+    AppSelfProxyMode, ProviderProxyOverrideInput, ProxyConfigView, ProxyPresetDeleteResult,
+    ProxyPresetDiagnosticInput, ProxyPresetExport, ProxyPresetProviderReference,
+    ProxyPresetReferences, ProxyPresetUpsertInput, ProxyPresetView, ProxyRoutingDefaultsExport,
+    ProxyRoutingDefaultsInput, SensitiveStringUpdate,
 };
 pub(crate) use validation::{effective_proxy_url, normalize_preset, validate_binding};
 
@@ -31,5 +31,11 @@ pub(crate) const MAX_BYPASS_RULES_PER_PRESET: usize = 200;
 pub(crate) const MAX_BYPASS_RULE_LEN: usize = 256;
 
 pub(crate) const DEFAULT_PROXY_BYPASS_RULES: &[&str] = &[
-    "localhost", "127.0.0.1", "::1", "*.local", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16",
+    "localhost",
+    "127.0.0.1",
+    "::1",
+    "*.local",
+    "10.0.0.0/8",
+    "172.16.0.0/12",
+    "192.168.0.0/16",
 ];

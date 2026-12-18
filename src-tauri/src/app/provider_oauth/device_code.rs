@@ -285,7 +285,8 @@ pub(crate) async fn start_device_flow(
     let flow_id = crate::gateway::oauth::begin_flow_lifecycle().flow_id;
 
     if provider_cli_key == "grok" {
-        return start_grok_device_flow(provider_id, adapter, endpoints, &client, flow_id, route).await;
+        return start_grok_device_flow(provider_id, adapter, endpoints, &client, flow_id, route)
+            .await;
     }
 
     // Codex proprietary device-auth API

@@ -1,4 +1,4 @@
-use super::{MAX_BYPASS_RULE_LEN, MAX_BYPASS_RULES_PER_PRESET};
+use super::{MAX_BYPASS_RULES_PER_PRESET, MAX_BYPASS_RULE_LEN};
 use crate::shared::error::AppResult;
 use reqwest::Url;
 use std::collections::HashSet;
@@ -27,7 +27,10 @@ struct Rule {
 pub(crate) struct ProxyBypassMatcher(Vec<Rule>);
 
 fn ip(raw: &str) -> Option<IpAddr> {
-    if let Some(inner) = raw.strip_prefix('[').and_then(|value| value.strip_suffix(']')) {
+    if let Some(inner) = raw
+        .strip_prefix('[')
+        .and_then(|value| value.strip_suffix(']'))
+    {
         inner.parse().ok().map(IpAddr::V6)
     } else {
         raw.parse().ok()
@@ -60,9 +63,7 @@ fn ip_rule(ip: IpAddr, prefix: Option<u8>) -> Option<HostRule> {
         return None;
     }
     let (ip, prefix) = match canonical_ip(ip) {
-        IpAddr::V4(address) if ip.is_ipv6() && prefix >= 96 => {
-            (IpAddr::V4(address), prefix - 96)
-        }
+        IpAddr::V4(address) if ip.is_ipv6() && prefix >= 96 => (IpAddr::V4(address), prefix - 96),
         _ => (ip, prefix),
     };
     Some(HostRule::Ip(network_address(ip, prefix), prefix))
@@ -94,18 +95,27 @@ fn parse_rule(value: &str) -> Option<Rule> {
         });
     }
     if let Some(address) = ip(value) {
-        return Some(Rule { host: ip_rule(address, None)?, port: None });
+        return Some(Rule {
+            host: ip_rule(address, None)?,
+            port: None,
+        });
     }
     let (host, port) = if value.starts_with('[') {
         let end = value.find(']')?;
-        (&value[..=end], Some(port(value[end + 1..].strip_prefix(':')?)?))
+        (
+            &value[..=end],
+            Some(port(value[end + 1..].strip_prefix(':')?)?),
+        )
     } else if let Some((host, suffix)) = value.split_once(':') {
         (host, Some(port(suffix)?))
     } else {
         (value, None)
     };
     if let Some(address) = ip(host) {
-        return Some(Rule { host: ip_rule(address, None)?, port });
+        return Some(Rule {
+            host: ip_rule(address, None)?,
+            port,
+        });
     }
     let (domain, kind) = if let Some(domain) = host.strip_prefix("*.") {
         (domain, DomainMatch::Subdomains)
@@ -116,18 +126,25 @@ fn parse_rule(value: &str) -> Option<Rule> {
     };
     let domain = domain.strip_suffix('.').unwrap_or(domain);
     if domain.len() > 253
-        || domain.bytes().all(|byte| byte.is_ascii_digit() || byte == b'.')
+        || domain
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || byte == b'.')
         || !domain.split('.').all(|label| {
             !label.is_empty()
                 && label.len() <= 63
                 && !label.starts_with('-')
                 && !label.ends_with('-')
-                && label.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+                && label
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
         })
     {
         return None;
     }
-    Some(Rule { host: HostRule::Domain(domain.to_ascii_lowercase(), kind), port })
+    Some(Rule {
+        host: HostRule::Domain(domain.to_ascii_lowercase(), kind),
+        port,
+    })
 }
 
 impl ProxyBypassMatcher {
@@ -146,7 +163,12 @@ impl ProxyBypassMatcher {
             let rule = (raw.len() <= MAX_BYPASS_RULE_LEN)
                 .then(|| parse_rule(raw))
                 .flatten()
-                .ok_or_else(|| format!("SEC_INVALID_INPUT: invalid proxy bypass rule at row {}", index + 1))?;
+                .ok_or_else(|| {
+                    format!(
+                        "SEC_INVALID_INPUT: invalid proxy bypass rule at row {}",
+                        index + 1
+                    )
+                })?;
             if seen.insert(rule.clone()) {
                 normalized.push(raw.to_string());
                 parsed.push(rule);
@@ -156,7 +178,9 @@ impl ProxyBypassMatcher {
     }
 
     pub(crate) fn matches(&self, url: &Url) -> bool {
-        let Some(host) = url.host_str() else { return false };
+        let Some(host) = url.host_str() else {
+            return false;
+        };
         let address = ip(host);
         let port = url.port_or_known_default();
         self.0.iter().any(|rule| {
@@ -166,7 +190,11 @@ impl ProxyBypassMatcher {
             match &rule.host {
                 HostRule::Ip(network, prefix) => address.is_some_and(|address| {
                     // Keep an IPv4-mapped address available to both IPv4 and IPv6 rules.
-                    let address = if network.is_ipv4() { canonical_ip(address) } else { address };
+                    let address = if network.is_ipv4() {
+                        canonical_ip(address)
+                    } else {
+                        address
+                    };
                     address.is_ipv4() == network.is_ipv4()
                         && network_address(address, *prefix) == *network
                 }),
@@ -178,7 +206,8 @@ impl ProxyBypassMatcher {
                     let exact = host.eq_ignore_ascii_case(domain);
                     let subdomain = host.len() > domain.len()
                         && host.as_bytes()[host.len() - domain.len() - 1] == b'.'
-                        && host.get(host.len() - domain.len()..)
+                        && host
+                            .get(host.len() - domain.len()..)
                             .is_some_and(|suffix| suffix.eq_ignore_ascii_case(domain));
                     match kind {
                         DomainMatch::Exact => exact,
@@ -222,7 +251,11 @@ mod tests {
             ("*.local:8443", "https://unit.local/", false),
         ] {
             let (_, matcher) = ProxyBypassMatcher::compile(&[rule.to_string()]).unwrap();
-            assert_eq!(matcher.matches(&Url::parse(target).unwrap()), expected, "{rule}: {target}");
+            assert_eq!(
+                matcher.matches(&Url::parse(target).unwrap()),
+                expected,
+                "{rule}: {target}"
+            );
         }
     }
 
@@ -230,11 +263,26 @@ mod tests {
     fn bypass_normalizes_duplicates_and_rejects_invalid_rules() {
         let (rules, _) = ProxyBypassMatcher::compile(
             &[" ", " Localhost ", "LOCALHOST.", "10.0.0.1/8", "10.0.0.0/8"].map(str::to_string),
-        ).unwrap();
+        )
+        .unwrap();
         assert_eq!(rules, ["Localhost", "10.0.0.1/8"]);
-        for invalid in ["*", "*.", ":80", "localhost:0", "localhost:bogus", "[::1]:65536",
-            "example.com/path", "10.0.0.0/33", "fc00::/129", "api..internal", "999.1.2.3"] {
-            assert!(ProxyBypassMatcher::compile(&[invalid.to_string()]).is_err(), "{invalid}");
+        for invalid in [
+            "*",
+            "*.",
+            ":80",
+            "localhost:0",
+            "localhost:bogus",
+            "[::1]:65536",
+            "example.com/path",
+            "10.0.0.0/33",
+            "fc00::/129",
+            "api..internal",
+            "999.1.2.3",
+        ] {
+            assert!(
+                ProxyBypassMatcher::compile(&[invalid.to_string()]).is_err(),
+                "{invalid}"
+            );
         }
     }
 }

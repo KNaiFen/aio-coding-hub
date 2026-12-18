@@ -177,7 +177,8 @@ pub(crate) async fn fetch_account_usage_uncached<R: tauri::Runtime>(
     let route = blocking::run("provider_account_usage_proxy_route", {
         let db = db.clone();
         move || crate::providers::resolve_provider_proxy_route(&db, provider_id)
-    }).await?;
+    })
+    .await?;
     route.fingerprint()?;
     let fetched_at = crate::shared::time::now_unix_seconds();
     if config.adapter_kind == ProviderAccountUsageAdapterKind::Newapi
@@ -258,9 +259,14 @@ pub(crate) async fn fetch_account_usage_uncached<R: tauri::Runtime>(
                 "供应商 API Key 为空",
             ));
         }
-        return Ok(
-            execute_custom_account_usage(custom, current_base_url, api_key, fetched_at, &route).await,
-        );
+        return Ok(execute_custom_account_usage(
+            custom,
+            current_base_url,
+            api_key,
+            fetched_at,
+            &route,
+        )
+        .await);
     }
 
     let api_key = blocking::run("provider_account_usage_fetch_load_api_key", {
@@ -280,7 +286,9 @@ pub(crate) async fn fetch_account_usage_uncached<R: tauri::Runtime>(
     }
 
     if config.adapter_kind == ProviderAccountUsageAdapterKind::Newapi {
-        return Ok(fetch_newapi_account_usage(&route, base_url, &api_key, fetched_at, fetched_at).await);
+        return Ok(
+            fetch_newapi_account_usage(&route, base_url, &api_key, fetched_at, fetched_at).await,
+        );
     }
 
     let client = http_client::with_proxy_route(
@@ -442,10 +450,13 @@ pub(crate) async fn provider_account_usage_test_custom_script(
         "provider_account_usage_test_custom_script_load_credential_context",
         move || {
             let conn = db.open_connection()?;
-            let context = crate::providers::get_account_usage_credential_context(&conn, provider_id)?;
+            let context =
+                crate::providers::get_account_usage_credential_context(&conn, provider_id)?;
             let route = match proxy_override {
                 Some(input) => http_client::resolve_provider_override(input),
-                None => crate::providers::resolve_provider_proxy_route_with_conn(&conn, provider_id)?,
+                None => {
+                    crate::providers::resolve_provider_proxy_route_with_conn(&conn, provider_id)?
+                }
             };
             Ok::<_, crate::shared::error::AppError>((context, route))
         },

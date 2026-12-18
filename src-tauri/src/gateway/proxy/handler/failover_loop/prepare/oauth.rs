@@ -28,7 +28,8 @@ pub(super) async fn resolve_effective_credential<R: tauri::Runtime>(
     provider: &crate::providers::ProviderForGateway,
 ) -> crate::shared::error::AppResult<EffectiveCredential> {
     let route = crate::gateway::http_client::resolve_provider_proxy(
-        provider.proxy_mode, provider.proxy_preset_uuid.as_deref(),
+        provider.proxy_mode,
+        provider.proxy_preset_uuid.as_deref(),
     );
     let client = state.provider_client(&route, false)?;
     let probe_runtime = ProviderAvailabilityProbeRuntimeState::from_app(&state.app);
