@@ -1821,7 +1821,9 @@ WHERE mode_id = ?1 AND cli_key = ?2 AND provider_id = ?3
             recent_errors: Arc::new(Mutex::new(RecentErrorCache::default())),
             latency_cache: Arc::new(Mutex::new(ProviderBaseUrlPingCache::default())),
             provider_enable_gate: Arc::new(crate::gateway::runtime::ProviderEnableGate::default()),
-            iq_quarantine_gate: Arc::new(crate::gateway::runtime::ProviderIqQuarantineGate::default()),
+            iq_quarantine_gate: Arc::new(
+                crate::gateway::runtime::ProviderIqQuarantineGate::default(),
+            ),
             http_client_override: Some(
                 reqwest::Client::builder()
                     .no_proxy()
@@ -5150,14 +5152,23 @@ WHERE mode_id = ?1 AND cli_key = ?2 AND provider_id = ?3
         let healthy = insert_codex_provider_with_priority(&db, "Healthy", healthy_url, 1);
         let session = Arc::new(session_manager::SessionManager::new());
         let generation = session.capture_route_generation("codex");
-        session.bind_success("codex", "iq-session", generation, blocked, None, crate::shared::time::now_unix_seconds());
+        session.bind_success(
+            "codex",
+            "iq-session",
+            generation,
+            blocked,
+            None,
+            crate::shared::time::now_unix_seconds(),
+        );
         let (log_tx, mut log_rx) = tokio::sync::mpsc::channel(8);
         let state = gateway_state_with_parts(
             app_handle,
             db,
             log_tx,
             Arc::new(circuit_breaker::CircuitBreaker::new(
-                circuit_breaker::CircuitBreakerConfig::default(), HashMap::new(), None,
+                circuit_breaker::CircuitBreakerConfig::default(),
+                HashMap::new(),
+                None,
             )),
             session,
         );
@@ -5180,9 +5191,13 @@ WHERE mode_id = ?1 AND cli_key = ?2 AND provider_id = ?3
         let attempts = attempts.as_array().unwrap();
         assert!(attempts.iter().any(|attempt| {
             attempt["provider_id"] == blocked
-                && attempt["reason_code"] == crate::gateway::events::decision_chain::REASON_IQ_QUARANTINED
+                && attempt["reason_code"]
+                    == crate::gateway::events::decision_chain::REASON_IQ_QUARANTINED
         }));
-        let sent = attempts.iter().find(|attempt| attempt["upstream_sent"] == true).unwrap();
+        let sent = attempts
+            .iter()
+            .find(|attempt| attempt["upstream_sent"] == true)
+            .unwrap();
         assert_eq!(sent["provider_id"], healthy);
         assert_eq!(sent["provider_index"], 1);
         assert_ne!(sent["session_reuse"], true);
@@ -5207,7 +5222,10 @@ WHERE mode_id = ?1 AND cli_key = ?2 AND provider_id = ?3
         let cooldown = insert_codex_provider_with_priority(&db, "Cooldown", url.clone(), 2);
         let disabled = insert_codex_provider_with_priority(&db, "Disabled", url, 3);
         let circuit = Arc::new(circuit_breaker::CircuitBreaker::new(
-            circuit_breaker::CircuitBreakerConfig { failure_threshold: 1, open_duration_secs: 120 },
+            circuit_breaker::CircuitBreakerConfig {
+                failure_threshold: 1,
+                open_duration_secs: 120,
+            },
             HashMap::new(),
             None,
         ));
@@ -5216,7 +5234,11 @@ WHERE mode_id = ?1 AND cli_key = ?2 AND provider_id = ?3
         circuit.trigger_cooldown(cooldown, now, 120);
         let (log_tx, mut log_rx) = tokio::sync::mpsc::channel(8);
         let state = gateway_state_with_parts(
-            app_handle, db, log_tx, circuit, Arc::new(session_manager::SessionManager::new()),
+            app_handle,
+            db,
+            log_tx,
+            circuit,
+            Arc::new(session_manager::SessionManager::new()),
         );
         state.iq_quarantine_gate.set_quarantined(iq, Some(now + 60));
         state.provider_enable_gate.set_enabled(disabled, false);
@@ -5224,11 +5246,17 @@ WHERE mode_id = ?1 AND cli_key = ?2 AND provider_id = ?3
             .method(Method::POST)
             .uri("/v1/chat/completions")
             .header(header::CONTENT_TYPE, "application/json")
-            .body(Body::from(r#"{"model":"gpt-5","messages":[{"role":"user","content":"hello"}]}"#))
+            .body(Body::from(
+                r#"{"model":"gpt-5","messages":[{"role":"user","content":"hello"}]}"#,
+            ))
             .unwrap();
         let response = build_router(state).oneshot(request).await.unwrap();
         assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
-        let retry_after = response.headers()[header::RETRY_AFTER].to_str().unwrap().parse::<u64>().unwrap();
+        let retry_after = response.headers()[header::RETRY_AFTER]
+            .to_str()
+            .unwrap()
+            .parse::<u64>()
+            .unwrap();
         assert!((1..=60).contains(&retry_after));
         let body = to_bytes(response.into_body(), 1024 * 1024).await.unwrap();
         let body: Value = serde_json::from_slice(&body).unwrap();
@@ -5240,11 +5268,14 @@ WHERE mode_id = ?1 AND cli_key = ?2 AND provider_id = ?3
         let attempts = attempts.as_array().unwrap();
         assert_eq!(attempts.len(), 4);
         for (provider_id, reason) in [
-            (iq, dc::REASON_IQ_QUARANTINED), (open, dc::REASON_CIRCUIT_OPEN),
-            (cooldown, dc::REASON_CIRCUIT_COOLDOWN), (disabled, dc::REASON_PROVIDER_DISABLED),
+            (iq, dc::REASON_IQ_QUARANTINED),
+            (open, dc::REASON_CIRCUIT_OPEN),
+            (cooldown, dc::REASON_CIRCUIT_COOLDOWN),
+            (disabled, dc::REASON_PROVIDER_DISABLED),
         ] {
             assert!(attempts.iter().any(|attempt| {
-                attempt["provider_id"] == provider_id && attempt["reason_code"] == reason
+                attempt["provider_id"] == provider_id
+                    && attempt["reason_code"] == reason
                     && attempt["upstream_sent"] == false
             }));
         }

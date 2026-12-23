@@ -96,7 +96,11 @@ pub(crate) fn seed_builtin_cases(conn: &Connection, include_shape_choice: bool) 
         [now],
     )
     .map_err(|error| db_err!("failed to seed IQ-test global settings: {error}"))?;
-    for preset in &PRESETS[..if include_shape_choice { PRESETS.len() } else { 4 }] {
+    for preset in &PRESETS[..if include_shape_choice {
+        PRESETS.len()
+    } else {
+        4
+    }] {
         conn.execute(
             r#"INSERT OR IGNORE INTO iq_test_cases(
                 case_uuid, name, description, case_kind, prompt, eval_mode,

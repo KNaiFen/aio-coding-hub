@@ -93,9 +93,12 @@ impl ProviderIqQuarantineGate {
     pub(crate) fn load_entries(&self, entries: Vec<(i64, Option<i64>)>, now_unix: i64) {
         let mut loaded = self.entries.lock_or_recover();
         loaded.clear();
-        loaded.extend(entries.into_iter().filter(|(id, expiry)| {
-            *id > 0 && expiry.is_none_or(|expiry| expiry > now_unix)
-        }).map(|(id, expires_at_unix)| (id, IqQuarantineGateEntry { expires_at_unix })));
+        loaded.extend(
+            entries
+                .into_iter()
+                .filter(|(id, expiry)| *id > 0 && expiry.is_none_or(|expiry| expiry > now_unix))
+                .map(|(id, expires_at_unix)| (id, IqQuarantineGateEntry { expires_at_unix })),
+        );
     }
 
     pub(crate) fn set_quarantined(&self, provider_id: i64, expires_at_unix: Option<i64>) -> bool {
@@ -104,7 +107,10 @@ impl ProviderIqQuarantineGate {
     }
 
     pub(crate) fn clear_quarantine(&self, provider_id: i64) -> bool {
-        self.entries.lock_or_recover().remove(&provider_id).is_some()
+        self.entries
+            .lock_or_recover()
+            .remove(&provider_id)
+            .is_some()
     }
 
     pub(crate) fn allows(&self, provider_id: i64, now_unix: i64) -> bool {
@@ -113,7 +119,11 @@ impl ProviderIqQuarantineGate {
 
     pub(crate) fn check(&self, provider_id: i64, now_unix: i64) -> Option<IqQuarantineGateEntry> {
         let mut entries = self.entries.lock_or_recover();
-        if entries.get(&provider_id).is_some_and(|entry| entry.expires_at_unix.is_some_and(|expiry| expiry <= now_unix)) {
+        if entries.get(&provider_id).is_some_and(|entry| {
+            entry
+                .expires_at_unix
+                .is_some_and(|expiry| expiry <= now_unix)
+        }) {
             entries.remove(&provider_id);
             return None;
         }
@@ -271,7 +281,10 @@ impl GatewayRuntime {
     }
 
     pub(crate) fn set_iq_quarantined(&self, provider_id: i64, expires_at_unix: Option<i64>) {
-        if self.iq_quarantine_gate.set_quarantined(provider_id, expires_at_unix) {
+        if self
+            .iq_quarantine_gate
+            .set_quarantined(provider_id, expires_at_unix)
+        {
             self.clear_recent_errors();
         }
     }

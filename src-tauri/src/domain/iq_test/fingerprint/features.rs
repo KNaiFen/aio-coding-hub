@@ -16,7 +16,9 @@ fn value(digits: &str) -> Option<u32> {
     if digits.len() > 3 {
         return None;
     }
-    let value = digits.bytes().fold(0, |value, digit| value * 10 + u32::from(digit - b'0'));
+    let value = digits
+        .bytes()
+        .fold(0, |value, digit| value * 10 + u32::from(digit - b'0'));
     (1..=VALUE_MAX).contains(&value).then_some(value)
 }
 
@@ -57,14 +59,20 @@ pub fn parse_numbers(text: &str) -> Vec<u32> {
         }
         previous_end = end;
     }
-    if current.len() > best.len() { current } else { best }
+    if current.len() > best.len() {
+        current
+    } else {
+        best
+    }
 }
 
 /// Matches of `-?[0-9]+` whose value is below 1 or above 355.
 pub(crate) fn raw_out_of_range_count(text: &str) -> usize {
     let bytes = text.as_bytes();
     digit_runs(text)
-        .filter(|&(start, end)| (start > 0 && bytes[start - 1] == b'-') || value(&text[start..end]).is_none())
+        .filter(|&(start, end)| {
+            (start > 0 && bytes[start - 1] == b'-') || value(&text[start..end]).is_none()
+        })
         .count()
 }
 
@@ -75,5 +83,9 @@ pub(crate) fn minimum_numbers(expected: u64) -> u64 {
 /// The part of an answer that enters the fingerprint: its first `expected` valid numbers.
 /// Enrollment cuts reference answers the same way.
 pub(crate) fn requested_numbers(numbers: &[u32], expected: u64) -> &[u32] {
-    if expected > 0 && numbers.len() as u64 > expected { &numbers[..expected as usize] } else { numbers }
+    if expected > 0 && numbers.len() as u64 > expected {
+        &numbers[..expected as usize]
+    } else {
+        numbers
+    }
 }

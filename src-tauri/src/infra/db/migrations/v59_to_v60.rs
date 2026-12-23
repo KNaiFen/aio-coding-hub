@@ -199,12 +199,15 @@ ALTER TABLE provider_iq_quarantine_new RENAME TO provider_iq_quarantine;
 }
 
 pub(super) fn migrate_v59_to_v60(conn: &mut Connection) -> crate::shared::error::AppResult<()> {
-    let tx = conn.transaction().map_err(|error| format!("failed to start v59->v60 transaction: {error}"))?;
+    let tx = conn
+        .transaction()
+        .map_err(|error| format!("failed to start v59->v60 transaction: {error}"))?;
     rebuild_cases(&tx)?;
     ensure_config_columns(&tx)?;
     rebuild_history_group(&tx)?;
     ensure_iq_test_schema(&tx)?;
     super::set_user_version(&tx, 60)?;
-    tx.commit().map_err(|error| format!("failed to commit v59->v60 migration: {error}"))?;
+    tx.commit()
+        .map_err(|error| format!("failed to commit v59->v60 migration: {error}"))?;
     Ok(())
 }

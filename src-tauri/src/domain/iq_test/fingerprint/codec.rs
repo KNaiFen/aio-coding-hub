@@ -28,10 +28,16 @@ pub(crate) fn decode(data: &[u8]) -> Option<Decoded> {
     let (b0, rest) = planes.split_at(count);
     let (b1, rest) = rest.split_at(count);
     let (b2, b3) = rest.split_at(count);
-    let floats = (0..count).map(|i| f32::from_le_bytes([b0[i], b1[i], b2[i], b3[i]])).collect();
+    let floats = (0..count)
+        .map(|i| f32::from_le_bytes([b0[i], b1[i], b2[i], b3[i]]))
+        .collect();
     // Packed references may point to overlapping planes. Bound their total
     // materialization independently of the on-disk byte limit.
-    Some(Decoded { header, floats, remaining_values: Cell::new(32 * 1024 * 1024) })
+    Some(Decoded {
+        header,
+        floats,
+        remaining_values: Cell::new(32 * 1024 * 1024),
+    })
 }
 
 fn field<'a>(value: &'a Value, key: &str) -> &'a Value {
@@ -45,11 +51,16 @@ impl Decoded {
             let offset = usize::try_from(offset.as_u64()?).ok()?;
             let n = usize::try_from(value.get("n")?.as_u64()?).ok()?;
             let values = self.floats.get(offset..offset.checked_add(n)?)?;
-            self.remaining_values.set(self.remaining_values.get().checked_sub(n)?);
-            return values.iter().map(|&x| x.is_finite().then_some(f64::from(x))).collect();
+            self.remaining_values
+                .set(self.remaining_values.get().checked_sub(n)?);
+            return values
+                .iter()
+                .map(|&x| x.is_finite().then_some(f64::from(x)))
+                .collect();
         }
         let values = value.as_array()?;
-        self.remaining_values.set(self.remaining_values.get().checked_sub(values.len())?);
+        self.remaining_values
+            .set(self.remaining_values.get().checked_sub(values.len())?);
         values.iter().map(Value::as_f64).collect()
     }
 
@@ -137,7 +148,11 @@ impl Decoded {
             blend_positional: field(blend, "positional").as_f64()?,
             positional: PositionalHead {
                 params: self.preprocessing(field(positional, "params"), &POSITIONAL)?,
-                weights: self.rows(field(positional, "weights"), models, POSITIONAL.iter().sum())?,
+                weights: self.rows(
+                    field(positional, "weights"),
+                    models,
+                    POSITIONAL.iter().sum(),
+                )?,
                 bias: self.sized(field(positional, "bias"), models)?,
             },
         })

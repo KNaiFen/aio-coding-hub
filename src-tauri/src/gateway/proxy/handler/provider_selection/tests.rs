@@ -623,7 +623,8 @@ fn sort_mode_excludes_globally_disabled_open_bound_provider() {
 #[test]
 fn iq_quarantine_does_not_promote_a_session_bound_provider() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let db = crate::db::init_for_tests(&dir.path().join("iq-quarantine-session.db")).expect("init db");
+    let db =
+        crate::db::init_for_tests(&dir.path().join("iq-quarantine-session.db")).expect("init db");
     let p1 = insert_provider(&db, "IQ quarantined", true);
     let p2 = insert_provider(&db, "Healthy", true);
     providers::default_route_set_order(&db, "claude", vec![p2.id, p1.id]).expect("set route order");
@@ -632,18 +633,33 @@ fn iq_quarantine_does_not_promote_a_session_bound_provider() {
     let now = crate::shared::time::now_unix_seconds();
     session.bind_success("claude", "iq-session", generation, p1.id, None, now);
     let circuit = circuit_breaker::CircuitBreaker::new(
-        circuit_breaker::CircuitBreakerConfig::default(), HashMap::new(), None,
+        circuit_breaker::CircuitBreakerConfig::default(),
+        HashMap::new(),
+        None,
     );
     let iq_gate = ProviderIqQuarantineGate::default();
     iq_gate.set_quarantined(p1.id, None);
-    let mut candidates = providers::list_enabled_for_gateway_in_mode(&db, "claude", None).expect("list candidates");
+    let mut candidates =
+        providers::list_enabled_for_gateway_in_mode(&db, "claude", None).expect("list candidates");
 
     let selected = resolve_session_bound_provider_id(
-        &session, &circuit, &iq_gate, "claude", Some("iq-session"), generation, now,
-        true, true, &mut candidates, None,
+        &session,
+        &circuit,
+        &iq_gate,
+        "claude",
+        Some("iq-session"),
+        generation,
+        now,
+        true,
+        true,
+        &mut candidates,
+        None,
     );
 
     assert_eq!(selected, None);
     assert_eq!(ids(&candidates), vec![p2.id, p1.id]);
-    assert_eq!(session.get_bound_provider("claude", "iq-session", generation, now), Some(p1.id));
+    assert_eq!(
+        session.get_bound_provider("claude", "iq-session", generation, now),
+        Some(p1.id)
+    );
 }

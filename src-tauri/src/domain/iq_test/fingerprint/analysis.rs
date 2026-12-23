@@ -8,11 +8,16 @@ use super::ranker::{calibrate, is_model_like};
 use super::types::{Analysis, Error, Output};
 use super::{ProviderIqFingerprintCandidate, ProviderIqFingerprintDecision};
 
-pub(crate) const SCORING_FAILED: &str = "Scoring failed. Check that the reference bank and detector files are valid.";
+pub(crate) const SCORING_FAILED: &str =
+    "Scoring failed. Check that the reference bank and detector files are valid.";
 /// Applies the SDK's relaxed scoring: cap long replies, exclude short replies, and
 /// calibrate only a complete group of three model-like answers.
-pub(super) fn analyze_outputs(outputs: &[Output; 3], data: &ReferenceData) -> Result<Analysis, Error> {
-    let scored: Vec<Vec<u32>> = outputs.iter()
+pub(super) fn analyze_outputs(
+    outputs: &[Output; 3],
+    data: &ReferenceData,
+) -> Result<Analysis, Error> {
+    let scored: Vec<Vec<u32>> = outputs
+        .iter()
         .filter(|output| output.numbers.len() as u64 >= minimum_numbers(output.expected_count))
         .map(|output| requested_numbers(&output.numbers, output.expected_count).to_vec())
         .collect();
@@ -28,8 +33,15 @@ pub(super) fn analyze_outputs(outputs: &[Output; 3], data: &ReferenceData) -> Re
         return Ok(analysis);
     }
     let partial = scored.len() < 3;
-    let mut ranking = data.ranker.rank(&scored).ok_or_else(|| Error::new(SCORING_FAILED))?;
-    if let Some(references) = data.rerank.as_ref().filter(|_| !partial && ranking.len() >= 2) {
+    let mut ranking = data
+        .ranker
+        .rank(&scored)
+        .ok_or_else(|| Error::new(SCORING_FAILED))?;
+    if let Some(references) = data
+        .rerank
+        .as_ref()
+        .filter(|_| !partial && ranking.len() >= 2)
+    {
         let mut top: Vec<usize> = (0..ranking.len()).collect();
         top.sort_by(|&a, &b| ranking[b].total_cmp(&ranking[a]));
         top.truncate(4);
@@ -41,7 +53,8 @@ pub(super) fn analyze_outputs(outputs: &[Output; 3], data: &ReferenceData) -> Re
             words.push(answer.len() as u32);
             words.extend_from_slice(answer);
         }
-        let delta = super::rerank::score(&words, data.transitions).ok_or_else(|| Error::new(SCORING_FAILED))?;
+        let delta = super::rerank::score(&words, data.transitions)
+            .ok_or_else(|| Error::new(SCORING_FAILED))?;
         for (id, change) in top.into_iter().zip(delta) {
             ranking[id] += change;
         }
@@ -49,7 +62,10 @@ pub(super) fn analyze_outputs(outputs: &[Output; 3], data: &ReferenceData) -> Re
             return Err(Error::new(SCORING_FAILED));
         }
     }
-    let probabilities = data.calibration_tau.filter(|_| !partial).map(|tau| calibrate(&ranking, tau));
+    let probabilities = data
+        .calibration_tau
+        .filter(|_| !partial)
+        .map(|tau| calibrate(&ranking, tau));
     // Stable: ties keep bank order.
     let mut order: Vec<usize> = (0..ranking.len()).collect();
     order.sort_by(|&i, &j| ranking[j].total_cmp(&ranking[i]));

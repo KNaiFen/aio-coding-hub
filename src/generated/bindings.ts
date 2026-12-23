@@ -788,11 +788,7 @@ export const commands = {
     try {
       return {
         status: "ok",
-        data: await TAURI_INVOKE("provider_iq_run_now", {
-          providerId,
-          caseUuids,
-          modelOverride,
-        }),
+        data: await TAURI_INVOKE("provider_iq_run_now", { providerId, caseUuids, modelOverride }),
       };
     } catch (e) {
       if (e instanceof Error) throw e;
@@ -821,11 +817,7 @@ export const commands = {
     try {
       return {
         status: "ok",
-        data: await TAURI_INVOKE("provider_iq_runs_list", {
-          providerId,
-          limit,
-          verdictFilter,
-        }),
+        data: await TAURI_INVOKE("provider_iq_runs_list", { providerId, limit, verdictFilter }),
       };
     } catch (e) {
       if (e instanceof Error) throw e;

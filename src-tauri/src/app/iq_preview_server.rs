@@ -43,11 +43,19 @@ impl IqPreviewServer {
         }
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
             .await
-            .map_err(|error| AppError::new("IQ_PREVIEW_ERROR", format!("回环预览服务启动失败：{error}")))?;
-        let port = listener.local_addr()
-            .map_err(|error| AppError::new("IQ_PREVIEW_ERROR", format!("回环预览服务地址无效：{error}")))?
+            .map_err(|error| {
+                AppError::new("IQ_PREVIEW_ERROR", format!("回环预览服务启动失败：{error}"))
+            })?;
+        let port = listener
+            .local_addr()
+            .map_err(|error| {
+                AppError::new("IQ_PREVIEW_ERROR", format!("回环预览服务地址无效：{error}"))
+            })?
             .port();
-        self.shared.base_url.set(format!("http://127.0.0.1:{port}")).expect("preview start is serialized");
+        self.shared
+            .base_url
+            .set(format!("http://127.0.0.1:{port}"))
+            .expect("preview start is serialized");
         let app = Router::new()
             .route("/render/:token", get(render))
             .with_state(self.clone());
@@ -83,37 +91,52 @@ impl IqPreviewServer {
     }
 
     fn register(&self, token: String, document: String, ttl: Duration) -> AppResult<String> {
-        let base_url = self.shared.base_url.get()
+        let base_url = self
+            .shared
+            .base_url
+            .get()
             .ok_or_else(|| AppError::new("IQ_PREVIEW_ERROR", "回环预览服务尚未启动"))?;
         let mut entries = self.shared.entries.lock_or_recover();
         entries.retain(|_, entry| entry.inserted_at.elapsed() < entry.ttl);
         if entries.len() >= MAX_ENTRIES {
-            let oldest = entries.iter().min_by_key(|(_, entry)| entry.inserted_at)
+            let oldest = entries
+                .iter()
+                .min_by_key(|(_, entry)| entry.inserted_at)
                 .map(|(token, _)| token.clone())
                 .expect("non-empty preview table at capacity");
             entries.remove(&oldest);
         }
-        entries.insert(token.clone(), PreviewEntry { document, inserted_at: Instant::now(), ttl });
+        entries.insert(
+            token.clone(),
+            PreviewEntry {
+                document,
+                inserted_at: Instant::now(),
+                ttl,
+            },
+        );
         Ok(format!("{base_url}/render/{token}"))
     }
 }
 
 fn inject_diagnostics(document: &str, token: &str, preview: bool) -> String {
     let token = serde_json::to_string(token).expect("diagnostic token serializes as JSON string");
-    let script = format!(r#"<script>(() => {{
+    let script = format!(
+        r#"<script>(() => {{
 window.__aioIqRuntimeErrors = [];
 const token = {token}, preview = {preview};
 const report = (kind, raw) => {{ if (window.__aioIqRuntimeErrors.length >= 5) return; const message = String(raw || kind).slice(0, 240); window.__aioIqRuntimeErrors.push(message); if (preview) parent.postMessage({{type:"aio-iq-preview-diag", token, kind:"error", message}}, "*"); }};
 addEventListener("error", event => report("error", event.message));
 addEventListener("unhandledrejection", event => report("unhandledrejection", event.reason));
 if (preview) addEventListener("load", () => parent.postMessage({{type:"aio-iq-preview-diag", token, kind:"ready", message:""}}, "*"), {{once:true}});
-}})();</script>"#);
+}})();</script>"#
+    );
     let lower = document.to_ascii_lowercase();
     let mut index = 0;
     let mut found_head = false;
     for tag in ["<!doctype", "<html", "<head"] {
         let rest = lower[index..].trim_start();
-        if let Some(end) = rest.strip_prefix(tag)
+        if let Some(end) = rest
+            .strip_prefix(tag)
             .filter(|tail| tail.starts_with('>') || tail.starts_with(char::is_whitespace))
             .and_then(|tail| tail.find('>'))
         {
@@ -124,7 +147,11 @@ if (preview) addEventListener("load", () => parent.postMessage({{type:"aio-iq-pr
     if found_head {
         format!("{}{script}{}", &document[..index], &document[index..])
     } else {
-        format!("{}<head>{script}</head>{}", &document[..index], &document[index..])
+        format!(
+            "{}<head>{script}</head>{}",
+            &document[..index],
+            &document[index..]
+        )
     }
 }
 
@@ -142,9 +169,16 @@ async fn render(State(server): State<IqPreviewServer>, Path(token): Path<String>
         header::CONTENT_TYPE,
         HeaderValue::from_static("text/html; charset=utf-8"),
     );
-    response.headers_mut().insert("content-security-policy", HeaderValue::from_static(CSP));
-    response.headers_mut().insert("x-content-type-options", HeaderValue::from_static("nosniff"));
-    response.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    response
+        .headers_mut()
+        .insert("content-security-policy", HeaderValue::from_static(CSP));
+    response.headers_mut().insert(
+        "x-content-type-options",
+        HeaderValue::from_static("nosniff"),
+    );
+    response
+        .headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     response
 }
 
@@ -165,8 +199,14 @@ fn wrap_document(html: &str) -> String {
     format!("<!doctype html><html><head><meta charset=\"utf-8\"><style>html,body{{margin:0;width:100%;height:100%;overflow:hidden;background:#fff}}.iq-preview-canvas{{display:grid;place-items:center;width:100vw;height:100vh}}.iq-preview-canvas svg{{width:min(100vw,100vh);height:min(100vw,100vh);max-width:100%;max-height:100%}}</style></head><body>{content}</body></html>")
 }
 
-fn append_capture_harness(document: &str, capture_token: &str, max_frames: u8, frame_interval_ms: u32) -> String {
-    let token = serde_json::to_string(capture_token).expect("capture token serializes as JSON string");
+fn append_capture_harness(
+    document: &str,
+    capture_token: &str,
+    max_frames: u8,
+    frame_interval_ms: u32,
+) -> String {
+    let token =
+        serde_json::to_string(capture_token).expect("capture token serializes as JSON string");
     let script = format!(
         "<script>({CAPTURE_HARNESS})({token}, {max_frames}, {frame_interval_ms});</script>"
     );
@@ -278,40 +318,66 @@ mod tests {
         let client = reqwest::Client::builder().no_proxy().build().unwrap();
         let response = client.get(&url).send().await.unwrap();
         assert_eq!(response.status(), StatusCode::OK);
-        assert_eq!(response.headers()[header::CONTENT_TYPE], "text/html; charset=utf-8");
+        assert_eq!(
+            response.headers()[header::CONTENT_TYPE],
+            "text/html; charset=utf-8"
+        );
         assert_eq!(response.headers()["content-security-policy"], "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'self' http://tauri.localhost https://tauri.localhost tauri://localhost http://localhost:1420; frame-src 'none'; worker-src 'none'; object-src 'none'");
         assert_eq!(response.headers()["content-security-policy"], CSP);
         assert_eq!(response.headers()["x-content-type-options"], "nosniff");
         assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
         let base = url.split_once("/render/").unwrap().0;
-        let unknown = client.get(format!("{base}/render/unknown")).send().await.unwrap();
+        let unknown = client
+            .get(format!("{base}/render/unknown"))
+            .send()
+            .await
+            .unwrap();
         assert_eq!(unknown.status(), StatusCode::NOT_FOUND);
-        server.shared.entries.lock_or_recover().insert("expired".into(), PreviewEntry {
-            document: "<html></html>".into(),
-            inserted_at: Instant::now(),
-            ttl: Duration::ZERO,
-        });
-        let expired = client.get(format!("{base}/render/expired")).send().await.unwrap();
+        server.shared.entries.lock_or_recover().insert(
+            "expired".into(),
+            PreviewEntry {
+                document: "<html></html>".into(),
+                inserted_at: Instant::now(),
+                ttl: Duration::ZERO,
+            },
+        );
+        let expired = client
+            .get(format!("{base}/render/expired"))
+            .send()
+            .await
+            .unwrap();
         assert_eq!(expired.status(), StatusCode::NOT_FOUND);
     }
 
     #[test]
     fn capture_document_injects_the_supplied_token() {
-        let document = inject_diagnostics("<html><body><svg></svg></body></html>", "job-token", false);
+        let document =
+            inject_diagnostics("<html><body><svg></svg></body></html>", "job-token", false);
         let document = append_capture_harness(&document, "job-token", 2, 700);
         assert!(document.contains("job-token"));
         assert!(document.contains("aio-iq-capture"));
         assert!(document.contains("256 * 1024"));
-        assert!(document.find("__aioIqRuntimeErrors").unwrap() < document.find("aio-iq-capture").unwrap());
+        assert!(
+            document.find("__aioIqRuntimeErrors").unwrap()
+                < document.find("aio-iq-capture").unwrap()
+        );
     }
 
     #[test]
     fn diagnostics_are_injected_before_model_scripts_and_preview_reports_errors() {
-        let document = inject_diagnostics("<!doctype html><html><head><script>model()</script></head><body></body></html>", "preview-token", true);
+        let document = inject_diagnostics(
+            "<!doctype html><html><head><script>model()</script></head><body></body></html>",
+            "preview-token",
+            true,
+        );
         assert!(document.find("aio-iq-preview-diag").unwrap() < document.find("model()").unwrap());
         assert!(document.contains("unhandledrejection"));
         assert!(document.contains("slice(0, 240)"));
-        let no_head = inject_diagnostics("<!doctype html><script>model()</script><html><head></head>", "preview-token", true);
+        let no_head = inject_diagnostics(
+            "<!doctype html><script>model()</script><html><head></head>",
+            "preview-token",
+            true,
+        );
         assert!(no_head.find("aio-iq-preview-diag").unwrap() < no_head.find("model()").unwrap());
         assert!(CSP.ends_with("frame-src 'none'; worker-src 'none'; object-src 'none'"));
     }

@@ -99,7 +99,8 @@ async fn run(app_handle: tauri::AppHandle) {
         return;
     }
 
-    app_handle.state::<crate::iq_test_runtime::IqTestRuntimeState>()
+    app_handle
+        .state::<crate::iq_test_runtime::IqTestRuntimeState>()
         .start_scheduler(app_handle.clone(), db.clone());
     crate::usage_ledger::spawn_backfill(app_handle.clone(), db);
 

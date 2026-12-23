@@ -1,7 +1,7 @@
 // Derived from ikaleio/lm-detector lmfpd Rust SDK v0.4.0 (MIT, Copyright (c) 2026 xqy2006).
 // Local modifications: Rust 2021 adaptation, dependency reuse, application integration, and safety limits.
 //! Descriptors of a numerical answer. Every feature is independent of model and provider metadata.
-use super::{Vector, diffs, mean, rate, series, std, turns};
+use super::{diffs, mean, rate, series, std, turns, Vector};
 
 struct Occurrences {
     count: [usize; 356],

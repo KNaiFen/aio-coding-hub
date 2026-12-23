@@ -66,10 +66,18 @@ pub(super) async fn run_gates<R: tauri::Runtime>(
     }
 
     let now_unix = crate::shared::time::now_unix_seconds();
-    if let Some(entry) = ctx.state.iq_quarantine_gate.check(identity.provider_id, now_unix) {
+    if let Some(entry) = ctx
+        .state
+        .iq_quarantine_gate
+        .check(identity.provider_id, now_unix)
+    {
         counters.skipped_iq_quarantined += 1;
         if let Some(expires_at_unix) = entry.expires_at_unix {
-            counters.earliest_available_unix = Some(counters.earliest_available_unix.map_or(expires_at_unix, |current| current.min(expires_at_unix)));
+            counters.earliest_available_unix = Some(
+                counters
+                    .earliest_available_unix
+                    .map_or(expires_at_unix, |current| current.min(expires_at_unix)),
+            );
         }
         push_skipped_provider_attempt(
             attempts,

@@ -75,7 +75,12 @@ mod verdict_tests {
         assert!(IqVerdict::Pass.is_carry_forward_verdict());
         assert!(IqVerdict::Degraded.is_carry_forward_verdict());
         assert!(IqVerdict::Fail.is_carry_forward_verdict());
-        for verdict in [IqVerdict::Truncated, IqVerdict::Review, IqVerdict::JudgeError, IqVerdict::TransportError] {
+        for verdict in [
+            IqVerdict::Truncated,
+            IqVerdict::Review,
+            IqVerdict::JudgeError,
+            IqVerdict::TransportError,
+        ] {
             assert!(!verdict.is_carry_forward_verdict());
         }
     }

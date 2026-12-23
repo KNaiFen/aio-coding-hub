@@ -370,7 +370,10 @@ mod tests {
             "provider_iq_fingerprint_runs_list",
             "provider_iq_fingerprint_run_set_protected",
         ] {
-            assert!(generated_command_names().contains(&command), "{command} missing from generated command registry");
+            assert!(
+                generated_command_names().contains(&command),
+                "{command} missing from generated command registry"
+            );
         }
     }
 }

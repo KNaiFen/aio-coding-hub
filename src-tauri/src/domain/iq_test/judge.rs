@@ -1,5 +1,7 @@
 use super::evaluator::judge_config_string;
-use super::types::{InlinePngImage, IqClientSimulationMode, IqJudgeMode, IqTransportRequest, IqVerdict};
+use super::types::{
+    InlinePngImage, IqClientSimulationMode, IqJudgeMode, IqTransportRequest, IqVerdict,
+};
 use crate::db;
 use crate::shared::error::{AppError, AppResult};
 use rusqlite::{Connection, OptionalExtension};
@@ -63,7 +65,8 @@ pub(crate) fn resolve_judge_target(
     let model_override = model_override.filter(|value| !value.trim().is_empty());
     let global_provider_uuid = global_provider_uuid.filter(|value| !value.trim().is_empty());
     let global_model = global_model.filter(|value| !value.trim().is_empty());
-    let provider_uuid = provider_override_uuid.or(global_provider_uuid)
+    let provider_uuid = provider_override_uuid
+        .or(global_provider_uuid)
         .ok_or_else(|| AppError::new("IQ_JUDGE_ERROR", "未配置可信裁判供应商"))?;
     let row: Option<(i64, String, bool, Option<String>)> = conn.query_row(
         "SELECT p.id, COALESCE(source.cli_key, p.cli_key), p.enabled, COALESCE(NULLIF(TRIM(p.availability_test_model), ''), source.availability_test_model) FROM providers p LEFT JOIN providers source ON source.id = p.source_provider_id AND p.bridge_type IS NOT NULL WHERE p.provider_uuid = ?1",
@@ -76,24 +79,40 @@ pub(crate) fn resolve_judge_target(
     if !enabled {
         return Err(AppError::new("IQ_JUDGE_ERROR", "可信裁判供应商已停用"));
     }
-    let inherited_model = if Some(provider_uuid) == global_provider_uuid { global_model } else { None };
-    let model = model_override.or(inherited_model).or(provider_model.as_deref()).map(str::trim)
-        .filter(|value| !value.is_empty()).map(str::to_owned)
+    let inherited_model = if Some(provider_uuid) == global_provider_uuid {
+        global_model
+    } else {
+        None
+    };
+    let model = model_override
+        .or(inherited_model)
+        .or(provider_model.as_deref())
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_owned)
         .unwrap_or_else(|| super::default_test_model(&cli_key).to_owned());
     Ok(JudgeTarget { provider_id, model })
 }
 
 pub(crate) fn parse_judge_json(raw: &str) -> AppResult<(IqVerdict, Option<u8>, String)> {
     let text = raw.trim();
-    let text = text.strip_prefix("```json").or_else(|| text.strip_prefix("```JSON")).unwrap_or(text);
+    let text = text
+        .strip_prefix("```json")
+        .or_else(|| text.strip_prefix("```JSON"))
+        .unwrap_or(text);
     let text = text.strip_suffix("```").unwrap_or(text).trim();
     let value: Value = serde_json::from_str(text)
         .map_err(|_| AppError::new("IQ_JUDGE_ERROR", "裁判回复不是合法 JSON"))?;
     let parsed: JudgeJson = serde_json::from_value(value)
         .map_err(|_| AppError::new("IQ_JUDGE_ERROR", "裁判 JSON 字段格式无效"))?;
-    let score = parsed.score.map(|value| u8::try_from(value)
-        .ok().filter(|score| *score <= 100)
-        .ok_or_else(|| AppError::new("IQ_JUDGE_ERROR", "裁判分数不在 0 到 100 范围内")))
+    let score = parsed
+        .score
+        .map(|value| {
+            u8::try_from(value)
+                .ok()
+                .filter(|score| *score <= 100)
+                .ok_or_else(|| AppError::new("IQ_JUDGE_ERROR", "裁判分数不在 0 到 100 范围内"))
+        })
         .transpose()?;
     let verdict = match parsed.verdict.as_deref() {
         Some("pass") => IqVerdict::Pass,
@@ -104,7 +123,12 @@ pub(crate) fn parse_judge_json(raw: &str) -> AppResult<(IqVerdict, Option<u8>, S
             Some(value) if value >= 75 => IqVerdict::Pass,
             Some(value) if value >= 45 => IqVerdict::Degraded,
             Some(_) => IqVerdict::Fail,
-            None => return Err(AppError::new("IQ_JUDGE_ERROR", "裁判回复缺少 verdict 和 score")),
+            None => {
+                return Err(AppError::new(
+                    "IQ_JUDGE_ERROR",
+                    "裁判回复缺少 verdict 和 score",
+                ))
+            }
         },
     };
     let reason = parsed.reason.chars().take(200).collect();
@@ -120,12 +144,23 @@ fn judge_system_prompt(criteria: Option<String>) -> String {
 
 fn should_fallback_visual(error: &AppError) -> bool {
     let message = error.to_string().to_ascii_lowercase();
-    message.contains("http 400") || message.contains("image input unsupported") || message.contains("does not support image")
+    message.contains("http 400")
+        || message.contains("image input unsupported")
+        || message.contains("does not support image")
 }
 
 fn user_prompt(question: &str, response: &str, visual: bool, runtime_errors: &[String]) -> String {
-    let evidence = if runtime_errors.is_empty() { String::new() } else {
-        format!("\n\n候选页面运行期 JavaScript 错误（仅作为诊断证据）：\n{}", runtime_errors.iter().map(|error| format!("- {error}")).collect::<Vec<_>>().join("\n"))
+    let evidence = if runtime_errors.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "\n\n候选页面运行期 JavaScript 错误（仅作为诊断证据）：\n{}",
+            runtime_errors
+                .iter()
+                .map(|error| format!("- {error}"))
+                .collect::<Vec<_>>()
+                .join("\n")
+        )
     };
     if visual {
         format!("题目要求：\n{question}\n\n请先观察随附画面，再结合下方自包含源码摘要进行评分。\n源码摘要：\n{response}{evidence}")
@@ -134,8 +169,20 @@ fn user_prompt(question: &str, response: &str, visual: bool, runtime_errors: &[S
     }
 }
 
-async fn request_judge(db: db::Db, input: JudgeRequest<'_>) -> AppResult<(IqVerdict, Option<u8>, String)> {
-    let JudgeRequest { target, question, response, criteria, images, timeout_secs, visual, runtime_errors } = input;
+async fn request_judge(
+    db: db::Db,
+    input: JudgeRequest<'_>,
+) -> AppResult<(IqVerdict, Option<u8>, String)> {
+    let JudgeRequest {
+        target,
+        question,
+        response,
+        criteria,
+        images,
+        timeout_secs,
+        visual,
+        runtime_errors,
+    } = input;
     let request = IqTransportRequest {
         provider_id: target.provider_id,
         model: target.model.clone(),
@@ -148,51 +195,144 @@ async fn request_judge(db: db::Db, input: JudgeRequest<'_>) -> AppResult<(IqVerd
         reasoning_effort: None,
         client_simulation_mode: IqClientSimulationMode::Standard,
     };
-    let answer = super::transport::send(db, &request).await
+    let answer = super::transport::send(db, &request)
+        .await
         .map_err(|error| AppError::new("IQ_JUDGE_ERROR", error.message))?;
     parse_judge_json(&answer.text)
 }
 
 pub(crate) async fn judge(db: db::Db, input: JudgeInput<'_>) -> JudgeResult {
-    let JudgeInput { target, question, response, eval_config_json, timeout_secs, visual_case, images, runtime_errors } = input;
+    let JudgeInput {
+        target,
+        question,
+        response,
+        eval_config_json,
+        timeout_secs,
+        visual_case,
+        images,
+        runtime_errors,
+    } = input;
     let criteria = match judge_config_string(eval_config_json, "judge_criteria") {
         Ok(criteria) => criteria,
-        Err(_) => return judge_error(if visual_case { IqJudgeMode::SourceFallback } else { IqJudgeMode::Source }),
+        Err(_) => {
+            return judge_error(if visual_case {
+                IqJudgeMode::SourceFallback
+            } else {
+                IqJudgeMode::Source
+            })
+        }
     };
-    let source = if visual_case { truncate_utf8(response, 24 * 1024) } else { response.to_owned() };
+    let source = if visual_case {
+        truncate_utf8(response, 24 * 1024)
+    } else {
+        response.to_owned()
+    };
     if visual_case && !images.is_empty() {
         let visual_source = truncate_utf8(&source, VISUAL_SUMMARY_BYTES);
-        match request_judge(db.clone(), JudgeRequest { target, question, response: &visual_source, criteria: criteria.clone(), images, timeout_secs, visual: true, runtime_errors }).await {
-            Ok((verdict, score, reason)) => return JudgeResult { verdict, score, reason, mode: IqJudgeMode::Visual },
+        match request_judge(
+            db.clone(),
+            JudgeRequest {
+                target,
+                question,
+                response: &visual_source,
+                criteria: criteria.clone(),
+                images,
+                timeout_secs,
+                visual: true,
+                runtime_errors,
+            },
+        )
+        .await
+        {
+            Ok((verdict, score, reason)) => {
+                return JudgeResult {
+                    verdict,
+                    score,
+                    reason,
+                    mode: IqJudgeMode::Visual,
+                }
+            }
             Err(error) if should_fallback_visual(&error) => {
-                match request_judge(db, JudgeRequest { target, question, response: &source, criteria, images: Vec::new(), timeout_secs, visual: false, runtime_errors }).await {
-                    Ok((verdict, score, reason)) => return JudgeResult { verdict, score, reason, mode: IqJudgeMode::SourceFallback },
+                match request_judge(
+                    db,
+                    JudgeRequest {
+                        target,
+                        question,
+                        response: &source,
+                        criteria,
+                        images: Vec::new(),
+                        timeout_secs,
+                        visual: false,
+                        runtime_errors,
+                    },
+                )
+                .await
+                {
+                    Ok((verdict, score, reason)) => {
+                        return JudgeResult {
+                            verdict,
+                            score,
+                            reason,
+                            mode: IqJudgeMode::SourceFallback,
+                        }
+                    }
                     Err(_) => return judge_error(IqJudgeMode::SourceFallback),
                 }
             }
             Err(_) => return judge_error(IqJudgeMode::Visual),
         }
     }
-    match request_judge(db, JudgeRequest { target, question, response: &source, criteria, images: Vec::new(), timeout_secs, visual: false, runtime_errors }).await {
+    match request_judge(
+        db,
+        JudgeRequest {
+            target,
+            question,
+            response: &source,
+            criteria,
+            images: Vec::new(),
+            timeout_secs,
+            visual: false,
+            runtime_errors,
+        },
+    )
+    .await
+    {
         Ok((verdict, score, reason)) => JudgeResult {
             verdict,
             score,
             reason,
-            mode: if visual_case { IqJudgeMode::SourceFallback } else { IqJudgeMode::Source },
+            mode: if visual_case {
+                IqJudgeMode::SourceFallback
+            } else {
+                IqJudgeMode::Source
+            },
         },
-        Err(_) => judge_error(if visual_case { IqJudgeMode::SourceFallback } else { IqJudgeMode::Source }),
+        Err(_) => judge_error(if visual_case {
+            IqJudgeMode::SourceFallback
+        } else {
+            IqJudgeMode::Source
+        }),
     }
 }
 
 fn truncate_utf8(value: &str, max_bytes: usize) -> String {
-    if value.len() <= max_bytes { return value.to_owned(); }
+    if value.len() <= max_bytes {
+        return value.to_owned();
+    }
     let mut end = max_bytes;
-    while !value.is_char_boundary(end) { end -= 1; }
+    while !value.is_char_boundary(end) {
+        end -= 1;
+    }
     value[..end].to_owned()
 }
 
 fn judge_error(mode: IqJudgeMode) -> JudgeResult {
-    JudgeResult { verdict: IqVerdict::JudgeError, score: None, reason: "可信裁判请求失败或回复无法解析".into(), mode }
+    JudgeResult {
+        verdict: IqVerdict::JudgeError,
+        score: None,
+        reason: "可信裁判请求失败或回复无法解析".into(),
+        mode,
+    }
 }
 
 #[cfg(test)]
@@ -205,7 +345,12 @@ mod tests {
             parse_judge_json("```json\n{\"score\":80,\"reason\":\"符合要求\"}\n```").unwrap(),
             (IqVerdict::Pass, Some(80), "符合要求".into())
         );
-        assert_eq!(parse_judge_json("{\"verdict\":\"fail\",\"score\":90}").unwrap().0, IqVerdict::Fail);
+        assert_eq!(
+            parse_judge_json("{\"verdict\":\"fail\",\"score\":90}")
+                .unwrap()
+                .0,
+            IqVerdict::Fail
+        );
     }
 
     #[test]
@@ -216,21 +361,44 @@ mod tests {
 
     #[test]
     fn visual_http_400_uses_source_fallback_but_network_errors_do_not() {
-        assert!(should_fallback_visual(&AppError::new("IQ_JUDGE_ERROR", "upstream returned HTTP 400")));
-        assert!(!should_fallback_visual(&AppError::new("IQ_JUDGE_ERROR", "upstream request timed out")));
+        assert!(should_fallback_visual(&AppError::new(
+            "IQ_JUDGE_ERROR",
+            "upstream returned HTTP 400"
+        )));
+        assert!(!should_fallback_visual(&AppError::new(
+            "IQ_JUDGE_ERROR",
+            "upstream request timed out"
+        )));
     }
 
     #[test]
     fn judge_provider_resolution_rejects_disabled_and_uses_override_first() {
         let conn = Connection::open_in_memory().unwrap();
         conn.execute_batch("CREATE TABLE providers(id INTEGER PRIMARY KEY, provider_uuid TEXT, cli_key TEXT, enabled INTEGER, availability_test_model TEXT, source_provider_id INTEGER, bridge_type TEXT); INSERT INTO providers VALUES (1, 'disabled', 'claude', 0, 'model-a', NULL, NULL); INSERT INTO providers VALUES (2, 'enabled', 'gemini', 1, 'model-b', NULL, NULL);").unwrap();
-        assert!(resolve_judge_target(&conn, Some("disabled"), None, Some("enabled"), None).is_err());
-        assert_eq!(resolve_judge_target(&conn, None, None, Some("enabled"), None).unwrap(), JudgeTarget {
-            provider_id: 2, model: "model-b".into(),
-        });
-        assert_eq!(resolve_judge_target(&conn, Some("enabled"), Some(""), Some("disabled"), Some("gpt-global")).unwrap(), JudgeTarget {
-            provider_id: 2, model: "model-b".into(),
-        });
+        assert!(
+            resolve_judge_target(&conn, Some("disabled"), None, Some("enabled"), None).is_err()
+        );
+        assert_eq!(
+            resolve_judge_target(&conn, None, None, Some("enabled"), None).unwrap(),
+            JudgeTarget {
+                provider_id: 2,
+                model: "model-b".into(),
+            }
+        );
+        assert_eq!(
+            resolve_judge_target(
+                &conn,
+                Some("enabled"),
+                Some(""),
+                Some("disabled"),
+                Some("gpt-global")
+            )
+            .unwrap(),
+            JudgeTarget {
+                provider_id: 2,
+                model: "model-b".into(),
+            }
+        );
     }
 
     #[test]

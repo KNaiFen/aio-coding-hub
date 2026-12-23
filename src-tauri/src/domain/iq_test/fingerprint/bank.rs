@@ -70,48 +70,80 @@ fn strings(value: Option<&Value>) -> Option<Vec<&str>> {
 fn calibration_tau(detector: &Value, model_ids: &[&str]) -> Option<f64> {
     let head = detector.get("calibration")?;
     let binding = head.get("binding")?;
-    let shortlist_tau = if detector["rerank_version"] == 2 { "transition_tau" } else { "rerank_tau" };
-    let tau = head.get(if detector.get("rerank").is_some() { shortlist_tau } else { "tau" })?.as_f64()?;
+    let shortlist_tau = if detector["rerank_version"] == 2 {
+        "transition_tau"
+    } else {
+        "rerank_tau"
+    };
+    let tau = head
+        .get(if detector.get("rerank").is_some() {
+            shortlist_tau
+        } else {
+            "tau"
+        })?
+        .as_f64()?;
     let valid = string(head, "schema") == Some("shared-confidence-v2")
         && string(head, "method") == Some("ranking-temperature")
         && tau.is_finite()
         && (0.001..=1000.0).contains(&tau)
-        && string(binding, "base_sha256").is_some_and(|hash| Some(hash) == string(detector, "base_sha256"))
-        && string(binding, "reference_sha256").is_some_and(|hash| Some(hash) == string(detector, "source_reference_sha256"))
+        && string(binding, "base_sha256")
+            .is_some_and(|hash| Some(hash) == string(detector, "base_sha256"))
+        && string(binding, "reference_sha256")
+            .is_some_and(|hash| Some(hash) == string(detector, "source_reference_sha256"))
         && strings(binding.get("model_ids")).is_some_and(|ids| ids == model_ids);
     valid.then_some(tau)
 }
 
-fn decode_data(bundle_bytes: &[u8], detector: &[u8], expected_sha256: String) -> Result<ReferenceData, Error> {
+fn decode_data(
+    bundle_bytes: &[u8],
+    detector: &[u8],
+    expected_sha256: String,
+) -> Result<ReferenceData, Error> {
     if sha256(detector) != expected_sha256 {
         return Err(Error::new("Detector SHA-256 does not match bundle.json."));
     }
-    let bank: Bank = serde_json::from_slice(bundle_bytes).map_err(|_| Error::new("Cannot read bundle.json."))?;
-    let decoded = codec::decode(detector).ok_or_else(|| Error::new("Cannot read shared_detector.bin."))?;
+    let bank: Bank =
+        serde_json::from_slice(bundle_bytes).map_err(|_| Error::new("Cannot read bundle.json."))?;
+    let decoded =
+        codec::decode(detector).ok_or_else(|| Error::new("Cannot read shared_detector.bin."))?;
     let header = &decoded.header;
-    let model_ids = strings(header.get("model_ids")).filter(|ids| !ids.is_empty())
+    let model_ids = strings(header.get("model_ids"))
+        .filter(|ids| !ids.is_empty())
         .ok_or_else(|| Error::new("The detector has no model IDs."))?;
-    let response_counts = header.get("response_counts")
+    let response_counts = header
+        .get("response_counts")
         .and_then(|value| decoded.sized(value, model_ids.len()))
         .ok_or_else(|| Error::new("The detector response counts are invalid."))?;
     let matches = string(header, "schema") == Some(DETECTOR_SCHEMA)
         && !bank.built_at.is_empty()
         && Some(bank.built_at.as_str()) == string(header, "bank_built_at")
         && bank.models.len() == model_ids.len()
-        && bank.models.iter().zip(&model_ids).zip(&response_counts)
+        && bank
+            .models
+            .iter()
+            .zip(&model_ids)
+            .zip(&response_counts)
             .all(|((model, id), count)| model.id == *id && model.response_count == *count);
     if !matches {
-        return Err(Error::new("The reference bank does not match its detector."));
+        return Err(Error::new(
+            "The reference bank does not match its detector.",
+        ));
     }
-    let ranker = decoded.ranker(model_ids.len()).ok_or_else(|| Error::new("Cannot read shared_detector.bin."))?;
+    let ranker = decoded
+        .ranker(model_ids.len())
+        .ok_or_else(|| Error::new("Cannot read shared_detector.bin."))?;
     string(header, "base_sha256").ok_or_else(|| Error::new("The detector has no base SHA-256."))?;
     let calibration_tau = calibration_tau(header, &model_ids);
     let rerank = if let Some(value) = header.get("rerank") {
-        let rows = value.as_array().filter(|rows| rows.len() == model_ids.len())
+        let rows = value
+            .as_array()
+            .filter(|rows| rows.len() == model_ids.len())
             .ok_or_else(|| Error::new("Cannot read shared_detector.bin."))?;
         let mut groups = Vec::with_capacity(rows.len());
         for row in rows {
-            let numbers = decoded.vec(row).ok_or_else(|| Error::new("Cannot read shared_detector.bin."))?;
+            let numbers = decoded
+                .vec(row)
+                .ok_or_else(|| Error::new("Cannot read shared_detector.bin."))?;
             groups.push(numbers.into_iter().map(|number| number as u32).collect());
         }
         Some(groups)
@@ -121,12 +153,16 @@ fn decode_data(bundle_bytes: &[u8], detector: &[u8], expected_sha256: String) ->
     Ok(ReferenceData {
         built_at: bank.built_at,
         detector_sha256: expected_sha256,
-        models: bank.models.into_iter().map(|model| Model {
-            id: model.id,
-            display_name: model.display_name,
-            family: model.family,
-            family_name: model.family_name,
-        }).collect(),
+        models: bank
+            .models
+            .into_iter()
+            .map(|model| Model {
+                id: model.id,
+                display_name: model.display_name,
+                family: model.family,
+                family_name: model.family_name,
+            })
+            .collect(),
         ranker,
         rerank,
         transitions: header["rerank_version"] == 2,
@@ -138,42 +174,61 @@ fn valid_part(value: &str) -> bool {
     !value.is_empty()
         && value != "."
         && !value.contains("..")
-        && value.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
 }
 
 fn validate_bundle(bytes: &[u8]) -> Result<(Vec<String>, String), Error> {
     if bytes.len() > BUNDLE_LIMIT {
         return Err(Error::new("bundle.json exceeds 8 MiB."));
     }
-    let bundle: Value = serde_json::from_slice(bytes).map_err(|_| Error::new("bundle.json is invalid JSON."))?;
+    let bundle: Value =
+        serde_json::from_slice(bytes).map_err(|_| Error::new("bundle.json is invalid JSON."))?;
     if bundle.get("schema").and_then(Value::as_str) != Some(DATA_SCHEMA)
         || bundle.get("detector_schema").and_then(Value::as_str) != Some(DETECTOR_SCHEMA)
     {
         return Err(Error::new("Reference data schema is not supported."));
     }
-    let file = bundle.get("files").and_then(|files| files.get(DETECTOR))
+    let file = bundle
+        .get("files")
+        .and_then(|files| files.get(DETECTOR))
         .ok_or_else(|| Error::new("bundle.json has no shared detector."))?;
-    let sha256 = file.get("sha256").and_then(Value::as_str)
-        .ok_or_else(|| Error::new("bundle.json has no detector SHA-256."))?.to_ascii_lowercase();
+    let sha256 = file
+        .get("sha256")
+        .and_then(Value::as_str)
+        .ok_or_else(|| Error::new("bundle.json has no detector SHA-256."))?
+        .to_ascii_lowercase();
     if sha256.len() != 64 || !sha256.bytes().all(|byte| byte.is_ascii_hexdigit()) {
         return Err(Error::new("bundle.json detector SHA-256 is invalid."));
     }
-    let parts = file.get("parts").and_then(Value::as_array)
+    let parts = file
+        .get("parts")
+        .and_then(Value::as_array)
         .filter(|parts| (1..=256).contains(&parts.len()))
         .ok_or_else(|| Error::new("bundle.json has an invalid detector part list."))?;
-    let parts = parts.iter().map(|part| {
-        let name = part.as_str().ok_or_else(|| Error::new("bundle.json has an invalid detector part."))?;
-        if !valid_part(name) {
-            return Err(Error::new("bundle.json contains an unsafe detector part name."));
-        }
-        Ok(name.to_owned())
-    }).collect::<Result<Vec<_>, Error>>()?;
+    let parts = parts
+        .iter()
+        .map(|part| {
+            let name = part
+                .as_str()
+                .ok_or_else(|| Error::new("bundle.json has an invalid detector part."))?;
+            if !valid_part(name) {
+                return Err(Error::new(
+                    "bundle.json contains an unsafe detector part name.",
+                ));
+            }
+            Ok(name.to_owned())
+        })
+        .collect::<Result<Vec<_>, Error>>()?;
     Ok((parts, sha256))
 }
 
 fn append_limited(bytes: &mut Vec<u8>, chunk: &[u8], limit: usize) -> Result<(), Error> {
     if bytes.len().saturating_add(chunk.len()) > limit {
-        return Err(Error::new("Reference data response exceeded its byte limit."));
+        return Err(Error::new(
+            "Reference data response exceeded its byte limit.",
+        ));
     }
     bytes.extend_from_slice(chunk);
     Ok(())
@@ -186,12 +241,20 @@ async fn get_limited(
     bytes: &mut Vec<u8>,
     limit: usize,
 ) -> Result<(), Error> {
-    let mut response = client.get(url).timeout(timeout).send().await
+    let mut response = client
+        .get(url)
+        .timeout(timeout)
+        .send()
+        .await
         .map_err(|error| Error::new(error.without_url().to_string()))?;
     if !response.status().is_success() {
         return Err(Error::new(format!("HTTP {}", response.status().as_u16())));
     }
-    while let Some(chunk) = response.chunk().await.map_err(|error| Error::new(error.without_url().to_string()))? {
+    while let Some(chunk) = response
+        .chunk()
+        .await
+        .map_err(|error| Error::new(error.without_url().to_string()))?
+    {
         append_limited(bytes, &chunk, limit)?;
     }
     Ok(())
@@ -199,7 +262,13 @@ async fn get_limited(
 
 fn decode_cache(bytes: &[u8]) -> Result<ReferenceData, Error> {
     let invalid_cache = || Error::new("Fingerprint cache is incomplete.");
-    let length = u32::from_le_bytes(bytes.get(..4).ok_or_else(invalid_cache)?.try_into().expect("4 bytes")) as usize;
+    let length = u32::from_le_bytes(
+        bytes
+            .get(..4)
+            .ok_or_else(invalid_cache)?
+            .try_into()
+            .expect("4 bytes"),
+    ) as usize;
     let end = 4 + length.min(BUNDLE_LIMIT);
     if length > BUNDLE_LIMIT || bytes.len() > end + DETECTOR_LIMIT {
         return Err(Error::new("Fingerprint cache exceeds its size limit."));
@@ -223,7 +292,9 @@ fn pack_cache(bundle: &[u8], detector: &[u8]) -> Vec<u8> {
 }
 
 fn cache_path(app: &tauri::AppHandle) -> AppResult<PathBuf> {
-    Ok(crate::infra::app_paths::app_data_dir(app)?.join("iq-fingerprint").join("data.bin"))
+    Ok(crate::infra::app_paths::app_data_dir(app)?
+        .join("iq-fingerprint")
+        .join("data.bin"))
 }
 
 fn read_cache(path: &Path) -> AppResult<Option<ReferenceData>> {
@@ -232,7 +303,8 @@ fn read_cache(path: &Path) -> AppResult<Option<ReferenceData>> {
     };
     let mut bytes = Vec::new();
     file.take((4 + BUNDLE_LIMIT + DETECTOR_LIMIT + 1) as u64)
-        .read_to_end(&mut bytes).map_err(|error| app_error(error.to_string()))?;
+        .read_to_end(&mut bytes)
+        .map_err(|error| app_error(error.to_string()))?;
     match decode_cache(&bytes) {
         Ok(data) => Ok(Some(data)),
         Err(error) => {
@@ -250,11 +322,19 @@ fn status(data: Option<&ReferenceData>) -> IqFingerprintBankStatus {
             built_at: Some(data.built_at.clone()),
             sha256: Some(data.detector_sha256.clone()),
         },
-        None => IqFingerprintBankStatus { ready: false, model_count: 0, built_at: None, sha256: None },
+        None => IqFingerprintBankStatus {
+            ready: false,
+            model_count: 0,
+            built_at: None,
+            sha256: None,
+        },
     }
 }
 
-pub(crate) async fn sync(app: &tauri::AppHandle, force: bool) -> AppResult<IqFingerprintBankStatus> {
+pub(crate) async fn sync(
+    app: &tauri::AppHandle,
+    force: bool,
+) -> AppResult<IqFingerprintBankStatus> {
     let data = ensure_synced(app, force).await?;
     Ok(status(Some(&data)))
 }
@@ -263,7 +343,8 @@ pub(crate) async fn bank_status(app: &tauri::AppHandle) -> AppResult<IqFingerpri
     let path = cache_path(app)?;
     crate::blocking::run("iq_fingerprint_bank_status", move || {
         Ok::<_, AppError>(status(read_cache(&path)?.as_ref()))
-    }).await
+    })
+    .await
 }
 
 fn write_cache(path: &Path, bundle: &[u8], detector: &[u8]) -> AppResult<()> {
@@ -275,20 +356,40 @@ async fn refresh_source(
     source: &str,
 ) -> Result<(Vec<u8>, Vec<u8>, String), Error> {
     let mut bundle = Vec::new();
-    get_limited(client, format!("{source}bundle.json"), Duration::from_secs(10), &mut bundle, BUNDLE_LIMIT).await?;
+    get_limited(
+        client,
+        format!("{source}bundle.json"),
+        Duration::from_secs(10),
+        &mut bundle,
+        BUNDLE_LIMIT,
+    )
+    .await?;
     let (parts, expected_sha256) = validate_bundle(&bundle)?;
     let mut compressed = Vec::new();
     for part in parts {
-        get_limited(client, format!("{source}chunks/{part}"), Duration::from_secs(120), &mut compressed, COMPRESSED_LIMIT).await?;
+        get_limited(
+            client,
+            format!("{source}chunks/{part}"),
+            Duration::from_secs(120),
+            &mut compressed,
+            COMPRESSED_LIMIT,
+        )
+        .await?;
     }
     Ok((bundle, compressed, expected_sha256))
 }
 
 fn decompress(compressed: &[u8], limit: usize) -> Result<Vec<u8>, Error> {
-    let mut decoder = zstd::stream::Decoder::new(compressed).map_err(|error| Error::new(error.to_string()))?;
-    decoder.window_log_max(27).map_err(|error| Error::new(error.to_string()))?;
+    let mut decoder =
+        zstd::stream::Decoder::new(compressed).map_err(|error| Error::new(error.to_string()))?;
+    decoder
+        .window_log_max(27)
+        .map_err(|error| Error::new(error.to_string()))?;
     let mut detector = Vec::new();
-    decoder.take((limit + 1) as u64).read_to_end(&mut detector).map_err(|error| Error::new(error.to_string()))?;
+    decoder
+        .take((limit + 1) as u64)
+        .read_to_end(&mut detector)
+        .map_err(|error| Error::new(error.to_string()))?;
     if detector.len() > limit {
         return Err(Error::new("Uncompressed detector exceeds 128 MiB."));
     }
@@ -300,20 +401,29 @@ pub(crate) async fn ensure_synced(app: &tauri::AppHandle, force: bool) -> AppRes
     let _sync = SYNC_LOCK.lock().await;
     if !force {
         let path = path.clone();
-        if let Some(data) = crate::blocking::run("iq_fingerprint_bank_read", move || read_cache(&path)).await? {
+        if let Some(data) =
+            crate::blocking::run("iq_fingerprint_bank_read", move || read_cache(&path)).await?
+        {
             return Ok(data);
         }
     }
     let route = crate::gateway::http_client::resolve_app_self_proxy();
     let client = crate::gateway::http_client::with_proxy_route(
-        reqwest::Client::builder().https_only(true).connect_timeout(Duration::from_secs(8))
+        reqwest::Client::builder()
+            .https_only(true)
+            .connect_timeout(Duration::from_secs(8))
             .redirect(reqwest::redirect::Policy::limited(10)),
         &route,
-    ).map_err(app_error)?.build().map_err(|error| app_error(error.without_url().to_string()))?;
+    )
+    .map_err(app_error)?
+    .build()
+    .map_err(|error| app_error(error.without_url().to_string()))?;
     let mut failures = Vec::new();
     for source in DEFAULT_SOURCES {
         let (bundle, compressed, expected_sha256) =
-            match tokio::time::timeout(Duration::from_secs(120), refresh_source(&client, source)).await {
+            match tokio::time::timeout(Duration::from_secs(120), refresh_source(&client, source))
+                .await
+            {
                 Ok(Ok(download)) => download,
                 Ok(Err(error)) => {
                     failures.push(format!("{source} ({error})"));
@@ -330,18 +440,23 @@ pub(crate) async fn ensure_synced(app: &tauri::AppHandle, force: bool) -> AppRes
                 Ok((bundle, detector, data))
             });
             Ok::<_, AppError>(decoded)
-        }).await?;
+        })
+        .await?;
         match data {
             Ok((bundle, detector, data)) => {
                 crate::blocking::run("iq_fingerprint_bank_write", move || {
                     write_cache(&path, &bundle, &detector)
-                }).await?;
+                })
+                .await?;
                 return Ok(data);
             }
             Err(error) => failures.push(format!("{source} ({error})")),
         }
     }
-    Err(app_error(format!("无法下载模型指纹参考库：{}", failures.join("；"))))
+    Err(app_error(format!(
+        "无法下载模型指纹参考库：{}",
+        failures.join("；")
+    )))
 }
 
 #[cfg(test)]
@@ -355,12 +470,14 @@ mod tests {
     fn synthetic_detector() -> (Value, Vec<u8>) {
         let preprocessing = |size| json!({"mean": vec![0.; size], "scale": vec![1.; size]});
         let h = [355, 74].map(preprocessing);
-        let features = |size| json!({
-            "feature_mean": vec![0.; size],
-            "feature_scale": vec![1.; size],
-            "centroids": vec![vec![0.; size]; 2],
-            "nuisance_basis": [],
-        });
+        let features = |size| {
+            json!({
+                "feature_mean": vec![0.; size],
+                "feature_scale": vec![1.; size],
+                "centroids": vec![vec![0.; size]; 2],
+                "nuisance_basis": [],
+            })
+        };
         let mut ordered = features(74);
         ordered["environment_centroids"] = json!([vec![vec![0.; 74]; 2]]);
         let positional_params = [355, 74, 102, 220].map(preprocessing);
@@ -417,14 +534,20 @@ mod tests {
         let (mut bundle, _) = synthetic_detector();
         for value in ["", ".", "..", "../part", "a/b", "a\\b", "a..b", "%2fpart"] {
             bundle["files"][DETECTOR]["parts"] = json!([value]);
-            assert!(validate_bundle(&serde_json::to_vec(&bundle).unwrap()).is_err(), "accepted unsafe part {value}");
+            assert!(
+                validate_bundle(&serde_json::to_vec(&bundle).unwrap()).is_err(),
+                "accepted unsafe part {value}"
+            );
         }
         for count in [0, 257] {
             bundle["files"][DETECTOR]["parts"] = json!(vec!["part.bin"; count]);
             assert!(validate_bundle(&serde_json::to_vec(&bundle).unwrap()).is_err());
         }
         assert!(validate_bundle(&vec![0; BUNDLE_LIMIT + 1]).is_err());
-        assert!(validate_bundle(br#"{"schema":"other","detector_schema":"shared-detector-v2"}"#).is_err());
+        assert!(
+            validate_bundle(br#"{"schema":"other","detector_schema":"shared-detector-v2"}"#)
+                .is_err()
+        );
     }
 
     #[test]
@@ -449,24 +572,40 @@ mod tests {
         assert_eq!(decoded.models[1].id, "b");
         let mut corrupted = encoded;
         *corrupted.last_mut().unwrap() ^= 1;
-        assert!(decode_cache(&corrupted).err().unwrap().to_string().contains("SHA-256"));
+        assert!(decode_cache(&corrupted)
+            .err()
+            .unwrap()
+            .to_string()
+            .contains("SHA-256"));
         for (key, value) in [
             ("built_at", json!("2026-01-02")),
             ("models", json!([bundle["models"][1], bundle["models"][0]])),
         ] {
             let mut mismatched = bundle.clone();
             mismatched[key] = value;
-            assert!(decode_cache(&pack_cache(&serde_json::to_vec(&mismatched).unwrap(), &detector)).is_err());
+            assert!(decode_cache(&pack_cache(
+                &serde_json::to_vec(&mismatched).unwrap(),
+                &detector
+            ))
+            .is_err());
         }
         let mut mismatched = bundle;
         mismatched["models"][1]["response_count"] = json!(8);
-        assert!(decode_cache(&pack_cache(&serde_json::to_vec(&mismatched).unwrap(), &detector)).is_err());
+        assert!(decode_cache(&pack_cache(
+            &serde_json::to_vec(&mismatched).unwrap(),
+            &detector
+        ))
+        .is_err());
     }
 
     #[test]
     fn scores_synthetic_detector_and_calibrates_only_complete_groups() {
         let (bundle, detector) = synthetic_detector();
-        let data = decode_cache(&pack_cache(&serde_json::to_vec(&bundle).unwrap(), &detector)).unwrap();
+        let data = decode_cache(&pack_cache(
+            &serde_json::to_vec(&bundle).unwrap(),
+            &detector,
+        ))
+        .unwrap();
         let mut outputs = std::array::from_fn(|_| Output {
             numbers: [1, 300].into_iter().cycle().take(300).collect(),
             expected_count: 300,
@@ -482,11 +621,17 @@ mod tests {
         for output in &mut outputs {
             output.numbers = vec![1; 300];
         }
-        assert_eq!(analyze_outputs(&outputs, &data).unwrap().decision, ProviderIqFingerprintDecision::NotModel);
+        assert_eq!(
+            analyze_outputs(&outputs, &data).unwrap().decision,
+            ProviderIqFingerprintDecision::NotModel
+        );
         for output in &mut outputs {
             output.numbers.clear();
         }
-        assert_eq!(analyze_outputs(&outputs, &data).unwrap().decision, ProviderIqFingerprintDecision::Unscorable);
+        assert_eq!(
+            analyze_outputs(&outputs, &data).unwrap().decision,
+            ProviderIqFingerprintDecision::Unscorable
+        );
     }
 
     #[test]
@@ -498,6 +643,9 @@ mod tests {
         let mut updated = bundle;
         updated["models"][0]["display_name"] = json!("Updated");
         write_cache(&path, &serde_json::to_vec(&updated).unwrap(), &detector).unwrap();
-        assert_eq!(read_cache(&path).unwrap().unwrap().models[0].display_name, "Updated");
+        assert_eq!(
+            read_cache(&path).unwrap().unwrap().models[0].display_name,
+            "Updated"
+        );
     }
 }
