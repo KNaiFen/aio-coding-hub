@@ -363,6 +363,7 @@ mod tests {
         });
         let mut ordered = features(74);
         ordered["environment_centroids"] = json!([vec![vec![0.; 74]; 2]]);
+        let positional_params = [355, 74, 102, 220].map(preprocessing);
         let header = json!({
             "schema": DETECTOR_SCHEMA,
             "bank_built_at": "2026-01-01",
@@ -385,7 +386,7 @@ mod tests {
                 "bank": {"hellinger": features(355), "ordered_blocks": ordered},
                 "blend": {"frequency": 1.0, "positional": 0.0},
                 "positional": {
-                    "params": [355, 74, 102, 220].map(preprocessing),
+                    "params": positional_params,
                     "weights": vec![vec![0.; 751]; 2],
                     "bias": [0, 0],
                 },

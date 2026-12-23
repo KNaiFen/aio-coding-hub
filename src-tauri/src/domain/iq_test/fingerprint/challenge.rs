@@ -42,14 +42,14 @@ pub(super) fn generate_challenges() -> [Challenge; 3] {
         let language = choose(&TEMPLATES);
         let request = language
             .request
-            .replacen("{action}", choose(&language.actions), 1)
+            .replacen("{action}", choose(&language.actions).as_str(), 1)
             .replacen("{count}", &length.to_string(), 1);
         let prompt = [
             choose(&language.openings).as_str(),
             &request,
             &language.rules,
-            choose(&language.endings),
-            choose(&language.separators),
+            choose(&language.endings).as_str(),
+            choose(&language.separators).as_str(),
             &language.start,
         ]
         .join(&language.space);

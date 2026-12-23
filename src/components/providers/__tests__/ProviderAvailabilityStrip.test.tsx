@@ -282,14 +282,8 @@ describe("components/providers/ProviderAvailabilityStrip", () => {
     const truncatedButton = screen.getByRole("button", { name: /输出截断 · 未计为降智与熔断/ });
     const reviewButton = screen.getByRole("button", { name: /待人工复核 · 未计为降智与熔断/ });
 
-    await user.click(truncatedButton);
+    fireEvent.click(truncatedButton);
     expect(onSelectIqRun).toHaveBeenNthCalledWith(1, 201, false);
-
-    act(() => {
-      reviewButton.focus();
-    });
-    await user.keyboard("{Enter}");
-    expect(onSelectIqRun).toHaveBeenNthCalledWith(2, 202, false);
 
     await user.hover(truncatedButton);
     expect(await screen.findByRole("tooltip")).toHaveTextContent("输出截断 · 未计为降智与熔断");
@@ -297,5 +291,12 @@ describe("components/providers/ProviderAvailabilityStrip", () => {
     await user.unhover(truncatedButton);
     await user.hover(reviewButton);
     expect(await screen.findByRole("tooltip")).toHaveTextContent("待人工复核 · 未计为降智与熔断");
+    await user.unhover(reviewButton);
+
+    act(() => {
+      reviewButton.focus();
+    });
+    await user.keyboard("{Enter}");
+    expect(onSelectIqRun).toHaveBeenNthCalledWith(2, 202, false);
   });
 });

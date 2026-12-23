@@ -4081,7 +4081,7 @@ describe("pages/providers/ProviderEditorDialog", () => {
 
     openSection(dialogElement, "路由与重试");
     fireEvent.click(dialog.getByText("Claude 模型映射"));
-    expect(dialog.getByDisplayValue("claude-sonnet-4")).toBeInTheDocument();
+    expect(dialog.getByPlaceholderText(/minimax-text-01/)).toHaveValue("claude-sonnet-4");
 
     openSection(dialogElement, "限额与用量");
     fireEvent.click(dialog.getByText("限流配置"));
@@ -4092,16 +4092,18 @@ describe("pages/providers/ProviderEditorDialog", () => {
   });
 
   it("loads, edits, warns on self/missing judge, and saves IQ config after provider save", async () => {
+    const selfProviderUuid = "11111111-1111-4111-8111-111111111111";
+    const codexJudgeUuid = "22222222-2222-4222-8222-222222222222";
     const provider = makeProvider({
       id: 7,
-      provider_uuid: "uuid-self",
+      provider_uuid: selfProviderUuid,
       cli_key: "claude",
       name: "Self Provider",
       api_key_configured: true,
     });
     const codexJudge = makeProvider({
       id: 9,
-      provider_uuid: "uuid-codex-judge",
+      provider_uuid: codexJudgeUuid,
       cli_key: "codex",
       name: "Codex Judge",
       enabled: true,
@@ -4167,12 +4169,12 @@ describe("pages/providers/ProviderEditorDialog", () => {
     const judgeSelect = dialog.getByLabelText("智商裁判供应商");
     await within(judgeSelect).findByRole("option", { name: /Self Provider/ });
     await within(judgeSelect).findByRole("option", { name: /Codex Judge/ });
-    fireEvent.change(judgeSelect, { target: { value: "uuid-self" } });
+    fireEvent.change(judgeSelect, { target: { value: selfProviderUuid } });
     expect(
       dialog.getByText("已选中当前供应商自身作为裁判，降智时可能影响评判准确度。")
     ).toBeInTheDocument();
 
-    fireEvent.change(judgeSelect, { target: { value: "uuid-codex-judge" } });
+    fireEvent.change(judgeSelect, { target: { value: codexJudgeUuid } });
     expect(
       dialog.queryByText("已勾选需要 AI 裁判的题目，但当前未配置有效裁判。")
     ).not.toBeInTheDocument();
@@ -4211,7 +4213,7 @@ describe("pages/providers/ProviderEditorDialog", () => {
       suiteMode: "round_robin",
       caseUuids: ["c-visual"],
       roundRobinCursor: 4,
-      judgeProviderUuid: "uuid-codex-judge",
+      judgeProviderUuid: codexJudgeUuid,
       judgeModel: "gpt-5.4",
       quarantineEnabled: true,
       quarantineTriggerLevel: "degraded_or_fail",
