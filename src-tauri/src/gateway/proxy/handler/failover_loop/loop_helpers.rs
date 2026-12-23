@@ -102,6 +102,7 @@ pub(super) fn is_gate_only_skipped_attempt(attempt: &FailoverAttempt) -> bool {
                 | dc::REASON_CIRCUIT_COOLDOWN
                 | dc::REASON_RATE_LIMITED
                 | dc::REASON_PROVIDER_DISABLED
+                | dc::REASON_IQ_QUARANTINED
         )
     )
 }
@@ -116,12 +117,14 @@ pub(super) fn should_finalize_as_no_enabled_provider_after_limit_exclusions(
     limit_exclusions: usize,
     skipped_open: usize,
     skipped_cooldown: usize,
+    skipped_iq_quarantined: usize,
 ) -> bool {
     attempts.is_empty()
         && providers_tried == 0
         && limit_exclusions > 0
         && skipped_open == 0
         && skipped_cooldown == 0
+        && skipped_iq_quarantined == 0
 }
 
 pub(super) fn apply_cx2cc_request_settings(
@@ -145,12 +148,12 @@ mod tests {
 
     #[test]
     fn pure_limit_exclusion_is_no_enabled_provider() {
-        assert!(should_finalize_as_no_enabled_provider_after_limit_exclusions(&[], 0, 2, 0, 0));
+        assert!(should_finalize_as_no_enabled_provider_after_limit_exclusions(&[], 0, 2, 0, 0, 0));
     }
 
     #[test]
     fn circuit_or_real_attempt_is_not_no_enabled_provider() {
-        assert!(!should_finalize_as_no_enabled_provider_after_limit_exclusions(&[], 0, 1, 1, 0));
-        assert!(!should_finalize_as_no_enabled_provider_after_limit_exclusions(&[], 1, 1, 0, 0));
+        assert!(!should_finalize_as_no_enabled_provider_after_limit_exclusions(&[], 0, 1, 1, 0, 0));
+        assert!(!should_finalize_as_no_enabled_provider_after_limit_exclusions(&[], 1, 1, 0, 0, 0));
     }
 }

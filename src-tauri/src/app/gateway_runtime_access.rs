@@ -70,6 +70,26 @@ pub(crate) fn app_gateway_circuit_status_peek<R: tauri::Runtime>(
     .unwrap_or_default()
 }
 
+pub(crate) fn app_gateway_set_iq_quarantined<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    provider_id: i64,
+    expires_at_unix: Option<i64>,
+) {
+    super::gateway_state::try_with_app_running_gateway(app, |running| {
+        if let Some(runtime) = running {
+            runtime.set_iq_quarantined(provider_id, expires_at_unix);
+        }
+    });
+}
+
+pub(crate) fn app_gateway_clear_iq_quarantine<R: tauri::Runtime>(app: &tauri::AppHandle<R>, provider_id: i64) {
+    super::gateway_state::try_with_app_running_gateway(app, |running| {
+        if let Some(runtime) = running {
+            runtime.clear_iq_quarantine(provider_id);
+        }
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -1,7 +1,7 @@
 use super::provider_order;
 use crate::gateway::proxy::codex_alpha_search;
 use crate::gateway::proxy::failover::should_reuse_provider;
-use crate::gateway::runtime::GatewayAppState;
+use crate::gateway::runtime::{GatewayAppState, ProviderIqQuarantineGate};
 use crate::providers;
 use crate::{circuit_breaker, session_manager};
 
@@ -165,6 +165,7 @@ pub(super) fn apply_session_reuse_provider_binding(
 pub(super) fn resolve_session_bound_provider_id(
     session: &session_manager::SessionManager,
     circuit: &circuit_breaker::CircuitBreaker,
+    iq_quarantine_gate: &ProviderIqQuarantineGate,
     cli_key: &str,
     session_id: Option<&str>,
     route_generation: session_manager::SessionRouteGeneration,
@@ -188,13 +189,11 @@ pub(super) fn resolve_session_bound_provider_id(
                 // (e.g. sort_mode/provider membership changed). Clear the stale binding so it
                 // cannot bypass selection constraints.
                 session.clear_bound_provider(cli_key, session_id, route_generation, created_at);
-            } else {
-                let allow = circuit.should_allow(bound_provider_id, created_at).allow;
-                if !allow {
-                    // Keep the provider in the candidate list so the common failover gate owns
-                    // the authoritative circuit decision and records the skipped attempt.
-                    return None;
-                }
+            } else if !iq_quarantine_gate.allows(bound_provider_id, created_at)
+                || !circuit.should_allow(bound_provider_id, created_at).allow
+            {
+                // Keep the candidate so the common failover gate records any skip.
+                return None;
             }
         }
     }

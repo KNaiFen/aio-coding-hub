@@ -1,0 +1,506 @@
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum IqCaseKind {
+    Text,
+    VisualHtml,
+}
+
+impl IqCaseKind {
+    pub(crate) const fn as_str(self) -> &'static str {
+        match self {
+            Self::Text => "text",
+            Self::VisualHtml => "visual_html",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum IqEvalMode {
+    Exact,
+    KeywordRegex,
+    LlmJudge,
+    Hybrid,
+}
+
+impl IqEvalMode {
+    pub(crate) const fn as_str(self) -> &'static str {
+        match self {
+            Self::Exact => "exact",
+            Self::KeywordRegex => "keyword_regex",
+            Self::LlmJudge => "llm_judge",
+            Self::Hybrid => "hybrid",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum IqVerdict {
+    Pass,
+    Degraded,
+    Fail,
+    Truncated,
+    Review,
+    JudgeError,
+    TransportError,
+}
+
+impl IqVerdict {
+    pub(crate) const fn as_str(self) -> &'static str {
+        match self {
+            Self::Pass => "pass",
+            Self::Degraded => "degraded",
+            Self::Fail => "fail",
+            Self::Truncated => "truncated",
+            Self::Review => "review",
+            Self::JudgeError => "judge_error",
+            Self::TransportError => "transport_error",
+        }
+    }
+
+    pub(crate) const fn is_carry_forward_verdict(self) -> bool {
+        matches!(self, Self::Pass | Self::Degraded | Self::Fail)
+    }
+}
+
+#[cfg(test)]
+mod verdict_tests {
+    use super::IqVerdict;
+
+    #[test]
+    fn only_health_samples_carry_forward() {
+        assert!(IqVerdict::Pass.is_carry_forward_verdict());
+        assert!(IqVerdict::Degraded.is_carry_forward_verdict());
+        assert!(IqVerdict::Fail.is_carry_forward_verdict());
+        for verdict in [IqVerdict::Truncated, IqVerdict::Review, IqVerdict::JudgeError, IqVerdict::TransportError] {
+            assert!(!verdict.is_carry_forward_verdict());
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum IqTriggerSource {
+    Scheduled,
+    Manual,
+    AbnormalRetry,
+}
+
+impl IqTriggerSource {
+    pub(crate) const fn as_str(self) -> &'static str {
+        match self {
+            Self::Scheduled => "scheduled",
+            Self::Manual => "manual",
+            Self::AbnormalRetry => "abnormal_retry",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum IqSuiteMode {
+    All,
+    RoundRobin,
+}
+
+impl IqSuiteMode {
+    pub(crate) const fn as_str(self) -> &'static str {
+        match self {
+            Self::All => "all",
+            Self::RoundRobin => "round_robin",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum IqQuarantineTriggerLevel {
+    FailOnly,
+    DegradedOrFail,
+}
+
+impl IqQuarantineTriggerLevel {
+    pub(crate) const fn as_str(self) -> &'static str {
+        match self {
+            Self::FailOnly => "fail_only",
+            Self::DegradedOrFail => "degraded_or_fail",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum IqJudgeMode {
+    Visual,
+    Source,
+    SourceFallback,
+    None,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum IqBucketState {
+    Pass,
+    Degraded,
+    Fail,
+    Truncated,
+    Review,
+    JudgeError,
+    TransportError,
+    NoData,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum IqArtifactKind {
+    Html,
+    Svg,
+}
+
+impl IqArtifactKind {
+    pub(crate) const fn as_str(self) -> &'static str {
+        match self {
+            Self::Html => "html",
+            Self::Svg => "svg",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct IqTestCase {
+    pub case_uuid: String,
+    pub name: String,
+    pub description: String,
+    pub case_kind: IqCaseKind,
+    pub prompt: String,
+    pub eval_mode: IqEvalMode,
+    pub eval_config_json: String,
+    pub max_tokens: u32,
+    pub timeout_secs: u16,
+    pub temperature: Option<f64>,
+    pub is_builtin: bool,
+    pub enabled: bool,
+    pub sort_order: i64,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct IqTestCaseUpsertInput {
+    pub case_uuid: Option<String>,
+    pub name: String,
+    pub description: String,
+    pub case_kind: IqCaseKind,
+    pub prompt: String,
+    pub eval_mode: IqEvalMode,
+    pub eval_config_json: String,
+    pub max_tokens: u32,
+    pub timeout_secs: u16,
+    pub temperature: Option<f64>,
+    pub enabled: bool,
+    pub sort_order: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct IqGlobalSettings {
+    pub default_judge_provider_uuid: Option<String>,
+    pub default_judge_model: Option<String>,
+    pub retention_days: u16,
+    pub max_artifacts_per_provider: u16,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct IqGlobalSettingsInput {
+    pub default_judge_provider_uuid: Option<String>,
+    pub default_judge_model: Option<String>,
+    pub retention_days: u16,
+    pub max_artifacts_per_provider: u16,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ProviderIqConfig {
+    pub provider_id: i64,
+    pub enabled: bool,
+    pub normal_interval_minutes: u16,
+    pub abnormal_interval_minutes: u16,
+    pub test_model: Option<String>,
+    pub suite_mode: IqSuiteMode,
+    pub case_uuids: Vec<String>,
+    pub round_robin_cursor: i64,
+    pub judge_provider_uuid: Option<String>,
+    pub judge_model: Option<String>,
+    pub quarantine_enabled: bool,
+    pub quarantine_trigger_level: IqQuarantineTriggerLevel,
+    pub quarantine_consecutive_failures: u8,
+    pub quarantine_max_duration_minutes: u16,
+    pub daily_max_runs: u16,
+    pub quiet_hours_start: Option<String>,
+    pub quiet_hours_end: Option<String>,
+    pub reasoning_effort: Option<String>,
+    pub client_simulation_mode: IqClientSimulationMode,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ProviderIqConfigInput {
+    pub provider_id: i64,
+    pub enabled: bool,
+    pub normal_interval_minutes: u16,
+    pub abnormal_interval_minutes: u16,
+    pub test_model: Option<String>,
+    pub suite_mode: IqSuiteMode,
+    pub case_uuids: Vec<String>,
+    pub round_robin_cursor: i64,
+    pub judge_provider_uuid: Option<String>,
+    pub judge_model: Option<String>,
+    pub quarantine_enabled: bool,
+    pub quarantine_trigger_level: IqQuarantineTriggerLevel,
+    pub quarantine_consecutive_failures: u8,
+    pub quarantine_max_duration_minutes: u16,
+    pub daily_max_runs: u16,
+    pub quiet_hours_start: Option<String>,
+    pub quiet_hours_end: Option<String>,
+    pub reasoning_effort: Option<String>,
+    pub client_simulation_mode: IqClientSimulationMode,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum IqClientSimulationMode {
+    #[default]
+    Standard,
+    MatchCli,
+}
+
+impl IqClientSimulationMode {
+    pub(crate) const fn as_str(self) -> &'static str {
+        match self {
+            Self::Standard => "standard",
+            Self::MatchCli => "match_cli",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct IqTokenUsage {
+    pub input_tokens: u64,
+    pub output_tokens: u64,
+    pub reasoning_tokens: u64,
+    pub cache_read_tokens: u64,
+    pub total_tokens: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct IqRunConditions {
+    #[serde(default)]
+    pub tested_model: Option<String>,
+    #[serde(default)]
+    pub case_uuids: Vec<String>,
+    #[serde(default)]
+    pub reasoning_effort: Option<String>,
+    #[serde(default)]
+    pub client_simulation_mode: IqClientSimulationMode,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ProviderIqUsageSummary {
+    pub today_iq_runs: u64,
+    pub today_iq_usage: IqTokenUsage,
+    pub today_fingerprint_runs: u64,
+    pub today_fingerprint_tokens: u64,
+    pub last_7_days_iq_runs: u64,
+    pub last_7_days_iq_usage: IqTokenUsage,
+    pub last_7_days_fingerprint_runs: u64,
+    pub last_7_days_fingerprint_tokens: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct IqCaseResult {
+    pub case_uuid: String,
+    pub case_name: String,
+    pub verdict: IqVerdict,
+    pub score: Option<u8>,
+    pub reason: String,
+    pub response_text: String,
+    pub extracted_artifact: Option<String>,
+    pub judge_mode: IqJudgeMode,
+    #[serde(default)]
+    #[specta(optional)]
+    pub reasoning_chars: u32,
+    #[serde(default)]
+    #[specta(optional)]
+    pub reasoning_preview: Option<String>,
+    #[serde(default)]
+    #[specta(optional)]
+    pub finish_reason: Option<String>,
+    #[serde(default)]
+    #[specta(optional)]
+    pub response_model: Option<String>,
+    #[serde(default)]
+    #[specta(optional)]
+    pub usage: Option<IqTokenUsage>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ProviderIqRunSummary {
+    pub id: i64,
+    pub provider_id: i64,
+    pub trace_id: String,
+    pub trigger_source: IqTriggerSource,
+    pub started_at_ms: i64,
+    pub finished_at_ms: i64,
+    pub tested_model: Option<String>,
+    pub overall_verdict: IqVerdict,
+    pub overall_score: Option<u8>,
+    pub summary: String,
+    pub has_visual_artifact: bool,
+    pub input_tokens: u64,
+    pub output_tokens: u64,
+    pub reasoning_tokens: u64,
+    pub cache_read_tokens: u64,
+    pub total_tokens: u64,
+    pub is_protected: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ProviderIqRunDetail {
+    pub summary: ProviderIqRunSummary,
+    pub case_results: Vec<IqCaseResult>,
+    pub artifacts: Vec<ProviderIqArtifactView>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ProviderIqArtifactView {
+    pub id: i64,
+    pub run_id: i64,
+    pub provider_id: i64,
+    pub case_uuid: String,
+    pub case_name: String,
+    pub created_at_ms: i64,
+    pub artifact_kind: IqArtifactKind,
+    pub content_text: String,
+    pub preview_frame_png_base64: Option<String>,
+    pub judge_mode: IqJudgeMode,
+    pub judge_verdict: IqVerdict,
+    pub judge_score: Option<u8>,
+    pub judge_reason: String,
+    pub runtime_errors: Vec<String>,
+    pub is_protected: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ProviderIqBucket {
+    pub start_at_ms: i64,
+    pub end_at_ms: i64,
+    pub sample_verdict: Option<IqVerdict>,
+    pub effective_verdict: IqBucketState,
+    pub is_carry_forward: bool,
+    pub latest_run_id: Option<i64>,
+    pub latest_score: Option<u8>,
+    pub latest_summary: Option<String>,
+    pub has_visual_artifact: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ProviderIqTimeline {
+    pub provider_id: i64,
+    pub hours: u32,
+    pub bucket_count: u16,
+    pub bucket_minutes: u32,
+    pub active_interval_minutes: u16,
+    pub is_quarantined: bool,
+    pub quarantine_expires_at_unix: Option<i64>,
+    pub buckets: Vec<ProviderIqBucket>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct InlinePngImage {
+    pub base64: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct IqVisualCaptureResult {
+    pub ok: bool,
+    pub frames: Vec<InlinePngImage>,
+    pub reason: Option<String>,
+    #[serde(default)]
+    #[specta(optional)]
+    pub runtime_errors: Option<Vec<String>>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct IqVisualCaptureRequestEvent {
+    pub job_id: String,
+    pub render_url: String,
+    pub capture_token: String,
+    pub max_frames: u8,
+    pub frame_interval_ms: u16,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct IqTestUpdatedEvent {
+    pub provider_id: i64,
+    pub run_id: Option<i64>,
+    pub overall_verdict: Option<IqVerdict>,
+    pub is_quarantined: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum IqTransportProtocol {
+    AnthropicMessages,
+    OpenAiResponses,
+    OpenAiChatCompletions,
+    GeminiGenerateContent,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct IqTransportRequest {
+    pub provider_id: i64,
+    pub model: String,
+    pub prompt: String,
+    pub system_prompt: Option<String>,
+    pub max_tokens: u32,
+    pub timeout_secs: u16,
+    pub temperature: Option<f64>,
+    pub images: Vec<InlinePngImage>,
+    pub reasoning_effort: Option<String>,
+    pub client_simulation_mode: IqClientSimulationMode,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct IqTransportResponse {
+    pub text: String,
+    pub reasoning_chars: u32,
+    pub reasoning_preview: Option<String>,
+    pub finish_reason: Option<String>,
+    pub usage: Option<IqTokenUsage>,
+    pub response_model: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct IqTransportError {
+    pub message: String,
+}

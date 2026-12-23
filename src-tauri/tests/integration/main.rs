@@ -1,5 +1,6 @@
 mod app_paths_db_init;
 mod data_management;
+mod iq_test;
 mod providers_crud;
 mod proxy_presets;
 mod request_telemetry;

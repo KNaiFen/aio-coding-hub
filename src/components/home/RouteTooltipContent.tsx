@@ -5,7 +5,11 @@
 
 import type { RequestLogRouteHop } from "../../services/gateway/requestLogs";
 import { cn } from "../../utils/cn";
-import { getErrorCodeLabel } from "./requestLogErrorLabels";
+import {
+  getErrorCodeLabel,
+  getIqQuarantineSkipLabel,
+  isIqQuarantineSkipReason,
+} from "./requestLogErrorLabels";
 
 type RouteTooltipContentProps = {
   hops: RequestLogRouteHop[];
@@ -46,6 +50,7 @@ function resolveDecisionLabel(
 function resolveVisibleReason(hop: RequestLogRouteHop, status: number | null): string | null {
   const reason = hop.reason?.trim();
   if (!reason) return null;
+  if (hop.skipped && isIqQuarantineSkipReason(reason)) return null;
   const normalized = reason.toLowerCase();
   if (status != null && normalized === `status=${status}`) return null;
   if (
@@ -121,7 +126,8 @@ function RouteHopRow({ hop, index, isLast, finalStatus }: RouteHopRowProps) {
   const attemptCount = normalizeAttempts(hop.attempts);
   const retryCount = Math.max(attemptCount - 1, 0);
   const errorCode = hop.error_code ?? null;
-  const errorLabel = errorCode ? getErrorCodeLabel(errorCode) : null;
+  const iqSkipLabel = getIqQuarantineSkipLabel(hop);
+  const errorLabel = errorCode && !iqSkipLabel ? getErrorCodeLabel(errorCode) : null;
   const skipped = hop.skipped === true;
   const decisionLabel = resolveDecisionLabel(hop.decision, {
     skipped,
@@ -131,7 +137,7 @@ function RouteHopRow({ hop, index, isLast, finalStatus }: RouteHopRowProps) {
   const visibleReason = resolveVisibleReason(hop, status);
 
   const statusLabel = skipped
-    ? "已跳过"
+    ? iqSkipLabel ?? "已跳过"
     : hop.ok
       ? attemptCount > 1
         ? `成功（重试 ${retryCount} 次）`

@@ -2341,7 +2341,7 @@ describe("components/home/HomeRequestLogsPanel", () => {
 
     expect(screen.getByText("无可用供应商")).toBeInTheDocument();
     expect(screen.getAllByText("全部不可用").length).toBeGreaterThan(0);
-    expect(screen.getByText(/网关未继续向已熔断或冷却中的供应商发起上游请求/)).toBeInTheDocument();
+    expect(screen.getByText(/网关未继续发起上游请求/)).toBeInTheDocument();
     expect(screen.queryByText("Unknown")).not.toBeInTheDocument();
   });
 

@@ -28,7 +28,7 @@ import type { CliKey } from "../../services/providers/providers";
 import type { RequestLogRouteHop } from "../../services/gateway/requestLogs";
 import type { TraceSession } from "../../services/gateway/traceStore";
 import { RouteTooltipContent } from "./RouteTooltipContent";
-import { getErrorCodeLabel } from "./requestLogErrorLabels";
+import { getErrorCodeLabel, getIqQuarantineSkipLabel } from "./requestLogErrorLabels";
 
 const STATUS_TEXT_UNKNOWN = "状态未知";
 
@@ -40,6 +40,7 @@ type RequestLogAuditInput = {
   special_settings_json?: string | null;
   final_provider_id?: number | null;
   error_code?: string | null;
+  route?: RequestLogRouteHop[] | null;
 };
 
 export type RequestLogAuditTag = {
@@ -538,7 +539,7 @@ export function buildRequestLogAuditMeta(log: RequestLogAuditInput): RequestLogA
       auditTag(
         "全部不可用",
         "text-rose-700 dark:text-rose-300",
-        "当前没有可用 Provider，通常是全部处于熔断、冷却或限流状态"
+        "当前没有可用供应商，候选可能处于熔断、智商熔断、冷却或限流状态"
       )
     );
   }
@@ -623,7 +624,10 @@ export function buildRequestLogAuditMeta(log: RequestLogAuditInput): RequestLogA
     );
     summary = `跨供应商路由：${crossProviderRoute.sourceProviderName} / ${source} -> ${crossProviderRoute.targetProviderName} / ${target}。`;
   } else if (isAllProvidersUnavailable) {
-    summary = "当前没有可用 Provider，网关未继续向已熔断或冷却中的供应商发起上游请求。";
+    const iqSkipped = Array.isArray(log.route) && log.route.some(getIqQuarantineSkipLabel);
+    summary = iqSkipped
+      ? "当前没有可用供应商，链路中有候选因智商熔断被跳过。"
+      : "当前没有可用供应商，网关未继续发起上游请求。";
   } else if (isClientAbort) {
     summary = "客户端中途中断了请求，系统保留这条审计记录但不计入统计。";
   } else if (excludedFromStats) {
@@ -854,7 +858,9 @@ export function buildRequestRouteMeta(input: {
       const statusText = status == null ? "状态未知" : String(status);
       const attempts = normalizeHopAttempts(hop.attempts);
       const attemptsSuffix = attempts > 1 ? `，尝试 ${attempts} 次` : "";
-      if (hop.skipped) return `${providerName}（已跳过${attemptsSuffix}）`;
+      if (hop.skipped) {
+        return `${providerName}（${getIqQuarantineSkipLabel(hop) ?? "已跳过"}${attemptsSuffix}）`;
+      }
       if (hop.ok) return `${providerName}（${statusText}，成功${attemptsSuffix}）`;
       const errorCode = hop.error_code ?? null;
       const errorLabel = errorCode ? getErrorCodeLabel(errorCode) : "失败";

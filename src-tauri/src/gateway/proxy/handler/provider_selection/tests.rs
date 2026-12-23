@@ -3,7 +3,7 @@ use crate::circuit_breaker;
 use crate::gateway::active_requests::ActiveRequestRegistry;
 use crate::gateway::codex_session_id::CodexSessionIdCache;
 use crate::gateway::proxy::{ProviderBaseUrlPingCache, RecentErrorCache};
-use crate::gateway::runtime::GatewayAppState;
+use crate::gateway::runtime::{GatewayAppState, ProviderIqQuarantineGate};
 use crate::{providers, session_manager};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -140,6 +140,7 @@ fn gateway_state_for_selection(
         recent_errors: Arc::new(Mutex::new(RecentErrorCache::default())),
         latency_cache: Arc::new(Mutex::new(ProviderBaseUrlPingCache::default())),
         provider_enable_gate: Arc::new(crate::gateway::runtime::ProviderEnableGate::default()),
+        iq_quarantine_gate: Arc::new(ProviderIqQuarantineGate::default()),
         http_client_override: None,
         active_requests: Arc::new(ActiveRequestRegistry::default()),
         access_control: crate::gateway::access_token::GatewayAccessControl::default(),
@@ -324,6 +325,7 @@ fn lower_priority_session_binding_keeps_higher_priority_route_candidate_first() 
     let selected = resolve_session_bound_provider_id(
         &session,
         &circuit,
+        &ProviderIqQuarantineGate::default(),
         "claude",
         Some("priority-session"),
         route_generation,
@@ -369,6 +371,7 @@ fn resolve_session_bound_provider_id_skips_disabled_bound_provider() {
     let selected = resolve_session_bound_provider_id(
         &session,
         &circuit,
+        &ProviderIqQuarantineGate::default(),
         "claude",
         Some("sess_1"),
         route_generation,
@@ -415,6 +418,7 @@ fn resolve_session_bound_provider_id_does_not_insert_when_reuse_disabled() {
     let selected = resolve_session_bound_provider_id(
         &session,
         &circuit,
+        &ProviderIqQuarantineGate::default(),
         "claude",
         Some("sess_1"),
         route_generation,
@@ -452,6 +456,7 @@ fn resolve_session_bound_provider_id_ignores_binding_when_globally_disabled() {
     let selected = resolve_session_bound_provider_id(
         &session,
         &circuit,
+        &ProviderIqQuarantineGate::default(),
         "claude",
         Some("sess_1"),
         route_generation,
@@ -501,6 +506,7 @@ fn resolve_session_bound_provider_id_clears_stale_binding_when_bound_provider_no
     let selected = resolve_session_bound_provider_id(
         &session,
         &circuit,
+        &ProviderIqQuarantineGate::default(),
         "claude",
         Some("sess_1"),
         route_generation,
@@ -543,6 +549,7 @@ fn default_mode_switches_to_enabled_provider_after_bound_provider_disabled_and_c
     let selected = resolve_session_bound_provider_id(
         &session,
         &circuit,
+        &ProviderIqQuarantineGate::default(),
         "claude",
         Some("sess_1"),
         route_generation,
@@ -592,6 +599,7 @@ fn sort_mode_excludes_globally_disabled_open_bound_provider() {
     let selected = resolve_session_bound_provider_id(
         &session,
         &circuit,
+        &ProviderIqQuarantineGate::default(),
         "claude",
         Some("sess_1"),
         route_generation,
@@ -610,4 +618,32 @@ fn sort_mode_excludes_globally_disabled_open_bound_provider() {
     );
     assert!(!circuit.should_allow(p1.id, now).allow);
     assert!(circuit.should_allow(p2.id, now).allow);
+}
+
+#[test]
+fn iq_quarantine_does_not_promote_a_session_bound_provider() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let db = crate::db::init_for_tests(&dir.path().join("iq-quarantine-session.db")).expect("init db");
+    let p1 = insert_provider(&db, "IQ quarantined", true);
+    let p2 = insert_provider(&db, "Healthy", true);
+    providers::default_route_set_order(&db, "claude", vec![p2.id, p1.id]).expect("set route order");
+    let session = session_manager::SessionManager::new();
+    let generation = session.capture_route_generation("claude");
+    let now = crate::shared::time::now_unix_seconds();
+    session.bind_success("claude", "iq-session", generation, p1.id, None, now);
+    let circuit = circuit_breaker::CircuitBreaker::new(
+        circuit_breaker::CircuitBreakerConfig::default(), HashMap::new(), None,
+    );
+    let iq_gate = ProviderIqQuarantineGate::default();
+    iq_gate.set_quarantined(p1.id, None);
+    let mut candidates = providers::list_enabled_for_gateway_in_mode(&db, "claude", None).expect("list candidates");
+
+    let selected = resolve_session_bound_provider_id(
+        &session, &circuit, &iq_gate, "claude", Some("iq-session"), generation, now,
+        true, true, &mut candidates, None,
+    );
+
+    assert_eq!(selected, None);
+    assert_eq!(ids(&candidates), vec![p2.id, p1.id]);
+    assert_eq!(session.get_bound_provider("claude", "iq-session", generation, now), Some(p1.id));
 }

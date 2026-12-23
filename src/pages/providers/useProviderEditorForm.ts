@@ -223,7 +223,14 @@ function firstProviderAccountUsageBaseOrigin(rows: BaseUrlRow[]): string | null 
   }
 }
 
-export function useProviderEditorForm(props: ProviderEditorDialogProps) {
+export type UseProviderEditorFormOptions = {
+  persistIqConfig?: (provider: ProviderSummary) => Promise<boolean>;
+};
+
+export function useProviderEditorForm(
+  props: ProviderEditorDialogProps,
+  options?: UseProviderEditorFormOptions
+) {
   const {
     open,
     onOpenChange,
@@ -1216,6 +1223,7 @@ export function useProviderEditorForm(props: ProviderEditorDialogProps) {
     ]
   );
 
+  const persistIqConfig = options?.persistIqConfig;
   const buildSaveContext = useCallback(
     (): SaveActionContext => ({
       editProvider,
@@ -1236,6 +1244,7 @@ export function useProviderEditorForm(props: ProviderEditorDialogProps) {
         if (!routingEditorEnabled) return true;
         return saveRoutingPolicies();
       },
+      persistIqConfig,
       refreshProviderModels: (providerId, providerUuid) =>
         providerModelsRefreshMutation.mutateAsync({ providerId, providerUuid }),
     }),
@@ -1256,6 +1265,7 @@ export function useProviderEditorForm(props: ProviderEditorDialogProps) {
       providerModelsRefreshMutation,
       routingEditorEnabled,
       saveRoutingPolicies,
+      persistIqConfig,
     ]
   );
 
@@ -1398,6 +1408,7 @@ export function useProviderEditorForm(props: ProviderEditorDialogProps) {
     register,
     setValue,
     watch,
+    getFormValues: form.getValues,
     enabled,
     oauthMinRemainingPercent,
     oauthUseCredits,

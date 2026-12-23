@@ -72,6 +72,7 @@ pub(super) struct IterationCounters {
     pub(super) earliest_available_unix: Option<i64>,
     pub(super) skipped_open: usize,
     pub(super) skipped_cooldown: usize,
+    pub(super) skipped_iq_quarantined: usize,
     pub(super) limit_exclusions: usize,
 }
 
@@ -83,6 +84,7 @@ impl IterationCounters {
             earliest_available_unix: None,
             skipped_open: 0,
             skipped_cooldown: 0,
+            skipped_iq_quarantined: 0,
             limit_exclusions: 0,
         }
     }

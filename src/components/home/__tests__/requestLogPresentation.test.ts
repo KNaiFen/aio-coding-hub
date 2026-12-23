@@ -37,6 +37,33 @@ function createTrace(overrides: Partial<TraceSession> = {}): TraceSession {
 }
 
 describe("components/home/requestLogPresentation", () => {
+  it("attributes IQ quarantine skips without counting another upstream request", () => {
+    const route = [
+      createRequestLogRouteHop({
+        status: null,
+        skipped: true,
+        ok: false,
+        error_code: GatewayErrorCodes.PROVIDER_IQ_QUARANTINED,
+      }),
+    ];
+    expect(
+      buildRequestRouteMeta({ route, status: 503, hasFailover: false, attemptCount: 1 })
+    ).toMatchObject({
+      skippedCount: 1,
+      requestCount: 0,
+      tooltipText: "Provider A（智商熔断跳过）",
+    });
+    expect(
+      buildRequestLogAuditMeta({
+        route,
+        cli_key: "codex",
+        path: "/v1/responses",
+        status: 503,
+        error_code: GatewayErrorCodes.ALL_PROVIDERS_UNAVAILABLE,
+      }).summary
+    ).toContain("因智商熔断被跳过");
+  });
+
   it("keeps the requested model and treats configured routing as neutral audit data", () => {
     const specialSettings = JSON.stringify([
       {

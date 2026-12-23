@@ -30,6 +30,7 @@ export const GatewayErrorCodes = {
   RESPONSE_BUILD_ERROR: "GW_RESPONSE_BUILD_ERROR",
   PROVIDER_RATE_LIMITED: "GW_PROVIDER_RATE_LIMITED",
   PROVIDER_CIRCUIT_OPEN: "GW_PROVIDER_CIRCUIT_OPEN",
+  PROVIDER_IQ_QUARANTINED: "GW_PROVIDER_IQ_QUARANTINED",
   CLI_PROXY_DISABLED: "GW_CLI_PROXY_DISABLED",
   CLI_PROXY_GUARD_ERROR: "GW_CLI_PROXY_GUARD_ERROR",
   HTTP_CLIENT_INIT: "GW_HTTP_CLIENT_INIT",
@@ -82,6 +83,7 @@ const GatewayErrorShortLabels = {
   [GatewayErrorCodes.RESPONSE_BUILD_ERROR]: "响应构建错误",
   [GatewayErrorCodes.PROVIDER_RATE_LIMITED]: "供应商限额",
   [GatewayErrorCodes.PROVIDER_CIRCUIT_OPEN]: "供应商熔断",
+  [GatewayErrorCodes.PROVIDER_IQ_QUARANTINED]: "智商熔断",
   [GatewayErrorCodes.CLI_PROXY_DISABLED]: "代理未启用",
   [GatewayErrorCodes.CLI_PROXY_GUARD_ERROR]: "代理守卫错误",
   [GatewayErrorCodes.HTTP_CLIENT_INIT]: "客户端初始化失败",
@@ -216,6 +218,10 @@ export const GatewayErrorDescriptions = {
   GW_PROVIDER_CIRCUIT_OPEN: {
     desc: "Provider 已熔断",
     suggestion: "该 Provider 因连续失败已被熔断，请求已自动跳过。熔断将在设定时间后自动恢复。",
+  },
+  GW_PROVIDER_IQ_QUARANTINED: {
+    desc: "供应商因智商测试异常被隔离",
+    suggestion: "该供应商的模型能力测试触发了智商熔断，网关已跳过此供应商。请等待后续测试恢复通过，或在供应商卡片中手动解除智商熔断。",
   },
   GW_CLI_PROXY_DISABLED: {
     desc: "CLI Proxy 未启用",

@@ -1245,4 +1245,61 @@ describe("pages/providers/SortableProviderCard", () => {
     expect(presetBadge).toBeInTheDocument();
     expect(presetBadge.className).toContain("text-rose-600");
   });
+
+  it("renders purple IQ quarantine badge and triggers clear handler", () => {
+    const onClearIqQuarantine = vi.fn();
+    const startAt = Date.UTC(2026, 7, 2, 8);
+    const iqTimeline = {
+      providerId: 1,
+      hours: 6,
+      bucketCount: 36,
+      bucketMinutes: 10,
+      activeIntervalMinutes: 10,
+      isQuarantined: true,
+      quarantineExpiresAtUnix: null,
+      buckets: Array.from({ length: 36 }, (_, index) => ({
+        startAtMs: startAt + index * 600_000,
+        endAtMs: startAt + (index + 1) * 600_000,
+        sampleVerdict: index === 0 ? ("fail" as const) : null,
+        effectiveVerdict: index === 0 ? ("fail" as const) : ("no_data" as const),
+        isCarryForward: false,
+        latestRunId: index === 0 ? 55 : null,
+        latestScore: index === 0 ? 20 : null,
+        latestSummary: index === 0 ? "严重答错" : null,
+        hasVisualArtifact: false,
+      })),
+    };
+
+    const { rerender } = renderCard(
+      {},
+      {
+        iqTimeline,
+        iqQuarantineClearing: false,
+        onClearIqQuarantine,
+      }
+    );
+
+    const badge = screen.getByText("智商熔断");
+    expect(badge).toHaveAttribute("title", expect.stringContaining("触发结论：确认降智"));
+    expect(badge).toHaveAttribute("title", expect.stringContaining("严重答错"));
+    expect(badge).toHaveAttribute("title", expect.stringContaining("持续至下次智商恢复"));
+
+    fireEvent.click(screen.getByRole("button", { name: "解除智商熔断" }));
+    expect(onClearIqQuarantine).toHaveBeenCalledWith(expect.objectContaining({ id: 1 }));
+
+    rerender(
+      <SortableProviderCard
+        provider={makeProvider()}
+        iqTimeline={iqTimeline}
+        iqQuarantineClearing={true}
+        onClearIqQuarantine={onClearIqQuarantine}
+        circuit={null}
+        circuitResetting={false}
+        onResetCircuit={vi.fn()}
+        onEdit={vi.fn()}
+        onDelete={vi.fn()}
+      />
+    );
+    expect(screen.getByRole("button", { name: "处理中…" })).toBeDisabled();
+  });
 });

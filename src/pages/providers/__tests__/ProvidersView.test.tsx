@@ -41,6 +41,29 @@ import {
   useProvidersReorderMutation,
 } from "../../../query/providers";
 import {
+  useIqFingerprintBankStatusQuery,
+  useIqFingerprintBankSyncMutation,
+  useIqGlobalSettingsQuery,
+  useIqGlobalSettingsSetMutation,
+  useIqTestCaseDeleteMutation,
+  useIqTestCaseUpsertMutation,
+  useIqTestCasesQuery,
+  useProviderIqArtifactsQuery,
+  useProviderIqArtifactSetProtectedMutation,
+  useProviderIqConfigQuery,
+  useProviderIqFingerprintRunMutation,
+  useProviderIqFingerprintRunsQuery,
+  useProviderIqFingerprintRunSetProtectedMutation,
+  useProviderIqQuarantineClearMutation,
+  useProviderIqRunDetailQuery,
+  useProviderIqRunNowMutation,
+  useProviderIqRunRetestMutation,
+  useProviderIqRunSetProtectedMutation,
+  useProviderIqRunsQuery,
+  useProviderIqTimelinesQuery,
+  useProviderIqUsageSummaryQuery,
+} from "../../../query/iqTest";
+import {
   useSortModeActiveListQuery,
   useSortModeActiveSetMutation,
   useSortModeCreateMutation,
@@ -99,6 +122,7 @@ vi.mock("../../../services/providers/providers", async () => {
     ...actual,
     providerOAuthGetCachedLimits: vi.fn().mockResolvedValue(null),
     providerDuplicate: vi.fn(),
+    providersList: vi.fn().mockResolvedValue([]),
   };
 });
 
@@ -222,6 +246,30 @@ vi.mock("../../../query/sortModes", async () => {
   };
 });
 
+vi.mock("../../../query/iqTest", () => ({
+  useIqFingerprintBankStatusQuery: vi.fn(),
+  useIqFingerprintBankSyncMutation: vi.fn(),
+  useIqTestCasesQuery: vi.fn(),
+  useIqGlobalSettingsQuery: vi.fn(),
+  useIqGlobalSettingsSetMutation: vi.fn(),
+  useIqTestCaseUpsertMutation: vi.fn(),
+  useIqTestCaseDeleteMutation: vi.fn(),
+  useProviderIqConfigQuery: vi.fn(),
+  useProviderIqFingerprintRunsQuery: vi.fn(),
+  useProviderIqFingerprintRunMutation: vi.fn(),
+  useProviderIqFingerprintRunSetProtectedMutation: vi.fn(),
+  useProviderIqTimelinesQuery: vi.fn(),
+  useProviderIqRunsQuery: vi.fn(),
+  useProviderIqRunDetailQuery: vi.fn(),
+  useProviderIqArtifactsQuery: vi.fn(),
+  useProviderIqRunNowMutation: vi.fn(),
+  useProviderIqRunRetestMutation: vi.fn(),
+  useProviderIqRunSetProtectedMutation: vi.fn(),
+  useProviderIqArtifactSetProtectedMutation: vi.fn(),
+  useProviderIqUsageSummaryQuery: vi.fn(),
+  useProviderIqQuarantineClearMutation: vi.fn(),
+}));
+
 function renderWithQuery(element: ReactElement) {
   const client = createTestQueryClient();
   return render(<QueryClientProvider client={client}>{element}</QueryClientProvider>);
@@ -325,6 +373,143 @@ beforeEach(() => {
     data: [],
     isFetching: false,
   } as any);
+  vi.mocked(useProviderIqTimelinesQuery).mockReturnValue({
+    data: [],
+    isFetching: false,
+  } as any);
+  vi.mocked(useProviderIqQuarantineClearMutation).mockReturnValue({
+    mutateAsync: vi.fn().mockResolvedValue(true),
+  } as any);
+  vi.mocked(useIqTestCasesQuery).mockReturnValue({
+    data: [],
+    isLoading: false,
+    isError: false,
+    error: null,
+    refetch: vi.fn(),
+  } as any);
+  vi.mocked(useIqGlobalSettingsQuery).mockReturnValue({
+    data: {
+      defaultJudgeProviderUuid: null,
+      defaultJudgeModel: null,
+      retentionDays: 7,
+      maxArtifactsPerProvider: 30,
+      updatedAt: 1,
+    },
+    isLoading: false,
+    isError: false,
+    error: null,
+    refetch: vi.fn(),
+  } as any);
+  vi.mocked(useIqGlobalSettingsSetMutation).mockReturnValue({
+    isPending: false,
+    mutateAsync: vi.fn(),
+  } as any);
+  vi.mocked(useIqTestCaseUpsertMutation).mockReturnValue({
+    isPending: false,
+    mutateAsync: vi.fn(),
+  } as any);
+  vi.mocked(useIqTestCaseDeleteMutation).mockReturnValue({
+    isPending: false,
+    mutateAsync: vi.fn().mockResolvedValue(true),
+  } as any);
+  vi.mocked(useProviderIqConfigQuery).mockReturnValue({
+    data: {
+      providerId: 1,
+      enabled: false,
+      normalIntervalMinutes: 60,
+      abnormalIntervalMinutes: 10,
+      testModel: null,
+      suiteMode: "all",
+      caseUuids: [],
+      roundRobinCursor: 0,
+      judgeProviderUuid: null,
+      judgeModel: null,
+      quarantineEnabled: false,
+      quarantineTriggerLevel: "fail_only",
+      quarantineConsecutiveFailures: 1,
+      quarantineMaxDurationMinutes: 0,
+      dailyMaxRuns: 24,
+      quietHoursStart: null,
+      quietHoursEnd: null,
+      reasoningEffort: null,
+      clientSimulationMode: "standard",
+      updatedAt: 1,
+    },
+    isLoading: false,
+    isError: false,
+    error: null,
+  } as any);
+  vi.mocked(useProviderIqRunsQuery).mockReturnValue({
+    data: [],
+    isLoading: false,
+    isError: false,
+    error: null,
+    refetch: vi.fn(),
+  } as any);
+  vi.mocked(useProviderIqRunDetailQuery).mockReturnValue({
+    data: null,
+    isLoading: false,
+    isError: false,
+    error: null,
+    refetch: vi.fn(),
+  } as any);
+  vi.mocked(useProviderIqArtifactsQuery).mockReturnValue({
+    data: [],
+    isLoading: false,
+    isError: false,
+    error: null,
+    refetch: vi.fn(),
+  } as any);
+  vi.mocked(useProviderIqRunNowMutation).mockReturnValue({
+    isPending: false,
+    mutateAsync: vi.fn(),
+  } as any);
+  vi.mocked(useProviderIqRunRetestMutation).mockReturnValue({
+    isPending: false,
+    mutateAsync: vi.fn(),
+  } as unknown as ReturnType<typeof useProviderIqRunRetestMutation>);
+  vi.mocked(useProviderIqRunSetProtectedMutation).mockReturnValue({
+    isPending: false,
+    mutateAsync: vi.fn().mockResolvedValue(true),
+  } as unknown as ReturnType<typeof useProviderIqRunSetProtectedMutation>);
+  vi.mocked(useProviderIqArtifactSetProtectedMutation).mockReturnValue({
+    isPending: false,
+    mutateAsync: vi.fn().mockResolvedValue(true),
+  } as unknown as ReturnType<typeof useProviderIqArtifactSetProtectedMutation>);
+  vi.mocked(useProviderIqUsageSummaryQuery).mockReturnValue({
+    data: null,
+    isLoading: false,
+    isError: false,
+    error: null,
+  } as unknown as ReturnType<typeof useProviderIqUsageSummaryQuery>);
+  vi.mocked(useIqFingerprintBankStatusQuery).mockReturnValue({
+    data: null,
+    isLoading: false,
+    isSuccess: true,
+    isError: false,
+    error: null,
+    refetch: vi.fn(),
+  } as unknown as ReturnType<typeof useIqFingerprintBankStatusQuery>);
+  vi.mocked(useIqFingerprintBankSyncMutation).mockReturnValue({
+    isPending: false,
+    mutateAsync: vi.fn(),
+  } as unknown as ReturnType<typeof useIqFingerprintBankSyncMutation>);
+  vi.mocked(useProviderIqFingerprintRunsQuery).mockReturnValue({
+    data: null,
+    isLoading: false,
+    isSuccess: true,
+    isError: false,
+    error: null,
+    refetch: vi.fn(),
+  } as unknown as ReturnType<typeof useProviderIqFingerprintRunsQuery>);
+  vi.mocked(useProviderIqFingerprintRunMutation).mockReturnValue({
+    isPending: false,
+    mutateAsync: vi.fn(),
+  } as unknown as ReturnType<typeof useProviderIqFingerprintRunMutation>);
+  vi.mocked(useProviderIqFingerprintRunSetProtectedMutation).mockReturnValue({
+    isPending: false,
+    mutateAsync: vi.fn().mockResolvedValue(true),
+  } as unknown as ReturnType<typeof useProviderIqFingerprintRunSetProtectedMutation>);
   vi.mocked(useGatewaySessionsListQuery).mockReturnValue({
     data: [],
     isFetching: false,
@@ -429,7 +614,7 @@ describe("pages/providers/ProvidersView", () => {
     }
   );
 
-  it("opens the test dialog before probing, cancels cleanly and forwards explicit or blank overrides", async () => {
+  it("opens the test panel before probing, cancels cleanly and forwards explicit or blank overrides", async () => {
     const mutateAsync = vi.fn().mockResolvedValue(null);
     vi.mocked(useProviderTestAvailabilityMutation).mockReturnValue({
       mutateAsync,
@@ -439,7 +624,7 @@ describe("pages/providers/ProvidersView", () => {
     const test = card.getByRole("button", { name: "测试" });
 
     fireEvent.click(test);
-    const dialog = () => within(screen.getByRole("dialog", { name: "测试供应商可用性" }));
+    const dialog = () => within(screen.getByRole("dialog", { name: "Alpha 1 · 测试与智商" }));
     expect(mutateAsync).not.toHaveBeenCalled();
     fireEvent.change(dialog().getByLabelText("模型"), { target: { value: "discarded-model" } });
     fireEvent.click(dialog().getByRole("button", { name: "取消" }));
@@ -451,7 +636,7 @@ describe("pages/providers/ProvidersView", () => {
     fireEvent.change(dialog().getByLabelText("模型"), { target: { value: " custom-model " } });
     fireEvent.change(dialog().getByLabelText("提示词"), { target: { value: " Say hello. " } });
     await act(async () => {
-      fireEvent.click(dialog().getByRole("button", { name: "开始测试" }));
+      fireEvent.click(dialog().getByRole("button", { name: "开始探测" }));
     });
     expect(mutateAsync).toHaveBeenNthCalledWith(1, {
       providerId: 1,
@@ -459,11 +644,58 @@ describe("pages/providers/ProvidersView", () => {
       prompt: "Say hello.",
     });
 
+    fireEvent.click(dialog().getByRole("button", { name: "取消" }));
     fireEvent.click(test);
     await act(async () => {
-      fireEvent.click(dialog().getByRole("button", { name: "开始测试" }));
+      fireEvent.click(dialog().getByRole("button", { name: "开始探测" }));
     });
     expect(mutateAsync).toHaveBeenNthCalledWith(2, { providerId: 1, model: null, prompt: null });
+  });
+
+  it("opens the global IQ suite dialog from the toolbar and clears IQ quarantine from a card", async () => {
+    const clearMutate = vi.fn().mockResolvedValue(true);
+    const startAt = Date.UTC(2026, 7, 2, 8);
+    vi.mocked(useProviderIqQuarantineClearMutation).mockReturnValue({
+      mutateAsync: clearMutate,
+    } as any);
+    vi.mocked(useProviderIqTimelinesQuery).mockReturnValue({
+      data: [
+        {
+          providerId: 1,
+          hours: 6,
+          bucketCount: 36,
+          bucketMinutes: 10,
+          activeIntervalMinutes: 10,
+          isQuarantined: true,
+          quarantineExpiresAtUnix: null,
+          buckets: Array.from({ length: 36 }, (_, index) => ({
+            startAtMs: startAt + index * 600_000,
+            endAtMs: startAt + (index + 1) * 600_000,
+            sampleVerdict: index === 0 ? "fail" : null,
+            effectiveVerdict: index === 0 ? "fail" : "no_data",
+            isCarryForward: false,
+            latestRunId: index === 0 ? 77 : null,
+            latestScore: index === 0 ? 18 : null,
+            latestSummary: index === 0 ? "逻辑错误" : null,
+            hasVisualArtifact: false,
+          })),
+        },
+      ],
+      isFetching: false,
+    } as any);
+
+    const { container } = renderAlphaProviders();
+    const card = within(container.querySelector<HTMLElement>('[data-provider-id="1"]')!);
+    expect(card.getByText("智商熔断")).toBeInTheDocument();
+
+    await act(async () => {
+      fireEvent.click(card.getByRole("button", { name: "解除智商熔断" }));
+    });
+    expect(clearMutate).toHaveBeenCalledWith(1);
+    expect(toast).toHaveBeenCalledWith("已解除智商熔断");
+
+    fireEvent.click(screen.getByRole("button", { name: "智商题库" }));
+    expect(await screen.findByRole("dialog", { name: "智商题库与默认裁判" })).toBeInTheDocument();
   });
 
   it("switches a saved create flow to edit mode when model discovery fails", async () => {

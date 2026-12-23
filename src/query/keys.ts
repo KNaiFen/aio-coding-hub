@@ -26,6 +26,41 @@ export const providerAvailabilityKeys = {
     ] as const,
 };
 
+const iqTestAllKey = ["iqTest"] as const;
+const iqTestTimelineKey = [...iqTestAllKey, "timelines"] as const;
+const iqTestProviderConfigKey = [...iqTestAllKey, "providerConfig"] as const;
+const iqTestRunsKey = [...iqTestAllKey, "runs"] as const;
+const iqTestArtifactsKey = [...iqTestAllKey, "artifacts"] as const;
+const iqFingerprintRunsKey = [...iqTestAllKey, "fingerprintRuns"] as const;
+
+export const iqTestKeys = {
+  cases: () => [...iqTestAllKey, "cases"] as const,
+  globalSettings: () => [...iqTestAllKey, "globalSettings"] as const,
+  providerConfigs: () => iqTestProviderConfigKey,
+  providerConfig: (providerId: number | null) => [...iqTestProviderConfigKey, providerId] as const,
+  timelineLists: () => iqTestTimelineKey,
+  timelines: (providerIds: readonly number[], hours: number, bucketCount: number) =>
+    [
+      ...iqTestTimelineKey,
+      [...new Set(providerIds)].sort((left, right) => left - right),
+      hours,
+      bucketCount,
+    ] as const,
+  runsByProvider: (providerId: number) => [...iqTestRunsKey, providerId] as const,
+  runs: (providerId: number | null, limit: number | null, filter: string | null) =>
+    [...iqTestRunsKey, providerId, limit, filter] as const,
+  runDetail: (runId: number | null) => [...iqTestAllKey, "runDetail", runId] as const,
+  artifactsByProvider: (providerId: number) => [...iqTestArtifactsKey, providerId] as const,
+  artifacts: (providerId: number | null, limit: number | null) =>
+    [...iqTestArtifactsKey, providerId, limit] as const,
+  usageSummary: (providerId: number | null) =>
+    [...iqTestAllKey, "usageSummary", providerId] as const,
+  fingerprintBankStatus: () => [...iqTestAllKey, "fingerprintBankStatus"] as const,
+  fingerprintRunsByProvider: (providerId: number) => [...iqFingerprintRunsKey, providerId] as const,
+  fingerprintRuns: (providerId: number | null, limit: number | null) =>
+    [...iqFingerprintRunsKey, providerId, limit] as const,
+};
+
 const providersAllKey = ["providers"] as const;
 export const providersKeys = {
   all: providersAllKey,

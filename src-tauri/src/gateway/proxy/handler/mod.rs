@@ -437,6 +437,7 @@ mod tests {
             recent_errors: Arc::new(Mutex::new(RecentErrorCache::default())),
             latency_cache: Arc::new(Mutex::new(ProviderBaseUrlPingCache::default())),
             provider_enable_gate: Arc::new(crate::gateway::runtime::ProviderEnableGate::default()),
+            iq_quarantine_gate: Arc::new(crate::gateway::runtime::ProviderIqQuarantineGate::default()),
             http_client_override: None,
             active_requests,
             access_control: crate::gateway::access_token::GatewayAccessControl::default(),

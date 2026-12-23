@@ -168,6 +168,7 @@ impl ProviderResolutionMiddleware {
         ctx.session_bound_provider_id = resolve_session_bound_provider_id(
             ctx.state.session.as_ref(),
             ctx.state.circuit.as_ref(),
+            ctx.state.iq_quarantine_gate.as_ref(),
             &ctx.cli_key,
             ctx.session_id.as_deref(),
             selection.route_generation,

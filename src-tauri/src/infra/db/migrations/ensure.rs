@@ -32,6 +32,7 @@ pub(super) fn apply_ensure_patches(conn: &mut Connection) -> crate::shared::erro
     ensure_provider_upstream_retry_policy(conn)?;
     ensure_provider_model_routing_policy(conn)?;
     ensure_plugins_table(conn)?;
+    super::v59_to_v60::ensure_iq_test_schema(conn)?;
     Ok(())
 }
 

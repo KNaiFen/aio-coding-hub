@@ -38,6 +38,7 @@ pub(in crate::gateway) mod decision_chain {
     pub(in crate::gateway) const REASON_CIRCUIT_COOLDOWN: &str = "circuit_cooldown";
     pub(in crate::gateway) const REASON_RATE_LIMITED: &str = "rate_limited";
     pub(in crate::gateway) const REASON_PROVIDER_DISABLED: &str = "provider_disabled";
+    pub(in crate::gateway) const REASON_IQ_QUARANTINED: &str = "iq_quarantined";
 
     /// Determine how the provider was selected for this attempt.
     /// Only meaningful for the first attempt (provider_index=1, retry_index=1).

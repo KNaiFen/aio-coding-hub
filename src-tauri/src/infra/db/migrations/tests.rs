@@ -1,11 +1,40 @@
 use super::*;
 
 #[test]
-fn fresh_v58_has_unbound_defaults_and_restrictive_references() {
+fn fresh_v60_has_unbound_defaults_and_complete_iq_schema_and_seeds() {
     let mut conn = Connection::open_in_memory().unwrap();
     conn.pragma_update(None, "foreign_keys", true).unwrap();
     apply_migrations(&mut conn).unwrap();
-    assert_eq!(read_user_version(&conn).unwrap(), 58);
+    assert_eq!(read_user_version(&conn).unwrap(), 60);
+    assert_eq!(
+        conn.query_row("SELECT COUNT(*) FROM iq_test_cases WHERE is_builtin = 1", [], |row| row.get::<_, i64>(0)).unwrap(),
+        5
+    );
+    conn.execute("INSERT INTO iq_test_cases(case_uuid, name, case_kind, prompt, eval_mode, max_tokens, created_at, updated_at) VALUES('unlimited', 'unlimited', 'text', 'p', 'exact', 0, 1, 1), ('large', 'large', 'text', 'p', 'exact', 65536, 1, 1)", []).unwrap();
+    assert!(ensure::table_exists(&conn, "provider_iq_fingerprint_runs").unwrap());
+    for (table, column) in [
+        ("provider_iq_configs", "daily_max_runs"),
+        ("provider_iq_configs", "quiet_hours_start"),
+        ("provider_iq_configs", "quiet_hours_end"),
+        ("provider_iq_configs", "reasoning_effort"),
+        ("provider_iq_configs", "client_simulation_mode"),
+        ("provider_iq_runs", "input_tokens"),
+        ("provider_iq_runs", "output_tokens"),
+        ("provider_iq_runs", "reasoning_tokens"),
+        ("provider_iq_runs", "cache_read_tokens"),
+        ("provider_iq_runs", "total_tokens"),
+        ("provider_iq_runs", "is_protected"),
+        ("provider_iq_runs", "run_conditions_json"),
+        ("provider_iq_artifacts", "runtime_errors_json"),
+        ("provider_iq_artifacts", "is_protected"),
+        ("provider_iq_fingerprint_runs", "is_protected"),
+    ] {
+        assert!(ensure::column_exists(&conn, table, column).unwrap(), "{table}.{column}");
+    }
+    assert_eq!(
+        conn.query_row("SELECT COUNT(*) FROM iq_global_settings WHERE id = 1", [], |row| row.get::<_, i64>(0)).unwrap(),
+        1
+    );
     let defaults = crate::domain::proxy_presets::load_proxy_config(&conn).unwrap();
     assert!(!defaults.legacy_migrated);
     assert!(defaults.presets.is_empty());
@@ -69,10 +98,80 @@ fn v57_to_v58_preserves_providers_and_enforces_proxy_mode_and_uuid_together() {
 }
 
 #[test]
-fn provider_custom_headers_ensure_keeps_58_and_existing_values() {
+fn v58_to_v59_is_idempotent_seeds_cases_and_cascades_provider_data() {
+    let mut conn = Connection::open_in_memory().unwrap();
+    conn.execute_batch(
+        "PRAGMA foreign_keys=ON; PRAGMA user_version=58;
+         CREATE TABLE providers(id INTEGER PRIMARY KEY, name TEXT NOT NULL);
+         INSERT INTO providers(id, name) VALUES(9, 'iq fixture');",
+    ).unwrap();
+    v58_to_v59::migrate_v58_to_v59(&mut conn).unwrap();
+    assert_eq!(read_user_version(&conn).unwrap(), 59);
+    for _ in 0..2 {
+        v58_to_v59::migrate_v58_to_v59(&mut conn).unwrap();
+        v58_to_v59::ensure_iq_test_schema(&conn).unwrap();
+    }
+    assert_eq!(
+        conn.query_row("SELECT COUNT(*) FROM iq_test_cases WHERE is_builtin = 1", [], |row| row.get::<_, i64>(0)).unwrap(),
+        4
+    );
+    conn.execute_batch("DROP TABLE provider_iq_artifacts; DELETE FROM iq_test_cases WHERE case_uuid = 'builtin-letter-count';")
+        .unwrap();
+    v58_to_v59::ensure_iq_test_schema(&conn).unwrap();
+    assert!(ensure::table_exists(&conn, "provider_iq_artifacts").unwrap());
+    assert_eq!(
+        conn.query_row("SELECT COUNT(*) FROM iq_test_cases WHERE is_builtin = 1", [], |row| row.get::<_, i64>(0)).unwrap(),
+        4
+    );
+    assert!(!ensure::column_exists(&conn, "provider_iq_runs", "has_visual_artifact").unwrap());
+    conn.execute("INSERT INTO provider_iq_configs(provider_id, updated_at) VALUES(9, 1)", []).unwrap();
+    conn.execute("INSERT INTO provider_iq_runs(provider_id, trace_id, trigger_source, started_at_ms, finished_at_ms, overall_verdict) VALUES(9, 'iq-trace', 'manual', 1, 1, 'fail')", []).unwrap();
+    conn.execute("INSERT INTO provider_iq_artifacts(run_id, provider_id, case_uuid, case_name, created_at_ms, artifact_kind, content_text, judge_mode, judge_verdict) VALUES(1, 9, 'case', 'case', 1, 'html', '<svg/>', 'none', 'fail')", []).unwrap();
+    conn.execute("INSERT INTO provider_iq_quarantine(provider_id, quarantined_at_unix, trigger_run_id, trigger_verdict, updated_at) VALUES(9, 1, 1, 'fail', 1)", []).unwrap();
+    conn.execute("DELETE FROM providers WHERE id = 9", []).unwrap();
+    for table in ["provider_iq_configs", "provider_iq_runs", "provider_iq_artifacts", "provider_iq_quarantine"] {
+        let count: i64 = conn.query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| row.get(0)).unwrap();
+        assert_eq!(count, 0, "{table} should cascade with provider deletion");
+    }
+}
+
+#[test]
+fn v59_to_v60_preserves_fk_history_and_accepts_new_verdicts() {
+    let mut conn = Connection::open_in_memory().unwrap();
+    conn.pragma_update(None, "foreign_keys", true).unwrap();
+    conn.execute_batch(
+        "PRAGMA user_version=58;
+         CREATE TABLE providers(id INTEGER PRIMARY KEY, name TEXT NOT NULL);
+         INSERT INTO providers(id, name) VALUES(9, 'history fixture');",
+    )
+    .unwrap();
+    v58_to_v59::migrate_v58_to_v59(&mut conn).unwrap();
+    conn.execute("INSERT INTO iq_test_cases(case_uuid, name, case_kind, prompt, eval_mode, max_tokens, created_at, updated_at) VALUES('custom-v59', '保留题', 'text', '原始提示', 'exact', 32768, 10, 11)", []).unwrap();
+    conn.execute("INSERT INTO provider_iq_runs(id, provider_id, trace_id, trigger_source, started_at_ms, finished_at_ms, overall_verdict) VALUES(41, 9, 'history-run', 'manual', 1, 2, 'fail')", []).unwrap();
+    conn.execute("INSERT INTO provider_iq_artifacts(id, run_id, provider_id, case_uuid, case_name, created_at_ms, artifact_kind, content_text, judge_mode, judge_verdict) VALUES(51, 41, 9, 'case', 'case', 2, 'html', '<svg/>', 'none', 'fail')", []).unwrap();
+    conn.execute("INSERT INTO provider_iq_quarantine(provider_id, quarantined_at_unix, trigger_run_id, trigger_verdict, updated_at) VALUES(9, 2, 41, 'fail', 2)", []).unwrap();
+
+    v59_to_v60::migrate_v59_to_v60(&mut conn).unwrap();
+
+    assert_eq!(read_user_version(&conn).unwrap(), 60);
+    assert_eq!(conn.query_row("SELECT name || ':' || prompt || ':' || max_tokens FROM iq_test_cases WHERE case_uuid='custom-v59'", [], |row| row.get::<_, String>(0)).unwrap(), "保留题:原始提示:32768");
+    for table in ["provider_iq_runs", "provider_iq_artifacts", "provider_iq_quarantine"] {
+        assert_eq!(conn.query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| row.get::<_, i64>(0)).unwrap(), 1, "{table} row count must be preserved");
+    }
+    assert_eq!(conn.query_row("SELECT id FROM provider_iq_runs", [], |row| row.get::<_, i64>(0)).unwrap(), 41);
+    assert_eq!(conn.query_row("SELECT id || ':' || run_id FROM provider_iq_artifacts", [], |row| row.get::<_, String>(0)).unwrap(), "51:41");
+    assert_eq!(conn.query_row("SELECT trigger_run_id FROM provider_iq_quarantine WHERE provider_id=9", [], |row| row.get::<_, i64>(0)).unwrap(), 41);
+    let fk_errors: i64 = conn.query_row("SELECT COUNT(*) FROM pragma_foreign_key_check", [], |row| row.get(0)).unwrap();
+    assert_eq!(fk_errors, 0);
+    conn.execute("INSERT INTO provider_iq_runs(provider_id, trace_id, trigger_source, started_at_ms, finished_at_ms, overall_verdict) VALUES(9, 'truncated-run', 'manual', 3, 3, 'truncated'), (9, 'review-run', 'manual', 4, 4, 'review')", []).unwrap();
+    conn.execute("INSERT INTO provider_iq_artifacts(run_id, provider_id, case_uuid, case_name, created_at_ms, artifact_kind, content_text, judge_mode, judge_verdict) VALUES((SELECT id FROM provider_iq_runs WHERE trace_id='truncated-run'), 9, 'case', 'case', 3, 'html', '<html></html>', 'none', 'truncated'), ((SELECT id FROM provider_iq_runs WHERE trace_id='review-run'), 9, 'case', 'case', 4, 'html', '<html></html>', 'none', 'review')", []).unwrap();
+}
+
+#[test]
+fn provider_custom_headers_ensure_keeps_60_and_existing_values() {
     let mut conn = Connection::open_in_memory().unwrap();
     apply_migrations(&mut conn).unwrap();
-    assert_eq!(read_user_version(&conn).unwrap(), 58);
+    assert_eq!(read_user_version(&conn).unwrap(), 60);
     conn.execute(
         "INSERT INTO providers(provider_uuid, cli_key, name, base_url, api_key_plaintext, created_at, updated_at)
          VALUES (?1, 'claude', 'header fixture', 'https://example.invalid', 'test-key', 1, 1)",
@@ -91,7 +190,7 @@ fn provider_custom_headers_ensure_keeps_58_and_existing_values() {
         .unwrap();
     apply_migrations(&mut conn).unwrap();
     assert_eq!(headers(&conn), "[]");
-    assert_eq!(read_user_version(&conn).unwrap(), 58);
+    assert_eq!(read_user_version(&conn).unwrap(), 60);
 
     let saved = r#"[{"name":"x-tenant","value":"synthetic-tenant"}]"#;
     conn.execute("UPDATE providers SET custom_headers_json = ?1", [saved])
@@ -99,17 +198,17 @@ fn provider_custom_headers_ensure_keeps_58_and_existing_values() {
     for _ in 0..2 {
         ensure::apply_ensure_patches(&mut conn).unwrap();
         assert_eq!(headers(&conn), saved);
-        assert_eq!(read_user_version(&conn).unwrap(), 58);
+        assert_eq!(read_user_version(&conn).unwrap(), 60);
     }
 }
 
 #[test]
-fn fresh_58_schema_keeps_profiles_without_foreign_keys() {
+fn fresh_60_schema_keeps_profiles_without_foreign_keys() {
     let mut conn = Connection::open_in_memory().unwrap();
     conn.pragma_update(None, "foreign_keys", true).unwrap();
     apply_migrations(&mut conn).unwrap();
 
-    assert_eq!(read_user_version(&conn).unwrap(), 58);
+    assert_eq!(read_user_version(&conn).unwrap(), 60);
     assert_eq!(
         conn.query_row(
             "SELECT COUNT(*) FROM pragma_foreign_key_list('codex_managed_profiles')",
@@ -728,7 +827,7 @@ fn ensure_58_oauth_quota_columns_and_partial_index_are_idempotent() {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .unwrap();
-        assert_eq!(version, 58);
+        assert_eq!(version, 60);
         for (table, column) in [
             ("providers", "oauth_min_remaining_percent"),
             ("providers", "oauth_use_credits"),

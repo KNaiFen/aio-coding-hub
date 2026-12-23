@@ -94,6 +94,31 @@ macro_rules! generated_command_registry {
             base_url_ping_ms => crate::commands::providers::base_url_ping_ms,
             provider_test_availability => crate::commands::provider_availability::provider_test_availability,
             provider_availability_timelines_get => crate::commands::provider_availability::provider_availability_timelines_get,
+            // ── IQ tests ──
+            iq_test_cases_list => crate::commands::iq_test::iq_test_cases_list,
+            iq_test_case_upsert => crate::commands::iq_test::iq_test_case_upsert,
+            iq_test_case_delete => crate::commands::iq_test::iq_test_case_delete,
+            iq_global_settings_get => crate::commands::iq_test::iq_global_settings_get,
+            iq_global_settings_set => crate::commands::iq_test::iq_global_settings_set,
+            provider_iq_config_get => crate::commands::iq_test::provider_iq_config_get,
+            provider_iq_config_set => crate::commands::iq_test::provider_iq_config_set,
+            provider_iq_run_now => crate::commands::iq_test::provider_iq_run_now,
+            provider_iq_timelines_get => crate::commands::iq_test::provider_iq_timelines_get,
+            provider_iq_runs_list => crate::commands::iq_test::provider_iq_runs_list,
+            provider_iq_run_detail_get => crate::commands::iq_test::provider_iq_run_detail_get,
+            provider_iq_artifacts_list => crate::commands::iq_test::provider_iq_artifacts_list,
+            provider_iq_quarantine_clear => crate::commands::iq_test::provider_iq_quarantine_clear,
+            provider_iq_artifact_preview_url_get => crate::commands::iq_test::provider_iq_artifact_preview_url_get,
+            iq_test_capture_submit => crate::commands::iq_test::iq_test_capture_submit,
+            provider_iq_run_retest => crate::commands::iq_test::provider_iq_run_retest,
+            provider_iq_run_set_protected => crate::commands::iq_test::provider_iq_run_set_protected,
+            provider_iq_artifact_set_protected => crate::commands::iq_test::provider_iq_artifact_set_protected,
+            provider_iq_usage_summary_get => crate::commands::iq_test::provider_iq_usage_summary_get,
+            iq_fingerprint_bank_status_get => crate::commands::iq_test::iq_fingerprint_bank_status_get,
+            iq_fingerprint_bank_sync => crate::commands::iq_test::iq_fingerprint_bank_sync,
+            provider_iq_fingerprint_run => crate::commands::iq_test::provider_iq_fingerprint_run,
+            provider_iq_fingerprint_runs_list => crate::commands::iq_test::provider_iq_fingerprint_runs_list,
+            provider_iq_fingerprint_run_set_protected => crate::commands::iq_test::provider_iq_fingerprint_run_set_protected,
             provider_oauth_start_flow => crate::commands::providers::provider_oauth_start_flow,
             provider_oauth_start_device_flow => crate::commands::providers::provider_oauth_start_device_flow,
             provider_oauth_poll_device_flow => crate::commands::providers::provider_oauth_poll_device_flow,
@@ -207,7 +232,7 @@ pub(crate) fn export_typescript_bindings(output_path: &str) -> Result<(), String
         };
     }
 
-    // Gateway event payload types (gateway:* wire contract). Registered on the
+    // Gateway and IQ-test event payload types are registered on the
     // export builder only; runtime emit paths are untouched (no tauri_specta
     // Event mechanism, event names stay guarded by constants + contract tests).
     let builder = generated_command_registry!(collect_exported_commands)
@@ -216,13 +241,15 @@ pub(crate) fn export_typescript_bindings(output_path: &str) -> Result<(), String
         .typ::<crate::gateway::events::GatewayRequestSignalEvent>()
         .typ::<crate::gateway::events::GatewayAttemptEvent>()
         .typ::<crate::gateway::events::GatewayLogEvent>()
-        .typ::<crate::gateway::events::GatewayCircuitEvent>();
+        .typ::<crate::gateway::events::GatewayCircuitEvent>()
+        .typ::<crate::domain::iq_test::types::IqVisualCaptureRequestEvent>()
+        .typ::<crate::domain::iq_test::types::IqTestUpdatedEvent>();
 
     builder
         .export(
             specta_typescript::Typescript::default()
                 .header(
-                    "/* eslint-disable */\n// @ts-nocheck\n// NOTE: Generated IPC contract for settings, config migration, desktop, app and data management, gateway, request-log, provider, sort-mode, provider-limit, usage, model-price, and notice command families.",
+                    "/* eslint-disable */\n// @ts-nocheck\n// NOTE: Generated IPC contract for settings, config migration, desktop, app and data management, gateway, IQ-test, request-log, provider, sort-mode, provider-limit, usage, model-price, and notice command families.",
                 )
                 .bigint(specta_typescript::BigIntExportBehavior::Number),
             output_path,
@@ -231,7 +258,11 @@ pub(crate) fn export_typescript_bindings(output_path: &str) -> Result<(), String
 
     let source = std::fs::read_to_string(output_path)
         .map_err(|error| format!("failed to read generated TypeScript bindings: {error}"))?;
-    let normalized = source.replace("error: e  as any", "error: e as any");
+    // "protected" is legal as an IPC key but reserved as a JS parameter.
+    let normalized = source
+        .replace("error: e  as any", "error: e as any")
+        .replace("protected: boolean", "isProtected: boolean")
+        .replace(", protected }", ", protected: isProtected }");
     if normalized != source {
         std::fs::write(output_path, normalized).map_err(|error| {
             format!("failed to normalize generated TypeScript bindings: {error}")
@@ -308,6 +339,38 @@ mod tests {
                 generated_command_names().contains(&command),
                 "{command} should stay in the generated command registry"
             );
+        }
+    }
+
+    #[test]
+    fn includes_iq_test_commands_in_generated_command_registry() {
+        for command in [
+            "iq_test_cases_list",
+            "iq_test_case_upsert",
+            "iq_test_case_delete",
+            "iq_global_settings_get",
+            "iq_global_settings_set",
+            "provider_iq_config_get",
+            "provider_iq_config_set",
+            "provider_iq_run_now",
+            "provider_iq_timelines_get",
+            "provider_iq_runs_list",
+            "provider_iq_run_detail_get",
+            "provider_iq_artifacts_list",
+            "provider_iq_quarantine_clear",
+            "provider_iq_artifact_preview_url_get",
+            "iq_test_capture_submit",
+            "provider_iq_run_retest",
+            "provider_iq_run_set_protected",
+            "provider_iq_artifact_set_protected",
+            "provider_iq_usage_summary_get",
+            "iq_fingerprint_bank_status_get",
+            "iq_fingerprint_bank_sync",
+            "provider_iq_fingerprint_run",
+            "provider_iq_fingerprint_runs_list",
+            "provider_iq_fingerprint_run_set_protected",
+        ] {
+            assert!(generated_command_names().contains(&command), "{command} missing from generated command registry");
         }
     }
 }

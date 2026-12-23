@@ -17,6 +17,12 @@ import {
 } from "../../../services/providers/sortModes";
 import { providerModelsGet } from "../../../services/providers/providerModels";
 import {
+  iqGlobalSettingsGet,
+  iqTestCasesList,
+  providerIqConfigGet,
+  providerIqConfigSet,
+} from "../../../services/providers/iqTest";
+import {
   providerUpsert,
   type ProviderSummary,
 } from "../../../services/providers/providers";
@@ -49,6 +55,18 @@ vi.mock("../../../services/providers/providers", async () => {
     ...actual,
     providerUpsert: vi.fn(),
     providerOAuthGetCachedLimits: vi.fn().mockResolvedValue(null),
+  };
+});
+vi.mock("../../../services/providers/iqTest", async () => {
+  const actual = await vi.importActual<typeof import("../../../services/providers/iqTest")>(
+    "../../../services/providers/iqTest"
+  );
+  return {
+    ...actual,
+    providerIqConfigGet: vi.fn(),
+    providerIqConfigSet: vi.fn(),
+    iqTestCasesList: vi.fn(),
+    iqGlobalSettingsGet: vi.fn(),
   };
 });
 
@@ -227,9 +245,44 @@ function editor(
   );
 }
 
+function openRoutingSection() {
+  fireEvent.click(screen.getByRole("tab", { name: "路由与重试" }));
+}
+
 describe("pages/providers/ProviderRoutingEditor", () => {
   beforeEach(() => {
     vi.mocked(toast).mockReset();
+    vi.mocked(providerIqConfigGet).mockReset().mockImplementation(async (providerId) => ({
+      providerId,
+      enabled: false,
+      normalIntervalMinutes: 60,
+      abnormalIntervalMinutes: 10,
+      testModel: null,
+      suiteMode: "all",
+      caseUuids: [],
+      roundRobinCursor: 0,
+      judgeProviderUuid: null,
+      judgeModel: null,
+      quarantineEnabled: false,
+      quarantineTriggerLevel: "fail_only",
+      quarantineConsecutiveFailures: 1,
+      quarantineMaxDurationMinutes: 0,
+      dailyMaxRuns: 24,
+      quietHoursStart: null,
+      quietHoursEnd: null,
+      reasoningEffort: null,
+      clientSimulationMode: "standard",
+      updatedAt: 0,
+    }));
+    vi.mocked(providerIqConfigSet).mockReset();
+    vi.mocked(iqTestCasesList).mockReset().mockResolvedValue([]);
+    vi.mocked(iqGlobalSettingsGet).mockReset().mockResolvedValue({
+      defaultJudgeProviderUuid: null,
+      defaultJudgeModel: null,
+      retentionDays: 7,
+      maxArtifactsPerProvider: 30,
+      updatedAt: 0,
+    });
     vi.mocked(providerModelRoutingPolicyGet).mockReset();
     vi.mocked(providerModelRoutingPolicyGet).mockImplementation(async (input) =>
       policyView({
@@ -289,6 +342,7 @@ describe("pages/providers/ProviderRoutingEditor", () => {
 
   it("uses strict source and target effort selects for ordinary rules", async () => {
     renderDialog(editor());
+    openRoutingSection();
 
     const sourceEffort = await screen.findByLabelText("模型路由规则 1 来源思考强度");
     const targetEffort = screen.getByLabelText("模型路由规则 1 目标思考强度");
@@ -318,6 +372,7 @@ describe("pages/providers/ProviderRoutingEditor", () => {
       })
     );
     const view = renderDialog(editor());
+    openRoutingSection();
     expect(await screen.findByDisplayValue("grok-source")).toBeInTheDocument();
 
     view.rerender(editor({ routeMode: MODE_TWO }));
@@ -328,6 +383,7 @@ describe("pages/providers/ProviderRoutingEditor", () => {
       expect(screen.queryByDisplayValue("latest-source")).not.toBeInTheDocument()
     );
     view.rerender(editor({ open: true, routeMode: MODE_TWO }));
+    openRoutingSection();
     expect(await screen.findByDisplayValue("latest-source")).toBeInTheDocument();
   });
 
@@ -343,6 +399,7 @@ describe("pages/providers/ProviderRoutingEditor", () => {
     const onSaved = vi.fn();
     const onOpenChange = vi.fn();
     const view = renderDialog(editor({ onSaved, onOpenChange }));
+    openRoutingSection();
 
     const sourceInput = await screen.findByDisplayValue("server-r1");
     fireEvent.change(sourceInput, { target: { value: "local-draft" } });
@@ -398,6 +455,7 @@ describe("pages/providers/ProviderRoutingEditor", () => {
     });
     vi.mocked(providerModelRoutingPolicyGet).mockImplementation(async () => serverView);
     const view = renderDialog(editor());
+    openRoutingSection();
     expect(await screen.findByDisplayValue("server-r1")).toBeInTheDocument();
 
     serverView = policyView({
@@ -443,6 +501,7 @@ describe("pages/providers/ProviderRoutingEditor", () => {
       });
     });
     const view = renderDialog(editor());
+    openRoutingSection();
     expect(await screen.findByDisplayValue("mode-one-source")).toBeInTheDocument();
 
     view.rerender(editor({ routeMode: MODE_TWO }));
@@ -461,6 +520,7 @@ describe("pages/providers/ProviderRoutingEditor", () => {
 
   it("disables cross rules for Default and a missing source member", async () => {
     const { rerender } = renderDialog(editor({ routeMode: null }));
+    openRoutingSection();
     expect(await screen.findByText(/Default 不支持跨供应商目标/)).toBeInTheDocument();
 
     vi.mocked(providerModelRoutingPolicyGet).mockResolvedValueOnce(
@@ -473,6 +533,7 @@ describe("pages/providers/ProviderRoutingEditor", () => {
 
   it("creates a cross rule with the first eligible target and offers catalog suggestions", async () => {
     renderDialog(editor());
+    openRoutingSection();
     const addRule = await screen.findByRole("button", { name: "新增跨规则" });
     await waitFor(() => expect(addRule).toBeEnabled());
     fireEvent.click(addRule);
@@ -498,6 +559,7 @@ describe("pages/providers/ProviderRoutingEditor", () => {
       policyView({ crossTarget: MISSING_UUID })
     );
     renderDialog(editor());
+    openRoutingSection();
 
     const targetSelect = await screen.findByLabelText(
       "跨供应商模型路由规则 1 目标供应商"
@@ -508,6 +570,7 @@ describe("pages/providers/ProviderRoutingEditor", () => {
 
   it("saves provider fields before the revision-guarded combined routing policy", async () => {
     renderDialog(editor());
+    openRoutingSection();
     const sourceInput = await screen.findByDisplayValue("grok-source");
     fireEvent.change(sourceInput, { target: { value: "changed-source" } });
     const save = screen.getByRole("button", { name: "保存" });
@@ -551,6 +614,7 @@ describe("pages/providers/ProviderRoutingEditor", () => {
     });
     const onSaved = vi.fn();
     renderDialog(editor({ routeMode: serverView.selected_mode ? MODE_ONE : null, onSaved }));
+    openRoutingSection();
     fireEvent.change(await screen.findByDisplayValue("grok-source"), {
       target: { value: "ordinary-edit" },
     });
@@ -570,6 +634,7 @@ describe("pages/providers/ProviderRoutingEditor", () => {
     const onSaved = vi.fn();
     const onOpenChange = vi.fn();
     const view = renderDialog(editor({ onSaved, onOpenChange }));
+    openRoutingSection();
     const queryKey = providerRoutingPolicyQueryKey({
       cliKey: "grok",
       providerId: 1,
@@ -623,6 +688,7 @@ describe("pages/providers/ProviderRoutingEditor", () => {
     );
     const onRouteModeChange = vi.fn();
     const view = renderDialog(editor({ onRouteModeChange }));
+    openRoutingSection();
     const ordinaryInput = await screen.findByDisplayValue("grok-source");
     fireEvent.change(ordinaryInput, { target: { value: "ordinary-draft" } });
     const addRule = screen.getByRole("button", { name: "新增跨规则" });
@@ -652,6 +718,7 @@ describe("pages/providers/ProviderRoutingEditor", () => {
   it("saves a dirty cross draft before switching modes", async () => {
     const onRouteModeChange = vi.fn();
     renderDialog(editor({ onRouteModeChange }));
+    openRoutingSection();
     const addRule = await screen.findByRole("button", { name: "新增跨规则" });
     await waitFor(() => expect(addRule).toBeEnabled());
     fireEvent.click(addRule);

@@ -1,0 +1,148 @@
+import { describe, expect, it } from "vitest";
+import { tauriInvoke, tauriListen } from "../../../test/mocks/tauri";
+import { clearTauriRuntime, setTauriRuntime } from "../../../test/utils/tauriRuntime";
+import {
+  iqFingerprintBankStatusGet,
+  iqFingerprintBankSync,
+  iqGlobalSettingsSet,
+  iqTestCaptureSubmit,
+  listenIqTestUpdated,
+  listenIqVisualCaptureRequest,
+  normalizeOptionalText,
+  providerIqArtifactSetProtected,
+  providerIqConfigSet,
+  providerIqFingerprintRun,
+  providerIqFingerprintRunsList,
+  providerIqFingerprintRunSetProtected,
+  providerIqRunRetest,
+  providerIqRunSetProtected,
+  providerIqTimelinesGet,
+  providerIqUsageSummaryGet,
+  type ProviderIqConfigInput,
+} from "../iqTest";
+
+describe("IQ test IPC", () => {
+  it.each([undefined, null, "", " \t\n "])("normalizes absent or blank text %j", (value) => {
+    expect(normalizeOptionalText(value)).toBeNull();
+  });
+
+  it("forwards provider config with blank models and judge fields normalized", async () => {
+    const input: ProviderIqConfigInput = {
+      providerId: 42,
+      enabled: true,
+      normalIntervalMinutes: 60,
+      abnormalIntervalMinutes: 5,
+      testModel: "   ",
+      suiteMode: "all",
+      caseUuids: ["test-case"],
+      roundRobinCursor: 0,
+      judgeProviderUuid: " \n ",
+      judgeModel: " \t ",
+      quarantineEnabled: false,
+      quarantineTriggerLevel: "fail_only",
+      quarantineConsecutiveFailures: 1,
+      quarantineMaxDurationMinutes: 0,
+      dailyMaxRuns: 24,
+      quietHoursStart: null,
+      quietHoursEnd: null,
+      reasoningEffort: null,
+      clientSimulationMode: "standard",
+    };
+    const normalized = { ...input, testModel: null, judgeProviderUuid: null, judgeModel: null };
+    const saved = { ...normalized, updatedAt: 10 };
+    tauriInvoke.mockResolvedValueOnce(saved);
+
+    await expect(providerIqConfigSet(input)).resolves.toEqual(saved);
+    expect(tauriInvoke).toHaveBeenCalledWith("provider_iq_config_set", { input: normalized });
+  });
+
+  it("applies the same normalization to global judge settings", async () => {
+    const input = {
+      defaultJudgeProviderUuid: " \t ",
+      defaultJudgeModel: " model-v1 ",
+      retentionDays: 30,
+      maxArtifactsPerProvider: 25,
+    };
+    const normalized = { ...input, defaultJudgeProviderUuid: null, defaultJudgeModel: "model-v1" };
+    const saved = { ...normalized, updatedAt: 20 };
+    tauriInvoke.mockResolvedValueOnce(saved);
+
+    await expect(iqGlobalSettingsSet(input)).resolves.toEqual(saved);
+    expect(tauriInvoke).toHaveBeenCalledWith("iq_global_settings_set", { input: normalized });
+  });
+
+  it("uses generated argument names and preserves a false capture acknowledgement", async () => {
+    const result = { ok: false, frames: [], reason: "视觉截帧超时", runtimeErrors: [] };
+    tauriInvoke.mockResolvedValueOnce([]).mockResolvedValueOnce(false);
+    await expect(providerIqTimelinesGet([7, 9], 36)).resolves.toEqual([]);
+    await expect(iqTestCaptureSubmit("job-1", result)).resolves.toBe(false);
+    expect(tauriInvoke).toHaveBeenCalledWith("provider_iq_timelines_get", {
+      providerIds: [7, 9],
+      bucketCount: 36,
+    });
+    expect(tauriInvoke).toHaveBeenCalledWith("iq_test_capture_submit", { jobId: "job-1", result });
+  });
+
+  it("allows subscribing and unsubscribing outside the desktop runtime", async () => {
+    (await listenIqVisualCaptureRequest(() => {}))();
+    (await listenIqTestUpdated(() => {}))();
+    expect(tauriListen).not.toHaveBeenCalled();
+  });
+
+  it("forwards IQ batch 2 operations with normalized arguments and preserves false acknowledgements", async () => {
+    setTauriRuntime();
+    try {
+      const bank = { ready: true, modelCount: 3, builtAt: "2026-01-01", sha256: "hash" };
+      const usage = { todayFingerprintRuns: 1, todayFingerprintTokens: 25 };
+      const run = { id: 12, providerId: 7, decision: "partial" };
+      const retest = { summary: { id: 13, providerId: 7 } };
+      tauriInvoke
+        .mockResolvedValueOnce(retest)
+        .mockResolvedValueOnce(true)
+        .mockResolvedValueOnce(false)
+        .mockResolvedValueOnce(usage)
+        .mockResolvedValueOnce(bank)
+        .mockResolvedValueOnce(bank)
+        .mockResolvedValueOnce(run)
+        .mockResolvedValueOnce([run])
+        .mockResolvedValueOnce(true);
+
+      await expect(providerIqRunRetest(3)).resolves.toEqual(retest);
+      await expect(providerIqRunSetProtected(3, true)).resolves.toBe(true);
+      await expect(providerIqArtifactSetProtected(4, false)).resolves.toBe(false);
+      await expect(providerIqUsageSummaryGet(7)).resolves.toEqual(usage);
+      await expect(iqFingerprintBankStatusGet()).resolves.toEqual(bank);
+      await expect(iqFingerprintBankSync(true)).resolves.toEqual(bank);
+      await expect(
+        providerIqFingerprintRun({ providerId: 7, modelOverride: "  " })
+      ).resolves.toEqual(run);
+      await expect(providerIqFingerprintRunsList(7)).resolves.toEqual([run]);
+      await expect(providerIqFingerprintRunSetProtected(12, true)).resolves.toBe(true);
+
+      expect(tauriInvoke.mock.calls).toEqual([
+        ["provider_iq_run_retest", { runId: 3 }],
+        ["provider_iq_run_set_protected", { runId: 3, protected: true }],
+        ["provider_iq_artifact_set_protected", { artifactId: 4, protected: false }],
+        ["provider_iq_usage_summary_get", { providerId: 7 }],
+        ["iq_fingerprint_bank_status_get"],
+        ["iq_fingerprint_bank_sync", { force: true }],
+        ["provider_iq_fingerprint_run", { input: { providerId: 7, modelOverride: null } }],
+        ["provider_iq_fingerprint_runs_list", { providerId: 7, limit: null }],
+        ["provider_iq_fingerprint_run_set_protected", { runId: 12, protected: true }],
+      ]);
+    } finally {
+      clearTauriRuntime();
+    }
+  });
+
+  it("returns no read data and rejects mutations outside the desktop runtime", async () => {
+    await expect(providerIqUsageSummaryGet(7)).resolves.toBeNull();
+    await expect(iqFingerprintBankStatusGet()).resolves.toBeNull();
+    await expect(providerIqFingerprintRunsList(7)).resolves.toBeNull();
+    await expect(iqFingerprintBankSync()).rejects.toThrow("需要在桌面应用中执行");
+    await expect(providerIqFingerprintRun({ providerId: 7, modelOverride: null })).rejects.toThrow(
+      "需要在桌面应用中执行"
+    );
+    expect(tauriInvoke).not.toHaveBeenCalled();
+  });
+});
