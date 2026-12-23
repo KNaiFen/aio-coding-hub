@@ -507,6 +507,7 @@ INSERT OR IGNORE INTO usage_ledger_backfill_state(
     super::v46_to_v47::create_provider_daily_rollup_schema(&tx)?;
     super::v49_to_v50::create_recovery_journal_schema(&tx)?;
     super::v50_to_v51::create_recovery_claim_schema(&tx)?;
+    super::v59_to_v60::ensure_iq_test_schema(&tx)?;
 
     for (git_url, branch) in [
         ("https://github.com/anthropics/skills", "auto"),

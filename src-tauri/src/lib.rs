@@ -6,7 +6,10 @@ mod infra;
 mod shared;
 pub mod test_support;
 
-pub(crate) use app::{app_state, gateway_control, gateway_runtime_access, notice, resident};
+pub(crate) use app::{
+    app_state, gateway_control, gateway_runtime_access, iq_preview_server, iq_test_runtime, notice,
+    resident,
+};
 pub(crate) use domain::{
     cost, cost_stats, provider_limit_usage, provider_models, providers, sort_modes, usage,
     usage_stats,

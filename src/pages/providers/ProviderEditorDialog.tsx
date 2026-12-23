@@ -1,5 +1,13 @@
-import { useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { ChevronDown } from "lucide-react";
+import { toast } from "sonner";
+import {
+  Dialog as DialogRoot,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from "@/ui/shadcn/dialog";
 import type {
   CliKey,
   ModelRoutingPolicy,
@@ -15,6 +23,14 @@ import { Switch } from "../../ui/Switch";
 import { TabList } from "../../ui/TabList";
 import type { ProviderEditorInitialValues } from "./providerDuplicate";
 import { useProviderEditorForm } from "./useProviderEditorForm";
+import { useProviderIqConfigDraft } from "./useProviderIqConfigDraft";
+import {
+  PROVIDER_EDITOR_SECTIONS,
+  findFirstProviderErrorSection,
+  getProviderEditorLiveErrorSections,
+  getProviderEditorSectionActiveFlags,
+  type ProviderEditorSectionId,
+} from "./providerEditorSections";
 import { OAuthSection } from "./OAuthSection";
 import { Cx2ccSection } from "./Cx2ccSection";
 import { CodexBridgeSection } from "./CodexBridgeSection";
@@ -23,6 +39,7 @@ import { CustomHeadersField } from "./CustomHeadersField";
 import { ProviderAccountUsageSection } from "./ProviderAccountUsageSection";
 import { LimitsSection } from "./LimitsSection";
 import { ClaudeModelSection } from "./ClaudeModelSection";
+import { ProviderIqTestSection } from "./ProviderIqTestSection";
 import { RetryPolicyFields } from "../../components/gateway/RetryPolicyFields";
 import {
   CrossProviderModelRoutingPolicyFields,
@@ -37,6 +54,11 @@ type ProviderEditorDialogBaseProps = {
   onModelFetchFailedAfterSave?: (provider: ProviderSummary) => void;
   codexProviders?: ProviderSummary[];
   bridgeSourceProviders?: ProviderSummary[];
+  onOpenIqSuiteManager?: () => void;
+  onOpenTestPanel?: (
+    provider: ProviderSummary,
+    initialTab?: "probe" | "history" | "gallery"
+  ) => void;
 };
 
 export type ProviderEditorRouteMode = {
@@ -60,140 +82,357 @@ export type ProviderEditorDialogProps =
     });
 
 export function ProviderEditorDialog(props: ProviderEditorDialogProps) {
-  const f = useProviderEditorForm(props);
+  const editProvider = props.mode === "edit" ? props.provider : null;
+  const editingProviderId = editProvider?.id ?? null;
+
+  const iq = useProviderIqConfigDraft({
+    open: props.open,
+    mode: props.mode,
+    providerId: editingProviderId,
+  });
+
+  const f = useProviderEditorForm(props, {
+    persistIqConfig: iq.persist,
+  });
+
+  const [activeSection, setActiveSection] = useState<ProviderEditorSectionId>("basic");
+  const prevOpenScopeRef = useRef<string>("closed");
+  const contentScrollRef = useRef<HTMLDivElement | null>(null);
+  const idPrefix = useId();
+
+  const openScope = f.open ? `${f.mode}:${f.editingProviderId ?? "new"}` : "closed";
+  useEffect(() => {
+    if (prevOpenScopeRef.current !== openScope) {
+      prevOpenScopeRef.current = openScope;
+      if (f.open) {
+        setActiveSection("basic");
+      }
+    }
+  }, [f.open, openScope]);
+
+  useEffect(() => {
+    if (contentScrollRef.current) {
+      contentScrollRef.current.scrollTop = 0;
+    }
+  }, [activeSection]);
+
+  const interactionLocked =
+    f.saving || iq.isSaving || f.limitResetPending || f.accountUsageCustomTestInFlight;
   const saveBlocked =
-    f.limitResetPending ||
-    f.saving ||
+    interactionLocked ||
     (f.routingEditorEnabled && (f.routingPolicyLoading || f.routingPolicyError != null)) ||
-    f.accountUsageCustomTestInFlight ||
     (f.accountUsageAdapterKind === "custom" && Boolean(f.accountUsageCustomAllowedOriginsError));
 
+  const sectionActiveFlags = getProviderEditorSectionActiveFlags(f, iq.isEnabled);
+  const sectionErrorFlags = getProviderEditorLiveErrorSections(f, iq.blockingError);
+
+  const handleSave = (kind: "save" | "saveAndFetch") => {
+    if (saveBlocked) return;
+    const providerErrorSection = findFirstProviderErrorSection(f);
+    if (providerErrorSection) {
+      if (providerErrorSection !== activeSection) {
+        setActiveSection(providerErrorSection);
+      }
+      if (kind === "saveAndFetch") {
+        void f.saveAndFetchModels();
+      } else {
+        void f.save();
+      }
+      return;
+    }
+
+    if (iq.blockingError) {
+      setActiveSection("scheduled");
+      toast(iq.blockingError);
+      return;
+    }
+
+    if (kind === "saveAndFetch") {
+      void f.saveAndFetchModels();
+    } else {
+      void f.save();
+    }
+  };
+
+  const handleNavKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (
+      event.key !== "ArrowDown" &&
+      event.key !== "ArrowUp" &&
+      event.key !== "ArrowRight" &&
+      event.key !== "ArrowLeft" &&
+      event.key !== "Home" &&
+      event.key !== "End"
+    ) {
+      return;
+    }
+    event.preventDefault();
+    const currentIndex = Math.max(
+      0,
+      PROVIDER_EDITOR_SECTIONS.findIndex((section) => section.id === activeSection)
+    );
+    const total = PROVIDER_EDITOR_SECTIONS.length;
+    const nextIndex =
+      event.key === "Home"
+        ? 0
+        : event.key === "End"
+          ? total - 1
+          : event.key === "ArrowDown" || event.key === "ArrowRight"
+            ? (currentIndex + 1) % total
+            : (currentIndex - 1 + total) % total;
+    const next = PROVIDER_EDITOR_SECTIONS[nextIndex];
+    setActiveSection(next.id);
+    const nextTab = event.currentTarget.querySelector<HTMLButtonElement>(
+      `[data-section-key="${next.id}"]`
+    );
+    nextTab?.focus();
+  };
+
+  const contentAriaProps = f.description ? {} : { "aria-describedby": undefined };
+  const activeTabId = `${idPrefix}-tab-${activeSection}`;
+  const activePanelId = `${idPrefix}-panel-${activeSection}`;
+
   return (
-    <Dialog
+    <DialogRoot
       open={f.open}
       onOpenChange={(nextOpen) => {
-        if (!nextOpen && (f.saving || f.limitResetPending || f.accountUsageCustomTestInFlight)) return;
+        if (!nextOpen && interactionLocked) return;
         f.onOpenChange(nextOpen);
       }}
-      title={f.title}
-      description={f.description}
-      className="max-w-4xl"
     >
-      <div className="space-y-3.5">
-        {/* ── Auth mode selector ── */}
-        {f.supportsOAuth && !f.supportsCx2cc ? (
-          <FormField label="认证方式" group>
-            <TabList<"api_key" | "oauth">
-              ariaLabel="认证方式"
-              variant="underline"
-              items={[
-                { key: "api_key", label: "API 密钥" },
-                { key: "oauth", label: "OAuth 登录" },
-              ]}
-              value={f.authMode as "api_key" | "oauth"}
-              onChange={(next) => {
-                f.setAuthMode(next);
-                f.setValue("auth_mode", next, { shouldDirty: true });
-              }}
-            />
-          </FormField>
-        ) : f.supportsCx2cc ? (
-          <FormField label="认证方式" group>
-            <TabList<"api_key" | "oauth" | "cx2cc">
-              ariaLabel="认证方式"
-              variant="underline"
-              items={[
-                { key: "api_key", label: "API 密钥" },
-                ...(f.supportsOAuth ? [{ key: "oauth" as const, label: "OAuth 登录" }] : []),
-                { key: "cx2cc", label: f.cliKey === "codex" ? "转译" : "CX2CC 转译" },
-              ]}
-              value={f.authMode as "api_key" | "oauth" | "cx2cc"}
-              onChange={(next) => {
-                f.setAuthMode(next);
-                f.setValue("auth_mode", next === "cx2cc" ? "api_key" : next, { shouldDirty: true });
-              }}
-            />
-          </FormField>
-        ) : null}
-
-        {f.authMode === "oauth" ? (
-          <OAuthSection form={f} />
-        ) : f.authMode === "cx2cc" && f.cliKey === "claude" ? (
-          <Cx2ccSection form={f} />
-        ) : f.authMode === "cx2cc" && f.cliKey === "codex" ? (
-          <CodexBridgeSection form={f} />
-        ) : (
-          <ApiKeySection form={f} />
-        )}
-
-        <ProviderProxyField form={f} />
-
-        {f.customHeadersDisabled ? null : (
-          <CustomHeadersField
-            rows={f.customHeaders}
-            onChange={f.setCustomHeaders}
-            disabled={f.saving}
-          />
-        )}
-
-        <FormField label="定时可用性测试" group>
-          <div className="flex flex-wrap items-center gap-3">
-            <Switch
-              checked={f.availabilityProbeEnabled}
-              onCheckedChange={f.setAvailabilityProbeEnabled}
-              disabled={f.saving}
-              aria-label="启用定时可用性测试"
-            />
-            <div className="flex min-w-0 items-center gap-2">
-              <Input
-                aria-label="定时可用性测试间隔"
-                type="number"
-                min="1"
-                max="1440"
-                step="1"
-                value={f.availabilityProbeIntervalMinutes}
-                onChange={(event) =>
-                  f.setAvailabilityProbeIntervalMinutes(event.currentTarget.value)
-                }
-                disabled={f.saving || !f.availabilityProbeEnabled}
-                className="w-28"
-              />
-              <span className="text-sm text-muted-foreground">分钟</span>
-            </div>
+      <DialogContent
+        className="max-w-5xl max-h-[calc(100vh-2rem)] md:h-[min(760px,calc(100vh-3rem))]"
+        {...contentAriaProps}
+      >
+        {/* Header */}
+        <div className="flex shrink-0 items-start justify-between gap-3 border-b border-line-subtle px-5 py-3.5">
+          <div className="min-w-0">
+            <DialogTitle>{f.title}</DialogTitle>
+            {f.description ? (
+              <DialogDescription className="mt-1">{f.description}</DialogDescription>
+            ) : null}
           </div>
-        </FormField>
 
-        <FormField
-          label="流式空闲超时覆盖（秒）"
-          hint="留空或 0 表示沿用全局设置；仅对当前供应商的流式请求生效。原生（非桥接）Codex Responses SSE 也用此值限制首次有效输出的等待，按单次上游尝试计算，心跳和空状态事件不会延长等待。"
-        >
-          {(id, hintId) => (
-            <Input
-              id={id}
-              aria-describedby={hintId}
-              type="number"
-              min="0"
-              max="3600"
-              step="1"
-              placeholder="0"
-              value={f.streamIdleTimeoutSeconds}
-              onChange={(e) => f.setStreamIdleTimeoutSeconds(e.currentTarget.value)}
-              disabled={f.saving}
-            />
-          )}
-        </FormField>
+          <DialogClose asChild>
+            <Button variant="secondary" size="sm" aria-label="关闭" className="shrink-0 whitespace-nowrap text-xs">
+              关闭
+            </Button>
+          </DialogClose>
+        </div>
 
-        <ProviderAccountUsageSection form={f} />
+        {/* Split-pane body: single vertical scroll on the right pane only */}
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden md:grid md:grid-cols-[196px_minmax(0,1fr)]">
+          <nav
+            aria-label="供应商配置导航"
+            className="shrink-0 border-b border-line-subtle bg-surface-inset/70 dark:bg-surface-inset/45 md:border-b-0 md:border-r"
+          >
+            <div
+              role="tablist"
+              aria-label="供应商配置分组"
+              tabIndex={-1}
+              onKeyDown={handleNavKeyDown}
+              className="flex flex-nowrap items-center gap-1 overflow-x-auto px-3 py-2 scrollbar-none md:flex-col md:items-stretch md:gap-0.5 md:overflow-x-visible md:px-2.5 md:py-3"
+            >
+              {PROVIDER_EDITOR_SECTIONS.map((section) => {
+                const Icon = section.icon;
+                const active = activeSection === section.id;
+                const hasError = sectionErrorFlags[section.id];
+                const isConfigured = sectionActiveFlags[section.id];
+                const dotStatusId =
+                  hasError || isConfigured ? `${idPrefix}-status-${section.id}` : undefined;
+                return (
+                  <button
+                    key={section.id}
+                    id={`${idPrefix}-tab-${section.id}`}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    aria-controls={`${idPrefix}-panel-${section.id}`}
+                    aria-describedby={dotStatusId}
+                    tabIndex={active ? 0 : -1}
+                    data-section-key={section.id}
+                    onClick={() => setActiveSection(section.id)}
+                    className={cn(
+                      "flex shrink-0 items-center justify-between gap-2 whitespace-nowrap rounded-md px-2.5 py-1.5 text-left text-[13px] transition-colors duration-150 md:w-full md:py-2",
+                      "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/35 focus-visible:ring-offset-1 focus-visible:ring-offset-background",
+                      active
+                        ? "bg-state-selected font-medium text-state-selected-foreground"
+                        : "font-normal text-muted-foreground hover:bg-state-hover hover:text-foreground"
+                    )}
+                  >
+                    <span className="flex min-w-0 items-center gap-2">
+                      <Icon
+                        className={cn(
+                          "h-3.5 w-3.5 shrink-0",
+                          active ? "text-state-selected-foreground" : "text-muted-foreground"
+                        )}
+                        strokeWidth={1.75}
+                        aria-hidden="true"
+                      />
+                      <span className="whitespace-nowrap">{section.label}</span>
+                    </span>
+                    {hasError ? (
+                      <span
+                        aria-hidden="true"
+                        className="h-[5px] w-[5px] shrink-0 rounded-full bg-rose-500"
+                        title="存在校验错误"
+                      />
+                    ) : isConfigured ? (
+                      <span
+                        aria-hidden="true"
+                        className="h-[5px] w-[5px] shrink-0 rounded-full bg-primary"
+                        title="已开启"
+                      />
+                    ) : null}
+                  </button>
+                );
+              })}
+            </div>
+            {PROVIDER_EDITOR_SECTIONS.map((section) => {
+              const hasError = sectionErrorFlags[section.id];
+              const isConfigured = sectionActiveFlags[section.id];
+              if (!hasError && !isConfigured) return null;
+              return (
+                <span key={section.id} id={`${idPrefix}-status-${section.id}`} className="sr-only">
+                  {hasError ? "存在校验错误" : "已开启"}
+                </span>
+              );
+            })}
+          </nav>
 
-        <ProviderRetryPolicySection form={f} />
-        <ProviderModelRoutingPolicySection form={f} />
+          <div
+            ref={contentScrollRef}
+            role="tabpanel"
+            id={activePanelId}
+            aria-labelledby={activeTabId}
+            className="min-h-0 flex-1 overflow-y-auto px-5 py-4 scrollbar-overlay"
+          >
+            {activeSection === "basic" ? (
+              <div className="space-y-3.5">
+                {f.supportsOAuth && !f.supportsCx2cc ? (
+                  <FormField label="认证方式" group>
+                    <TabList<"api_key" | "oauth">
+                      ariaLabel="认证方式"
+                      variant="underline"
+                      items={[
+                        { key: "api_key", label: "API 密钥" },
+                        { key: "oauth", label: "OAuth 登录" },
+                      ]}
+                      value={f.authMode as "api_key" | "oauth"}
+                      onChange={(next) => {
+                        f.setAuthMode(next);
+                        f.setValue("auth_mode", next, { shouldDirty: true });
+                      }}
+                    />
+                  </FormField>
+                ) : f.supportsCx2cc ? (
+                  <FormField label="认证方式" group>
+                    <TabList<"api_key" | "oauth" | "cx2cc">
+                      ariaLabel="认证方式"
+                      variant="underline"
+                      items={[
+                        { key: "api_key", label: "API 密钥" },
+                        ...(f.supportsOAuth ? [{ key: "oauth" as const, label: "OAuth 登录" }] : []),
+                        { key: "cx2cc", label: f.cliKey === "codex" ? "转译" : "CX2CC 转译" },
+                      ]}
+                      value={f.authMode as "api_key" | "oauth" | "cx2cc"}
+                      onChange={(next) => {
+                        f.setAuthMode(next);
+                        f.setValue("auth_mode", next === "cx2cc" ? "api_key" : next, {
+                          shouldDirty: true,
+                        });
+                      }}
+                    />
+                  </FormField>
+                ) : null}
 
-        <LimitsSection key={`${f.editingProviderId}:${f.open}`} form={f} />
-        <ClaudeModelSection form={f} />
+                {f.authMode === "oauth" ? (
+                  <OAuthSection form={f} />
+                ) : f.authMode === "cx2cc" && f.cliKey === "claude" ? (
+                  <Cx2ccSection form={f} />
+                ) : f.authMode === "cx2cc" && f.cliKey === "codex" ? (
+                  <CodexBridgeSection form={f} />
+                ) : (
+                  <ApiKeySection form={f} />
+                )}
+              </div>
+            ) : null}
 
-        <div className="flex items-center justify-between border-t border-line-subtle pt-3">
+            {activeSection === "network" ? (
+              <div className="space-y-4">
+                <ProviderProxyField form={f} />
+
+                {f.customHeadersDisabled ? null : (
+                  <div className="border-t border-line-subtle pt-4">
+                    <CustomHeadersField
+                      rows={f.customHeaders}
+                      onChange={f.setCustomHeaders}
+                      disabled={f.saving}
+                    />
+                  </div>
+                )}
+
+                <div className="border-t border-line-subtle pt-4">
+                  <FormField
+                    label="流式空闲超时覆盖（秒）"
+                    hint="留空或 0 表示沿用全局设置；仅对当前供应商的流式请求生效。原生（非桥接）Codex Responses SSE 也用此值限制首次有效输出的等待，按单次上游尝试计算，心跳和空状态事件不会延长等待。"
+                  >
+                    {(id, hintId) => (
+                      <Input
+                        id={id}
+                        aria-describedby={hintId}
+                        type="number"
+                        min="0"
+                        max="3600"
+                        step="1"
+                        placeholder="0"
+                        value={f.streamIdleTimeoutSeconds}
+                        onChange={(e) => f.setStreamIdleTimeoutSeconds(e.currentTarget.value)}
+                        disabled={f.saving}
+                        className="tabular-nums sm:w-44"
+                      />
+                    )}
+                  </FormField>
+                </div>
+              </div>
+            ) : null}
+
+            {activeSection === "routing" ? (
+              <div className="[&>*:first-child]:border-t-0">
+                <ClaudeModelSection form={f} />
+                <ProviderModelRoutingPolicySection form={f} />
+                <ProviderRetryPolicySection form={f} />
+              </div>
+            ) : null}
+
+            {activeSection === "limits" ? (
+              <div className="[&>*:first-child]:border-t-0">
+                <LimitsSection key={`${f.editingProviderId}:${f.open}`} form={f} />
+                <ProviderAccountUsageSection form={f} />
+              </div>
+            ) : null}
+
+            {activeSection === "scheduled" ? (
+              <ProviderIqTestSection
+                mode={f.mode}
+                provider={editProvider}
+                availabilityProbeEnabled={f.availabilityProbeEnabled}
+                onAvailabilityProbeEnabledChange={f.setAvailabilityProbeEnabled}
+                availabilityProbeIntervalMinutes={f.availabilityProbeIntervalMinutes}
+                onAvailabilityProbeIntervalMinutesChange={f.setAvailabilityProbeIntervalMinutes}
+                iq={iq}
+                disabled={f.saving}
+                active={f.open && activeSection === "scheduled"}
+                onOpenIqSuiteManager={props.onOpenIqSuiteManager}
+                onOpenTestPanel={props.onOpenTestPanel}
+              />
+            ) : null}
+          </div>
+        </div>
+
+        {/* Fixed footer */}
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-line-subtle bg-surface-panel px-5 py-3">
           <div className="flex items-center gap-2">
-            <span className="text-sm text-secondary-foreground">启用</span>
+            <span className="whitespace-nowrap text-sm text-secondary-foreground">启用</span>
             <Switch
               checked={f.enabled}
               onCheckedChange={(checked) => f.setValue("enabled", checked, { shouldDirty: true })}
@@ -204,26 +443,33 @@ export function ProviderEditorDialog(props: ProviderEditorDialogProps) {
             <Button
               onClick={() => f.onOpenChange(false)}
               variant="secondary"
-              disabled={f.saving || f.limitResetPending || f.accountUsageCustomTestInFlight}
+              className="whitespace-nowrap"
+              disabled={interactionLocked}
             >
               取消
             </Button>
             {f.canFetchProviderModels ? (
               <Button
-                onClick={() => void f.saveAndFetchModels()}
+                onClick={() => handleSave("saveAndFetch")}
                 variant="secondary"
+                className="whitespace-nowrap"
                 disabled={saveBlocked}
               >
                 {f.savingWithModelFetch ? "保存并获取中…" : "保存并获取模型"}
               </Button>
             ) : null}
-            <Button onClick={f.save} variant="primary" disabled={saveBlocked}>
+            <Button
+              onClick={() => handleSave("save")}
+              variant="primary"
+              className="whitespace-nowrap"
+              disabled={saveBlocked}
+            >
               {f.saving && !f.savingWithModelFetch ? "保存中…" : "保存"}
             </Button>
           </div>
         </div>
-      </div>
-    </Dialog>
+      </DialogContent>
+    </DialogRoot>
   );
 }
 
@@ -349,7 +595,7 @@ function ProviderModelRoutingPolicySection({
           />
           <ChevronDown
             className={cn(
-              "h-4 w-4 text-muted-foreground transition-transform",
+              "h-4 w-4 text-muted-foreground transition-transform duration-150",
               enabled && "rotate-180"
             )}
           />
@@ -558,7 +804,7 @@ function ProviderRetryPolicySection({ form }: { form: ReturnType<typeof useProvi
           />
           <ChevronDown
             className={cn(
-              "h-4 w-4 text-muted-foreground transition-transform",
+              "h-4 w-4 text-muted-foreground transition-transform duration-150",
               enabled && "rotate-180"
             )}
           />

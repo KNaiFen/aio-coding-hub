@@ -10,6 +10,8 @@ pub(crate) mod gateway_runtime_access;
 pub(crate) mod gateway_service;
 pub(crate) mod gateway_state;
 pub(crate) mod heartbeat_watchdog;
+pub(crate) mod iq_preview_server;
+pub(crate) mod iq_test_runtime;
 pub(crate) mod lifecycle;
 pub(crate) mod linux_webkit_compat;
 pub(crate) mod logging;

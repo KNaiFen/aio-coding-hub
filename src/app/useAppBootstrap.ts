@@ -1,3 +1,5 @@
+import { createElement } from "react";
+import { IqVisualCaptureHost } from "../components/providers/IqVisualCaptureHost";
 import { useAsyncListener } from "../hooks/useAsyncListener";
 import { listenAppHeartbeat } from "../services/app/appHeartbeat";
 import { useAppBackgroundTasks } from "./useAppBackgroundTasks";
@@ -29,5 +31,5 @@ export function AppRuntimeServices() {
   useAppEventListeners();
   useAppStartupTasks();
   useAppBackgroundTasks();
-  return null;
+  return createElement(IqVisualCaptureHost);
 }

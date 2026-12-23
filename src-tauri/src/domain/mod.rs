@@ -5,6 +5,7 @@
 
 pub(crate) mod cost;
 pub(crate) mod cost_stats;
+pub(crate) mod iq_test;
 pub(crate) mod provider_account_usage;
 pub(crate) mod provider_account_usage_script;
 pub(crate) mod provider_availability;

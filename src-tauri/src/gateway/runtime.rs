@@ -2,7 +2,7 @@
 
 use crate::shared::mutex_ext::MutexExt;
 use crate::{circuit_breaker, db, request_logs, session_manager};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use tokio::sync::oneshot;
 
@@ -24,6 +24,7 @@ pub(in crate::gateway) struct GatewayAppState<R: tauri::Runtime = tauri::Wry> {
     pub(super) recent_errors: Arc<Mutex<RecentErrorCache>>,
     pub(super) latency_cache: Arc<Mutex<ProviderBaseUrlPingCache>>,
     pub(super) provider_enable_gate: Arc<ProviderEnableGate>,
+    pub(super) iq_quarantine_gate: Arc<ProviderIqQuarantineGate>,
     #[cfg(test)]
     pub(super) http_client_override: Option<reqwest::Client>,
     pub(super) active_requests: Arc<ActiveRequestRegistry>,
@@ -42,6 +43,7 @@ impl<R: tauri::Runtime> Clone for GatewayAppState<R> {
             recent_errors: self.recent_errors.clone(),
             latency_cache: self.latency_cache.clone(),
             provider_enable_gate: self.provider_enable_gate.clone(),
+            iq_quarantine_gate: self.iq_quarantine_gate.clone(),
             #[cfg(test)]
             http_client_override: self.http_client_override.clone(),
             active_requests: self.active_requests.clone(),
@@ -77,191 +79,55 @@ impl ProviderEnableGate {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::gateway::active_requests::ActiveRequestStart;
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct IqQuarantineGateEntry {
+    pub(crate) expires_at_unix: Option<i64>,
+}
 
-    fn active_request_start(trace_id: &str) -> ActiveRequestStart {
-        ActiveRequestStart {
-            trace_id: trace_id.to_string(),
-            cli_key: "codex".to_string(),
-            method: "POST".to_string(),
-            path: "/v1/responses".to_string(),
-            query: None,
-            session_id: Some("sess-runtime".to_string()),
-            requested_model: Some("gpt-5".to_string()),
-            special_settings_json: None,
-            created_at_ms: 1_700_000_000_000,
+#[derive(Debug, Default)]
+pub(crate) struct ProviderIqQuarantineGate {
+    entries: Mutex<HashMap<i64, IqQuarantineGateEntry>>,
+}
+
+impl ProviderIqQuarantineGate {
+    pub(crate) fn load_entries(&self, entries: Vec<(i64, Option<i64>)>, now_unix: i64) {
+        let mut loaded = self.entries.lock_or_recover();
+        loaded.clear();
+        loaded.extend(
+            entries
+                .into_iter()
+                .filter(|(id, expiry)| *id > 0 && expiry.is_none_or(|expiry| expiry > now_unix))
+                .map(|(id, expires_at_unix)| (id, IqQuarantineGateEntry { expires_at_unix })),
+        );
+    }
+
+    pub(crate) fn set_quarantined(&self, provider_id: i64, expires_at_unix: Option<i64>) -> bool {
+        let entry = IqQuarantineGateEntry { expires_at_unix };
+        self.entries.lock_or_recover().insert(provider_id, entry) != Some(entry)
+    }
+
+    pub(crate) fn clear_quarantine(&self, provider_id: i64) -> bool {
+        self.entries
+            .lock_or_recover()
+            .remove(&provider_id)
+            .is_some()
+    }
+
+    pub(crate) fn allows(&self, provider_id: i64, now_unix: i64) -> bool {
+        self.check(provider_id, now_unix).is_none()
+    }
+
+    pub(crate) fn check(&self, provider_id: i64, now_unix: i64) -> Option<IqQuarantineGateEntry> {
+        let mut entries = self.entries.lock_or_recover();
+        if entries.get(&provider_id).is_some_and(|entry| {
+            entry
+                .expires_at_unix
+                .is_some_and(|expiry| expiry <= now_unix)
+        }) {
+            entries.remove(&provider_id);
+            return None;
         }
-    }
-
-    #[test]
-    fn into_handles_finishes_active_requests() {
-        let rt = tokio::runtime::Runtime::new().expect("runtime");
-        let session = Arc::new(session_manager::SessionManager::new());
-        let recent_errors = Arc::new(Mutex::new(RecentErrorCache::default()));
-        let runtime = GatewayRuntime::for_tests(&rt, session, recent_errors);
-        let active_requests = runtime.active_requests.clone();
-        active_requests.register(active_request_start("trace-runtime-active"));
-
-        assert_eq!(active_requests.snapshot().len(), 1);
-        let _handles = runtime.into_handles();
-
-        assert!(active_requests.snapshot().is_empty());
-    }
-
-    #[test]
-    fn provider_enable_gate_tracks_runtime_switch_changes() {
-        let gate = ProviderEnableGate::default();
-
-        assert!(gate.allows(7));
-        gate.set_enabled(7, false);
-        assert!(!gate.allows(7));
-        assert!(gate.allows(8));
-
-        gate.set_enabled(7, true);
-        assert!(gate.allows(7));
-    }
-
-    fn availability_runtime() -> (tokio::runtime::Runtime, GatewayRuntime) {
-        let runtime = tokio::runtime::Runtime::new().expect("runtime");
-        let gateway = GatewayRuntime::for_tests(
-            &runtime,
-            Arc::new(session_manager::SessionManager::new()),
-            Arc::new(Mutex::new(RecentErrorCache::default())),
-        );
-        (runtime, gateway)
-    }
-
-    fn record_availability_probe_outcome(
-        gateway: &GatewayRuntime,
-        provider_id: i64,
-        now_unix: i64,
-        ok: bool,
-    ) -> bool {
-        gateway.record_availability_probe_outcome(
-            None::<&tauri::AppHandle<tauri::Wry>>,
-            "availability-probe:test",
-            "codex",
-            provider_id,
-            "Provider test",
-            "https://provider.test",
-            now_unix,
-            ok,
-        )
-    }
-
-    #[test]
-    fn availability_success_does_not_shorten_an_open_circuit() {
-        let (_runtime, gateway) = availability_runtime();
-        let provider_id = 7;
-        let now = 1_000;
-        gateway.update_circuit_config(1, 60);
-        gateway.circuit.record_failure(provider_id, now, None);
-        let before = gateway.circuit.snapshot(provider_id, now);
-
-        assert!(!record_availability_probe_outcome(
-            &gateway,
-            provider_id,
-            now + 1,
-            true,
-        ));
-
-        let after = gateway.circuit.snapshot(provider_id, now + 1);
-        assert_eq!(after.state, circuit_breaker::CircuitState::Open);
-        assert_eq!(after.failure_count, before.failure_count);
-        assert_eq!(after.open_until, before.open_until);
-    }
-
-    #[test]
-    fn availability_success_closes_only_after_three_half_open_results() {
-        let (_runtime, gateway) = availability_runtime();
-        let provider_id = 8;
-        let now = 1_000;
-        gateway.update_circuit_config(1, 60);
-        gateway.circuit.record_failure(provider_id, now, None);
-        let open_until = gateway
-            .circuit
-            .snapshot(provider_id, now)
-            .open_until
-            .expect("open_until");
-
-        assert!(record_availability_probe_outcome(
-            &gateway,
-            provider_id,
-            open_until,
-            true,
-        ));
-        assert_eq!(
-            gateway.circuit.snapshot(provider_id, open_until).state,
-            circuit_breaker::CircuitState::HalfOpen
-        );
-        assert!(record_availability_probe_outcome(
-            &gateway,
-            provider_id,
-            open_until + 1,
-            true,
-        ));
-        assert_eq!(
-            gateway.circuit.snapshot(provider_id, open_until + 1).state,
-            circuit_breaker::CircuitState::HalfOpen
-        );
-        assert!(record_availability_probe_outcome(
-            &gateway,
-            provider_id,
-            open_until + 2,
-            true,
-        ));
-        assert_eq!(
-            gateway.circuit.snapshot(provider_id, open_until + 2).state,
-            circuit_breaker::CircuitState::Closed
-        );
-    }
-
-    #[test]
-    fn availability_failure_reopens_a_half_open_circuit() {
-        let (_runtime, gateway) = availability_runtime();
-        let provider_id = 9;
-        let now = 1_000;
-        gateway.update_circuit_config(1, 60);
-        gateway.circuit.record_failure(provider_id, now, None);
-        let open_until = gateway
-            .circuit
-            .snapshot(provider_id, now)
-            .open_until
-            .expect("open_until");
-
-        assert!(record_availability_probe_outcome(
-            &gateway,
-            provider_id,
-            open_until,
-            false,
-        ));
-
-        let after = gateway.circuit.snapshot(provider_id, open_until);
-        assert_eq!(after.state, circuit_breaker::CircuitState::Open);
-        assert!(after.open_until.is_some_and(|until| until > open_until));
-    }
-
-    #[test]
-    fn availability_outcomes_do_not_clear_closed_failure_history() {
-        let (_runtime, gateway) = availability_runtime();
-        let provider_id = 10;
-        let now = 1_000;
-        gateway.update_circuit_config(2, 60);
-        gateway.circuit.record_failure(provider_id, now, None);
-
-        assert!(!record_availability_probe_outcome(
-            &gateway,
-            provider_id,
-            now + 1,
-            true,
-        ));
-
-        let after = gateway.circuit.snapshot(provider_id, now + 1);
-        assert_eq!(after.state, circuit_breaker::CircuitState::Closed);
-        assert_eq!(after.failure_count, 1);
+        entries.get(&provider_id).copied()
     }
 }
 
@@ -340,6 +206,7 @@ pub(super) struct GatewayRuntimeInit {
     pub(super) session: Arc<session_manager::SessionManager>,
     pub(super) recent_errors: Arc<Mutex<RecentErrorCache>>,
     pub(super) provider_enable_gate: Arc<ProviderEnableGate>,
+    pub(super) iq_quarantine_gate: Arc<ProviderIqQuarantineGate>,
     pub(super) active_requests: Arc<ActiveRequestRegistry>,
     pub(super) shutdown: oneshot::Sender<()>,
     pub(super) task: tauri::async_runtime::JoinHandle<()>,
@@ -354,6 +221,7 @@ pub(crate) struct GatewayRuntime {
     session: Arc<session_manager::SessionManager>,
     recent_errors: Arc<Mutex<RecentErrorCache>>,
     provider_enable_gate: Arc<ProviderEnableGate>,
+    iq_quarantine_gate: Arc<ProviderIqQuarantineGate>,
     active_requests: Arc<ActiveRequestRegistry>,
     shutdown: oneshot::Sender<()>,
     task: tauri::async_runtime::JoinHandle<()>,
@@ -370,6 +238,7 @@ impl GatewayRuntime {
             session: init.session,
             recent_errors: init.recent_errors,
             provider_enable_gate: init.provider_enable_gate,
+            iq_quarantine_gate: init.iq_quarantine_gate,
             active_requests: init.active_requests,
             shutdown: init.shutdown,
             task: init.task,
@@ -409,6 +278,21 @@ impl GatewayRuntime {
 
     pub(crate) fn set_provider_enabled(&self, provider_id: i64, enabled: bool) {
         self.provider_enable_gate.set_enabled(provider_id, enabled);
+    }
+
+    pub(crate) fn set_iq_quarantined(&self, provider_id: i64, expires_at_unix: Option<i64>) {
+        if self
+            .iq_quarantine_gate
+            .set_quarantined(provider_id, expires_at_unix)
+        {
+            self.clear_recent_errors();
+        }
+    }
+
+    pub(crate) fn clear_iq_quarantine(&self, provider_id: i64) {
+        if self.iq_quarantine_gate.clear_quarantine(provider_id) {
+            self.clear_recent_errors();
+        }
     }
 
     pub(crate) fn clear_recent_errors(&self) -> usize {
@@ -613,10 +497,213 @@ impl GatewayRuntime {
             session,
             recent_errors,
             provider_enable_gate: Arc::new(ProviderEnableGate::default()),
+            iq_quarantine_gate: Arc::new(ProviderIqQuarantineGate::default()),
             active_requests: Arc::new(ActiveRequestRegistry::default()),
             shutdown,
             task: tauri::async_runtime::JoinHandle::Tokio(rt.spawn(async {})),
             background_tasks: GatewayBackgroundTasks::for_tests(rt),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::gateway::active_requests::ActiveRequestStart;
+
+    fn active_request_start(trace_id: &str) -> ActiveRequestStart {
+        ActiveRequestStart {
+            trace_id: trace_id.to_string(),
+            cli_key: "codex".to_string(),
+            method: "POST".to_string(),
+            path: "/v1/responses".to_string(),
+            query: None,
+            session_id: Some("sess-runtime".to_string()),
+            requested_model: Some("gpt-5".to_string()),
+            special_settings_json: None,
+            created_at_ms: 1_700_000_000_000,
+        }
+    }
+
+    #[test]
+    fn into_handles_finishes_active_requests() {
+        let rt = tokio::runtime::Runtime::new().expect("runtime");
+        let session = Arc::new(session_manager::SessionManager::new());
+        let recent_errors = Arc::new(Mutex::new(RecentErrorCache::default()));
+        let runtime = GatewayRuntime::for_tests(&rt, session, recent_errors);
+        let active_requests = runtime.active_requests.clone();
+        active_requests.register(active_request_start("trace-runtime-active"));
+
+        assert_eq!(active_requests.snapshot().len(), 1);
+        let _handles = runtime.into_handles();
+
+        assert!(active_requests.snapshot().is_empty());
+    }
+
+    #[test]
+    fn provider_enable_gate_tracks_runtime_switch_changes() {
+        let gate = ProviderEnableGate::default();
+
+        assert!(gate.allows(7));
+        gate.set_enabled(7, false);
+        assert!(!gate.allows(7));
+        assert!(gate.allows(8));
+
+        gate.set_enabled(7, true);
+        assert!(gate.allows(7));
+    }
+
+    #[test]
+    fn iq_quarantine_gate_loads_updates_and_lazily_expires_entries() {
+        let gate = ProviderIqQuarantineGate::default();
+        gate.load_entries(vec![(1, None), (2, Some(10)), (3, Some(11))], 10);
+        assert!(!gate.allows(1, 10));
+        assert!(gate.allows(2, 10));
+        assert!(!gate.allows(3, 10));
+        assert_eq!(gate.check(3, 11), None);
+        gate.set_quarantined(4, Some(20));
+        assert_eq!(gate.check(4, 19).unwrap().expires_at_unix, Some(20));
+        gate.clear_quarantine(4);
+        assert!(gate.allows(4, 19));
+    }
+
+    fn availability_runtime() -> (tokio::runtime::Runtime, GatewayRuntime) {
+        let runtime = tokio::runtime::Runtime::new().expect("runtime");
+        let gateway = GatewayRuntime::for_tests(
+            &runtime,
+            Arc::new(session_manager::SessionManager::new()),
+            Arc::new(Mutex::new(RecentErrorCache::default())),
+        );
+        (runtime, gateway)
+    }
+
+    fn record_availability_probe_outcome(
+        gateway: &GatewayRuntime,
+        provider_id: i64,
+        now_unix: i64,
+        ok: bool,
+    ) -> bool {
+        gateway.record_availability_probe_outcome(
+            None::<&tauri::AppHandle<tauri::Wry>>,
+            "availability-probe:test",
+            "codex",
+            provider_id,
+            "Provider test",
+            "https://provider.test",
+            now_unix,
+            ok,
+        )
+    }
+
+    #[test]
+    fn availability_success_does_not_shorten_an_open_circuit() {
+        let (_runtime, gateway) = availability_runtime();
+        let provider_id = 7;
+        let now = 1_000;
+        gateway.update_circuit_config(1, 60);
+        gateway.circuit.record_failure(provider_id, now, None);
+        let before = gateway.circuit.snapshot(provider_id, now);
+
+        assert!(!record_availability_probe_outcome(
+            &gateway,
+            provider_id,
+            now + 1,
+            true,
+        ));
+
+        let after = gateway.circuit.snapshot(provider_id, now + 1);
+        assert_eq!(after.state, circuit_breaker::CircuitState::Open);
+        assert_eq!(after.failure_count, before.failure_count);
+        assert_eq!(after.open_until, before.open_until);
+    }
+
+    #[test]
+    fn availability_success_closes_only_after_three_half_open_results() {
+        let (_runtime, gateway) = availability_runtime();
+        let provider_id = 8;
+        let now = 1_000;
+        gateway.update_circuit_config(1, 60);
+        gateway.circuit.record_failure(provider_id, now, None);
+        let open_until = gateway
+            .circuit
+            .snapshot(provider_id, now)
+            .open_until
+            .expect("open_until");
+
+        assert!(record_availability_probe_outcome(
+            &gateway,
+            provider_id,
+            open_until,
+            true,
+        ));
+        assert_eq!(
+            gateway.circuit.snapshot(provider_id, open_until).state,
+            circuit_breaker::CircuitState::HalfOpen
+        );
+        assert!(record_availability_probe_outcome(
+            &gateway,
+            provider_id,
+            open_until + 1,
+            true,
+        ));
+        assert_eq!(
+            gateway.circuit.snapshot(provider_id, open_until + 1).state,
+            circuit_breaker::CircuitState::HalfOpen
+        );
+        assert!(record_availability_probe_outcome(
+            &gateway,
+            provider_id,
+            open_until + 2,
+            true,
+        ));
+        assert_eq!(
+            gateway.circuit.snapshot(provider_id, open_until + 2).state,
+            circuit_breaker::CircuitState::Closed
+        );
+    }
+
+    #[test]
+    fn availability_failure_reopens_a_half_open_circuit() {
+        let (_runtime, gateway) = availability_runtime();
+        let provider_id = 9;
+        let now = 1_000;
+        gateway.update_circuit_config(1, 60);
+        gateway.circuit.record_failure(provider_id, now, None);
+        let open_until = gateway
+            .circuit
+            .snapshot(provider_id, now)
+            .open_until
+            .expect("open_until");
+
+        assert!(record_availability_probe_outcome(
+            &gateway,
+            provider_id,
+            open_until,
+            false,
+        ));
+
+        let after = gateway.circuit.snapshot(provider_id, open_until);
+        assert_eq!(after.state, circuit_breaker::CircuitState::Open);
+        assert!(after.open_until.is_some_and(|until| until > open_until));
+    }
+
+    #[test]
+    fn availability_outcomes_do_not_clear_closed_failure_history() {
+        let (_runtime, gateway) = availability_runtime();
+        let provider_id = 10;
+        let now = 1_000;
+        gateway.update_circuit_config(2, 60);
+        gateway.circuit.record_failure(provider_id, now, None);
+
+        assert!(!record_availability_probe_outcome(
+            &gateway,
+            provider_id,
+            now + 1,
+            true,
+        ));
+
+        let after = gateway.circuit.snapshot(provider_id, now + 1);
+        assert_eq!(after.state, circuit_breaker::CircuitState::Closed);
+        assert_eq!(after.failure_count, 1);
     }
 }

@@ -18,9 +18,15 @@ import type { GatewayProviderCircuitStatus } from "../../../services/gateway/gat
 import {
   type CliKey,
   type ProviderAvailabilityOverrides,
+  type ProviderAvailabilityResult,
   type ProviderRouteRow,
   type ProviderSummary,
 } from "../../../services/providers/providers";
+import {
+  useProviderIqQuarantineClearMutation,
+  useProviderIqTimelinesQuery,
+} from "../../../query/iqTest";
+import type { ProviderIqTimeline } from "../../../services/providers/iqTest";
 import {
   summarizeGatewayCircuitRows,
   useGatewayCircuitAutoRefresh,
@@ -105,12 +111,19 @@ type RenameModeDialogState = {
   name: string;
 };
 
+export type ProviderProbeExecution =
+  | { status: "completed"; result: ProviderAvailabilityResult }
+  | { status: "empty" }
+  | { status: "failed"; error: string }
+  | { status: "skipped" };
+
 type ProviderActionState = {
   activeCli: CliKey;
   circuitResetting: ProviderActionMap;
   circuitResettingAll: boolean;
   duplicatingByProviderId: ProviderActionMap;
   testingByProviderId: ProviderActionMap;
+  iqQuarantineClearing: ProviderActionMap;
 };
 
 function createProviderUiState(activeCli: CliKey): ProviderUiState {
@@ -133,6 +146,7 @@ function createProviderActionState(activeCli: CliKey): ProviderActionState {
     circuitResettingAll: false,
     duplicatingByProviderId: {},
     testingByProviderId: {},
+    iqQuarantineClearing: {},
   };
 }
 
@@ -272,6 +286,18 @@ export function useProvidersViewDataModel(activeCli: CliKey, availabilityHours =
         (providerAvailabilityQuery.data ?? []).map((timeline) => [timeline.provider_id, timeline])
       ),
     [providerAvailabilityQuery.data]
+  );
+  const providerIqTimelinesQuery = useProviderIqTimelinesQuery(
+    providerIds,
+    availabilityHours,
+    36
+  );
+  const iqTimelineByProviderId = useMemo<Record<number, ProviderIqTimeline>>(
+    () =>
+      Object.fromEntries(
+        (providerIqTimelinesQuery.data ?? []).map((timeline) => [timeline.providerId, timeline])
+      ),
+    [providerIqTimelinesQuery.data]
   );
   const codexProvidersQuery = useProvidersListQuery("codex", { enabled: activeCli === "claude" });
   const codexProviders = useMemo<ProviderSummary[]>(
@@ -448,6 +474,7 @@ export function useProvidersViewDataModel(activeCli: CliKey, availabilityHours =
   const circuitResettingAllRef = useRef(false);
   const duplicatingByProviderIdRef = useRef<ProviderActionMap>({});
   const testingByProviderIdRef = useRef<ProviderActionMap>({});
+  const iqQuarantineClearingRef = useRef<ProviderActionMap>({});
   const togglingByProviderIdRef = useRef<ProviderActionMap>({});
   const providerActionScopeRef = useRef(0);
 
@@ -464,6 +491,7 @@ export function useProvidersViewDataModel(activeCli: CliKey, availabilityHours =
     circuitResettingAllRef.current = false;
     duplicatingByProviderIdRef.current = {};
     testingByProviderIdRef.current = {};
+    iqQuarantineClearingRef.current = {};
   }, [activeCli]);
 
   const {
@@ -471,13 +499,15 @@ export function useProvidersViewDataModel(activeCli: CliKey, availabilityHours =
     circuitResettingAll,
     duplicatingByProviderId,
     testingByProviderId,
+    iqQuarantineClearing,
   } = effectiveProviderActionState;
   const setProviderActionMap = useCallback(
     (
       key:
         | "circuitResetting"
         | "duplicatingByProviderId"
-        | "testingByProviderId",
+        | "testingByProviderId"
+        | "iqQuarantineClearing",
       value: SetStateAction<ProviderActionMap>
     ) => {
       setProviderActionState((current) => ({
@@ -497,6 +527,10 @@ export function useProvidersViewDataModel(activeCli: CliKey, availabilityHours =
   );
   const setTestingByProviderId: ProviderActionMapSetter = useCallback(
     (value) => setProviderActionMap("testingByProviderId", value),
+    [setProviderActionMap]
+  );
+  const setIqQuarantineClearing: ProviderActionMapSetter = useCallback(
+    (value) => setProviderActionMap("iqQuarantineClearing", value),
     [setProviderActionMap]
   );
   const setCircuitResettingAll: Dispatch<SetStateAction<boolean>> = useCallback((value) => {
@@ -529,6 +563,7 @@ export function useProvidersViewDataModel(activeCli: CliKey, availabilityHours =
   const sortModeProviderSetSessionReusePriorityMutation =
     useSortModeProviderSetSessionReusePriorityMutation();
   const testAvailabilityMutation = useProviderTestAvailabilityMutation();
+  const clearIqQuarantineMutation = useProviderIqQuarantineClearMutation();
 
   const sortModes = sortModesQuery.data ?? EMPTY_SORT_MODES;
   const sortModesLoading = sortModesQuery.isLoading || sortModeActiveQuery.isLoading;
@@ -942,12 +977,15 @@ export function useProvidersViewDataModel(activeCli: CliKey, availabilityHours =
     [providerDuplicateMutation, setDuplicatingByProviderId]
   );
 
-  const testProviderAvailability = useCallback(
-    async (provider: ProviderSummary, overrides?: ProviderAvailabilityOverrides) => {
+  const runProviderProbe = useCallback(
+    async (
+      provider: ProviderSummary,
+      overrides?: ProviderAvailabilityOverrides
+    ): Promise<ProviderProbeExecution> => {
       if (
         !beginStatefulProviderAction(testingByProviderIdRef, setTestingByProviderId, provider.id)
       ) {
-        return;
+        return { status: "skipped" };
       }
       const scope = providerActionScopeRef.current;
 
@@ -956,7 +994,7 @@ export function useProvidersViewDataModel(activeCli: CliKey, availabilityHours =
           providerId: provider.id,
           ...overrides,
         });
-        if (!result) return;
+        if (!result) return { status: "empty" };
 
         const model = result.tested_model
           ? result.requested_model && result.requested_model !== result.tested_model
@@ -984,12 +1022,15 @@ export function useProvidersViewDataModel(activeCli: CliKey, availabilityHours =
           status: result.status,
           error: result.error,
         });
+        return { status: "completed", result };
       } catch (error) {
+        const message = String(error);
         logToConsole("error", "供应商可用性测试失败", {
           provider_id: provider.id,
-          error: String(error),
+          error: message,
         });
-        toast(`测试失败：${String(error)}`);
+        toast(`测试失败：${message}`);
+        return { status: "failed", error: message };
       } finally {
         if (scope === providerActionScopeRef.current) {
           finishStatefulProviderAction(testingByProviderIdRef, setTestingByProviderId, provider.id);
@@ -997,6 +1038,48 @@ export function useProvidersViewDataModel(activeCli: CliKey, availabilityHours =
       }
     },
     [setTestingByProviderId, testAvailabilityMutation]
+  );
+
+  const testProviderAvailability = useCallback(
+    async (provider: ProviderSummary, overrides?: ProviderAvailabilityOverrides) => {
+      await runProviderProbe(provider, overrides);
+    },
+    [runProviderProbe]
+  );
+
+  const clearIqQuarantine = useCallback(
+    async (provider: ProviderSummary) => {
+      if (
+        !beginStatefulProviderAction(
+          iqQuarantineClearingRef,
+          setIqQuarantineClearing,
+          provider.id
+        )
+      ) {
+        return;
+      }
+      const scope = providerActionScopeRef.current;
+
+      try {
+        const cleared = await clearIqQuarantineMutation.mutateAsync(provider.id);
+        toast(cleared ? "已解除智商熔断" : "当前无待解除的智商熔断");
+      } catch (error) {
+        logToConsole("error", "解除智商熔断失败", {
+          provider_id: provider.id,
+          error: String(error),
+        });
+        toast(`解除智商熔断失败：${String(error)}`);
+      } finally {
+        if (scope === providerActionScopeRef.current) {
+          finishStatefulProviderAction(
+            iqQuarantineClearingRef,
+            setIqQuarantineClearing,
+            provider.id
+          );
+        }
+      }
+    },
+    [clearIqQuarantineMutation, setIqQuarantineClearing]
   );
 
   async function persistProvidersOrder(
@@ -1444,6 +1527,9 @@ export function useProvidersViewDataModel(activeCli: CliKey, availabilityHours =
   return {
     providers,
     availabilityByProviderId,
+    iqTimelineByProviderId,
+    iqQuarantineClearing,
+    clearIqQuarantine,
     codexProviders,
     bridgeSourceProviders,
     providersLoading,
@@ -1523,6 +1609,7 @@ export function useProvidersViewDataModel(activeCli: CliKey, availabilityHours =
     sourceProviderNamesById,
     sourceProvidersById,
     duplicatingByProviderId,
+    runProviderProbe,
     testProviderAvailability,
     testingByProviderId,
   };

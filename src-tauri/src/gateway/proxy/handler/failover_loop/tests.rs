@@ -160,6 +160,8 @@ fn skip_only_gate_attempts_finalize_as_unavailable() {
     let attempts = vec![
         skipped_attempt(Some(dc::REASON_CIRCUIT_COOLDOWN)),
         skipped_attempt(Some(dc::REASON_RATE_LIMITED)),
+        skipped_attempt(Some(dc::REASON_PROVIDER_DISABLED)),
+        skipped_attempt(Some(dc::REASON_IQ_QUARANTINED)),
     ];
 
     assert!(should_finalize_as_all_providers_unavailable(&attempts));

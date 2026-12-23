@@ -22,6 +22,8 @@ pub(crate) fn create_builder() -> tauri::Builder<tauri::Wry> {
         .manage(
             crate::app::provider_availability_probe_runtime::ProviderAvailabilityProbeRuntimeState::default(),
         )
+        .manage(crate::iq_preview_server::IqPreviewServer::default())
+        .manage(crate::iq_test_runtime::IqTestRuntimeState::default())
         .manage(crate::app::heartbeat_watchdog::HeartbeatWatchdogState::default())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())

@@ -21,6 +21,14 @@ import {
 import { DEFAULT_UPSTREAM_RETRY_POLICY } from "../../../services/gateway/upstreamRetryPolicy";
 import { providerModelsRefresh } from "../../../services/providers/providerModels";
 import {
+  iqGlobalSettingsGet,
+  iqTestCasesList,
+  providerIqConfigGet,
+  providerIqConfigSet,
+  type IqTestCase,
+  type ProviderIqConfig,
+} from "../../../services/providers/iqTest";
+import {
   baseUrlPingMs,
   providerAccountUsageTestCustomScript,
   providerCopyApiKeyToClipboard,
@@ -33,6 +41,7 @@ import {
   providerOAuthStartDeviceFlow,
   providerOAuthStartFlow,
   providerOAuthStatus,
+  providersList,
   providerUpsert,
   type ProviderAccountUsageResult,
   type ProviderOAuthDeviceCodeStartResult,
@@ -95,6 +104,20 @@ vi.mock("../../../services/providers/providers", async () => {
     providerOAuthDisconnect: vi.fn(),
     providerOAuthStatus: vi.fn(),
     providerOAuthFetchLimits: vi.fn(),
+    providersList: vi.fn(),
+  };
+});
+
+vi.mock("../../../services/providers/iqTest", async () => {
+  const actual = await vi.importActual<typeof import("../../../services/providers/iqTest")>(
+    "../../../services/providers/iqTest"
+  );
+  return {
+    ...actual,
+    providerIqConfigGet: vi.fn(),
+    providerIqConfigSet: vi.fn(),
+    iqTestCasesList: vi.fn(),
+    iqGlobalSettingsGet: vi.fn(),
   };
 });
 
@@ -297,6 +320,64 @@ function renderDialog(ui: ReactElement) {
 
 const render = renderDialog;
 
+type EditorSectionLabel =
+  | "基础连接"
+  | "网络与请求头"
+  | "路由与重试"
+  | "限额与用量"
+  | "定时测试与智商";
+
+function openSection(container: HTMLElement, label: EditorSectionLabel) {
+  fireEvent.click(within(container).getByRole("tab", { name: label }));
+}
+
+function makeIqConfig(partial: Partial<ProviderIqConfig> = {}): ProviderIqConfig {
+  return {
+    providerId: 1,
+    enabled: false,
+    normalIntervalMinutes: 60,
+    abnormalIntervalMinutes: 10,
+    testModel: null,
+    suiteMode: "all",
+    caseUuids: [],
+    roundRobinCursor: 0,
+    judgeProviderUuid: null,
+    judgeModel: null,
+    quarantineEnabled: false,
+    quarantineTriggerLevel: "fail_only",
+    quarantineConsecutiveFailures: 1,
+    quarantineMaxDurationMinutes: 0,
+    dailyMaxRuns: 24,
+    quietHoursStart: null,
+    quietHoursEnd: null,
+    reasoningEffort: null,
+    clientSimulationMode: "standard",
+    updatedAt: 1,
+    ...partial,
+  };
+}
+
+function makeIqCase(partial: Partial<IqTestCase> = {}): IqTestCase {
+  return {
+    caseUuid: "case-1",
+    name: "糖果分配逻辑",
+    description: "",
+    caseKind: "text",
+    prompt: "prompt",
+    evalMode: "exact",
+    evalConfigJson: "{}",
+    maxTokens: 1024,
+    timeoutSecs: 90,
+    temperature: null,
+    isBuiltin: true,
+    enabled: true,
+    sortOrder: 0,
+    createdAt: 1,
+    updatedAt: 1,
+    ...partial,
+  };
+}
+
 function getAccountUsageDisclosure(dialog: HTMLElement) {
   const summary = within(dialog)
     .getByText("账户用量", { selector: "summary span" })
@@ -352,6 +433,21 @@ describe("pages/providers/ProviderEditorDialog", () => {
     vi.mocked(openDesktopUrl).mockReset();
     vi.mocked(toast).mockReset();
     vi.mocked(providerModelsRefresh).mockReset();
+    vi.mocked(providersList).mockReset().mockResolvedValue([]);
+    vi.mocked(providerIqConfigGet)
+      .mockReset()
+      .mockImplementation(async (providerId) => makeIqConfig({ providerId }));
+    vi.mocked(providerIqConfigSet)
+      .mockReset()
+      .mockImplementation(async (input) => ({ ...input, updatedAt: 2 }));
+    vi.mocked(iqTestCasesList).mockReset().mockResolvedValue([]);
+    vi.mocked(iqGlobalSettingsGet).mockReset().mockResolvedValue({
+      defaultJudgeProviderUuid: null,
+      defaultJudgeModel: null,
+      retentionDays: 7,
+      maxArtifactsPerProvider: 30,
+      updatedAt: 0,
+    });
   });
 
   it.each([
@@ -360,6 +456,7 @@ describe("pages/providers/ProviderEditorDialog", () => {
     const onOpenChange = vi.fn();
     render(<ProviderEditorDialog mode="edit" provider={makeProvider()} open onOpenChange={onOpenChange} onSaved={vi.fn()} />);
     const editor = screen.getByRole("dialog");
+    openSection(editor, "限额与用量");
     await waitFor(() => expect(providerLimitUsageV1).toHaveBeenCalledTimes(1));
     fireEvent.click(within(editor).getByText("限流配置"));
     fireEvent.change(within(editor).getByPlaceholderText("例如: 500"), { target: { value: "777" } });
@@ -398,6 +495,7 @@ describe("pages/providers/ProviderEditorDialog", () => {
 
   it.each([false, true])("does not expose period resets for a create or duplicate form (%s)", (duplicate) => {
     render(<ProviderEditorDialog mode="create" cliKey="codex" initialValues={duplicate ? makeInitialValues() : undefined} open onOpenChange={vi.fn()} onSaved={vi.fn()} />);
+    openSection(screen.getByRole("dialog"), "限额与用量");
     fireEvent.click(screen.getByText("限流配置"));
     expect(screen.queryByRole("button", { name: /^重设/ })).not.toBeInTheDocument();
     expect(providerLimitUsageV1).not.toHaveBeenCalled();
@@ -405,6 +503,7 @@ describe("pages/providers/ProviderEditorDialog", () => {
 
   it("retries failed writes and retries only reads after a committed reset", async () => {
     render(<ProviderEditorDialog mode="edit" provider={makeProvider()} open onOpenChange={vi.fn()} onSaved={vi.fn()} />);
+    openSection(screen.getByRole("dialog"), "限额与用量");
     await waitFor(() => expect(providerLimitUsageV1).toHaveBeenCalledTimes(1));
     fireEvent.click(screen.getByText("限流配置"));
     fireEvent.click(screen.getByRole("button", { name: "重设每周周期" }));
@@ -438,6 +537,7 @@ describe("pages/providers/ProviderEditorDialog", () => {
     };
     vi.mocked(providerLimitUsageV1).mockResolvedValueOnce([row]);
     render(<ProviderEditorDialog mode="edit" provider={makeProvider({ limit_monthly_usd: 100 })} open onOpenChange={vi.fn()} onSaved={vi.fn()} />);
+    openSection(screen.getByRole("dialog"), "限额与用量");
     fireEvent.click(screen.getByText("限流配置"));
     await waitFor(() => expect(screen.getByText("本期用量 $5 USD")).toBeInTheDocument());
     const format = (ts: number) => new Date(ts * 1000).toLocaleString(undefined, { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false });
@@ -466,19 +566,25 @@ describe("pages/providers/ProviderEditorDialog", () => {
 
     const dialogElement = screen.getByRole("dialog");
     const dialog = within(dialogElement);
-    const accountUsageDisclosure = getAccountUsageDisclosure(dialogElement);
-    expect(accountUsageDisclosure.details.open).toBe(false);
-    expect(within(accountUsageDisclosure.summary).getByText("关闭")).toBeInTheDocument();
     expect(dialog.getByPlaceholderText("sk-…")).toBeInTheDocument();
     // Auth mode tab label
     expect(dialog.getByText("OAuth 登录")).toBeInTheDocument();
     expect(dialog.queryByText("CX2CC 转译")).not.toBeInTheDocument();
+
+    openSection(dialogElement, "限额与用量");
+    const accountUsageDisclosure = getAccountUsageDisclosure(dialogElement);
+    expect(accountUsageDisclosure.details.open).toBe(false);
+    expect(within(accountUsageDisclosure.summary).getByText("关闭")).toBeInTheDocument();
+
+    openSection(dialogElement, "路由与重试");
     expect(dialog.queryByText("Claude 模型映射")).not.toBeInTheDocument();
 
+    openSection(dialogElement, "基础连接");
     fireEvent.click(dialog.getByText("OAuth 登录"));
     expect(dialog.getByText("未连接 OAuth")).toBeInTheDocument();
     expect(dialog.getByRole("button", { name: "OAuth 登录" })).toBeInTheDocument();
     expect(dialog.getByRole("button", { name: "设备码登录" })).toBeInTheDocument();
+    openSection(dialogElement, "限额与用量");
     expect(dialog.queryByText("账户用量", { selector: "summary span" })).not.toBeInTheDocument();
   });
 
@@ -495,6 +601,7 @@ describe("pages/providers/ProviderEditorDialog", () => {
 
     const dialogElement = screen.getByRole("dialog");
     const dialog = within(dialogElement);
+    openSection(dialogElement, "限额与用量");
     const accountUsageDisclosure = getAccountUsageDisclosure(dialogElement);
     const limitsSummary = dialog.getByText("限流配置").closest("summary");
     const limitsDetails = limitsSummary?.closest("details") as HTMLDetailsElement | null;
@@ -527,20 +634,53 @@ describe("pages/providers/ProviderEditorDialog", () => {
       />
     );
 
-    const dialog = within(screen.getByRole("dialog"));
-    const sections = [
-      dialog.getByText("流式空闲超时覆盖（秒）"),
-      dialog.getByText("账户用量", { selector: "summary span" }),
-      dialog.getByText("覆盖全局重试策略"),
-      dialog.getByText("限流配置"),
+    const dialogElement = screen.getByRole("dialog");
+    const dialog = within(dialogElement);
+    const navTabs = [
+      dialog.getByRole("tab", { name: "基础连接" }),
+      dialog.getByRole("tab", { name: "网络与请求头" }),
+      dialog.getByRole("tab", { name: "路由与重试" }),
+      dialog.getByRole("tab", { name: "限额与用量" }),
+      dialog.getByRole("tab", { name: "定时测试与智商" }),
     ];
-
-    for (let index = 0; index < sections.length - 1; index += 1) {
+    for (let index = 0; index < navTabs.length - 1; index += 1) {
       expect(
-        sections[index].compareDocumentPosition(sections[index + 1]) &
+        navTabs[index].compareDocumentPosition(navTabs[index + 1]) &
           Node.DOCUMENT_POSITION_FOLLOWING
       ).toBeTruthy();
     }
+
+    openSection(dialogElement, "网络与请求头");
+    const networkItems = [
+      dialog.getByLabelText("网络代理"),
+      dialog.getByText("自定义请求头"),
+      dialog.getByText("流式空闲超时覆盖（秒）"),
+    ];
+    for (let index = 0; index < networkItems.length - 1; index += 1) {
+      expect(
+        networkItems[index].compareDocumentPosition(networkItems[index + 1]) &
+          Node.DOCUMENT_POSITION_FOLLOWING
+      ).toBeTruthy();
+    }
+
+    openSection(dialogElement, "路由与重试");
+    expect(
+      dialog.getByText("覆盖全局模型路由").compareDocumentPosition(dialog.getByText("覆盖全局重试策略")) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+
+    openSection(dialogElement, "限额与用量");
+    expect(
+      dialog.getByText("限流配置").compareDocumentPosition(
+        dialog.getByText("账户用量", { selector: "summary span" })
+      ) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+
+    openSection(dialogElement, "定时测试与智商");
+    expect(
+      dialog.getByText("定时可用性探测").compareDocumentPosition(dialog.getByText("定时智商测试与降智熔断")) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
   });
 
   it("validates create form and saves provider", async () => {
@@ -570,7 +710,8 @@ describe("pages/providers/ProviderEditorDialog", () => {
       />
     );
 
-    const dialog = within(screen.getByRole("dialog"));
+    const dialogElement = screen.getByRole("dialog");
+    const dialog = within(dialogElement);
 
     fireEvent.click(dialog.getByRole("button", { name: "保存" }));
     expect(vi.mocked(toast)).toHaveBeenCalledWith("名称不能为空");
@@ -597,6 +738,7 @@ describe("pages/providers/ProviderEditorDialog", () => {
       target: { value: "https://example.com/v1" },
     });
 
+    openSection(dialogElement, "路由与重试");
     fireEvent.click(dialog.getByText("Claude 模型映射"));
     fireEvent.change(dialog.getByPlaceholderText(/minimax-text-01/), {
       target: { value: "x".repeat(201) },
@@ -687,7 +829,9 @@ describe("pages/providers/ProviderEditorDialog", () => {
       />
     );
 
-    const dialog = within(screen.getByRole("dialog"));
+    const dialogElement = screen.getByRole("dialog");
+    const dialog = within(dialogElement);
+    openSection(dialogElement, "网络与请求头");
     expect(dialog.getByLabelText("请求头名称 1")).toHaveValue("x-tenant");
     expect(dialog.getByLabelText("请求头值 1")).toHaveValue("synthetic-tenant");
     fireEvent.click(dialog.getByRole("button", { name: "添加请求头" }));
@@ -717,9 +861,13 @@ describe("pages/providers/ProviderEditorDialog", () => {
       />
     );
 
+    const dialogElement = screen.getByRole("dialog");
+    openSection(dialogElement, "网络与请求头");
     fireEvent.click(screen.getByRole("button", { name: "添加请求头" }));
     expect(screen.getByLabelText("请求头名称 1")).toBeInTheDocument();
+    openSection(dialogElement, "基础连接");
     fireEvent.click(screen.getByRole("tab", { name: "CX2CC 转译" }));
+    openSection(dialogElement, "网络与请求头");
 
     expect(screen.queryByRole("group", { name: "自定义请求头" })).not.toBeInTheDocument();
   });
@@ -742,13 +890,8 @@ describe("pages/providers/ProviderEditorDialog", () => {
       />
     );
 
-    const dialog = within(screen.getByRole("dialog"));
-    const enabled = dialog.getByRole("switch", { name: "启用定时可用性测试" });
-    const interval = dialog.getByRole("spinbutton", { name: "定时可用性测试间隔" });
-    expect(enabled).toHaveAttribute("aria-checked", "false");
-    expect(interval).toBeDisabled();
-    expect(interval).toHaveValue(10);
-
+    const dialogElement = screen.getByRole("dialog");
+    const dialog = within(dialogElement);
     fireEvent.change(dialog.getByPlaceholderText("default"), {
       target: { value: "Probe Provider" },
     });
@@ -756,6 +899,14 @@ describe("pages/providers/ProviderEditorDialog", () => {
     fireEvent.change(dialog.getByPlaceholderText(/中转 endpoint/), {
       target: { value: "https://example.com/v1" },
     });
+
+    openSection(dialogElement, "定时测试与智商");
+    const enabled = dialog.getByRole("switch", { name: "启用定时可用性测试" });
+    const interval = dialog.getByRole("spinbutton", { name: "定时可用性测试间隔" });
+    expect(enabled).toHaveAttribute("aria-checked", "false");
+    expect(interval).toBeDisabled();
+    expect(interval).toHaveValue(10);
+
     fireEvent.click(enabled);
     fireEvent.change(interval, { target: { value: "30" } });
     fireEvent.click(dialog.getByRole("button", { name: "保存" }));
@@ -785,7 +936,9 @@ describe("pages/providers/ProviderEditorDialog", () => {
       />
     );
 
-    const dialog = within(screen.getByRole("dialog"));
+    const dialogElement = screen.getByRole("dialog");
+    const dialog = within(dialogElement);
+    openSection(dialogElement, "定时测试与智商");
     const enabled = dialog.getByRole("switch", { name: "启用定时可用性测试" });
     const interval = dialog.getByRole("spinbutton", { name: "定时可用性测试间隔" });
     expect(enabled).toHaveAttribute("aria-checked", "true");
@@ -904,12 +1057,9 @@ describe("pages/providers/ProviderEditorDialog", () => {
       />
     );
 
-    const dialog = within(screen.getByRole("dialog"));
+    const dialogElement = screen.getByRole("dialog");
+    const dialog = within(dialogElement);
 
-    const streamIdleTimeout = dialog.getByRole("spinbutton", { name: "流式空闲超时覆盖（秒）" });
-    expect(streamIdleTimeout).toHaveAccessibleDescription(
-      /留空或 0 表示沿用全局设置.*Codex Responses SSE.*心跳和空状态事件不会延长等待/
-    );
     fireEvent.change(dialog.getByPlaceholderText("default"), {
       target: { value: "Timeout Provider" },
     });
@@ -917,6 +1067,11 @@ describe("pages/providers/ProviderEditorDialog", () => {
     fireEvent.change(dialog.getByPlaceholderText(/中转 endpoint/), {
       target: { value: "https://example.com/v1" },
     });
+    openSection(dialogElement, "网络与请求头");
+    const streamIdleTimeout = dialog.getByRole("spinbutton", { name: "流式空闲超时覆盖（秒）" });
+    expect(streamIdleTimeout).toHaveAccessibleDescription(
+      /留空或 0 表示沿用全局设置.*Codex Responses SSE.*心跳和空状态事件不会延长等待/
+    );
     fireEvent.change(streamIdleTimeout, {
       target: { value: "120" },
     });
@@ -952,7 +1107,9 @@ describe("pages/providers/ProviderEditorDialog", () => {
       />
     );
 
-    const dialog = within(screen.getByRole("dialog"));
+    const dialogElement = screen.getByRole("dialog");
+    const dialog = within(dialogElement);
+    openSection(dialogElement, "网络与请求头");
     fireEvent.change(dialog.getByPlaceholderText("0"), {
       target: { value: "" },
     });
@@ -979,7 +1136,8 @@ describe("pages/providers/ProviderEditorDialog", () => {
       />
     );
 
-    const dialog = within(screen.getByRole("dialog"));
+    const dialogElement = screen.getByRole("dialog");
+    const dialog = within(dialogElement);
 
     fireEvent.change(dialog.getByPlaceholderText("default"), {
       target: { value: "Invalid Timeout Provider" },
@@ -988,6 +1146,7 @@ describe("pages/providers/ProviderEditorDialog", () => {
     fireEvent.change(dialog.getByPlaceholderText(/中转 endpoint/), {
       target: { value: "https://example.com/v1" },
     });
+    openSection(dialogElement, "网络与请求头");
     fireEvent.change(dialog.getByPlaceholderText("0"), {
       target: { value: "3601" },
     });
@@ -1031,7 +1190,8 @@ describe("pages/providers/ProviderEditorDialog", () => {
       />
     );
 
-    const dialog = within(screen.getByRole("dialog"));
+    const dialogElement = screen.getByRole("dialog");
+    const dialog = within(dialogElement);
 
     fireEvent.change(dialog.getByPlaceholderText("default"), {
       target: { value: "Retry Provider" },
@@ -1041,6 +1201,7 @@ describe("pages/providers/ProviderEditorDialog", () => {
       target: { value: "https://example.com/v1" },
     });
 
+    openSection(dialogElement, "路由与重试");
     expect(dialog.queryByText("HTTP 规则")).not.toBeInTheDocument();
     expect(dialog.getByRole("switch", { name: "覆盖全局重试策略" })).toBeInTheDocument();
 
@@ -1103,7 +1264,9 @@ describe("pages/providers/ProviderEditorDialog", () => {
       />
     );
 
-    const dialog = within(screen.getByRole("dialog"));
+    const dialogElement = screen.getByRole("dialog");
+    const dialog = within(dialogElement);
+    openSection(dialogElement, "路由与重试");
     expect(dialog.getByText("HTTP 规则")).toBeInTheDocument();
 
     fireEvent.click(dialog.getByRole("button", { name: /覆盖全局重试策略/ }));
@@ -1593,7 +1756,13 @@ describe("pages/providers/ProviderEditorDialog", () => {
       />
     );
 
-    const dialog = within(screen.getByRole("dialog"));
+    const dialogElement = screen.getByRole("dialog");
+    const dialog = within(dialogElement);
+    const openThinkingInput = () => {
+      openSection(dialogElement, "路由与重试");
+      fireEvent.click(dialog.getByText("CX2CC 模型映射"));
+      return dialog.getByPlaceholderText(/kimi-k2-thinking/);
+    };
     fireEvent.click(dialog.getByRole("tab", { name: "CX2CC 转译" }));
     fireEvent.change(dialog.getByPlaceholderText("default"), {
       target: { value: "Bridge Gateway Provider" },
@@ -1601,22 +1770,28 @@ describe("pages/providers/ProviderEditorDialog", () => {
     fireEvent.change(dialog.getByLabelText("源 Codex 来源"), {
       target: { value: "__codex_gateway__" },
     });
+    await waitFor(() => expect(dialog.getByLabelText("默认模型")).toHaveValue("gpt-5.5"));
+    expect(openThinkingInput()).toHaveValue("gpt-5.5");
+
+    openSection(dialogElement, "基础连接");
     const defaultModelSelect = dialog.getByLabelText("默认模型");
-    await waitFor(() => {
-      expect(defaultModelSelect).toHaveValue("gpt-5.5");
-      expect(dialog.getByPlaceholderText(/kimi-k2-thinking/)).toHaveValue("gpt-5.5");
-    });
-    const thinkingInput = dialog.getByPlaceholderText(/kimi-k2-thinking/);
     fireEvent.change(defaultModelSelect, { target: { value: "__manual__" } });
     expect(defaultModelSelect).toHaveValue("__manual__");
-    expect(thinkingInput).toHaveValue("gpt-5.5");
-    fireEvent.change(defaultModelSelect, { target: { value: "gpt-5.4" } });
+    expect(openThinkingInput()).toHaveValue("gpt-5.5");
+
+    openSection(dialogElement, "基础连接");
+    fireEvent.change(dialog.getByLabelText("默认模型"), { target: { value: "gpt-5.4" } });
+    const thinkingInput = openThinkingInput();
     expect(thinkingInput).toHaveValue("gpt-5.4");
     fireEvent.change(thinkingInput, { target: { value: "manual-thinking" } });
-    expect(defaultModelSelect).toHaveValue("__manual__");
-    fireEvent.change(defaultModelSelect, { target: { value: "gpt-5.5" } });
-    expect(thinkingInput).toHaveValue("gpt-5.5");
 
+    openSection(dialogElement, "基础连接");
+    const updatedDefaultModelSelect = dialog.getByLabelText("默认模型");
+    expect(updatedDefaultModelSelect).toHaveValue("__manual__");
+    fireEvent.change(updatedDefaultModelSelect, { target: { value: "gpt-5.5" } });
+    expect(openThinkingInput()).toHaveValue("gpt-5.5");
+
+    openSection(dialogElement, "基础连接");
     await waitFor(() => {
       expect(dialog.getByText("当前 AIO 服务 Codex 网关")).toBeInTheDocument();
       expect(dialog.getByText("App Token")).toBeInTheDocument();
@@ -1717,7 +1892,9 @@ describe("pages/providers/ProviderEditorDialog", () => {
       />
     );
 
-    const dialog = within(screen.getByRole("dialog"));
+    const dialogElement = screen.getByRole("dialog");
+    const dialog = within(dialogElement);
+    openSection(dialogElement, "路由与重试");
     fireEvent.click(dialog.getByText("Claude 模型映射"));
     const mainInput = dialog.getByPlaceholderText(/minimax-text-01/);
     const haikuInput = dialog.getByPlaceholderText(/glm-4-plus-haiku/);
@@ -1745,7 +1922,9 @@ describe("pages/providers/ProviderEditorDialog", () => {
       />
     );
 
-    const dialog = within(screen.getByRole("dialog"));
+    const dialogElement = screen.getByRole("dialog");
+    const dialog = within(dialogElement);
+    openSection(dialogElement, "路由与重试");
     fireEvent.click(dialog.getByText("Claude 模型映射"));
 
     const mainInput = dialog.getByPlaceholderText(/minimax-text-01/);
@@ -1793,6 +1972,7 @@ describe("pages/providers/ProviderEditorDialog", () => {
     fireEvent.click(dialog.getByRole("radio", { name: "按顺序" }));
 
     // Open limits details and toggle daily reset modes (covers DailyResetModeRadioGroup handlers)
+    openSection(dialogEl, "限额与用量");
     fireEvent.click(dialog.getByText("限流配置"));
     fireEvent.click(dialog.getByRole("radio", { name: "滚动窗口 (24h)" }));
 
@@ -1815,6 +1995,7 @@ describe("pages/providers/ProviderEditorDialog", () => {
     fireEvent.click(within(enabledRow).getByRole("switch"));
 
     // Drive Claude models onChange handlers
+    openSection(dialogEl, "路由与重试");
     fireEvent.click(dialog.getByText("Claude 模型映射"));
     fireEvent.change(dialog.getByPlaceholderText(/minimax-text-01/), { target: { value: "m" } });
     fireEvent.change(dialog.getByPlaceholderText(/kimi-k2-thinking/), { target: { value: "r" } });
@@ -2070,7 +2251,8 @@ describe("pages/providers/ProviderEditorDialog", () => {
       />
     );
 
-    const dialog = within(screen.getByRole("dialog"));
+    const dialogElement = screen.getByRole("dialog");
+    const dialog = within(dialogElement);
 
     // Switch to OAuth mode
     fireEvent.click(dialog.getByText("OAuth 登录"));
@@ -2081,6 +2263,7 @@ describe("pages/providers/ProviderEditorDialog", () => {
     });
 
     // Fill in some limits before OAuth login (covers limit parsing in handleOAuthLogin)
+    openSection(dialogElement, "限额与用量");
     fireEvent.click(dialog.getByText("限流配置"));
     fireEvent.change(dialog.getByPlaceholderText("例如: 10"), { target: { value: "5" } });
     fireEvent.change(dialog.getByPlaceholderText("例如: 100"), { target: { value: "50" } });
@@ -2089,6 +2272,7 @@ describe("pages/providers/ProviderEditorDialog", () => {
     fireEvent.change(dialog.getByPlaceholderText("例如: 1000"), { target: { value: "5000" } });
 
     // Click OAuth login button
+    openSection(dialogElement, "基础连接");
     const oauthLoginButton = dialog.getByRole("button", { name: "OAuth 登录" });
     fireEvent.click(oauthLoginButton);
 
@@ -3342,6 +3526,7 @@ describe("pages/providers/ProviderEditorDialog", () => {
 
     const dialogElement = screen.getByRole("dialog");
     const dialog = within(dialogElement);
+    openSection(dialogElement, "限额与用量");
     openAccountUsageDisclosure(dialogElement);
     const confirmation = dialog.getByRole("switch", {
       name: "启用自定义账户用量脚本",
@@ -3416,23 +3601,39 @@ describe("pages/providers/ProviderEditorDialog", () => {
 
     const dialogElement = screen.getByRole("dialog");
     const dialog = within(dialogElement);
+    openSection(dialogElement, "限额与用量");
     openAccountUsageDisclosure(dialogElement);
-    const confirmation = dialog.getByRole("switch", {
+    let confirmation = dialog.getByRole("switch", {
       name: "启用自定义账户用量脚本",
     });
-    const confirmationStatus = dialog.getByRole("status", {
+    let confirmationStatus = dialog.getByRole("status", {
       name: "自定义账户用量确认状态",
     });
-    const baseUrl = dialog.getByPlaceholderText("中转 endpoint（例如：https://example.com/v1）");
 
+    openSection(dialogElement, "基础连接");
+    const baseUrl = dialog.getByPlaceholderText("中转 endpoint（例如：https://example.com/v1）");
     fireEvent.change(baseUrl, { target: { value: "https://EXAMPLE.com:443/v2" } });
+
+    openSection(dialogElement, "限额与用量");
+    openAccountUsageDisclosure(dialogElement);
+    confirmation = dialog.getByRole("switch", { name: "启用自定义账户用量脚本" });
+    confirmationStatus = dialog.getByRole("status", { name: "自定义账户用量确认状态" });
     expect(confirmation).toBeChecked();
     expect(confirmationStatus).toHaveTextContent("已启用");
 
     fireEvent.click(dialog.getByRole("button", { name: "测试脚本" }));
     await waitFor(() => expect(providerAccountUsageTestCustomScript).toHaveBeenCalledOnce());
 
-    fireEvent.change(baseUrl, { target: { value: "https://other.example.com/v1" } });
+    openSection(dialogElement, "基础连接");
+    fireEvent.change(dialog.getByPlaceholderText("中转 endpoint（例如：https://example.com/v1）"), {
+      target: { value: "https://other.example.com/v1" },
+    });
+    expect(dialog.getByRole("button", { name: "保存" })).toBeDisabled();
+
+    openSection(dialogElement, "限额与用量");
+    openAccountUsageDisclosure(dialogElement);
+    confirmation = dialog.getByRole("switch", { name: "启用自定义账户用量脚本" });
+    confirmationStatus = dialog.getByRole("status", { name: "自定义账户用量确认状态" });
     expect(confirmation).not.toBeChecked();
     expect(confirmationStatus).toHaveTextContent("未启用");
     expect(dialog.getByRole("button", { name: "测试中…" })).toBeDisabled();
@@ -3480,7 +3681,9 @@ describe("pages/providers/ProviderEditorDialog", () => {
       />
     );
 
-    openAccountUsageDisclosure(screen.getByRole("dialog"));
+    const firstDialog = screen.getByRole("dialog");
+    openSection(firstDialog, "限额与用量");
+    openAccountUsageDisclosure(firstDialog);
     fireEvent.click(screen.getByRole("button", { name: "测试脚本" }));
     await waitFor(() => expect(providerAccountUsageTestCustomScript).toHaveBeenCalledOnce());
 
@@ -3504,6 +3707,7 @@ describe("pages/providers/ProviderEditorDialog", () => {
     );
     const reopenedDialogElement = screen.getByRole("dialog");
     const reopenedDialog = within(reopenedDialogElement);
+    openSection(reopenedDialogElement, "限额与用量");
     openAccountUsageDisclosure(reopenedDialogElement);
     expect(reopenedDialog.getByRole("button", { name: "测试中…" })).toBeDisabled();
 
@@ -3553,6 +3757,7 @@ describe("pages/providers/ProviderEditorDialog", () => {
 
       const dialogElement = screen.getByRole("dialog");
       const dialog = within(dialogElement);
+      openSection(dialogElement, "限额与用量");
       openAccountUsageDisclosure(dialogElement);
       fireEvent.click(dialog.getByRole("button", { name: "测试脚本" }));
       await waitFor(() => expect(providerAccountUsageTestCustomScript).toHaveBeenCalledOnce());
@@ -3631,6 +3836,7 @@ describe("pages/providers/ProviderEditorDialog", () => {
 
     const dialogElement = screen.getByRole("dialog");
     const dialog = within(dialogElement);
+    openSection(dialogElement, "限额与用量");
     const { details, summary } = openAccountUsageDisclosure(dialogElement);
     expect(within(summary).getByText("NewApi · 用户账户余额")).toBeInTheDocument();
     expect(dialog.getByPlaceholderText("正整数")).toHaveValue("42");
@@ -3723,13 +3929,16 @@ describe("pages/providers/ProviderEditorDialog", () => {
       />
     );
 
-    const dialog = within(screen.getByRole("dialog"));
+    const dialogElement = screen.getByRole("dialog");
+    const dialog = within(dialogElement);
+    openSection(dialogElement, "网络与请求头");
     const proxySelect = await dialog.findByLabelText("网络代理");
     await waitFor(() =>
       expect(within(proxySelect).getByText("跟随上游默认（当前：日本节点）")).toBeInTheDocument()
     );
 
     fireEvent.change(proxySelect, { target: { value: "preset:preset-jp" } });
+    openSection(dialogElement, "基础连接");
     fireEvent.click(dialog.getByRole("button", { name: "Ping" }));
     await waitFor(() =>
       expect(baseUrlPingMs).toHaveBeenCalledWith("https://example.com/v1", {
@@ -3749,6 +3958,7 @@ describe("pages/providers/ProviderEditorDialog", () => {
     );
 
     fireEvent.click(dialog.getByRole("tab", { name: "CX2CC 转译" }));
+    openSection(dialogElement, "网络与请求头");
     expect(dialog.getByText("桥接供应商自动复用源供应商的网络代理配置。")).toBeInTheDocument();
     expect(dialog.queryByRole("combobox", { name: "网络代理" })).not.toBeInTheDocument();
   });
@@ -3820,5 +4030,456 @@ describe("pages/providers/ProviderEditorDialog", () => {
       })
     );
     await waitFor(() => expect(vi.mocked(toast)).toHaveBeenCalledWith("设备码登录成功"));
+  });
+
+  it("preserves drafts when switching across all 5 secondary navigation groups", () => {
+    render(
+      <ProviderEditorDialog
+        mode="create"
+        open={true}
+        cliKey="claude"
+        onSaved={vi.fn()}
+        onOpenChange={vi.fn()}
+      />
+    );
+
+    const dialogElement = screen.getByRole("dialog");
+    const dialog = within(dialogElement);
+
+    fireEvent.change(dialog.getByPlaceholderText("default"), { target: { value: "Draft Relay" } });
+
+    openSection(dialogElement, "网络与请求头");
+    fireEvent.change(dialog.getByRole("spinbutton", { name: "流式空闲超时覆盖（秒）" }), {
+      target: { value: "90" },
+    });
+
+    openSection(dialogElement, "路由与重试");
+    fireEvent.click(dialog.getByText("Claude 模型映射"));
+    fireEvent.change(dialog.getByPlaceholderText(/minimax-text-01/), {
+      target: { value: "claude-sonnet-4" },
+    });
+
+    openSection(dialogElement, "限额与用量");
+    fireEvent.click(dialog.getByText("限流配置"));
+    fireEvent.change(dialog.getByPlaceholderText("例如: 500"), { target: { value: "123" } });
+
+    openSection(dialogElement, "定时测试与智商");
+    expect(
+      dialog.getByText("先创建并保存供应商，即可开启定时智商测试与降智熔断。")
+    ).toBeInTheDocument();
+    fireEvent.click(dialog.getByRole("switch", { name: "启用定时可用性测试" }));
+    fireEvent.change(dialog.getByRole("spinbutton", { name: "定时可用性测试间隔" }), {
+      target: { value: "25" },
+    });
+
+    openSection(dialogElement, "基础连接");
+    expect(dialog.getByDisplayValue("Draft Relay")).toBeInTheDocument();
+    expect(providerIqConfigGet).not.toHaveBeenCalled();
+
+    openSection(dialogElement, "网络与请求头");
+    expect(dialog.getByRole("spinbutton", { name: "流式空闲超时覆盖（秒）" })).toHaveValue(90);
+
+    openSection(dialogElement, "路由与重试");
+    fireEvent.click(dialog.getByText("Claude 模型映射"));
+    expect(dialog.getByPlaceholderText(/minimax-text-01/)).toHaveValue("claude-sonnet-4");
+
+    openSection(dialogElement, "限额与用量");
+    fireEvent.click(dialog.getByText("限流配置"));
+    expect(dialog.getByPlaceholderText("例如: 500")).toHaveValue(123);
+
+    openSection(dialogElement, "定时测试与智商");
+    expect(dialog.getByRole("spinbutton", { name: "定时可用性测试间隔" })).toHaveValue(25);
+  });
+
+  it("loads, edits, warns on self/missing judge, and saves IQ config after provider save", async () => {
+    const selfProviderUuid = "11111111-1111-4111-8111-111111111111";
+    const codexJudgeUuid = "22222222-2222-4222-8222-222222222222";
+    const provider = makeProvider({
+      id: 7,
+      provider_uuid: selfProviderUuid,
+      cli_key: "claude",
+      name: "Self Provider",
+      api_key_configured: true,
+    });
+    const codexJudge = makeProvider({
+      id: 9,
+      provider_uuid: codexJudgeUuid,
+      cli_key: "codex",
+      name: "Codex Judge",
+      enabled: true,
+    });
+    const onOpenIqSuiteManager = vi.fn();
+    const onOpenTestPanel = vi.fn();
+
+    vi.mocked(providerIqConfigGet).mockResolvedValueOnce(
+      makeIqConfig({
+        providerId: 7,
+        enabled: false,
+        normalIntervalMinutes: 60,
+        abnormalIntervalMinutes: 10,
+        roundRobinCursor: 4,
+      })
+    );
+    vi.mocked(iqTestCasesList).mockResolvedValueOnce([
+      makeIqCase({ caseUuid: "c-exact", name: "糖果逻辑", caseKind: "text", evalMode: "exact" }),
+      makeIqCase({
+        caseUuid: "c-visual",
+        name: "鹈鹕骑车",
+        caseKind: "visual_html",
+        evalMode: "llm_judge",
+      }),
+    ]);
+    vi.mocked(providersList).mockImplementation(async (cliKey) => {
+      if (cliKey === "claude") return [provider];
+      if (cliKey === "codex") return [codexJudge];
+      return [];
+    });
+    vi.mocked(providerUpsert).mockResolvedValueOnce(provider);
+
+    render(
+      <ProviderEditorDialog
+        mode="edit"
+        open={true}
+        provider={provider}
+        onSaved={vi.fn()}
+        onOpenChange={vi.fn()}
+        onOpenIqSuiteManager={onOpenIqSuiteManager}
+        onOpenTestPanel={onOpenTestPanel}
+      />
+    );
+
+    const dialogElement = screen.getByRole("dialog");
+    const dialog = within(dialogElement);
+    openSection(dialogElement, "定时测试与智商");
+
+    const iqSwitch = await dialog.findByRole("switch", { name: "启用定时智商测试" });
+    fireEvent.click(iqSwitch);
+
+    expect(await dialog.findByText("画图动效")).toBeInTheDocument();
+    expect(dialog.getByText("AI 裁判")).toBeInTheDocument();
+    expect(dialog.getByText("文本")).toBeInTheDocument();
+    expect(dialog.getByText("精确")).toBeInTheDocument();
+
+    fireEvent.click(dialog.getByRole("checkbox", { name: "鹈鹕骑车" }));
+    expect(
+      await dialog.findByText("已勾选需要 AI 裁判的题目，但当前未配置有效裁判。")
+    ).toBeInTheDocument();
+
+    fireEvent.click(dialog.getByRole("radio", { name: "指定裁判供应商" }));
+    const judgeSelect = dialog.getByLabelText("智商裁判供应商");
+    await within(judgeSelect).findByRole("option", { name: /Self Provider/ });
+    await within(judgeSelect).findByRole("option", { name: /Codex Judge/ });
+    fireEvent.change(judgeSelect, { target: { value: selfProviderUuid } });
+    expect(
+      dialog.getByText("已选中当前供应商自身作为裁判，降智时可能影响评判准确度。")
+    ).toBeInTheDocument();
+
+    fireEvent.change(judgeSelect, { target: { value: codexJudgeUuid } });
+    expect(
+      dialog.queryByText("已勾选需要 AI 裁判的题目，但当前未配置有效裁判。")
+    ).not.toBeInTheDocument();
+    fireEvent.change(dialog.getByLabelText("智商裁判模型"), { target: { value: "gpt-5.4" } });
+    fireEvent.change(dialog.getByLabelText("智商测试正常间隔"), { target: { value: "45" } });
+    fireEvent.change(dialog.getByLabelText("智商测试异常复测间隔"), { target: { value: "5" } });
+    fireEvent.change(dialog.getByLabelText("智商测试目标模型"), {
+      target: { value: "claude-sonnet-4" },
+    });
+    fireEvent.click(dialog.getByRole("radio", { name: "轮询抽一题" }));
+
+    fireEvent.click(dialog.getByRole("switch", { name: "启用降智自动熔断" }));
+    fireEvent.change(dialog.getByLabelText("降智熔断触发级别"), {
+      target: { value: "degraded_or_fail" },
+    });
+    fireEvent.change(dialog.getByLabelText("连续异常次数"), { target: { value: "2" } });
+    fireEvent.change(dialog.getByLabelText("熔断最长兜底时长"), { target: { value: "120" } });
+
+    fireEvent.click(dialog.getByRole("button", { name: "管理题库与默认裁判" }));
+    expect(onOpenIqSuiteManager).toHaveBeenCalledOnce();
+    fireEvent.click(dialog.getByRole("button", { name: "打开测试与画廊" }));
+    expect(onOpenTestPanel).toHaveBeenCalledWith(provider, "gallery");
+
+    fireEvent.click(dialog.getByRole("button", { name: "保存" }));
+
+    await waitFor(() => expect(providerIqConfigSet).toHaveBeenCalledOnce());
+    expect(vi.mocked(providerUpsert).mock.invocationCallOrder[0]).toBeLessThan(
+      vi.mocked(providerIqConfigSet).mock.invocationCallOrder[0]
+    );
+    expect(providerIqConfigSet).toHaveBeenCalledWith({
+      providerId: 7,
+      enabled: true,
+      normalIntervalMinutes: 45,
+      abnormalIntervalMinutes: 5,
+      testModel: "claude-sonnet-4",
+      suiteMode: "round_robin",
+      caseUuids: ["c-visual"],
+      roundRobinCursor: 4,
+      judgeProviderUuid: codexJudgeUuid,
+      judgeModel: "gpt-5.4",
+      quarantineEnabled: true,
+      quarantineTriggerLevel: "degraded_or_fail",
+      quarantineConsecutiveFailures: 2,
+      quarantineMaxDurationMinutes: 120,
+      dailyMaxRuns: 24,
+      quietHoursStart: null,
+      quietHoursEnd: null,
+      reasoningEffort: null,
+      clientSimulationMode: "standard",
+    });
+  });
+
+  it("auto-jumps to the first error section and keeps dialog open when IQ config save fails", async () => {
+    const provider = makeProvider({ id: 5, api_key_configured: true });
+    vi.mocked(providerIqConfigGet).mockResolvedValueOnce(
+      makeIqConfig({ providerId: 5, enabled: true, caseUuids: ["c-1"] })
+    );
+    vi.mocked(iqTestCasesList).mockResolvedValue([
+      makeIqCase({ caseUuid: "c-1", name: "糖果逻辑" }),
+    ]);
+
+    const onOpenChange = vi.fn();
+    render(
+      <ProviderEditorDialog
+        mode="edit"
+        open={true}
+        provider={provider}
+        onSaved={vi.fn()}
+        onOpenChange={onOpenChange}
+      />
+    );
+
+    const dialogElement = screen.getByRole("dialog");
+    const dialog = within(dialogElement);
+    openSection(dialogElement, "定时测试与智商");
+    fireEvent.click(await dialog.findByRole("checkbox", { name: "糖果逻辑" }));
+
+    // Switch back to basic tab and click Save: should auto-jump to scheduled tab & block save.
+    openSection(dialogElement, "基础连接");
+    expect(dialog.getByRole("tab", { name: "定时测试与智商" })).toHaveAccessibleDescription(
+      "存在校验错误"
+    );
+    fireEvent.click(dialog.getByRole("button", { name: "保存" }));
+
+    expect(dialog.getByRole("tab", { name: "定时测试与智商" })).toHaveAttribute(
+      "aria-selected",
+      "true"
+    );
+    expect(toast).toHaveBeenCalledWith("启用定时智商测试时至少选择 1 道测试题");
+    expect(providerUpsert).not.toHaveBeenCalled();
+    expect(providerIqConfigSet).not.toHaveBeenCalled();
+
+    // Fix selection, make IQ save fail after provider save succeeds -> dialog stays open.
+    fireEvent.click(await dialog.findByRole("checkbox", { name: "糖果逻辑" }));
+    fireEvent.change(dialog.getByLabelText("智商测试正常间隔"), { target: { value: "30" } });
+    vi.mocked(providerUpsert).mockResolvedValueOnce(provider);
+    vi.mocked(providerIqConfigSet).mockRejectedValueOnce(new Error("iq db busy"));
+    fireEvent.click(dialog.getByRole("button", { name: "保存" }));
+
+    await waitFor(() =>
+      expect(toast).toHaveBeenCalledWith("供应商已保存，但智商测试配置保存失败：iq db busy")
+    );
+    expect(onOpenChange).not.toHaveBeenCalledWith(false);
+  });
+
+  it("saves the last persisted IQ values when invalid numeric fields are hidden", async () => {
+    const provider = makeProvider({ id: 5, api_key_configured: true });
+    vi.mocked(providerIqConfigGet).mockResolvedValueOnce(
+      makeIqConfig({
+        providerId: provider.id,
+        caseUuids: ["c-1"],
+        normalIntervalMinutes: 75,
+        abnormalIntervalMinutes: 15,
+        quarantineConsecutiveFailures: 3,
+        quarantineMaxDurationMinutes: 90,
+      })
+    );
+    vi.mocked(iqTestCasesList).mockResolvedValue([makeIqCase({ caseUuid: "c-1" })]);
+    vi.mocked(providerUpsert).mockResolvedValueOnce(provider);
+
+    const onOpenChange = vi.fn();
+    render(
+      <ProviderEditorDialog
+        mode="edit"
+        open
+        provider={provider}
+        onSaved={vi.fn()}
+        onOpenChange={onOpenChange}
+      />
+    );
+
+    const dialogElement = screen.getByRole("dialog");
+    const dialog = within(dialogElement);
+    openSection(dialogElement, "定时测试与智商");
+    const scheduledTab = dialog.getByRole("tab", { name: "定时测试与智商" });
+    const iqSwitch = await dialog.findByRole("switch", { name: "启用定时智商测试" });
+    fireEvent.click(iqSwitch);
+
+    const quarantineSwitch = dialog.getByRole("switch", { name: "启用降智自动熔断" });
+    fireEvent.click(quarantineSwitch);
+    fireEvent.change(dialog.getByLabelText("连续异常次数"), { target: { value: "" } });
+    fireEvent.change(dialog.getByLabelText("熔断最长兜底时长"), { target: { value: "10081" } });
+    expect(scheduledTab).toHaveAccessibleDescription("存在校验错误");
+    fireEvent.click(quarantineSwitch);
+    expect(scheduledTab).not.toHaveAccessibleDescription("存在校验错误");
+
+    fireEvent.change(dialog.getByLabelText("智商测试正常间隔"), { target: { value: "" } });
+    fireEvent.change(dialog.getByLabelText("智商测试异常复测间隔"), { target: { value: "1441" } });
+    expect(scheduledTab).toHaveAccessibleDescription("存在校验错误");
+    fireEvent.click(iqSwitch);
+    expect(scheduledTab).not.toHaveAccessibleDescription("存在校验错误");
+
+    fireEvent.click(dialog.getByRole("button", { name: "保存" }));
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+    expect(providerIqConfigSet).toHaveBeenCalledWith(
+      expect.objectContaining({
+        providerId: provider.id,
+        enabled: false,
+        normalIntervalMinutes: 75,
+        abnormalIntervalMinutes: 15,
+        quarantineEnabled: false,
+        quarantineConsecutiveFailures: 3,
+        quarantineMaxDurationMinutes: 90,
+      })
+    );
+  });
+
+  it("does not save IQ config when provider save fails", async () => {
+    const provider = makeProvider({ id: 6, api_key_configured: true });
+    vi.mocked(providerIqConfigGet).mockResolvedValueOnce(
+      makeIqConfig({ providerId: 6, enabled: true, caseUuids: ["c-1"] })
+    );
+    vi.mocked(iqTestCasesList).mockResolvedValueOnce([
+      makeIqCase({ caseUuid: "c-1", name: "糖果逻辑" }),
+    ]);
+    vi.mocked(providerUpsert).mockRejectedValueOnce(new Error("provider failed"));
+
+    render(
+      <ProviderEditorDialog
+        mode="edit"
+        open={true}
+        provider={provider}
+        onSaved={vi.fn()}
+        onOpenChange={vi.fn()}
+      />
+    );
+
+    const dialogElement = screen.getByRole("dialog");
+    const dialog = within(dialogElement);
+    openSection(dialogElement, "定时测试与智商");
+    fireEvent.change(await dialog.findByLabelText("智商测试正常间隔"), { target: { value: "20" } });
+    fireEvent.click(dialog.getByRole("button", { name: "保存" }));
+
+    await waitFor(() => expect(providerUpsert).toHaveBeenCalledOnce());
+    expect(providerIqConfigSet).not.toHaveBeenCalled();
+  });
+
+  it("edits client simulation, reasoning effort, daily cap and quiet hours with validation rollback", async () => {
+    const provider = makeProvider({ id: 12, api_key_configured: true });
+    let storedIqConfig = makeIqConfig({
+      providerId: 12,
+      enabled: true,
+      caseUuids: ["c-1"],
+      dailyMaxRuns: 24,
+      quietHoursStart: "23:00",
+      quietHoursEnd: "07:00",
+      reasoningEffort: "medium",
+      clientSimulationMode: "standard",
+      updatedAt: 1,
+    });
+    vi.mocked(providerIqConfigGet).mockImplementation(async (providerId) =>
+      providerId === 12 ? { ...storedIqConfig } : makeIqConfig({ providerId })
+    );
+    vi.mocked(providerIqConfigSet).mockImplementation(async (input) => {
+      storedIqConfig = { ...input, updatedAt: storedIqConfig.updatedAt + 1 };
+      return { ...storedIqConfig };
+    });
+    vi.mocked(iqTestCasesList).mockResolvedValue([
+      makeIqCase({ caseUuid: "c-1", name: "糖果逻辑" }),
+    ]);
+    vi.mocked(providerUpsert).mockResolvedValue(provider);
+
+    const onOpenChange = vi.fn();
+    render(
+      <ProviderEditorDialog
+        mode="edit"
+        open
+        provider={provider}
+        onSaved={vi.fn()}
+        onOpenChange={onOpenChange}
+      />
+    );
+
+    const dialogElement = screen.getByRole("dialog");
+    const dialog = within(dialogElement);
+    openSection(dialogElement, "定时测试与智商");
+    const scheduledTab = dialog.getByRole("tab", { name: "定时测试与智商" });
+    const iqSwitch = await dialog.findByRole("switch", { name: "启用定时智商测试" });
+
+    // Edit valid new fields first
+    fireEvent.click(dialog.getByRole("radio", { name: "模拟真实 CLI" }));
+    fireEvent.change(dialog.getByLabelText("智商测试思考档位"), { target: { value: "xhigh" } });
+    fireEvent.change(dialog.getByLabelText("每日自动测试上限"), { target: { value: "0" } });
+    fireEvent.click(dialog.getByRole("button", { name: "清空夜间静音时段" }));
+    expect(dialog.getByLabelText("静音时段开始时间")).toHaveValue("");
+    expect(dialog.getByLabelText("静音时段结束时间")).toHaveValue("");
+    expect(scheduledTab).not.toHaveAccessibleDescription("存在校验错误");
+
+    fireEvent.click(dialog.getByRole("button", { name: "保存" }));
+    await waitFor(() =>
+      expect(providerIqConfigSet).toHaveBeenCalledWith(
+        expect.objectContaining({
+          providerId: 12,
+          enabled: true,
+          dailyMaxRuns: 0,
+          quietHoursStart: null,
+          quietHoursEnd: null,
+          reasoningEffort: "xhigh",
+          clientSimulationMode: "match_cli",
+        })
+      )
+    );
+
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+    await waitFor(() =>
+      expect(dialog.getByRole("button", { name: "保存" })).toBeEnabled()
+    );
+
+    // Re-open with invalid single-sided quiet hours & out-of-range daily max runs
+    vi.mocked(providerIqConfigSet).mockClear();
+    fireEvent.change(dialog.getByLabelText("每日自动测试上限"), { target: { value: "289" } });
+    expect(dialog.getByText(/每日自动上限必须为 0–288 次/)).toBeInTheDocument();
+    expect(scheduledTab).toHaveAccessibleDescription("存在校验错误");
+
+    fireEvent.change(dialog.getByLabelText("每日自动测试上限"), { target: { value: "12" } });
+    fireEvent.change(dialog.getByLabelText("静音时段开始时间"), { target: { value: "22:30" } });
+    expect(
+      dialog.getByText("夜间静音时段需同时填写开始与结束时间，或全部留空")
+    ).toBeInTheDocument();
+    expect(scheduledTab).toHaveAccessibleDescription("存在校验错误");
+
+    fireEvent.change(dialog.getByLabelText("静音时段结束时间"), { target: { value: "24:00" } });
+    expect(
+      dialog.getByText("夜间静音时段格式须为 24 小时制 HH:MM（如 23:00）")
+    ).toBeInTheDocument();
+    expect(scheduledTab).toHaveAccessibleDescription("存在校验错误");
+
+    // Enter invalid daily cap again and turn the switch OFF -> must roll back to valid baseline
+    fireEvent.change(dialog.getByLabelText("每日自动测试上限"), { target: { value: "500" } });
+    fireEvent.click(iqSwitch);
+    expect(scheduledTab).not.toHaveAccessibleDescription("存在校验错误");
+
+    fireEvent.click(dialog.getByRole("button", { name: "保存" }));
+    await waitFor(() =>
+      expect(providerIqConfigSet).toHaveBeenCalledWith(
+        expect.objectContaining({
+          providerId: 12,
+          enabled: false,
+          dailyMaxRuns: 0,
+          quietHoursStart: null,
+          quietHoursEnd: null,
+          reasoningEffort: "xhigh",
+          clientSimulationMode: "match_cli",
+        })
+      )
+    );
   });
 });

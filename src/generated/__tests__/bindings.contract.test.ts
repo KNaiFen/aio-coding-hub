@@ -30,7 +30,7 @@ function extractGeneratedCommand(source: string, commandName: string) {
   const start = source.indexOf(`async ${commandName}(`);
   expect(start).toBeGreaterThanOrEqual(0);
   const tail = source.slice(start);
-  const end = tail.search(/\n\s*},/);
+  const end = tail.search(/\n  },/);
   expect(end).toBeGreaterThan(0);
   return tail.slice(0, end);
 }
@@ -38,7 +38,7 @@ function extractGeneratedCommand(source: string, commandName: string) {
 describe("generated/bindings.ts contract", () => {
   it("documents the generated IPC ownership surface", () => {
     expect(bindingsSource).toContain(
-      "NOTE: Generated IPC contract for settings, config migration, desktop, app and data management, gateway, request-log, provider, sort-mode, provider-limit, usage, model-price, and notice command families."
+      "NOTE: Generated IPC contract for settings, config migration, desktop, app and data management, gateway, IQ-test, request-log, provider, sort-mode, provider-limit, usage, model-price, and notice command families."
     );
     expect(bindingsSource).toContain("settings_get");
     expect(bindingsSource).toContain("settings_gateway_rectifier_set");
@@ -110,6 +110,92 @@ describe("generated/bindings.ts contract", () => {
     expect(bindingsSource).toContain("providers_reorder");
     expect(bindingsSource).toContain("provider_models_get");
     expect(bindingsSource).toContain("provider_model_capabilities_update");
+    for (const command of [
+      "iq_test_cases_list",
+      "iq_test_case_upsert",
+      "iq_test_case_delete",
+      "iq_global_settings_get",
+      "iq_global_settings_set",
+      "provider_iq_config_get",
+      "provider_iq_config_set",
+      "provider_iq_run_now",
+      "provider_iq_timelines_get",
+      "provider_iq_runs_list",
+      "provider_iq_run_detail_get",
+      "provider_iq_artifacts_list",
+      "provider_iq_quarantine_clear",
+      "provider_iq_artifact_preview_url_get",
+      "iq_test_capture_submit",
+    ]) {
+      expect(bindingsSource).toContain(command);
+    }
+  });
+
+  it("keeps the expanded IQ-test DTOs synchronized", () => {
+    expect(extractStringUnionLiterals(bindingsSource, "IqVerdict")).toEqual([
+      "pass",
+      "degraded",
+      "fail",
+      "truncated",
+      "review",
+      "judge_error",
+      "transport_error",
+    ]);
+    expect(extractStringUnionLiterals(bindingsSource, "IqBucketState")).toContain("truncated");
+    expect(extractStringUnionLiterals(bindingsSource, "IqBucketState")).toContain("review");
+    expect(extractStringUnionLiterals(bindingsSource, "IqClientSimulationMode")).toEqual(["standard", "match_cli"]);
+    expect(extractTypeBody(bindingsSource, "IqTokenUsage")).toContain("reasoningTokens: number");
+    expect(extractTypeBody(bindingsSource, "ProviderIqConfigInput")).toContain("dailyMaxRuns: number");
+    expect(extractTypeBody(bindingsSource, "ProviderIqConfigInput")).toContain("clientSimulationMode: IqClientSimulationMode");
+    expect(extractTypeBody(bindingsSource, "IqVisualCaptureResult")).toContain("runtimeErrors?: string[] | null");
+    const result = extractTypeBody(bindingsSource, "IqCaseResult");
+    for (const field of [
+      "reasoningChars?: number;",
+      "reasoningPreview?: string | null;",
+      "finishReason?: string | null;",
+      "responseModel?: string | null;",
+      "usage?: IqTokenUsage | null;",
+    ]) {
+      expect(result).toContain(field);
+    }
+  });
+
+  it.each([
+    ["providerIqRunRetest", "provider_iq_run_retest", "{ runId }", "ProviderIqRunDetail"],
+    ["providerIqRunSetProtected", "provider_iq_run_set_protected", "{runId,protected:isProtected,}", "boolean"],
+    ["providerIqArtifactSetProtected", "provider_iq_artifact_set_protected", "{artifactId,protected:isProtected,}", "boolean"],
+    ["providerIqUsageSummaryGet", "provider_iq_usage_summary_get", "{ providerId }", "ProviderIqUsageSummary"],
+    ["iqFingerprintBankStatusGet", "iq_fingerprint_bank_status_get", "", "IqFingerprintBankStatus"],
+    ["iqFingerprintBankSync", "iq_fingerprint_bank_sync", "{ force }", "IqFingerprintBankStatus"],
+    ["providerIqFingerprintRun", "provider_iq_fingerprint_run", "{ input }", "ProviderIqFingerprintRunDetail"],
+    ["providerIqFingerprintRunsList", "provider_iq_fingerprint_runs_list", "{ providerId, limit }", "ProviderIqFingerprintRunDetail[]"],
+    ["providerIqFingerprintRunSetProtected", "provider_iq_fingerprint_run_set_protected", "{runId,protected:isProtected,}", "boolean"],
+  ])("exports the IQ batch 2 command %s", (command, ipc, args, result) => {
+    const source = extractGeneratedCommand(bindingsSource, command);
+    const invocation = `TAURI_INVOKE("${ipc}"${args ? `,${args.replace(/\s/g, "")}` : ""})`;
+    expect(source.replace(/\s/g, "").replace(/,}/g, "}")).toContain(invocation.replace(/,}/g, "}"));
+    expect(source).toContain(`Promise<Result<${result}, string>>`);
+  });
+
+  it("exports usage and fingerprint DTOs with nullable observations", () => {
+    expect(extractStringUnionLiterals(bindingsSource, "ProviderIqFingerprintDecision")).toEqual([
+      "scored",
+      "partial",
+      "unscorable",
+      "not_model",
+      "error",
+    ]);
+    for (const [dto, fields] of [
+      ["ProviderIqUsageSummary", ["todayIqUsage: IqTokenUsage", "last7DaysFingerprintTokens: number"]],
+      ["IqFingerprintBankStatus", ["ready: boolean", "modelCount: number", "builtAt: string | null", "sha256: string | null"]],
+      ["ProviderIqFingerprintRunInput", ["providerId: number", "modelOverride: string | null"]],
+      ["ProviderIqFingerprintCandidate", ["modelId: string", "familyId: string", "score: number", "probability: number | null"]],
+      ["ProviderIqFingerprintSample", ["expectedCount: number", "accepted: boolean", "responseModel: string | null", "usage: IqTokenUsage | null", "error: string | null"]],
+      ["ProviderIqFingerprintRunDetail", ["decision: ProviderIqFingerprintDecision", "topK: ProviderIqFingerprintCandidate[]", "samples: ProviderIqFingerprintSample[]", "isProtected: boolean"]],
+    ] as const) {
+      const body = extractTypeBody(bindingsSource, dto);
+      for (const field of fields) expect(body).toContain(field);
+    }
   });
 
   it("exports the compact usage availability timeline contract", () => {

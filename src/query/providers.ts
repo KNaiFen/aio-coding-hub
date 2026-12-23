@@ -40,6 +40,7 @@ import {
   validateProviderId,
 } from "../services/providers/providers";
 import { isProviderAccountUsageConfigured } from "../services/providers/providerAccountUsageConfig";
+import type { ProviderIqRunDetail } from "../services/providers/iqTest";
 import { logToConsole } from "../services/consoleLog";
 import { gatewayCircuitResetProvider } from "../services/gateway/gateway";
 import { formatUnknownError } from "../utils/errors";
@@ -50,6 +51,7 @@ import {
 import type { SortModeProviderRow } from "../services/providers/sortModes";
 import {
   gatewayKeys,
+  iqTestKeys,
   oauthLimitsKeys,
   providerAccountUsageKeys,
   providerAvailabilityKeys,
@@ -499,6 +501,20 @@ export function useProviderDeleteMutation() {
       ]);
 
       queryClient.removeQueries({ queryKey: providerAccountUsageKeys.detail(providerId) });
+      queryClient.removeQueries({ queryKey: iqTestKeys.providerConfig(providerId) });
+      queryClient.removeQueries({ queryKey: iqTestKeys.runsByProvider(providerId) });
+      queryClient.removeQueries({ queryKey: iqTestKeys.artifactsByProvider(providerId) });
+      queryClient.removeQueries({ queryKey: iqTestKeys.usageSummary(providerId) });
+      queryClient.removeQueries({ queryKey: iqTestKeys.fingerprintRunsByProvider(providerId) });
+      queryClient.removeQueries({
+        queryKey: iqTestKeys.runDetail(null).slice(0, -1),
+        predicate: ({ state }) =>
+          (state.data as ProviderIqRunDetail | undefined)?.summary.providerId === providerId,
+      });
+      queryClient.removeQueries({
+        queryKey: iqTestKeys.timelineLists(),
+        predicate: ({ queryKey: [, , ids] }) => Array.isArray(ids) && ids.includes(providerId),
+      });
       advanceProviderModelIdentityGenerationsForProviderId(queryClient, providerId);
       const providerModelCancellation = queryClient.cancelQueries({
         queryKey: providerModelsKeys.catalogsByProvider(providerId),

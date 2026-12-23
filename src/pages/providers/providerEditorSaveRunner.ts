@@ -52,6 +52,8 @@ export async function runProviderEditorSave(
       ? await ctx.persistRoutingPolicies(saved)
       : true;
     if (!routingSaved) return;
+    const iqSaved = ctx.persistIqConfig ? await ctx.persistIqConfig(saved) : true;
+    if (!iqSaved) return;
     ctx.form.setValue("api_key", "", { shouldDirty: false, shouldValidate: false });
     ctx.clearAccountUsageSecretDraft();
     logToConsole("info", ctx.mode === "create" ? "保存 Provider" : "更新 Provider", {

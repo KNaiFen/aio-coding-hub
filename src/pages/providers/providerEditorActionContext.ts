@@ -146,6 +146,7 @@ export type SaveActionContext = ProviderActionContext &
   Pick<AuthActionContext, "oauthStatus" | "setOauthStatus" | "refreshOauthStatus"> & {
     persistProvider: (input: ProviderUpsertInput) => Promise<ProviderSummary>;
     persistRoutingPolicies?: (provider: ProviderSummary) => Promise<boolean>;
+    persistIqConfig?: (provider: ProviderSummary) => Promise<boolean>;
     refreshProviderModels: (
       providerId: number,
       providerUuid: string

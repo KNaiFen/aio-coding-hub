@@ -65,6 +65,37 @@ pub(super) async fn run_gates<R: tauri::Runtime>(
         return None;
     }
 
+    let now_unix = crate::shared::time::now_unix_seconds();
+    if let Some(entry) = ctx
+        .state
+        .iq_quarantine_gate
+        .check(identity.provider_id, now_unix)
+    {
+        counters.skipped_iq_quarantined += 1;
+        if let Some(expires_at_unix) = entry.expires_at_unix {
+            counters.earliest_available_unix = Some(
+                counters
+                    .earliest_available_unix
+                    .map_or(expires_at_unix, |current| current.min(expires_at_unix)),
+            );
+        }
+        push_skipped_provider_attempt(
+            attempts,
+            SkippedProviderAttempt {
+                provider_id: identity.provider_id,
+                provider_name: identity.provider_name_base,
+                base_url: identity.provider_base_url_display,
+                error_category: "iq_quarantine",
+                error_code: GatewayErrorCode::ProviderIqQuarantined.as_str(),
+                reason: "provider skipped because IQ quarantine is active".to_string(),
+                reason_code: Some(dc::REASON_IQ_QUARANTINED),
+                attempt_started_ms: input.started.elapsed().as_millis(),
+                circuit: None,
+            },
+        );
+        return None;
+    }
+
     let skipped_open_before = counters.skipped_open;
     let skipped_cooldown_before = counters.skipped_cooldown;
     let mut deny_snapshot = None;

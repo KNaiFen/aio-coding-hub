@@ -1,5 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
+import { GatewayErrorCodes } from "../../../constants/gatewayErrorCodes";
 import { RouteTooltipContent } from "../RouteTooltipContent";
 import type { RequestLogRouteHop } from "../../../services/gateway/requestLogs";
 import { createRequestLogRouteHop } from "../../../services/gateway/requestLogFixtures";
@@ -39,6 +40,24 @@ describe("RouteTooltipContent", () => {
     );
     expect(screen.getByText("已跳过")).toBeInTheDocument();
     expect(screen.getByText("未发送")).toBeInTheDocument();
+  });
+
+  it.each([
+    {
+      errorCode: GatewayErrorCodes.PROVIDER_IQ_QUARANTINED,
+      reason: "provider skipped because IQ quarantine is active",
+    },
+    { errorCode: null, reason: "iq_quarantined" },
+  ])("localizes IQ quarantine using $reason", ({ errorCode, reason }) => {
+    render(
+      <RouteTooltipContent
+        hops={[makeHop({ ok: false, skipped: true, error_code: errorCode, reason })]}
+        finalStatus={503}
+      />
+    );
+    expect(screen.getByText("智商熔断跳过")).toBeInTheDocument();
+    expect(screen.getByText("未发送")).toBeInTheDocument();
+    expect(screen.queryByText(reason)).not.toBeInTheDocument();
   });
 
   it("renders the full summary", () => {

@@ -1,7 +1,7 @@
 // Usage: Rendered by ProvidersPage when `view === "providers"`.
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { LocateFixed, Search, Upload } from "lucide-react";
+import { ListChecks, LocateFixed, Search, Upload } from "lucide-react";
 import { DndContext, closestCenter } from "@dnd-kit/core";
 import { SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CLIS } from "../../constants/clis";
@@ -16,7 +16,11 @@ import { Switch } from "../../ui/Switch";
 import { ProviderEditorDialog } from "./ProviderEditorDialog";
 import { ProviderImportDialog } from "./ProviderImportDialog";
 import { ProviderShareDialog } from "./ProviderShareDialog";
-import { ProviderTestDialog } from "./ProviderTestDialog";
+import {
+  ProviderTestPanelDialog,
+  type ProviderTestPanelTab,
+} from "./ProviderTestPanelDialog";
+import { IqTestSuiteDialog } from "./IqTestSuiteDialog";
 import { ProviderModelCatalogDialog } from "./ProviderModelCatalogDialog";
 import { SortableProviderCard } from "./SortableProviderCard";
 import { SortableProviderOrderItem } from "./SortableProviderOrderItem";
@@ -40,6 +44,12 @@ type PendingProvidersScrollRestore = {
 };
 
 type ProviderCardTarget = { cliKey: CliKey; providerId: number };
+type TestPanelState = {
+  cliKey: CliKey;
+  providerId: number;
+  initialTab: ProviderTestPanelTab;
+  initialRunId: number | null;
+};
 
 function getRouteRowEnabled(row: unknown) {
   if (!row || typeof row !== "object" || !("enabled" in row)) return true;
@@ -63,6 +73,9 @@ export function ProvidersView({
   const {
     providers,
     availabilityByProviderId,
+    iqTimelineByProviderId,
+    iqQuarantineClearing,
+    clearIqQuarantine,
     codexProviders,
     bridgeSourceProviders,
     providersLoading,
@@ -137,7 +150,7 @@ export function ProvidersView({
     sourceProviderNamesById,
     sourceProvidersById,
     duplicatingByProviderId,
-    testProviderAvailability,
+    runProviderProbe,
     testingByProviderId,
   } = model;
   const providersOuterScrollRef = useRef<HTMLDivElement | null>(null);
@@ -149,7 +162,8 @@ export function ProvidersView({
   const [clearUsageStatsOnDelete, setClearUsageStatsOnDelete] = useState(false);
   const [shareTarget, setShareTarget] = useState<(typeof providers)[number] | null>(null);
   const [importDialogOpen, setImportDialogOpen] = useState(false);
-  const [testTarget, setTestTarget] = useState<ProviderSummary | null>(null);
+  const [iqSuiteDialogOpen, setIqSuiteDialogOpen] = useState(false);
+  const [testPanelState, setTestPanelState] = useState<TestPanelState | null>(null);
   const [locateTarget, setLocateTarget] = useState<ProviderCardTarget | null>(null);
   const [highlightedTarget, setHighlightedTarget] = useState<ProviderCardTarget | null>(null);
   const [modelCatalogTarget, setModelCatalogTarget] = useState<(typeof providers)[number] | null>(
@@ -223,10 +237,31 @@ export function ProvidersView({
   }, [highlightedTarget]);
 
   useEffect(() => {
-    if (testTarget && (testTarget.cli_key !== activeCli || !providersById[testTarget.id])) {
-      setTestTarget(null);
+    if (
+      testPanelState &&
+      (testPanelState.cliKey !== activeCli || !providersById[testPanelState.providerId])
+    ) {
+      setTestPanelState(null);
     }
-  }, [activeCli, providersById, testTarget]);
+  }, [activeCli, providersById, testPanelState]);
+
+  const activeTestPanelProvider =
+    testPanelState && testPanelState.cliKey === activeCli
+      ? (providersById[testPanelState.providerId] ?? null)
+      : null;
+
+  function openTestPanel(
+    provider: ProviderSummary,
+    initialTab: ProviderTestPanelTab = "probe",
+    initialRunId: number | null = null
+  ) {
+    setTestPanelState({
+      cliKey: activeCli,
+      providerId: provider.id,
+      initialTab,
+      initialRunId,
+    });
+  }
 
   function captureProvidersListScrollPosition(cliKey: CliKey) {
     const providersListElement = providersListScrollRef.current;
@@ -340,6 +375,16 @@ export function ProvidersView({
             <span className="hidden h-3.5 w-px bg-line-subtle sm:inline-block" aria-hidden="true" />
 
             <Button
+              onClick={() => setIqSuiteDialogOpen(true)}
+              variant="ghost"
+              size="sm"
+              className="h-7 gap-1 whitespace-nowrap px-2 text-xs"
+            >
+              <ListChecks className="h-3.5 w-3.5" aria-hidden="true" />
+              智商题库
+            </Button>
+
+            <Button
               onClick={() => setImportDialogOpen(true)}
               variant="ghost"
               size="sm"
@@ -420,6 +465,16 @@ export function ProvidersView({
                               highlightedTarget.providerId === provider.id
                             }
                             availability={availabilityByProviderId[provider.id] ?? null}
+                            iqTimeline={iqTimelineByProviderId[provider.id] ?? null}
+                            iqQuarantineClearing={Boolean(iqQuarantineClearing[provider.id])}
+                            onClearIqQuarantine={clearIqQuarantine}
+                            onSelectIqRun={(selected, runId, hasVisualArtifact) =>
+                              openTestPanel(
+                                selected,
+                                hasVisualArtifact ? "gallery" : "history",
+                                runId
+                              )
+                            }
                             trailing={
                               joined ? (
                                 <Button
@@ -465,7 +520,7 @@ export function ProvidersView({
                             }
                             onToggleEnabled={toggleProviderEnabled}
                             onResetCircuit={resetCircuit}
-                            onTestAvailability={setTestTarget}
+                            onTestAvailability={(selected) => openTestPanel(selected, "probe", null)}
                             testAvailabilityLoading={Boolean(testingByProviderId[provider.id])}
                             onManageModels={
                               isCodexDirectProvider(provider) ? setModelCatalogTarget : undefined
@@ -689,6 +744,8 @@ export function ProvidersView({
             setCreateDialogState(null);
             setEditTarget(savedProvider);
           }}
+          onOpenIqSuiteManager={() => setIqSuiteDialogOpen(true)}
+          onOpenTestPanel={(provider, initialTab) => openTestPanel(provider, initialTab, null)}
         />
       ) : null}
 
@@ -723,20 +780,28 @@ export function ProvidersView({
             captureProvidersListScrollPosition(cliKey);
           }}
           onModelFetchFailedAfterSave={setEditTarget}
+          onOpenIqSuiteManager={() => setIqSuiteDialogOpen(true)}
+          onOpenTestPanel={(provider, initialTab) => openTestPanel(provider, initialTab, null)}
         />
       ) : null}
 
-      {testTarget?.cli_key === activeCli && providersById[testTarget.id] ? (
-        <ProviderTestDialog
-          key={testTarget.id}
-          provider={testTarget}
-          onClose={() => setTestTarget(null)}
-          onConfirm={(overrides) => {
-            setTestTarget(null);
-            void testProviderAvailability(testTarget, overrides);
-          }}
+      {activeTestPanelProvider && testPanelState ? (
+        <ProviderTestPanelDialog
+          key={activeTestPanelProvider.id}
+          open={true}
+          provider={activeTestPanelProvider}
+          iqTimeline={iqTimelineByProviderId[activeTestPanelProvider.id] ?? null}
+          iqQuarantineClearing={Boolean(iqQuarantineClearing[activeTestPanelProvider.id])}
+          onClearIqQuarantine={clearIqQuarantine}
+          initialTab={testPanelState.initialTab}
+          initialRunId={testPanelState.initialRunId}
+          probeRunning={Boolean(testingByProviderId[activeTestPanelProvider.id])}
+          onClose={() => setTestPanelState(null)}
+          onTestAvailability={(overrides) => runProviderProbe(activeTestPanelProvider, overrides)}
         />
       ) : null}
+
+      <IqTestSuiteDialog open={iqSuiteDialogOpen} onOpenChange={setIqSuiteDialogOpen} />
 
       <ProviderShareDialog
         open={shareTarget != null}

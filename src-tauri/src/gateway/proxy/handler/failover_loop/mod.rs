@@ -590,6 +590,7 @@ where
         counters.limit_exclusions,
         counters.skipped_open,
         counters.skipped_cooldown,
+        counters.skipped_iq_quarantined,
     ) {
         let resp = crate::gateway::proxy::handler::early_error::respond_no_enabled_provider_after_limit_exclusions(
             &input,
@@ -631,6 +632,7 @@ where
             earliest_available_unix: counters.earliest_available_unix,
             skipped_open: counters.skipped_open,
             skipped_cooldown: counters.skipped_cooldown,
+            skipped_iq_quarantined: counters.skipped_iq_quarantined,
             limit_exclusions: counters.limit_exclusions,
             fingerprint_key: input.fingerprint_key,
             fingerprint_debug: input.fingerprint_debug.clone(),

@@ -12,7 +12,10 @@ use super::codex_session_id::CodexSessionIdCache;
 use super::events::{GatewayLogEvent, GATEWAY_LOG_EVENT_NAME, GATEWAY_STATUS_EVENT_NAME};
 use super::proxy::{GatewayErrorCode, ProviderBaseUrlPingCache, RecentErrorCache};
 use super::routes::build_router;
-use super::runtime::{GatewayAppState, GatewayRuntime, GatewayRuntimeInit, ProviderEnableGate};
+use super::runtime::{
+    GatewayAppState, GatewayRuntime, GatewayRuntimeInit, ProviderEnableGate,
+    ProviderIqQuarantineGate,
+};
 use super::util::now_unix_seconds;
 use super::GatewayProviderCircuitStatus;
 
@@ -69,6 +72,11 @@ impl GatewayControlService {
             port,
             base_url.clone(),
         );
+        let iq_quarantine_gate = Arc::new(ProviderIqQuarantineGate::default());
+        let now_unix = crate::shared::time::now_unix_seconds();
+        let entries = crate::domain::iq_test::store::load_quarantines(&db, now_unix)?;
+        iq_quarantine_gate.load_entries(entries, now_unix);
+
         super::http_client::rebind_proxy_runtime(
             &db,
             port,
@@ -94,6 +102,7 @@ impl GatewayControlService {
             recent_errors: recent_errors.clone(),
             latency_cache: Arc::new(Mutex::new(ProviderBaseUrlPingCache::default())),
             provider_enable_gate: provider_enable_gate.clone(),
+            iq_quarantine_gate: iq_quarantine_gate.clone(),
             #[cfg(test)]
             http_client_override: None,
             active_requests: active_requests.clone(),
@@ -139,6 +148,7 @@ impl GatewayControlService {
             task,
             background_tasks,
             provider_enable_gate,
+            iq_quarantine_gate,
         });
         let status = runtime.status();
         *running = Some(runtime);

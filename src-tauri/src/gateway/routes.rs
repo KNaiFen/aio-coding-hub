@@ -1821,6 +1821,9 @@ WHERE mode_id = ?1 AND cli_key = ?2 AND provider_id = ?3
             recent_errors: Arc::new(Mutex::new(RecentErrorCache::default())),
             latency_cache: Arc::new(Mutex::new(ProviderBaseUrlPingCache::default())),
             provider_enable_gate: Arc::new(crate::gateway::runtime::ProviderEnableGate::default()),
+            iq_quarantine_gate: Arc::new(
+                crate::gateway::runtime::ProviderIqQuarantineGate::default(),
+            ),
             http_client_override: Some(
                 reqwest::Client::builder()
                     .no_proxy()
@@ -5129,6 +5132,154 @@ WHERE mode_id = ?1 AND cli_key = ?2 AND provider_id = ?3
             session.get_bound_provider("codex", session_id, generation, now),
             None
         );
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn iq_quarantined_session_binding_falls_back_to_healthy_provider() {
+        let _env_lock = crate::test_support::test_env_lock();
+        let home = tempfile::tempdir().expect("home dir");
+        let _env = isolate_app_env(home.path());
+        let app = tauri::test::mock_app();
+        let app_handle = app.handle().clone();
+        settings::write(&app_handle, &settings::AppSettings::default()).expect("write settings");
+        let db = db::init_for_tests(&home.path().join("iq-session.sqlite")).expect("init db");
+        let body = r#"{"id":"iq-session-test","object":"chat.completion","choices":[]}"#;
+        let (blocked_url, blocked_calls, blocked_task) =
+            spawn_counting_status_upstream(StatusCode::OK, body).await;
+        let (healthy_url, healthy_calls, healthy_task) =
+            spawn_counting_status_upstream(StatusCode::OK, body).await;
+        let blocked = insert_codex_provider_with_priority(&db, "Bound", blocked_url, 0);
+        let healthy = insert_codex_provider_with_priority(&db, "Healthy", healthy_url, 1);
+        let session = Arc::new(session_manager::SessionManager::new());
+        let generation = session.capture_route_generation("codex");
+        session.bind_success(
+            "codex",
+            "iq-session",
+            generation,
+            blocked,
+            None,
+            crate::shared::time::now_unix_seconds(),
+        );
+        let (log_tx, mut log_rx) = tokio::sync::mpsc::channel(8);
+        let state = gateway_state_with_parts(
+            app_handle,
+            db,
+            log_tx,
+            Arc::new(circuit_breaker::CircuitBreaker::new(
+                circuit_breaker::CircuitBreakerConfig::default(),
+                HashMap::new(),
+                None,
+            )),
+            session,
+        );
+        state.iq_quarantine_gate.set_quarantined(blocked, None);
+        let request = Request::builder()
+            .method(Method::POST)
+            .uri("/v1/chat/completions")
+            .header(header::CONTENT_TYPE, "application/json")
+            .header("session_id", "iq-session")
+            .body(Body::from(r#"{"model":"gpt-5","messages":[{"role":"user","content":"hello"},{"role":"assistant","content":"hi"},{"role":"user","content":"continue"}]}"#))
+            .unwrap();
+        let response = build_router(state).oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        to_bytes(response.into_body(), 1024 * 1024).await.unwrap();
+        assert_eq!(blocked_calls.load(std::sync::atomic::Ordering::SeqCst), 0);
+        assert_eq!(healthy_calls.load(std::sync::atomic::Ordering::SeqCst), 1);
+
+        let log = recv_terminal_request_log(&mut log_rx).await;
+        let attempts: Value = serde_json::from_str(&log.attempts_json).unwrap();
+        let attempts = attempts.as_array().unwrap();
+        assert!(attempts.iter().any(|attempt| {
+            attempt["provider_id"] == blocked
+                && attempt["reason_code"]
+                    == crate::gateway::events::decision_chain::REASON_IQ_QUARANTINED
+        }));
+        let sent = attempts
+            .iter()
+            .find(|attempt| attempt["upstream_sent"] == true)
+            .unwrap();
+        assert_eq!(sent["provider_id"], healthy);
+        assert_eq!(sent["provider_index"], 1);
+        assert_ne!(sent["session_reuse"], true);
+        blocked_task.abort();
+        healthy_task.abort();
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn mixed_iq_circuit_cooldown_and_runtime_disable_gates_return_503() {
+        use crate::gateway::events::decision_chain as dc;
+
+        let _env_lock = crate::test_support::test_env_lock();
+        let home = tempfile::tempdir().expect("home dir");
+        let _env = isolate_app_env(home.path());
+        let app = tauri::test::mock_app();
+        let app_handle = app.handle().clone();
+        settings::write(&app_handle, &settings::AppSettings::default()).expect("write settings");
+        let db = db::init_for_tests(&home.path().join("iq-mixed-gates.sqlite")).expect("init db");
+        let (url, calls, upstream) = spawn_counting_status_upstream(StatusCode::OK, "{}").await;
+        let iq = insert_codex_provider_with_priority(&db, "IQ", url.clone(), 0);
+        let open = insert_codex_provider_with_priority(&db, "Circuit open", url.clone(), 1);
+        let cooldown = insert_codex_provider_with_priority(&db, "Cooldown", url.clone(), 2);
+        let disabled = insert_codex_provider_with_priority(&db, "Disabled", url, 3);
+        let circuit = Arc::new(circuit_breaker::CircuitBreaker::new(
+            circuit_breaker::CircuitBreakerConfig {
+                failure_threshold: 1,
+                open_duration_secs: 120,
+            },
+            HashMap::new(),
+            None,
+        ));
+        let now = crate::shared::time::now_unix_seconds();
+        circuit.record_failure(open, now, None);
+        circuit.trigger_cooldown(cooldown, now, 120);
+        let (log_tx, mut log_rx) = tokio::sync::mpsc::channel(8);
+        let state = gateway_state_with_parts(
+            app_handle,
+            db,
+            log_tx,
+            circuit,
+            Arc::new(session_manager::SessionManager::new()),
+        );
+        state.iq_quarantine_gate.set_quarantined(iq, Some(now + 60));
+        state.provider_enable_gate.set_enabled(disabled, false);
+        let request = Request::builder()
+            .method(Method::POST)
+            .uri("/v1/chat/completions")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                r#"{"model":"gpt-5","messages":[{"role":"user","content":"hello"}]}"#,
+            ))
+            .unwrap();
+        let response = build_router(state).oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+        let retry_after = response.headers()[header::RETRY_AFTER]
+            .to_str()
+            .unwrap()
+            .parse::<u64>()
+            .unwrap();
+        assert!((1..=60).contains(&retry_after));
+        let body = to_bytes(response.into_body(), 1024 * 1024).await.unwrap();
+        let body: Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(body["error_code"], "GW_ALL_PROVIDERS_UNAVAILABLE");
+        assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 0);
+
+        let log = recv_terminal_request_log(&mut log_rx).await;
+        let attempts: Value = serde_json::from_str(&log.attempts_json).unwrap();
+        let attempts = attempts.as_array().unwrap();
+        assert_eq!(attempts.len(), 4);
+        for (provider_id, reason) in [
+            (iq, dc::REASON_IQ_QUARANTINED),
+            (open, dc::REASON_CIRCUIT_OPEN),
+            (cooldown, dc::REASON_CIRCUIT_COOLDOWN),
+            (disabled, dc::REASON_PROVIDER_DISABLED),
+        ] {
+            assert!(attempts.iter().any(|attempt| {
+                attempt["provider_id"] == provider_id
+                    && attempt["reason_code"] == reason
+                    && attempt["upstream_sent"] == false
+            }));
+        }
+        upstream.abort();
     }
 
     #[tokio::test(flavor = "current_thread")]

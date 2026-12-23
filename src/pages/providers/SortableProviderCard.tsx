@@ -8,7 +8,7 @@ import {
   type ReactElement,
   type ReactNode,
 } from "react";
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
@@ -25,7 +25,11 @@ import {
 import { FREE_TAG } from "../../constants/providers";
 import type { GatewayProviderCircuitStatus } from "../../services/gateway/gateway";
 import type { ProxyPresetView } from "../../services/gateway/proxyPresets";
-import type { ProviderAvailabilityTimeline } from "../../generated/bindings";
+import type {
+  ProviderAvailabilityTimeline,
+  ProviderIqTimeline,
+} from "../../generated/bindings";
+import { IQ_VERDICT_LABELS } from "../../constants/iqTest";
 import { getGatewayCircuitDerivedState } from "../../query/gateway";
 import {
   refreshProviderOAuthLimits,
@@ -145,6 +149,10 @@ function EdgeAction({ children }: { children: ReactNode }) {
 export type SortableProviderCardProps = {
   provider: ProviderSummary;
   availability?: ProviderAvailabilityTimeline | null;
+  iqTimeline?: ProviderIqTimeline | null;
+  iqQuarantineClearing?: boolean;
+  onClearIqQuarantine?: (provider: ProviderSummary) => void;
+  onSelectIqRun?: (provider: ProviderSummary, runId: number, hasVisualArtifact: boolean) => void;
   sourceProviderName?: string | null;
   sourceProvider?: ProviderSummary | null;
   proxyPreset?: ProxyPresetView | null;
@@ -173,6 +181,10 @@ type ProviderCardProps = SortableProviderCardProps & {
 const ProviderCard = memo(function ProviderCard({
   provider,
   availability = null,
+  iqTimeline = null,
+  iqQuarantineClearing = false,
+  onClearIqQuarantine,
+  onSelectIqRun,
   sourceProviderName = null,
   sourceProvider = null,
   proxyPreset = null,
@@ -217,6 +229,37 @@ const ProviderCard = memo(function ProviderCard({
 
   const circuitState = useMemo(() => getGatewayCircuitDerivedState(circuit), [circuit]);
   const { displayState, isUnavailable, unavailableUntil } = circuitState;
+  const iqQuarantined = iqTimeline?.isQuarantined === true;
+  const iqQuarantineTitle = useMemo(() => {
+    if (!iqQuarantined || !iqTimeline) return "";
+    const parts: string[] = [];
+    for (let index = iqTimeline.buckets.length - 1; index >= 0; index -= 1) {
+      const bucket = iqTimeline.buckets[index];
+      if (
+        !bucket.isCarryForward &&
+        (bucket.effectiveVerdict === "fail" || bucket.effectiveVerdict === "degraded")
+      ) {
+        parts.push(`触发结论：${IQ_VERDICT_LABELS[bucket.effectiveVerdict]}`);
+        if (bucket.latestSummary) {
+          parts.push(`摘要：${bucket.latestSummary}`);
+        }
+        break;
+      }
+    }
+    parts.push(
+      iqTimeline.quarantineExpiresAtUnix != null
+        ? `到期时间：${formatUnixSeconds(iqTimeline.quarantineExpiresAtUnix)}`
+        : "到期时间：持续至下次智商恢复"
+    );
+    parts.push(`异常复测间隔：${iqTimeline.activeIntervalMinutes} 分钟`);
+    return parts.join("\n");
+  }, [iqQuarantined, iqTimeline]);
+  const handleSelectIqRun = useCallback(
+    (runId: number, hasVisualArtifact: boolean) => {
+      onSelectIqRun?.(provider, runId, hasVisualArtifact);
+    },
+    [onSelectIqRun, provider]
+  );
   const { isBridge, isCx2ccGateway } = getProviderTypeInfo(provider);
   const isOAuth =
     provider.auth_mode === "oauth" && !isBridge && provider.source_provider_id == null;
@@ -331,7 +374,11 @@ const ProviderCard = memo(function ProviderCard({
           "group flex flex-col gap-2 bg-background px-5 py-2.5 transition-colors duration-100 hover:bg-state-hover/50 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between",
           displayState === "open" && "border-l-2 border-l-rose-500 pl-2",
           displayState === "half_open" && "border-l-2 border-l-amber-500 pl-2",
-          !provider.enabled && displayState === "healthy" && "opacity-75 hover:opacity-100",
+          iqQuarantined &&
+            displayState !== "open" &&
+            displayState !== "half_open" &&
+            "border-l-2 border-l-purple-500 pl-2",
+          !provider.enabled && displayState === "healthy" && !iqQuarantined && "opacity-75 hover:opacity-100",
           className
         )}
         {...cardProps}
@@ -360,9 +407,11 @@ const ProviderCard = memo(function ProviderCard({
                       ? "bg-amber-500"
                       : displayState === "cooldown"
                         ? "bg-muted-foreground"
-                        : provider.enabled
-                          ? "bg-emerald-500"
-                          : "bg-line-strong"
+                        : iqQuarantined
+                          ? "bg-purple-500"
+                          : provider.enabled
+                            ? "bg-emerald-500"
+                            : "bg-line-strong"
                 )}
               />
               <div className="truncate text-[13.5px] font-semibold tracking-tight text-foreground">
@@ -377,6 +426,14 @@ const ProviderCard = memo(function ProviderCard({
                   title={circuitBadge.title}
                 >
                   {circuitBadge.label}
+                </span>
+              ) : null}
+              {iqQuarantined ? (
+                <span
+                  className="inline-flex shrink-0 items-center whitespace-nowrap rounded-[3px] bg-purple-500/10 px-1.5 py-[1px] font-mono text-[10.5px] font-medium leading-4 text-purple-700 dark:bg-purple-500/15 dark:text-purple-300"
+                  title={iqQuarantineTitle}
+                >
+                  智商熔断
                 </span>
               ) : null}
               <span aria-hidden="true" className="text-[11px] text-line-strong">
@@ -613,6 +670,18 @@ const ProviderCard = memo(function ProviderCard({
               </Button>
             ) : null}
 
+            {iqQuarantined && onClearIqQuarantine ? (
+              <Button
+                onClick={() => onClearIqQuarantine(provider)}
+                variant="ghost"
+                size="sm"
+                className="h-6 whitespace-nowrap px-1.5 text-[11px] font-medium text-purple-700 hover:bg-purple-500/10 hover:text-purple-800 dark:text-purple-300 dark:hover:text-purple-200"
+                disabled={iqQuarantineClearing}
+              >
+                {iqQuarantineClearing ? "处理中…" : "解除智商熔断"}
+              </Button>
+            ) : null}
+
             {onToggleEnabled ? (
               <Button
                 onClick={() => onToggleEnabled(provider)}
@@ -728,7 +797,9 @@ const ProviderCard = memo(function ProviderCard({
         </div>
         <ProviderAvailabilityStrip
           timeline={availability}
+          iqTimeline={iqTimeline}
           providerName={provider.name}
+          onSelectIqRun={onSelectIqRun ? handleSelectIqRun : undefined}
           className="sm:pl-7"
         />
       </div>

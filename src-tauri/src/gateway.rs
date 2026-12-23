@@ -52,13 +52,18 @@ where
     let db = crate::db::init(app)?;
     let (log_tx, writer) = crate::request_logs::start_buffered_writer(app.clone(), db.clone());
     let active_requests = Arc::new(active_requests::ActiveRequestRegistry::default());
+    let circuit_initial = crate::provider_circuit_breakers::load_all(&db)?;
+    let iq_quarantine_gate = Arc::new(runtime::ProviderIqQuarantineGate::default());
+    let now_unix = crate::shared::time::now_unix_seconds();
+    let entries = crate::domain::iq_test::store::load_quarantines(&db, now_unix)?;
+    iq_quarantine_gate.load_entries(entries, now_unix);
     let router = routes::build_router(runtime::GatewayAppState {
         app: app.clone(),
         db,
         log_tx,
         circuit: Arc::new(crate::circuit_breaker::CircuitBreaker::new(
             crate::circuit_breaker::CircuitBreakerConfig::default(),
-            Default::default(),
+            circuit_initial,
             None,
         )),
         session: Arc::new(session_manager::SessionManager::new()),
@@ -66,6 +71,7 @@ where
         recent_errors: Arc::new(Mutex::new(proxy::RecentErrorCache::default())),
         latency_cache: Arc::new(Mutex::new(proxy::ProviderBaseUrlPingCache::default())),
         provider_enable_gate: Arc::new(runtime::ProviderEnableGate::default()),
+        iq_quarantine_gate,
         #[cfg(test)]
         http_client_override: None,
         active_requests: Arc::clone(&active_requests),
