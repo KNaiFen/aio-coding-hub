@@ -1,8 +1,9 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { QueryClientProvider } from "@tanstack/react-query";
+import { focusManager, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { toast } from "sonner";
 import {
+  useActiveIqRunsQuery,
   useIqFingerprintBankStatusQuery,
   useIqFingerprintBankSyncMutation,
   useIqTestCasesQuery,
@@ -21,17 +22,26 @@ import {
 } from "../../../query/iqTest";
 import {
   providerIqArtifactPreviewUrlGet,
+  type ActiveIqRunSnapshot,
+  type IqRunProgressEvent,
   type ProviderIqArtifactView,
   type ProviderIqRunDetail,
   type ProviderIqRunSummary,
   type ProviderIqUsageSummary,
 } from "../../../services/providers/iqTest";
+import type { ActiveRequest } from "../../../services/gateway/activeRequests";
+import { tauriInvoke } from "../../../test/mocks/tauri";
 import type { ProviderSummary } from "../../../services/providers/providers";
 import { createTestQueryClient } from "../../../test/utils/reactQuery";
 import { ProviderTestPanelDialog } from "../ProviderTestPanelDialog";
 
+const progressListenerRef = vi.hoisted<{
+  current: ((payload: IqRunProgressEvent) => void | Promise<void>) | null;
+}>(() => ({ current: null }));
+
 vi.mock("sonner", () => ({ toast: vi.fn() }));
 vi.mock("../../../query/iqTest", () => ({
+  useActiveIqRunsQuery: vi.fn(),
   useIqFingerprintBankStatusQuery: vi.fn(),
   useIqFingerprintBankSyncMutation: vi.fn(),
   useIqTestCasesQuery: vi.fn(),
@@ -51,6 +61,16 @@ vi.mock("../../../query/iqTest", () => ({
 
 vi.mock("../../../services/providers/iqTest", () => ({
   providerIqArtifactPreviewUrlGet: vi.fn(),
+  listenIqRunProgress: vi.fn(
+    async (handler: (payload: IqRunProgressEvent) => void | Promise<void>) => {
+      progressListenerRef.current = handler;
+      return () => {
+        if (progressListenerRef.current === handler) {
+          progressListenerRef.current = null;
+        }
+      };
+    }
+  ),
 }));
 
 const PROVIDER: ProviderSummary = {
@@ -212,6 +232,8 @@ function renderPanel(props?: Partial<Parameters<typeof ProviderTestPanelDialog>[
 
 beforeEach(() => {
   vi.clearAllMocks();
+  progressListenerRef.current = null;
+  tauriInvoke.mockImplementation(async () => null);
   vi.mocked(useIqTestCasesQuery).mockReturnValue({
     data: [
       {
@@ -244,6 +266,8 @@ beforeEach(() => {
       normalIntervalMinutes: 60,
       abnormalIntervalMinutes: 10,
       testModel: null,
+      fingerprintExpectedTarget: null,
+      fingerprintMinConfidence: 85,
       suiteMode: "all",
       caseUuids: ["builtin-pelican-bicycle"],
       roundRobinCursor: 0,
@@ -287,7 +311,7 @@ beforeEach(() => {
     error: null,
   } as unknown as ReturnType<typeof useProviderIqUsageSummaryQuery>);
   vi.mocked(useIqFingerprintBankStatusQuery).mockReturnValue({
-    data: { ready: false, modelCount: 0, builtAt: null, sha256: null },
+    data: { ready: false, modelCount: 0, builtAt: null, sha256: null, models: [] },
     isLoading: false,
     isSuccess: true,
     isError: false,
@@ -314,6 +338,14 @@ beforeEach(() => {
     isPending: false,
     mutateAsync: vi.fn().mockResolvedValue(true),
   } as unknown as ReturnType<typeof useProviderIqFingerprintRunSetProtectedMutation>);
+  vi.mocked(useActiveIqRunsQuery).mockReturnValue({
+    data: [],
+    isLoading: false,
+    isFetching: false,
+    isError: false,
+    error: null,
+    refetch: vi.fn(),
+  } as unknown as ReturnType<typeof useActiveIqRunsQuery>);
   vi.mocked(useProviderIqRunsQuery).mockReturnValue({
     data: [RUN_SUMMARY],
     isLoading: false,
@@ -733,5 +765,533 @@ describe("pages/providers/ProviderTestPanelDialog", () => {
     expect(screen.getByTestId("artifact-runtime-errors")).not.toHaveTextContent(
       "ReferenceError: bikeWheel is not defined"
     );
+  });
+
+  it("shows live progress banner stopwatch, step transitions, activeTraceId stream telemetry, and completion settle", async () => {
+    vi.useFakeTimers();
+    const baseTime = new Date("2026-12-24T04:00:00.000Z").getTime();
+    vi.setSystemTime(baseTime);
+
+    let activeSnapshot: ActiveRequest[] = [
+      {
+        trace_id: "trace-iq-live",
+        cli_key: "claude",
+        session_id: null,
+        method: "POST",
+        path: "/v1/messages",
+        query: null,
+        requested_model: "claude-sonnet-4",
+        special_settings_json: null,
+        internal_source: "iq_test",
+        created_at_ms: baseTime,
+        last_activity_ms: baseTime,
+        current_attempt: null,
+        live_phase: "uploading",
+        upload_sent_bytes: 1229,
+        upload_total_bytes: 2458,
+        stream_chunks: null,
+        stream_received_bytes: null,
+        live_output_tokens: null,
+      },
+    ];
+    tauriInvoke.mockImplementation(async (command) => {
+      if (command === "active_request_logs_snapshot") {
+        return activeSnapshot;
+      }
+      return null;
+    });
+
+    let resolveRun: ((value: ProviderIqRunDetail) => void) | null = null;
+    const runMutate = vi.fn().mockImplementation(
+      () =>
+        new Promise<ProviderIqRunDetail>((resolve) => {
+          resolveRun = resolve;
+        })
+    );
+    vi.mocked(useProviderIqRunNowMutation).mockReturnValue({
+      isPending: false,
+      mutateAsync: runMutate,
+    } as unknown as ReturnType<typeof useProviderIqRunNowMutation>);
+
+    try {
+      focusManager.setFocused(true);
+      renderPanel();
+
+      await act(async () => {
+        await Promise.resolve();
+      });
+
+      fireEvent.click(screen.getByRole("button", { name: "立即运行智商测试" }));
+      expect(screen.getByTestId("iq-live-progress-banner")).toHaveTextContent("准备中");
+      expect(screen.getByTestId("iq-live-progress-banner")).toHaveTextContent("已耗时 0.0s");
+
+      await act(async () => {
+        await progressListenerRef.current?.({
+          providerId: 7,
+          kind: "iq_run",
+          phase: "running_case",
+          stepIndex: 1,
+          stepTotal: 2,
+          stepLabel: "第 1/2 题 · 鹈鹕骑自行车",
+          startedAtMs: baseTime,
+          activeTraceId: "trace-iq-live",
+          completedTokens: 0,
+          done: false,
+        });
+      });
+
+      await act(async () => {
+        for (let i = 0; i < 8; i += 1) await Promise.resolve();
+        await vi.advanceTimersByTimeAsync(0);
+      });
+
+      expect(screen.getByTestId("iq-live-progress-banner")).toHaveTextContent(
+        "第 1/2 题 · 鹈鹕骑自行车"
+      );
+      expect(screen.getByTestId("iq-live-progress-banner")).toHaveTextContent(
+        "上传中 1.2 KB / 2.4 KB"
+      );
+
+      activeSnapshot = [
+        {
+          ...activeSnapshot[0],
+          live_phase: "waiting_first_byte",
+          upload_sent_bytes: null,
+          upload_total_bytes: null,
+        },
+      ];
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(500);
+        for (let i = 0; i < 8; i += 1) await Promise.resolve();
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(screen.getByTestId("iq-live-progress-banner")).toHaveTextContent("等待首字");
+      expect(screen.getByTestId("iq-live-progress-banner")).toHaveTextContent("已耗时 0.5s");
+
+      activeSnapshot = [
+        {
+          ...activeSnapshot[0],
+          live_phase: "streaming",
+          stream_chunks: 12,
+          stream_received_bytes: 3072,
+          live_output_tokens: 1180,
+        },
+      ];
+      await act(async () => {
+        await progressListenerRef.current?.({
+          providerId: 7,
+          kind: "iq_run",
+          phase: "judging",
+          stepIndex: 1,
+          stepTotal: 2,
+          stepLabel: "等待 AI 裁判评分",
+          startedAtMs: baseTime,
+          activeTraceId: "trace-iq-live",
+          completedTokens: 640,
+          done: false,
+        });
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(500);
+        for (let i = 0; i < 8; i += 1) await Promise.resolve();
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(screen.getByTestId("iq-live-progress-banner")).toHaveTextContent("等待 AI 裁判评分");
+      expect(screen.getByTestId("iq-live-progress-banner")).toHaveTextContent("接收流中");
+      expect(screen.getByTestId("iq-live-progress-banner")).toHaveTextContent("12 分片");
+      expect(screen.getByTestId("iq-live-progress-banner")).toHaveTextContent("3.0 KB");
+      expect(screen.getByTestId("iq-live-progress-banner")).toHaveTextContent(/1,?180 tok/);
+      expect(screen.getByTestId("iq-live-progress-banner")).toHaveTextContent("已耗 640 tok");
+      expect(screen.getByTestId("iq-live-progress-banner")).toHaveTextContent("已耗时 1.0s");
+
+      await act(async () => {
+        await progressListenerRef.current?.({
+          providerId: 7,
+          kind: "iq_run",
+          phase: "done",
+          stepIndex: 2,
+          stepTotal: 2,
+          stepLabel: "测试完成",
+          startedAtMs: baseTime,
+          activeTraceId: null,
+          completedTokens: 900,
+          done: true,
+        });
+        resolveRun?.(RUN_DETAIL);
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(screen.getByTestId("iq-live-progress-banner")).toHaveTextContent("测试完成");
+      expect(screen.getByTestId("iq-live-progress-banner")).toHaveTextContent("耗时 1.0s");
+    } finally {
+      focusManager.setFocused(undefined);
+      vi.useRealTimers();
+    }
+  });
+
+  it("renders caseResult.fingerprint details across matched, mismatched, and observation states", () => {
+    const fingerprintDetail: ProviderIqRunDetail = {
+      summary: { ...RUN_SUMMARY, testedModel: "claude-sonnet-4" },
+      caseResults: [
+        {
+          caseUuid: "fp-match",
+          caseName: "指纹验真-匹配",
+          verdict: "pass",
+          score: 100,
+          reason: "匹配预期家族",
+          responseText: "3/3 samples ok",
+          extractedArtifact: null,
+          judgeMode: "none",
+          fingerprint: {
+            decision: "scored",
+            expectedTarget: "family:claude",
+            minConfidence: 85,
+            matchedExpected: true,
+            predictedModelId: "claude-sonnet-4",
+            predictedModelName: "Claude Sonnet 4",
+            predictedFamilyId: "claude",
+            predictedFamilyName: "Claude",
+            confidence: 0.942,
+            validSamples: 3,
+            totalSamples: 3,
+            bankVersion: "2026-04-12",
+            topK: [
+              {
+                modelId: "claude-sonnet-4",
+                modelName: "Claude Sonnet 4",
+                familyId: "claude",
+                familyName: "Claude",
+                score: 0.95,
+                probability: 0.942,
+              },
+              {
+                modelId: "claude-opus-4",
+                modelName: "Claude Opus 4",
+                familyId: "claude",
+                familyName: "Claude",
+                score: 0.51,
+                probability: 0.041,
+              },
+              {
+                modelId: "gpt-4o",
+                modelName: "GPT-4o",
+                familyId: "openai",
+                familyName: "OpenAI",
+                score: 0.12,
+                probability: 0.017,
+              },
+            ],
+          },
+        },
+        {
+          caseUuid: "fp-mismatch",
+          caseName: "指纹验真-不符",
+          verdict: "fail",
+          score: 0,
+          reason: "与预期不符",
+          responseText: "3/3 samples ok",
+          extractedArtifact: null,
+          judgeMode: "none",
+          fingerprint: {
+            decision: "scored",
+            expectedTarget: "model:claude-sonnet-4",
+            minConfidence: 85,
+            matchedExpected: false,
+            predictedModelId: "gpt-4o-mini",
+            predictedModelName: "GPT-4o mini",
+            predictedFamilyId: "openai",
+            predictedFamilyName: "OpenAI",
+            confidence: 0.91,
+            validSamples: 3,
+            totalSamples: 3,
+            bankVersion: "2026-04-12",
+            topK: [],
+          },
+        },
+        {
+          caseUuid: "fp-observe",
+          caseName: "指纹验真-仅观测",
+          verdict: "review",
+          score: null,
+          reason: "未配置预期",
+          responseText: "2/3 samples ok",
+          extractedArtifact: null,
+          judgeMode: "none",
+          fingerprint: {
+            decision: "partial",
+            expectedTarget: null,
+            minConfidence: 90,
+            matchedExpected: null,
+            predictedModelId: "gemini-2.5-pro",
+            predictedModelName: "Gemini 2.5 Pro",
+            predictedFamilyId: "gemini",
+            predictedFamilyName: "Gemini",
+            confidence: 0.72,
+            validSamples: 2,
+            totalSamples: 3,
+            bankVersion: "2026-04-12",
+            topK: [],
+          },
+        },
+      ],
+      artifacts: [],
+    };
+    vi.mocked(useProviderIqRunDetailQuery).mockReturnValue({
+      data: fingerprintDetail,
+      isLoading: false,
+      isError: false,
+      error: null,
+      refetch: vi.fn(),
+    } as unknown as ReturnType<typeof useProviderIqRunDetailQuery>);
+
+    renderPanel({ initialTab: "history", initialRunId: 91 });
+
+    const blocks = screen.getAllByTestId("case-fingerprint-detail");
+    expect(blocks).toHaveLength(3);
+
+    expect(blocks[0]).toHaveTextContent("匹配预期");
+    expect(blocks[0]).toHaveTextContent("3/3 有效采样");
+    expect(blocks[0]).toHaveTextContent("family:claude");
+    expect(blocks[0]).toHaveTextContent("Claude Sonnet 4");
+    expect(blocks[0]).toHaveTextContent("94.2%");
+    expect(blocks[0]).toHaveTextContent("门槛 85%");
+    expect(blocks[0]).toHaveTextContent("Top-3 候选");
+    expect(blocks[0]).toHaveTextContent("Claude Opus 4");
+    expect(blocks[0]).toHaveTextContent("GPT-4o");
+    expect(blocks[0]).toHaveTextContent("参考库 2026-04-12");
+
+    expect(blocks[1]).toHaveTextContent("与预期不符");
+    expect(blocks[1]).toHaveTextContent("model:claude-sonnet-4");
+    expect(blocks[1]).toHaveTextContent("GPT-4o mini");
+    expect(blocks[1]).toHaveTextContent("91.0%");
+
+    expect(blocks[2]).toHaveTextContent("仅观测待复核");
+    expect(blocks[2]).toHaveTextContent("部分采样有效");
+    expect(blocks[2]).toHaveTextContent("2/3 有效采样");
+    expect(blocks[2]).toHaveTextContent("未配置（仅观测）");
+    expect(blocks[2]).toHaveTextContent("72.0%");
+    expect(blocks[2]).toHaveTextContent("门槛 90%");
+  });
+
+  it("pins matching active run in history tab without empty state, shows live stream telemetry and completed cases, and transitions seamlessly when persisted", async () => {
+    vi.useFakeTimers();
+    const baseTime = new Date("2026-12-24T04:00:00.000Z").getTime();
+    vi.setSystemTime(baseTime);
+
+    const activeSnapshot: ActiveRequest[] = [
+      {
+        trace_id: "trace-panel-live",
+        cli_key: "claude",
+        session_id: null,
+        method: "POST",
+        path: "/v1/messages",
+        query: null,
+        requested_model: "claude-sonnet-4",
+        special_settings_json: null,
+        internal_source: "iq_test",
+        created_at_ms: baseTime,
+        last_activity_ms: baseTime,
+        current_attempt: null,
+        live_phase: "waiting_first_byte",
+        upload_sent_bytes: null,
+        upload_total_bytes: null,
+        stream_chunks: null,
+        stream_received_bytes: null,
+        live_output_tokens: null,
+      },
+    ];
+    tauriInvoke.mockImplementation(async (command) => {
+      if (command === "active_request_logs_snapshot") {
+        return activeSnapshot;
+      }
+      return null;
+    });
+
+    const otherProviderRun: ActiveIqRunSnapshot = {
+      providerId: 99,
+      providerName: "Other Provider",
+      cliKey: "codex",
+      triggerSource: "manual",
+      testedModel: "gpt-5",
+      startedAtMs: baseTime - 2000,
+      phase: "running_case",
+      stepIndex: 1,
+      stepTotal: 1,
+      stepLabel: "其他供应商题项",
+      activeTraceId: null,
+      completedTokens: 0,
+      completedCases: [],
+    };
+    const matchingActiveRun: ActiveIqRunSnapshot = {
+      providerId: 7,
+      providerName: "Test IQ Provider",
+      cliKey: "claude",
+      triggerSource: "scheduled",
+      testedModel: "claude-sonnet-4",
+      startedAtMs: baseTime - 5000,
+      phase: "running_case",
+      stepIndex: 2,
+      stepTotal: 2,
+      stepLabel: "第 2/2 题 · 鹈鹕骑自行车",
+      activeTraceId: "trace-panel-live",
+      completedTokens: 320,
+      completedCases: [
+        {
+          caseUuid: "fp-case",
+          caseName: "指纹前置核验",
+          verdict: "pass",
+          score: 100,
+          reason: "符合预期",
+          responseText: "3/3 ok",
+          extractedArtifact: null,
+          judgeMode: "none",
+          reasoningChars: 96,
+          reasoningPreview: null,
+          finishReason: "completed",
+          responseModel: "claude-sonnet-4",
+          usage: {
+            inputTokens: 80,
+            outputTokens: 40,
+            reasoningTokens: 20,
+            cacheReadTokens: 0,
+            totalTokens: 120,
+          },
+          fingerprint: {
+            decision: "scored",
+            expectedTarget: "family:claude",
+            minConfidence: 85,
+            matchedExpected: true,
+            predictedModelId: "claude-sonnet-4",
+            predictedModelName: "Claude Sonnet 4",
+            predictedFamilyId: "claude",
+            predictedFamilyName: "Claude",
+            confidence: 0.91,
+            validSamples: 3,
+            totalSamples: 3,
+            bankVersion: "2026-04-12",
+            topK: [],
+          },
+        },
+      ],
+    };
+
+    const newlyFinishedSummary: ProviderIqRunSummary = {
+      ...RUN_SUMMARY,
+      id: 120,
+      triggerSource: "scheduled",
+      startedAtMs: baseTime - 5000,
+      finishedAtMs: baseTime + 1000,
+      summary: "定时检测已入库",
+    };
+    const newlyFinishedDetail: ProviderIqRunDetail = {
+      summary: newlyFinishedSummary,
+      caseResults: [],
+      artifacts: [],
+    };
+
+    vi.mocked(useActiveIqRunsQuery).mockReturnValue({
+      data: [otherProviderRun, matchingActiveRun],
+      isLoading: false,
+      isFetching: false,
+      isError: false,
+      error: null,
+      refetch: vi.fn(),
+    } as unknown as ReturnType<typeof useActiveIqRunsQuery>);
+    vi.mocked(useProviderIqRunsQuery).mockReturnValue({
+      data: [],
+      isLoading: false,
+      isError: false,
+      error: null,
+      refetch: vi.fn(),
+    } as unknown as ReturnType<typeof useProviderIqRunsQuery>);
+    vi.mocked(useProviderIqRunDetailQuery).mockImplementation((runId) => ({
+      data: runId === 120 ? newlyFinishedDetail : null,
+      isLoading: false,
+      isError: false,
+      error: null,
+      refetch: vi.fn(),
+    }) as unknown as ReturnType<typeof useProviderIqRunDetailQuery>);
+
+    const client = createTestQueryClient();
+    const onClose = vi.fn();
+    const onTestAvailability = vi.fn();
+    const renderTree = () => (
+      <QueryClientProvider client={client}>
+        <ProviderTestPanelDialog
+          open={true}
+          provider={PROVIDER}
+          initialTab="history"
+          onClose={onClose}
+          onTestAvailability={onTestAvailability}
+        />
+      </QueryClientProvider>
+    );
+
+    try {
+      focusManager.setFocused(true);
+      const { rerender } = render(renderTree());
+
+      await act(async () => {
+        for (let i = 0; i < 8; i += 1) await Promise.resolve();
+        await vi.advanceTimersByTimeAsync(0);
+      });
+
+      // Only provider 7 active run is shown; no empty state
+      expect(screen.queryByText("暂无匹配的智商测试记录")).not.toBeInTheDocument();
+      expect(screen.queryByTestId("active-iq-run-item-99")).not.toBeInTheDocument();
+
+      const activeItem = screen.getByTestId("active-iq-run-item-7");
+      expect(activeItem).toHaveTextContent("测试中");
+      expect(activeItem).toHaveTextContent("定时");
+      expect(activeItem).toHaveTextContent("第 2/2 题");
+      expect(activeItem).toHaveTextContent("5s");
+
+      // Automatically selected and displays live telemetry + completed case
+      const detail = screen.getByTestId("iq-active-run-detail");
+      expect(detail).toHaveTextContent("第 2/2 题 · 鹈鹕骑自行车");
+      expect(detail).toHaveTextContent("等待首字");
+      expect(detail).toHaveTextContent("已耗 320 tok");
+      expect(detail).toHaveTextContent("已完成 1 题");
+      expect(detail).toHaveTextContent("思考 96 字");
+      expect(within(detail).getByTestId("case-fingerprint-detail")).toHaveTextContent(
+        "Claude Sonnet 4"
+      );
+
+      // Heartbeat ticks elapsed time
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1000);
+      });
+      expect(screen.getByTestId("active-iq-run-item-7")).toHaveTextContent("6s");
+
+      // Active run disappears and persisted run enters -> transitions smoothly
+      vi.mocked(useActiveIqRunsQuery).mockReturnValue({
+        data: [otherProviderRun],
+        isLoading: false,
+        isFetching: false,
+        isError: false,
+        error: null,
+        refetch: vi.fn(),
+      } as unknown as ReturnType<typeof useActiveIqRunsQuery>);
+      vi.mocked(useProviderIqRunsQuery).mockReturnValue({
+        data: [newlyFinishedSummary],
+        isLoading: false,
+        isError: false,
+        error: null,
+        refetch: vi.fn(),
+      } as unknown as ReturnType<typeof useProviderIqRunsQuery>);
+
+      rerender(renderTree());
+      await act(async () => {
+        for (let i = 0; i < 4; i += 1) await Promise.resolve();
+        await vi.advanceTimersByTimeAsync(0);
+      });
+
+      expect(screen.queryByTestId("iq-active-run-detail")).not.toBeInTheDocument();
+      expect(screen.getByText("定时检测已入库")).toBeInTheDocument();
+      expect(useProviderIqRunDetailQuery).toHaveBeenLastCalledWith(120, { enabled: true });
+    } finally {
+      focusManager.setFocused(undefined);
+      vi.useRealTimers();
+    }
   });
 });

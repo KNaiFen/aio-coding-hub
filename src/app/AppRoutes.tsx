@@ -8,6 +8,9 @@ import { Spinner } from "../ui/Spinner";
 const GatewayPolicyPage = lazy(() =>
   import("../pages/GatewayPolicyPage").then((m) => ({ default: m.GatewayPolicyPage }))
 );
+const IqTestsPage = lazy(() =>
+  import("../pages/IqTestsPage").then((m) => ({ default: m.IqTestsPage }))
+);
 const ConsolePage = lazy(() =>
   import("../pages/ConsolePage").then((m) => ({ default: m.ConsolePage }))
 );
@@ -47,6 +50,7 @@ export function AppRoutes() {
         <Route path="/usage" element={<LazyPage Page={UsagePage} />} />
         <Route path="/settings/*" element={<LazyPage Page={SettingsPage} />} />
         <Route path="/gateway" element={<LazyPage Page={GatewayPolicyPage} />} />
+        <Route path="/iq-tests" element={<LazyPage Page={IqTestsPage} />} />
         <Route path="/cli-manager" element={<Navigate to="/gateway" replace />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>

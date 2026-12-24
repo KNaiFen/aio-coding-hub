@@ -1,15 +1,14 @@
 use super::types::{
     IqTokenUsage, IqTransportError, IqTransportProtocol, IqTransportRequest, IqTransportResponse,
 };
-use crate::shared::provider_headers::{
-    inject_provider_custom_headers, parse_provider_custom_headers_json, ProviderCustomHeader,
-};
-use crate::{db, providers};
-use reqwest::header::{HeaderMap, HeaderValue};
-use rusqlite::OptionalExtension;
+use crate::db;
+use crate::shared::provider_headers::ProviderCustomHeader;
+use axum::{body::Body, http::Request, response::Response};
+use futures_core::Stream;
+use reqwest::header::HeaderValue;
 use serde_json::{json, Value};
+use std::future::poll_fn;
 use std::sync::LazyLock;
-use std::time::Duration;
 
 const RESPONSE_LIMIT: usize = 256 * 1024;
 const SSE_WIRE_LIMIT: usize = 2 * 1024 * 1024;
@@ -28,109 +27,10 @@ fn protocol_for_cli(cli_key: &str) -> IqTransportProtocol {
     }
 }
 
-fn protocol_for_provider(cli_key: &str, bridge_type: Option<&str>) -> IqTransportProtocol {
-    match bridge_type {
-        Some(providers::CODEX_TO_OPENAI_CHAT_BRIDGE_TYPE) => {
-            IqTransportProtocol::OpenAiChatCompletions
-        }
-        Some(providers::CODEX_TO_ANTHROPIC_MESSAGES_BRIDGE_TYPE) => {
-            IqTransportProtocol::AnthropicMessages
-        }
-        Some(providers::CODEX_TO_OPENAI_RESPONSES_BRIDGE_TYPE | providers::CX2CC_BRIDGE_TYPE) => {
-            IqTransportProtocol::OpenAiResponses
-        }
-        _ => protocol_for_cli(cli_key),
-    }
-}
-
-struct LoadedIqProvider {
-    transport: providers::ProviderTransportContext,
-    cli_key: String,
-    bridge_type: Option<String>,
-    source_provider_id: Option<i64>,
-}
-
-fn load_provider(db: &db::Db, provider_id: i64) -> Result<LoadedIqProvider, IqTransportError> {
-    let conn = db
-        .open_connection()
-        .map_err(|_| transport_error("provider database unavailable"))?;
-    #[allow(clippy::type_complexity)]
-    let row: Option<(i64, String, String, String, String, String, String, Option<String>, Option<i64>, Option<String>, Option<String>)> = conn.query_row(
-        "SELECT id, cli_key, base_url, base_urls_json, api_key_plaintext, auth_mode, custom_headers_json, oauth_provider_type, source_provider_id, bridge_type, proxy_preset_uuid FROM providers WHERE id = ?1 AND enabled = 1",
-        [provider_id],
-        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?, row.get(6)?, row.get(7)?, row.get(8)?, row.get(9)?, row.get(10)?)),
-    ).optional().map_err(|_| transport_error("provider lookup failed"))?;
-    let Some((
-        id,
-        cli_key,
-        base_url,
-        base_urls_json,
-        api_key_plaintext,
-        auth_mode,
-        custom_headers_json,
-        oauth_provider_type,
-        source_provider_id,
-        bridge_type,
-        proxy_preset_uuid,
-    )) = row
-    else {
-        return Err(transport_error("provider is missing or disabled"));
-    };
-    let custom_headers = parse_provider_custom_headers_json(&custom_headers_json)
-        .map_err(|_| transport_error("provider headers are invalid"))?;
-    let proxy_mode_raw: String = conn
-        .query_row(
-            "SELECT proxy_mode FROM providers WHERE id = ?1",
-            [id],
-            |row| row.get(0),
-        )
-        .map_err(|_| transport_error("provider proxy configuration unavailable"))?;
-    let proxy_mode = crate::domain::proxy_presets::ProviderProxyMode::from_db(&proxy_mode_raw)
-        .map_err(|_| transport_error("provider proxy configuration invalid"))?;
-    let mut base_urls: Vec<String> = serde_json::from_str(&base_urls_json)
-        .map_err(|_| transport_error("provider URL configuration is invalid"))?;
-    if base_urls.is_empty() && !base_url.trim().is_empty() {
-        base_urls.push(base_url);
-    }
-    let mut loaded = LoadedIqProvider {
-        transport: providers::ProviderTransportContext {
-            proxy_mode,
-            proxy_preset_uuid,
-            custom_headers,
-            provider_id: id,
-            base_urls,
-            api_key_plaintext,
-            auth_mode,
-            oauth_provider_type,
-        },
-        cli_key,
-        bridge_type,
-        source_provider_id,
-    };
-    drop(conn);
-    let bridge = loaded.bridge_type.clone();
-    if loaded.bridge_type.as_deref() == Some("cx2cc") && loaded.source_provider_id.is_none() {
-        return Err(transport_error("CX2CC source provider is missing"));
-    }
-    if let (Some(source_id), Some(bridge_type)) = (loaded.source_provider_id, bridge.as_deref()) {
-        let (source, source_cli_key) =
-            providers::get_source_provider_for_availability(db, source_id, bridge_type)
-                .map_err(|_| transport_error("bridge source provider unavailable"))?;
-        loaded.transport = source.transport_context();
-        loaded.cli_key = source_cli_key;
-    }
-    Ok(loaded)
-}
-
 fn transport_error(message: &str) -> IqTransportError {
     IqTransportError {
         message: message.to_owned(),
     }
-}
-
-fn endpoint(base_url: &str, suffix: &str) -> Result<reqwest::Url, IqTransportError> {
-    crate::gateway::util::build_target_url(base_url, suffix, None)
-        .map_err(|_| transport_error("provider URL is invalid"))
 }
 
 fn bounded_usage_number(value: Option<&Value>) -> u64 {
@@ -160,7 +60,7 @@ fn build_request_body(request: &IqTransportRequest, protocol: IqTransportProtoco
             } else {
                 request.max_tokens
             };
-            let mut body = json!({"model":request.model,"max_tokens":max_tokens,"messages":[{"role":"user","content":content}]});
+            let mut body = json!({"model":request.model,"max_tokens":max_tokens,"messages":[{"role":"user","content":content}],"stream":true});
             if let Some(system) = request.system_prompt.as_deref() {
                 body["system"] = json!(system);
             }
@@ -180,7 +80,7 @@ fn build_request_body(request: &IqTransportRequest, protocol: IqTransportProtoco
         IqTransportProtocol::OpenAiResponses => {
             let mut content = images.iter().map(|image| json!({"type":"input_image","image_url":format!("data:image/png;base64,{}", image.base64)})).collect::<Vec<_>>();
             content.push(json!({"type":"input_text","text":request.prompt}));
-            let mut body = json!({"model":request.model,"input":[{"role":"user","content":content}],"store":false,"stream":false});
+            let mut body = json!({"model":request.model,"input":[{"role":"user","content":content}],"store":false,"stream":true});
             if request.max_tokens > 0 {
                 body["max_output_tokens"] = json!(request.max_tokens);
             }
@@ -206,7 +106,7 @@ fn build_request_body(request: &IqTransportRequest, protocol: IqTransportProtoco
             let mut content = images.iter().map(|image| json!({"type":"image_url","image_url":{"url":format!("data:image/png;base64,{}", image.base64)}})).collect::<Vec<_>>();
             content.push(json!({"type":"text","text":request.prompt}));
             messages.push(json!({"role":"user","content":content}));
-            let mut body = json!({"model":request.model,"messages":messages,"stream":false});
+            let mut body = json!({"model":request.model,"messages":messages,"stream":true});
             if request.max_tokens > 0 {
                 body[if is_thinking {
                     "max_completion_tokens"
@@ -258,24 +158,6 @@ fn build_request_body(request: &IqTransportRequest, protocol: IqTransportProtoco
             body
         }
     }
-}
-
-fn credential_header(
-    protocol: IqTransportProtocol,
-    credential: &str,
-    headers: &mut HeaderMap,
-) -> Result<(), IqTransportError> {
-    let (name, value) = if protocol == IqTransportProtocol::AnthropicMessages {
-        ("x-api-key", credential.to_owned())
-    } else {
-        ("authorization", format!("Bearer {credential}"))
-    };
-    headers.insert(
-        name,
-        HeaderValue::from_str(&value)
-            .map_err(|_| transport_error("provider credential is invalid"))?,
-    );
-    Ok(())
 }
 
 fn redact(text: &str, credentials: &[String], custom_headers: &[ProviderCustomHeader]) -> String {
@@ -794,72 +676,76 @@ fn append_sse_frame(
             }
         }
     }
-    if output.text.len() > RESPONSE_LIMIT || output.reasoning.len() > RESPONSE_LIMIT {
-        return Err(transport_error("upstream response exceeded 256 KiB"));
+    if output.text.len() > SSE_WIRE_LIMIT || output.reasoning.len() > SSE_WIRE_LIMIT {
+        return Err(transport_error("upstream response exceeded 2 MiB"));
     }
     Ok(())
 }
 
-async fn read_response(
-    response: reqwest::Response,
-    protocol: IqTransportProtocol,
-    gemini_oauth: bool,
-) -> Result<TransportAccumulator, IqTransportError> {
-    let is_sse = response
+pub(crate) async fn collect_body(
+    response: Response,
+    limit: usize,
+) -> Result<(u16, String, Vec<u8>, bool), IqTransportError> {
+    let status = response.status().as_u16();
+    let content_type = response
         .headers()
-        .get(reqwest::header::CONTENT_TYPE)
+        .get(axum::http::header::CONTENT_TYPE)
         .and_then(|value| value.to_str().ok())
-        .is_some_and(|value| {
-            value
-                .split(';')
-                .next()
-                .is_some_and(|mime| mime.trim() == "text/event-stream")
-        });
-    let mut response = response;
-    let mut bytes = Vec::new();
-    let mut output = TransportAccumulator::default();
-    let mut wire_bytes = 0;
-    let limit = if is_sse {
-        SSE_WIRE_LIMIT
-    } else {
-        RESPONSE_LIMIT
-    };
-    while let Some(chunk) = response.chunk().await.map_err(|error| {
-        transport_error(if error.is_timeout() {
-            "upstream response timed out"
-        } else {
-            "upstream response read failed"
-        })
-    })? {
-        wire_bytes += chunk.len();
-        if wire_bytes > limit {
-            return Err(transport_error("upstream response exceeded its size limit"));
-        }
-        bytes.extend_from_slice(&chunk);
-        if is_sse {
-            let mut consumed = 0;
-            while let Some(size) = crate::gateway::next_frame_end(&bytes[consumed..]) {
-                append_sse_frame(
-                    &mut output,
-                    &bytes[consumed..consumed + size],
-                    protocol,
-                    gemini_oauth,
-                )?;
-                consumed += size;
+        .unwrap_or_default()
+        .to_owned();
+    let mut stream = Box::pin(response.into_body().into_data_stream());
+    let mut bytes = Vec::with_capacity(limit.min(64 * 1024));
+    let mut read_failed = false;
+    let mut truncated = false;
+    while let Some(chunk) = poll_fn(|cx| stream.as_mut().poll_next(cx)).await {
+        match chunk {
+            Ok(chunk) => {
+                let remaining = limit.saturating_sub(bytes.len());
+                let captured = chunk.len().min(remaining);
+                bytes.extend_from_slice(&chunk[..captured]);
+                truncated |= captured < chunk.len();
             }
-            drop(bytes.drain(..consumed));
+            Err(_) => read_failed = true,
         }
     }
+    if read_failed {
+        return Err(transport_error("upstream response read failed"));
+    }
+    Ok((status, content_type, bytes, truncated))
+}
+
+fn parse_response(
+    content_type: &str,
+    bytes: &[u8],
+    protocol: IqTransportProtocol,
+) -> Result<TransportAccumulator, IqTransportError> {
+    let is_sse = content_type
+        .split(';')
+        .next()
+        .is_some_and(|mime| mime.trim().eq_ignore_ascii_case("text/event-stream"));
+    let mut output = TransportAccumulator::default();
     if is_sse {
-        append_sse_frame(&mut output, &bytes, protocol, gemini_oauth)?;
+        let mut consumed = 0;
+        while let Some(size) = crate::gateway::next_frame_end(&bytes[consumed..]) {
+            append_sse_frame(
+                &mut output,
+                &bytes[consumed..consumed + size],
+                protocol,
+                false,
+            )?;
+            consumed += size;
+        }
+        if consumed < bytes.len() {
+            append_sse_frame(&mut output, &bytes[consumed..], protocol, false)?;
+        }
     } else {
-        let value: Value = serde_json::from_slice(&bytes)
+        let value: Value = serde_json::from_slice(bytes)
             .map_err(|_| transport_error("upstream response JSON was invalid"))?;
-        output.text = response_text(&value, protocol, gemini_oauth);
-        output.reasoning = response_reasoning(&value, protocol, gemini_oauth);
-        output.finish_reason = parse_finish_reason(&value, protocol, gemini_oauth);
-        output.usage = usage_from(&value, protocol, gemini_oauth);
-        output.response_model = model_from(&value, protocol, gemini_oauth);
+        output.text = response_text(&value, protocol, false);
+        output.reasoning = response_reasoning(&value, protocol, false);
+        output.finish_reason = parse_finish_reason(&value, protocol, false);
+        output.usage = usage_from(&value, protocol, false);
+        output.response_model = model_from(&value, protocol, false);
     }
     if output.text.trim().is_empty() && output.finish_reason.is_none() {
         return Err(transport_error(
@@ -869,7 +755,8 @@ async fn read_response(
     Ok(output)
 }
 
-pub(crate) async fn send(
+pub(crate) async fn send<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
     db: db::Db,
     request: &IqTransportRequest,
 ) -> Result<IqTransportResponse, IqTransportError> {
@@ -893,14 +780,22 @@ pub(crate) async fn send(
     {
         return Err(transport_error("IQ-test transport request is out of range"));
     }
-    let load_db = db.clone();
     let provider_id = request.provider_id;
-    let provider = crate::blocking::run("iq_test_provider_load", move || {
-        load_provider(&load_db, provider_id).map_err(|error| error.message)
+    let cli_key = crate::blocking::run("iq_test_provider_cli_key", move || {
+        let conn = db.open_connection()?;
+        conn.query_row(
+            "SELECT cli_key FROM providers WHERE id = ?1 AND enabled = 1",
+            [provider_id],
+            |row| row.get::<_, String>(0),
+        )
+        .map_err(|error| match error {
+            rusqlite::Error::QueryReturnedNoRows => "provider is missing or disabled".into(),
+            _ => crate::shared::error::AppError::new("DB_ERROR", error.to_string()),
+        })
     })
     .await
-    .map_err(|_| transport_error("provider setup failed"))?;
-    let protocol = protocol_for_provider(&provider.cli_key, provider.bridge_type.as_deref());
+    .map_err(|error| transport_error(&error.to_string()))?;
+    let protocol = protocol_for_cli(&cli_key);
     if protocol == IqTransportProtocol::GeminiGenerateContent
         && (request.model == "."
             || request.model.contains("..")
@@ -911,176 +806,104 @@ pub(crate) async fn send(
     {
         return Err(transport_error("invalid Gemini model path segment"));
     }
-    let custom_headers = provider.transport.custom_headers.clone();
-    let base = crate::gateway::resolve_transport_base_url(&provider.transport, &provider.cli_key)
-        .map_err(|_| transport_error("provider endpoint unavailable"))?;
-    let route = crate::gateway::http_client::resolve_provider_proxy(
-        provider.transport.proxy_mode,
-        provider.transport.proxy_preset_uuid.as_deref(),
-    );
-    let client = crate::gateway::http_client::with_proxy_route(
-        reqwest::Client::builder()
-            .connect_timeout(Duration::from_secs(8))
-            .timeout(Duration::from_secs(request.timeout_secs.into()))
-            .redirect(reqwest::redirect::Policy::none()),
-        &route,
-    )
-    .map_err(|_| transport_error("HTTP client setup failed"))?
-    .build()
-    .map_err(|_| transport_error("HTTP client setup failed"))?;
-    let mut url = match protocol {
-        IqTransportProtocol::AnthropicMessages => endpoint(&base, "/v1/messages")?,
-        IqTransportProtocol::OpenAiResponses => endpoint(&base, "/v1/responses")?,
-        IqTransportProtocol::OpenAiChatCompletions => endpoint(&base, "/v1/chat/completions")?,
-        IqTransportProtocol::GeminiGenerateContent => endpoint(
-            &base,
-            &format!("/v1beta/models/{}:generateContent", request.model),
-        )?,
+    let forwarded_path = match protocol {
+        IqTransportProtocol::AnthropicMessages => "/v1/messages".to_owned(),
+        IqTransportProtocol::OpenAiResponses => "/v1/responses".to_owned(),
+        IqTransportProtocol::OpenAiChatCompletions => "/v1/chat/completions".to_owned(),
+        IqTransportProtocol::GeminiGenerateContent => {
+            format!("/v1beta/models/{}:streamGenerateContent", request.model)
+        }
     };
     let mut body = build_request_body(request, protocol);
-    let mut headers = HeaderMap::new();
+    let mut headers = reqwest::header::HeaderMap::new();
     headers.insert(
         reqwest::header::CONTENT_TYPE,
-        HeaderValue::from_static("application/json"),
+        reqwest::header::HeaderValue::from_static("application/json"),
+    );
+    headers.insert(
+        reqwest::header::ACCEPT,
+        reqwest::header::HeaderValue::from_static("text/event-stream"),
     );
     if matches!(protocol, IqTransportProtocol::AnthropicMessages) {
         headers.insert("anthropic-version", HeaderValue::from_static("2023-06-01"));
     }
-    inject_provider_custom_headers(&mut headers, &custom_headers)
-        .map_err(|_| transport_error("provider headers are invalid"))?;
-    let effective_credential = providers::resolve_effective_transport_credential(
-        &db,
-        &client,
-        &provider.cli_key,
-        &provider.transport,
-    )
-    .await;
-    let effective_credential = match effective_credential {
-        Ok(value) => value,
-        Err(_) => return Err(transport_error("provider credential unavailable")),
-    };
-    if effective_credential.is_empty() {
-        return Err(transport_error("provider credential unavailable"));
-    }
-    let mut credentials = vec![effective_credential.clone()];
-    if provider.transport.auth_mode == "oauth" {
-        headers.remove("x-api-key");
-        let adapter = crate::gateway::oauth::registry::resolve_oauth_adapter(
-            &provider.cli_key,
-            provider.transport.provider_id,
-            provider.transport.oauth_provider_type.as_deref(),
-        )
-        .map_err(|_| transport_error("provider OAuth adapter unavailable"))?;
-        adapter
-            .inject_upstream_headers(&mut headers, &effective_credential)
-            .map_err(|_| transport_error("provider OAuth headers invalid"))?;
-        if provider.cli_key == "codex" && protocol == IqTransportProtocol::OpenAiResponses {
-            url = endpoint(&base, "/responses")?;
-            body["stream"] = json!(true);
-            body["store"] = json!(false);
-            let details = providers::get_oauth_details_for_credential(
-                &db,
-                provider.transport.provider_id,
-                None,
-            )
-            .await
-            .map_err(|_| transport_error("provider OAuth account unavailable"))?;
-            if let Some(account_id) = crate::gateway::probe_codex_account_id(
-                details.oauth_id_token.as_deref(),
-            )
-            .or_else(|| crate::gateway::probe_codex_account_id(Some(&details.oauth_access_token)))
-            {
-                headers.insert(
-                    "chatgpt-account-id",
-                    HeaderValue::from_str(&account_id)
-                        .map_err(|_| transport_error("provider OAuth account invalid"))?,
-                );
-                credentials.push(account_id);
-            }
-        } else if provider.cli_key == "gemini" {
-            super::client_sim::apply(
-                protocol,
-                request.client_simulation_mode,
-                &mut headers,
-                &mut body,
-            );
-            let prepared = crate::gateway::prepare_gemini_oauth_probe(
-                &client,
-                &effective_credential,
-                url.path(),
-                &body,
-            )
-            .await
-            .map_err(|_| transport_error("Gemini OAuth request preparation failed"))?;
-            url = reqwest::Url::parse(&prepared.0)
-                .map_err(|_| transport_error("Gemini OAuth endpoint invalid"))?;
-            body = prepared.1;
+    super::client_sim::apply(
+        protocol,
+        request.client_simulation_mode,
+        &mut headers,
+        &mut body,
+    );
+    let query = match protocol {
+        IqTransportProtocol::AnthropicMessages
+            if request.client_simulation_mode == super::types::IqClientSimulationMode::MatchCli =>
+        {
+            Some("beta=true")
         }
-    } else if protocol == IqTransportProtocol::GeminiGenerateContent {
-        url.query_pairs_mut()
-            .append_pair("key", &effective_credential);
-    } else {
-        credential_header(protocol, &effective_credential, &mut headers)?;
+        IqTransportProtocol::GeminiGenerateContent => Some("alt=sse"),
+        _ => None,
+    };
+    let uri = query.map_or_else(
+        || forwarded_path.clone(),
+        |query| format!("{forwarded_path}?{query}"),
+    );
+    let request_body = serde_json::to_vec(&body)
+        .map_err(|_| transport_error("IQ-test request encoding failed"))?;
+    let gateway_request = Request::builder()
+        .method("POST")
+        .uri(uri)
+        .body(Body::from(request_body))
+        .map_err(|_| transport_error("IQ-test request construction failed"))?;
+    let (mut parts, body) = gateway_request.into_parts();
+    for (name, value) in headers {
+        if let Some(name) = name {
+            parts.headers.append(name, value);
+        }
     }
-    let gemini_oauth = provider.transport.auth_mode == "oauth" && provider.cli_key == "gemini";
-    if !gemini_oauth {
-        super::client_sim::apply(
-            protocol,
-            request.client_simulation_mode,
-            &mut headers,
-            &mut body,
-        );
-    }
-    if provider.transport.auth_mode == "oauth"
-        && provider.cli_key == "codex"
-        && protocol == IqTransportProtocol::OpenAiResponses
-    {
-        body = crate::gateway::probe_codex_oauth_body(&body);
-    }
-    if protocol == IqTransportProtocol::AnthropicMessages
-        && request.client_simulation_mode == super::types::IqClientSimulationMode::MatchCli
-    {
-        url.query_pairs_mut().append_pair("beta", "true");
-    }
-    let response = client
-        .post(url)
-        .headers(headers)
-        .json(&body)
-        .send()
-        .await
-        .map_err(|error| {
-            transport_error(if error.is_timeout() {
-                "upstream request timed out"
-            } else {
-                "upstream request failed"
-            })
-        })?;
-    let status = response.status();
-    if !status.is_success() {
+    let gateway_request = Request::from_parts(parts, body);
+    let response = crate::app::gateway_runtime_access::app_dispatch_internal_gateway_request(
+        app,
+        cli_key,
+        forwarded_path,
+        gateway_request,
+        crate::gateway::InternalGatewayRequestContext {
+            source: request.source,
+            pinned_provider_id: request.provider_id,
+            bypass_circuit_gates: true,
+            provider_health_neutral: true,
+            preassigned_trace_id: request.preassigned_trace_id.clone(),
+            timeout_override_secs: Some(request.timeout_secs.into()),
+            probe_budget: None,
+        },
+    )
+    .await
+    .map_err(|error| transport_error(&error))?;
+    let (status, content_type, bytes, truncated) = collect_body(response, SSE_WIRE_LIMIT).await?;
+    if !(200..300).contains(&status) {
+        let preview = truncate_utf8(&redact_runtime_text(&String::from_utf8_lossy(&bytes)), 512);
         return Err(transport_error(&format!(
-            "upstream returned HTTP {}",
-            status.as_u16()
+            "upstream returned HTTP {status}{}",
+            if preview.is_empty() {
+                String::new()
+            } else {
+                format!(": {preview}")
+            }
         )));
     }
-    let result = read_response(response, protocol, gemini_oauth).await?;
-    let reasoning_preview = (!result.reasoning.is_empty()).then(|| {
-        truncate_utf8(
-            &redact(&result.reasoning, &credentials, &custom_headers),
-            4 * 1024,
-        )
-    });
+    if truncated {
+        return Err(transport_error("upstream response exceeded its size limit"));
+    }
+    let result = parse_response(&content_type, &bytes, protocol)?;
+    let reasoning_preview = (!result.reasoning.is_empty())
+        .then(|| truncate_utf8(&redact_runtime_text(&result.reasoning), 4 * 1024));
     Ok(IqTransportResponse {
-        text: truncate_utf8(
-            &redact(&result.text, &credentials, &custom_headers),
-            RESPONSE_LIMIT,
-        ),
+        text: truncate_utf8(&redact_runtime_text(&result.text), RESPONSE_LIMIT),
         reasoning_chars: result.reasoning.chars().count() as u32,
         reasoning_preview,
         finish_reason: result.finish_reason,
         usage: result.usage,
         response_model: result
             .response_model
-            .map(|model| redact(&model, &credentials, &custom_headers)),
+            .map(|model| redact_runtime_text(&model)),
     })
 }
 
@@ -1090,64 +913,45 @@ mod tests {
     use crate::domain::iq_test::types::IqClientSimulationMode;
 
     #[test]
-    fn bridge_protocol_controls_wire_format_and_credential_header() {
-        use IqTransportProtocol::{AnthropicMessages, OpenAiChatCompletions, OpenAiResponses};
-
-        for (cli, bridge_type, expected, header, value) in [
-            (
-                "claude",
-                Some(providers::CODEX_TO_OPENAI_CHAT_BRIDGE_TYPE),
-                OpenAiChatCompletions,
-                "authorization",
-                "Bearer example",
-            ),
-            (
-                "codex",
-                Some(providers::CODEX_TO_ANTHROPIC_MESSAGES_BRIDGE_TYPE),
-                AnthropicMessages,
-                "x-api-key",
-                "example",
-            ),
-            (
-                "claude",
-                Some(providers::CODEX_TO_OPENAI_RESPONSES_BRIDGE_TYPE),
-                OpenAiResponses,
-                "authorization",
-                "Bearer example",
-            ),
-            (
-                "claude",
-                Some(providers::CX2CC_BRIDGE_TYPE),
-                OpenAiResponses,
-                "authorization",
-                "Bearer example",
-            ),
-            ("claude", None, AnthropicMessages, "x-api-key", "example"),
-            (
-                "codex",
-                None,
-                OpenAiResponses,
-                "authorization",
-                "Bearer example",
-            ),
-            (
-                "grok",
-                None,
-                OpenAiChatCompletions,
-                "authorization",
-                "Bearer example",
-            ),
-        ] {
-            let protocol = protocol_for_provider(cli, bridge_type);
-            assert_eq!(protocol, expected);
-            let mut headers = HeaderMap::new();
-            credential_header(protocol, "example", &mut headers).unwrap();
-            assert_eq!(headers.len(), 1);
-            assert_eq!(headers[header], value);
-        }
+    fn cli_protocol_builds_streaming_gateway_payloads() {
         assert_eq!(
-            protocol_for_provider("gemini", None),
+            protocol_for_cli("claude"),
+            IqTransportProtocol::AnthropicMessages
+        );
+        assert_eq!(
+            protocol_for_cli("codex"),
+            IqTransportProtocol::OpenAiResponses
+        );
+        assert_eq!(
+            protocol_for_cli("gemini"),
             IqTransportProtocol::GeminiGenerateContent
+        );
+        let request = IqTransportRequest {
+            provider_id: 1,
+            source: crate::gateway::GatewayInternalSource::IqTest,
+            preassigned_trace_id: None,
+            model: "m".into(),
+            prompt: "p".into(),
+            system_prompt: None,
+            max_tokens: 1024,
+            timeout_secs: 120,
+            temperature: None,
+            images: Vec::new(),
+            reasoning_effort: None,
+            client_simulation_mode: IqClientSimulationMode::Standard,
+        };
+        assert_eq!(
+            build_request_body(&request, IqTransportProtocol::AnthropicMessages)["stream"],
+            true
+        );
+        assert_eq!(
+            build_request_body(&request, IqTransportProtocol::OpenAiResponses)["store"],
+            false
+        );
+        assert!(
+            build_request_body(&request, IqTransportProtocol::GeminiGenerateContent)
+                .get("stream")
+                .is_none()
         );
     }
 
@@ -1181,6 +985,124 @@ mod tests {
             response_text(&value, IqTransportProtocol::AnthropicMessages, false),
             "visible"
         );
+    }
+
+    #[test]
+    fn incremental_sse_text_is_concatenated_for_all_provider_stream_protocols() {
+        let mut anthropic = TransportAccumulator::default();
+        for frame in [
+            r#"data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"hello "}}"#,
+            r#"data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"world"}}"#,
+        ] {
+            append_sse_frame(
+                &mut anthropic,
+                frame.as_bytes(),
+                IqTransportProtocol::AnthropicMessages,
+                false,
+            )
+            .unwrap();
+        }
+        assert_eq!(anthropic.text, "hello world");
+
+        let mut responses = TransportAccumulator::default();
+        for text in ["hello ", "world"] {
+            let frame = format!(
+                "data: {}",
+                json!({"type":"response.output_text.delta","delta":text})
+            );
+            append_sse_frame(
+                &mut responses,
+                frame.as_bytes(),
+                IqTransportProtocol::OpenAiResponses,
+                false,
+            )
+            .unwrap();
+        }
+        assert_eq!(responses.text, "hello world");
+
+        let mut gemini = TransportAccumulator::default();
+        for text in ["hello ", "world"] {
+            let frame = format!(
+                "data: {}",
+                json!({"candidates":[{"content":{"parts":[{"text":text}]}}]})
+            );
+            append_sse_frame(
+                &mut gemini,
+                frame.as_bytes(),
+                IqTransportProtocol::GeminiGenerateContent,
+                false,
+            )
+            .unwrap();
+        }
+        assert_eq!(gemini.text, "hello world");
+    }
+
+    #[tokio::test]
+    async fn oversized_sse_body_is_drained_through_natural_eof() {
+        use std::pin::Pin;
+        use std::sync::{
+            atomic::{AtomicUsize, Ordering},
+            Arc,
+        };
+        use std::task::{Context, Poll};
+
+        struct TestChunks(Arc<AtomicUsize>);
+
+        impl futures_core::Stream for TestChunks {
+            type Item = Result<axum::body::Bytes, std::io::Error>;
+
+            fn poll_next(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+                let index = self.0.load(Ordering::SeqCst);
+                Poll::Ready(b"abc".get(index).map(|&byte| {
+                    self.0.fetch_add(1, Ordering::SeqCst);
+                    Ok(axum::body::Bytes::from(vec![byte; 1024 * 1024]))
+                }))
+            }
+        }
+
+        let chunks_read = Arc::new(AtomicUsize::new(0));
+        let stream = TestChunks(Arc::clone(&chunks_read));
+        let response = Response::builder()
+            .status(200)
+            .header("content-type", "text/event-stream")
+            .body(Body::from_stream(stream))
+            .unwrap();
+        let (status, _, bytes, truncated) = collect_body(response, 2 * 1024 * 1024).await.unwrap();
+        assert_eq!(status, 200);
+        assert_eq!(bytes.len(), 2 * 1024 * 1024);
+        assert!(truncated);
+        assert_eq!(chunks_read.load(Ordering::SeqCst), 3);
+    }
+
+    #[tokio::test]
+    async fn internal_iq_dispatch_reports_gateway_not_running() {
+        let app = tauri::test::mock_app();
+        let request = Request::builder()
+            .method("POST")
+            .uri("/v1/messages")
+            .body(Body::empty())
+            .unwrap();
+        let result = crate::app::gateway_runtime_access::app_dispatch_internal_gateway_request(
+            app.handle(),
+            "claude".into(),
+            "/v1/messages".into(),
+            request,
+            crate::gateway::InternalGatewayRequestContext {
+                source: crate::gateway::GatewayInternalSource::IqTest,
+                pinned_provider_id: 1,
+                bypass_circuit_gates: true,
+                provider_health_neutral: true,
+                preassigned_trace_id: Some("trace".into()),
+                timeout_override_secs: Some(30),
+                probe_budget: None,
+            },
+        )
+        .await;
+        let error = match result {
+            Err(error) => error,
+            Ok(_) => panic!("gateway unexpectedly running"),
+        };
+        assert!(error.contains("GW_NOT_RUNNING"));
     }
 
     #[test]
@@ -1363,6 +1285,8 @@ mod tests {
     fn zero_max_tokens_is_omitted_except_anthropic_fallback() {
         let mut request = IqTransportRequest {
             provider_id: 1,
+            source: crate::gateway::GatewayInternalSource::IqTest,
+            preassigned_trace_id: None,
             model: "m".into(),
             prompt: "p".into(),
             system_prompt: None,

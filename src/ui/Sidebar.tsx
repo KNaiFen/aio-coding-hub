@@ -1,6 +1,15 @@
 import { NavLink } from "react-router-dom";
 import type { LucideIcon } from "lucide-react";
-import { Activity, Boxes, FileText, Network, Settings2, Terminal, TrendingDown } from "lucide-react";
+import {
+  Activity,
+  Boxes,
+  FileText,
+  FlaskConical,
+  Network,
+  Settings2,
+  Terminal,
+  TrendingDown,
+} from "lucide-react";
 import { cn } from "../utils/cn";
 
 type NavItem = {
@@ -38,6 +47,7 @@ const NAV_SECTIONS: NavSection[] = [
     label: "CONFIG",
     items: [
       { to: "/gateway", label: "网关策略", icon: Network },
+      { to: "/iq-tests", label: "智商测试", icon: FlaskConical },
       { to: "/settings", label: "设置", icon: Settings2 },
     ],
   },

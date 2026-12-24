@@ -1172,4 +1172,17 @@ describe("home/RequestLogDetailDialog", () => {
     expect(screen.getByText("最终供应商：无可用供应商")).toBeInTheDocument();
     expect(screen.queryByText("最终供应商：Burned Provider")).not.toBeInTheDocument();
   });
+
+  it("renders a restrained internal source badge when internal_source is present", () => {
+    setRequestLogQueryState({
+      selectedLog: createSelectedLog({ internal_source: "iq_judge" }),
+    });
+    setTraceStoreState({ traces: [] });
+
+    render(<RequestLogDetailDialog selectedLogId={1} onSelectLogId={vi.fn()} />);
+
+    const badge = screen.getByText("裁判");
+    expect(badge).toBeInTheDocument();
+    expect(badge).toHaveAttribute("title", "内部来源：iq_judge");
+  });
 });

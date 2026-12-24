@@ -14,6 +14,10 @@ import { isTruncatedStopReason } from "../components/home/requestTelemetryPresen
 import { cliFilterItemsWith, type CliFilterKey } from "../constants/clis";
 import { GatewayErrorCodes } from "../constants/gatewayErrorCodes";
 import { useRequestLogsPageFeed } from "../hooks/useRequestLogsPageFeed";
+import {
+  isInternalProbeSource,
+  useShowInternalProbeLogs,
+} from "../hooks/useShowInternalProbeLogs";
 import type { ActiveRequestSnapshotItem } from "../services/gateway/requestActivityProjection";
 import { useTraceStore, type TraceSession } from "../services/gateway/traceStore";
 import { parseRequestTelemetry } from "../services/gateway/requestTelemetry";
@@ -472,6 +476,8 @@ function matchesObservationFilters(
 
 export function LogsPage() {
   const { traces } = useTraceStore();
+  const [showInternalProbes, setShowInternalProbes] = useShowInternalProbeLogs();
+  const prevShowInternalProbesRef = useRef(showInternalProbes);
   const showCustomTooltip = true;
   const [state, dispatch] = useReducer(logsPageReducer, undefined, createInitialLogsPageState);
   const [advancedFiltersOpen, setAdvancedFiltersOpen] = useState(false);
@@ -531,6 +537,7 @@ export function LogsPage() {
       minUploadMs: observationFilters.slowUpload ? 1000 : null,
       minTtfbMs: observationFilters.slowTtfb ? 3000 : null,
       truncatedOnly: observationFilters.truncatedOnly,
+      excludeInternalProbes: !showInternalProbes,
     }),
     [
       appliedErrorCodeFilter,
@@ -541,6 +548,7 @@ export function LogsPage() {
       cliKey,
       errorScope,
       observationFilters,
+      showInternalProbes,
     ]
   );
   const pendingRefresh = useRef<{
@@ -598,6 +606,16 @@ export function LogsPage() {
   useEffect(() => {
     writeLogsPageSizeToStorage(pageSize);
   }, [pageSize]);
+
+  useEffect(() => {
+    if (prevShowInternalProbesRef.current === showInternalProbes) return;
+    prevShowInternalProbesRef.current = showInternalProbes;
+    dispatch({
+      type: "refreshSnapshot",
+      preservePlaceholderPageData: false,
+      resetPresentation: true,
+    });
+  }, [showInternalProbes]);
 
   useEffect(() => {
     const nextAppliedStatusFilter = statusFilterValid ? statusFilter : "";
@@ -678,13 +696,23 @@ export function LogsPage() {
   ].filter(Boolean).length + observationFilterCount;
   const activeFilterCount =
     advancedFilterCount +
-    [cliKey !== "all", errorScope !== "all", hasAppliedTimeRange].filter(Boolean).length;
+    [cliKey !== "all", errorScope !== "all", hasAppliedTimeRange, !showInternalProbes].filter(
+      Boolean
+    ).length;
+  const filteredRequestLogs = useMemo(
+    () =>
+      showInternalProbes
+        ? requestLogs
+        : requestLogs.filter((log) => !isInternalProbeSource(log.internal_source)),
+    [requestLogs, showInternalProbes]
+  );
   const filteredActiveRequests = useMemo(() => {
     const errorNeedle = appliedErrorCodeFilter.trim().toLowerCase();
     const pathNeedle = appliedPathFilter.trim().toLowerCase();
     if (errorScope !== "all" || hasAppliedTimeRange || hasObservationFilters) return [];
 
     return activeRequests.filter((request) => {
+      if (!showInternalProbes && isInternalProbeSource(request.internal_source)) return false;
       if (cliKey !== "all" && request.cli_key !== cliKey) return false;
       if (statusPredicate && !statusPredicate(null)) return false;
       if (errorNeedle) return false;
@@ -698,6 +726,7 @@ export function LogsPage() {
     errorScope,
     hasAppliedTimeRange,
     hasObservationFilters,
+    showInternalProbes,
     statusPredicate,
   ]);
   const filteredTraces = useMemo(() => {
@@ -705,6 +734,7 @@ export function LogsPage() {
     const pathNeedle = appliedPathFilter.trim().toLowerCase();
     return traces.filter(
       (trace) =>
+        (showInternalProbes || !isInternalProbeSource(trace.internal_source)) &&
         traceMatchesFilters(
           trace,
           cliKey,
@@ -726,13 +756,14 @@ export function LogsPage() {
     errorScope,
     hasObservationFilters,
     pageFilters,
+    showInternalProbes,
     statusPredicate,
     traces,
   ]);
 
   const latestPresentation = useMemo<LogsPresentation>(
     () => ({
-      requestLogs,
+      requestLogs: filteredRequestLogs,
       activeRequests: filteredActiveRequests,
       activeRequestsAvailable,
       traces: filteredTraces,
@@ -743,9 +774,9 @@ export function LogsPage() {
     [
       activeRequestsAvailable,
       filteredActiveRequests,
+      filteredRequestLogs,
       filteredTraces,
       presentationResetKey,
-      requestLogs,
       requestLogsAvailable,
       totalCount,
     ]
@@ -834,7 +865,20 @@ export function LogsPage() {
     dispatch({ type: "goToPage", page: target, snapshotId: availableSnapshotId });
   }
 
+  function handleToggleShowInternalProbes() {
+    const next = !showInternalProbes;
+    prevShowInternalProbesRef.current = next;
+    setShowInternalProbes(next);
+    dispatch({
+      type: "refreshSnapshot",
+      preservePlaceholderPageData: false,
+      resetPresentation: true,
+    });
+  }
+
   function resetFilters() {
+    prevShowInternalProbesRef.current = true;
+    setShowInternalProbes(true);
     dispatch({ type: "resetFilters" });
   }
 
@@ -1068,6 +1112,29 @@ export function LogsPage() {
                     {advancedFilterCount}
                   </span>
                 ) : null}
+              </Button>
+              <div aria-hidden="true" className="hidden h-3.5 w-px bg-line-subtle sm:block" />
+              <Button
+                variant="ghost"
+                size="sm"
+                aria-pressed={showInternalProbes}
+                onClick={handleToggleShowInternalProbes}
+                disabled={requestLogsAvailable === false}
+                className={cn(
+                  "h-7 gap-1.5 whitespace-nowrap px-2 text-xs",
+                  showInternalProbes
+                    ? "font-medium text-foreground"
+                    : "text-muted-foreground hover:text-foreground"
+                )}
+              >
+                <span
+                  aria-hidden="true"
+                  className={cn(
+                    "h-1.5 w-1.5 shrink-0 rounded-full transition-colors",
+                    showInternalProbes ? "bg-primary" : "bg-muted-foreground/45"
+                  )}
+                />
+                显示探测与测试
               </Button>
             </div>
 

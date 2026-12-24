@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { Image as ImageIcon, Lock, LockOpen, Play, RotateCcw, Zap } from "lucide-react";
+import { Image as ImageIcon, Lock, LockOpen, Play, Zap } from "lucide-react";
 import { toast } from "sonner";
 import {
   Dialog as DialogRoot,
@@ -14,6 +14,7 @@ import {
   IQ_VERDICT_LABELS,
 } from "../../constants/iqTest";
 import {
+  useActiveIqRunsQuery,
   useIqTestCasesQuery,
   useProviderIqConfigQuery,
   useProviderIqRunDetailQuery,
@@ -24,10 +25,7 @@ import {
   useProviderIqUsageSummaryQuery,
 } from "../../query/iqTest";
 import type {
-  IqCaseResult,
-  IqTokenUsage,
-  IqTriggerSource,
-  IqVerdict,
+  ActiveIqRunSnapshot,
   ProviderIqRunDetail,
   ProviderIqRunSummary,
   ProviderIqUsageSummary,
@@ -47,8 +45,24 @@ import { TabList } from "../../ui/TabList";
 import { cn } from "../../utils/cn";
 import { formatUnknownError } from "../../utils/errors";
 import { formatUnixSeconds } from "../../utils/formatters";
+import { useIqRunProgress } from "../../hooks/useIqRunProgress";
+import { IqActiveRunDetailView } from "./IqActiveRunDetailView";
 import { IqArtifactGalleryPane } from "./IqArtifactGalleryPane";
+import { IqCaseFingerprintDetail } from "./IqCaseFingerprintDetail";
 import { IqFingerprintPane } from "./IqFingerprintPane";
+import { IqLiveProgressBanner } from "./IqLiveProgressBanner";
+import { CaseObservationMeta, IqRunDetailView } from "./IqRunDetailView";
+import {
+  IQ_TRIGGER_LABELS,
+  findCompletedRunAfterActive,
+  formatIqActiveElapsed,
+  formatIqActiveStepCounter,
+  formatIqRunTime,
+  formatIqTokenCount,
+  verdictDotClass,
+  verdictTextClass,
+  type PendingCompletedActiveRun,
+} from "./iqPresentation";
 import { RadioButtonGroup } from "./RadioButtonGroup";
 import { getConfiguredProbeModel, validateProbeOverride } from "./providerProbeDefaults";
 import type { ProviderProbeExecution } from "./hooks/useProvidersViewDataModel";
@@ -65,35 +79,10 @@ const HISTORY_FILTERS: Array<{ value: HistoryFilter; label: string }> = [
   { value: "protected", label: "已保护" },
 ];
 
-const RUN_TIME_FORMATTER = new Intl.DateTimeFormat("zh-CN", {
-  month: "2-digit",
-  day: "2-digit",
-  hour: "2-digit",
-  minute: "2-digit",
-  second: "2-digit",
-  hour12: false,
-});
-
-const TRIGGER_LABELS: Record<IqTriggerSource, string> = {
-  scheduled: "定时",
-  manual: "手动",
-  abnormal_retry: "异常复测",
-};
-
-function formatTokenCount(count: number): string {
-  return count.toLocaleString("zh-CN");
-}
-
-function hasTokenBreakdown(usage: IqTokenUsage | null | undefined): usage is IqTokenUsage {
-  return (
-    usage != null &&
-    (usage.inputTokens > 0 ||
-      usage.outputTokens > 0 ||
-      usage.reasoningTokens > 0 ||
-      usage.cacheReadTokens > 0 ||
-      usage.totalTokens > 0)
-  );
-}
+const QUICK_PROBE_KINDS = ["quick_probe"] as const;
+const IQ_RUN_KINDS = ["iq_run", "fingerprint"] as const;
+const ACTIVE_LIST_TICK_MS = 1000;
+const COMPLETED_RUN_MATCH_WINDOW_MS = 10_000;
 
 function hasAnyUsageTelemetry(usage: ProviderIqUsageSummary | null | undefined): usage is ProviderIqUsageSummary {
   return (
@@ -106,137 +95,6 @@ function hasAnyUsageTelemetry(usage: ProviderIqUsageSummary | null | undefined):
       usage.last7DaysIqUsage.totalTokens > 0 ||
       usage.last7DaysFingerprintRuns > 0 ||
       usage.last7DaysFingerprintTokens > 0)
-  );
-}
-
-function verdictDotClass(verdict: IqVerdict): string {
-  switch (verdict) {
-    case "pass":
-      return "bg-emerald-500";
-    case "degraded":
-      return "bg-indigo-500";
-    case "fail":
-      return "bg-purple-600 dark:bg-purple-500";
-    case "truncated":
-      return "bg-amber-500";
-    case "review":
-      return "bg-sky-500";
-    default:
-      return "bg-muted-foreground/60";
-  }
-}
-
-function verdictTextClass(verdict: IqVerdict): string {
-  switch (verdict) {
-    case "pass":
-      return "text-emerald-700 dark:text-emerald-300";
-    case "degraded":
-      return "text-indigo-700 dark:text-indigo-300";
-    case "fail":
-      return "text-purple-700 dark:text-purple-300";
-    case "truncated":
-      return "text-amber-700 dark:text-amber-300";
-    case "review":
-      return "text-sky-700 dark:text-sky-300";
-    default:
-      return "text-muted-foreground";
-  }
-}
-
-function verdictBadgeClass(verdict: IqVerdict): string | null {
-  if (verdict === "truncated") {
-    return "rounded border border-amber-500/35 bg-amber-500/10 px-1.5 py-0.5 text-amber-700 dark:text-amber-300";
-  }
-  if (verdict === "review") {
-    return "rounded border border-sky-500/35 bg-sky-500/10 px-1.5 py-0.5 text-sky-700 dark:text-sky-300";
-  }
-  return null;
-}
-
-function finishReasonBadge(finishReason: string | null): { label: string; className: string } | null {
-  if (!finishReason) return null;
-  if (finishReason === "length" || finishReason === "max_tokens") {
-    return {
-      label: `截断 · ${finishReason}`,
-      className:
-        "rounded border border-amber-500/35 bg-amber-500/10 px-1.5 py-0.5 text-amber-700 dark:text-amber-300",
-    };
-  }
-  if (finishReason === "content_filter") {
-    return {
-      label: "安全拦截 · content_filter",
-      className:
-        "rounded border border-rose-500/35 bg-rose-500/10 px-1.5 py-0.5 text-rose-700 dark:text-rose-300",
-    };
-  }
-  return null;
-}
-
-function CaseObservationMeta({
-  caseResult,
-  requestedModel,
-}: {
-  caseResult: IqCaseResult;
-  requestedModel: string | null;
-}) {
-  const reasoningChars = caseResult.reasoningChars ?? 0;
-  const reasoningPreview = caseResult.reasoningPreview?.trim() || null;
-  const finishReason = caseResult.finishReason?.trim() || null;
-  const responseModel = caseResult.responseModel?.trim() || null;
-  const caseUsage = caseResult.usage ?? null;
-  const normalizedRequested = requestedModel?.trim() || null;
-  const isModelMismatch = Boolean(
-    responseModel && normalizedRequested && responseModel !== normalizedRequested
-  );
-  const finishBadge = finishReasonBadge(finishReason);
-
-  const hasAnyMeta =
-    finishBadge != null ||
-    responseModel != null ||
-    reasoningChars > 0 ||
-    reasoningPreview != null ||
-    hasTokenBreakdown(caseUsage);
-  if (!hasAnyMeta) return null;
-
-  return (
-    <div className="space-y-1.5">
-      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 font-mono text-[11px] tabular-nums text-muted-foreground">
-        {finishBadge ? <span className={finishBadge.className}>{finishBadge.label}</span> : null}
-        {responseModel ? (
-          <span
-            className={cn(
-              isModelMismatch
-                ? "rounded border border-amber-500/35 bg-amber-500/10 px-1.5 py-0.5 text-amber-700 dark:text-amber-300"
-                : null
-            )}
-          >
-            响应模型：{responseModel}
-            {isModelMismatch ? "（与请求不同）" : ""}
-          </span>
-        ) : null}
-        {reasoningChars > 0 ? <span>思考 {formatTokenCount(reasoningChars)} 字</span> : null}
-        {hasTokenBreakdown(caseUsage) ? (
-          <span>
-            输入 {formatTokenCount(caseUsage.inputTokens)} · 输出{" "}
-            {formatTokenCount(caseUsage.outputTokens)} · 思考{" "}
-            {formatTokenCount(caseUsage.reasoningTokens)} · 缓存{" "}
-            {formatTokenCount(caseUsage.cacheReadTokens)} · 总计{" "}
-            {formatTokenCount(caseUsage.totalTokens)}
-          </span>
-        ) : null}
-      </div>
-
-      {reasoningPreview ? (
-        <details className="rounded-md border border-line-subtle bg-surface-inset/50 px-2.5 py-1.5 text-xs">
-          <summary className="cursor-pointer select-none font-medium text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/35">
-            思考片段{reasoningChars > 0 ? `（${formatTokenCount(reasoningChars)} 字）` : ""}
-          </summary>
-          <pre className="mt-1.5 whitespace-pre-wrap break-words border-t border-line-subtle/70 pt-1.5 font-mono text-[11px] leading-relaxed text-foreground">
-            {reasoningPreview}
-          </pre>
-        </details>
-      ) : null}
-    </div>
   );
 }
 
@@ -297,11 +155,29 @@ export function ProviderTestPanelDialog({
 
   // History state
   const [historyFilter, setHistoryFilter] = useState<HistoryFilter>("all");
+  const [selectedActiveProviderId, setSelectedActiveProviderId] = useState<number | null>(null);
   const [selectedRunId, setSelectedRunId] = useState<number | null>(initialRunId);
+  const [activeNowMs, setActiveNowMs] = useState(() => Date.now());
   const [pendingProtectRunId, setPendingProtectRunId] = useState<number | null>(null);
   const [retestError, setRetestError] = useState<string | null>(null);
   const [unretestableRunIds, setUnretestableRunIds] = useState<Set<number>>(() => new Set());
+  const [iqProgressSlot, setIqProgressSlot] = useState<"runNow" | "retest" | null>(null);
   const justCreatedRunIdRef = useRef<number | null>(null);
+  const selectedActiveSnapshotRef = useRef<{ providerId: number; startedAtMs: number } | null>(
+    null
+  );
+  const pendingCompletedRunRef = useRef<PendingCompletedActiveRun | null>(null);
+
+  const quickProbeProgress = useIqRunProgress({
+    providerId: provider.id,
+    kinds: QUICK_PROBE_KINDS,
+    enabled: open,
+  });
+  const iqRunProgress = useIqRunProgress({
+    providerId: provider.id,
+    kinds: IQ_RUN_KINDS,
+    enabled: open && activeTab !== "fingerprint",
+  });
 
   const usageSummaryQuery = useProviderIqUsageSummaryQuery(provider.id, { enabled: open });
   const casesQuery = useIqTestCasesQuery({
@@ -319,9 +195,21 @@ export function ProviderTestPanelDialog({
       ? 200
       : 100;
   const runsVerdictFilter = historyFilter === "judge_error" ? "judge_error" : null;
+  const activeRunsQuery = useActiveIqRunsQuery({
+    enabled: open && activeTab === "history",
+  });
   const runsQuery = useProviderIqRunsQuery(provider.id, runsLimit, runsVerdictFilter, {
     enabled: open && activeTab === "history",
   });
+
+  const providerActiveRuns = useMemo(
+    () => (activeRunsQuery.data ?? []).filter((run) => run.providerId === provider.id),
+    [activeRunsQuery.data, provider.id]
+  );
+  const visibleActiveRuns = useMemo(
+    () => (historyFilter === "all" ? providerActiveRuns : []),
+    [historyFilter, providerActiveRuns]
+  );
 
   const filteredRuns = useMemo(() => {
     const rows = runsQuery.data ?? [];
@@ -354,24 +242,60 @@ export function ProviderTestPanelDialog({
     [casesQuery.data]
   );
 
-  const runDetailQuery = useProviderIqRunDetailQuery(
-    open && activeTab === "history" ? selectedRunId : null,
-    { enabled: open && activeTab === "history" && selectedRunId != null }
+  const selectedActiveRun: ActiveIqRunSnapshot | null = useMemo(
+    () =>
+      selectedActiveProviderId != null
+        ? (visibleActiveRuns.find((run) => run.providerId === selectedActiveProviderId) ?? null)
+        : null,
+    [selectedActiveProviderId, visibleActiveRuns]
   );
 
+  const runDetailQuery = useProviderIqRunDetailQuery(
+    open && activeTab === "history" && selectedActiveRun == null ? selectedRunId : null,
+    {
+      enabled:
+        open && activeTab === "history" && selectedActiveRun == null && selectedRunId != null,
+    }
+  );
+
+  const { reset: resetQuickProbeProgress } = quickProbeProgress;
+  const { reset: resetIqRunProgress } = iqRunProgress;
+
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      setIqProgressSlot(null);
+      setSelectedActiveProviderId(null);
+      selectedActiveSnapshotRef.current = null;
+      pendingCompletedRunRef.current = null;
+      resetQuickProbeProgress();
+      resetIqRunProgress();
+      return;
+    }
     setActiveTab(initialTab);
+    setSelectedActiveProviderId(null);
     setSelectedRunId(initialRunId);
     setGalleryFocusRunId(initialRunId);
     setRetestError(null);
+    setIqProgressSlot(null);
     setUnretestableRunIds(new Set());
     justCreatedRunIdRef.current = null;
-  }, [initialRunId, initialTab, open, provider.id]);
+    selectedActiveSnapshotRef.current = null;
+    pendingCompletedRunRef.current = null;
+  }, [initialRunId, initialTab, open, provider.id, resetIqRunProgress, resetQuickProbeProgress]);
 
   useEffect(() => {
     setRetestError(null);
-  }, [selectedRunId]);
+  }, [selectedActiveProviderId, selectedRunId]);
+
+  const hasVisibleActiveRuns = open && activeTab === "history" && visibleActiveRuns.length > 0;
+  useEffect(() => {
+    if (!hasVisibleActiveRuns) return;
+    setActiveNowMs(Date.now());
+    const timer = window.setInterval(() => {
+      setActiveNowMs(Date.now());
+    }, ACTIVE_LIST_TICK_MS);
+    return () => window.clearInterval(timer);
+  }, [hasVisibleActiveRuns]);
 
   useEffect(() => {
     if (activeTab !== "history") return;
@@ -379,13 +303,90 @@ export function ProviderTestPanelDialog({
       const targetId = justCreatedRunIdRef.current;
       if (filteredRuns.some((row) => row.id === targetId)) {
         justCreatedRunIdRef.current = null;
+        pendingCompletedRunRef.current = null;
+        selectedActiveSnapshotRef.current = null;
+        setSelectedActiveProviderId(null);
         setSelectedRunId(targetId);
       }
       return;
     }
+
+    if (selectedActiveProviderId != null) {
+      const matchedActive = visibleActiveRuns.find(
+        (run) => run.providerId === selectedActiveProviderId
+      );
+      if (matchedActive) {
+        selectedActiveSnapshotRef.current = {
+          providerId: matchedActive.providerId,
+          startedAtMs: matchedActive.startedAtMs,
+        };
+        return;
+      }
+
+      const stillRunningForProvider = providerActiveRuns.some(
+        (run) => run.providerId === selectedActiveProviderId
+      );
+      const snapshot = selectedActiveSnapshotRef.current;
+      selectedActiveSnapshotRef.current = null;
+      setSelectedActiveProviderId(null);
+
+      if (!stillRunningForProvider) {
+        const pending: PendingCompletedActiveRun = {
+          providerId: selectedActiveProviderId,
+          startedAtMs:
+            snapshot?.providerId === selectedActiveProviderId ? snapshot.startedAtMs : 0,
+          droppedAtMs: Date.now(),
+        };
+        const { fresh, fallback } = findCompletedRunAfterActive(filteredRuns, pending);
+        if (fresh) {
+          pendingCompletedRunRef.current = null;
+          setSelectedRunId(fresh.id);
+          return;
+        }
+        pendingCompletedRunRef.current = pending;
+        if (fallback) {
+          setSelectedRunId(fallback.id);
+          return;
+        }
+        if (filteredRuns.length > 0) {
+          setSelectedRunId(filteredRuns[0].id);
+        } else if (historyFilter !== "all" || initialRunId == null) {
+          setSelectedRunId(null);
+        }
+        return;
+      }
+      pendingCompletedRunRef.current = null;
+    }
+
+    const pending = pendingCompletedRunRef.current;
+    if (pending != null) {
+      if (Date.now() - pending.droppedAtMs <= COMPLETED_RUN_MATCH_WINDOW_MS) {
+        const { fresh, fallback } = findCompletedRunAfterActive(filteredRuns, pending);
+        if (fresh) {
+          pendingCompletedRunRef.current = null;
+          setSelectedRunId(fresh.id);
+          return;
+        }
+        if (fallback && selectedRunId == null) {
+          setSelectedRunId(fallback.id);
+          return;
+        }
+      } else {
+        pendingCompletedRunRef.current = null;
+      }
+    }
+
     if (filteredRuns.length === 0) {
       if (historyFilter !== "all" || initialRunId == null) {
         setSelectedRunId(null);
+        if (visibleActiveRuns.length > 0) {
+          const firstActive = visibleActiveRuns[0];
+          selectedActiveSnapshotRef.current = {
+            providerId: firstActive.providerId,
+            startedAtMs: firstActive.startedAtMs,
+          };
+          setSelectedActiveProviderId(firstActive.providerId);
+        }
       }
       return;
     }
@@ -396,7 +397,16 @@ export function ProviderTestPanelDialog({
       }
       return filteredRuns[0].id;
     });
-  }, [activeTab, filteredRuns, historyFilter, initialRunId]);
+  }, [
+    activeTab,
+    filteredRuns,
+    historyFilter,
+    initialRunId,
+    providerActiveRuns,
+    selectedActiveProviderId,
+    selectedRunId,
+    visibleActiveRuns,
+  ]);
 
   const iqQuarantined = iqTimeline?.isQuarantined === true;
   const iqQuarantineTitle = iqQuarantined
@@ -419,14 +429,22 @@ export function ProviderTestPanelDialog({
     if (isProbeBusy || probeModelError || probePromptError) return;
     setProbePending(true);
     setProbeOutcome(null);
+    const epoch = quickProbeProgress.startOptimistic({
+      kind: "quick_probe",
+      stepLabel: "连通性探测",
+      stepTotal: 1,
+    });
+    let succeeded = false;
     try {
       const outcome = await onTestAvailability(
         normalizeProviderAvailabilityOverrides({ model: probeModel, prompt: probePrompt })
       );
       setProbeOutcome(outcome);
+      succeeded = outcome.status === "completed" && outcome.result.ok;
     } catch (error) {
       setProbeOutcome({ status: "failed", error: formatUnknownError(error) });
     } finally {
+      quickProbeProgress.finishRun(succeeded, epoch);
       setProbePending(false);
     }
   };
@@ -435,6 +453,14 @@ export function ProviderTestPanelDialog({
     if (!canRunIqNow) return;
     setIqRunError(null);
     setIqRunResult(null);
+    setIqProgressSlot("runNow");
+    const epoch = iqRunProgress.startOptimistic({
+      kind: "iq_run",
+      stepLabel: "准备中",
+      stepTotal:
+        iqRunMode === "custom" ? Math.max(1, selectedCaseUuids.length) : Math.max(1, boundCaseCount),
+    });
+    let succeeded = false;
     try {
       const result = await runNowMutation.mutateAsync({
         providerId: provider.id,
@@ -442,8 +468,11 @@ export function ProviderTestPanelDialog({
         modelOverride: iqModelOverride.trim() || null,
       });
       setIqRunResult(result);
+      succeeded = true;
     } catch (error) {
       setIqRunError(formatUnknownError(error));
+    } finally {
+      iqRunProgress.finishRun(succeeded, epoch);
     }
   };
 
@@ -489,11 +518,22 @@ export function ProviderTestPanelDialog({
   const handleRetestRun = async (runId: number) => {
     if (retestMutation.isPending || unretestableRunIds.has(runId)) return;
     setRetestError(null);
+    setIqProgressSlot("retest");
+    const epoch = iqRunProgress.startOptimistic({
+      kind: "iq_run",
+      stepLabel: "准备复测",
+      stepTotal: 1,
+    });
+    let succeeded = false;
     try {
       const retested = await retestMutation.mutateAsync(runId);
       justCreatedRunIdRef.current = retested.summary.id;
+      pendingCompletedRunRef.current = null;
+      selectedActiveSnapshotRef.current = null;
+      setSelectedActiveProviderId(null);
       setHistoryFilter("all");
       setSelectedRunId(retested.summary.id);
+      succeeded = true;
       toast("已按原条件完成复测");
     } catch (error) {
       const message = formatUnknownError(error);
@@ -506,6 +546,8 @@ export function ProviderTestPanelDialog({
       }
       setRetestError(message);
       toast(`原条件复测失败：${message}`);
+    } finally {
+      iqRunProgress.finishRun(succeeded, epoch);
     }
   };
 
@@ -513,15 +555,6 @@ export function ProviderTestPanelDialog({
     ? usageSummaryQuery.data
     : null;
   const activeRunDetail = runDetailQuery.data ?? null;
-  const activeRunUsage: IqTokenUsage | null = activeRunDetail
-    ? {
-        inputTokens: activeRunDetail.summary.inputTokens,
-        outputTokens: activeRunDetail.summary.outputTokens,
-        reasoningTokens: activeRunDetail.summary.reasoningTokens,
-        cacheReadTokens: activeRunDetail.summary.cacheReadTokens,
-        totalTokens: activeRunDetail.summary.totalTokens,
-      }
-    : null;
 
   return (
     <DialogRoot
@@ -600,13 +633,13 @@ export function ProviderTestPanelDialog({
               <span className="font-medium text-foreground">{usageSummary.todayIqRuns}</span>
               <span>次 ·</span>
               <span className="font-medium text-foreground">
-                {formatTokenCount(usageSummary.todayIqUsage.totalTokens)}
+                {formatIqTokenCount(usageSummary.todayIqUsage.totalTokens)}
               </span>
               <span>Token</span>
               {usageSummary.todayFingerprintRuns > 0 || usageSummary.todayFingerprintTokens > 0 ? (
                 <span className="text-muted-foreground/85">
                   （指纹 {usageSummary.todayFingerprintRuns} 次 ·{" "}
-                  {formatTokenCount(usageSummary.todayFingerprintTokens)}）
+                  {formatIqTokenCount(usageSummary.todayFingerprintTokens)}）
                 </span>
               ) : null}
             </span>
@@ -615,14 +648,14 @@ export function ProviderTestPanelDialog({
               <span className="font-medium text-foreground">{usageSummary.last7DaysIqRuns}</span>
               <span>次 ·</span>
               <span className="font-medium text-foreground">
-                {formatTokenCount(usageSummary.last7DaysIqUsage.totalTokens)}
+                {formatIqTokenCount(usageSummary.last7DaysIqUsage.totalTokens)}
               </span>
               <span>Token</span>
               {usageSummary.last7DaysFingerprintRuns > 0 ||
               usageSummary.last7DaysFingerprintTokens > 0 ? (
                 <span className="text-muted-foreground/85">
                   （指纹 {usageSummary.last7DaysFingerprintRuns} 次 ·{" "}
-                  {formatTokenCount(usageSummary.last7DaysFingerprintTokens)}）
+                  {formatIqTokenCount(usageSummary.last7DaysFingerprintTokens)}）
                 </span>
               ) : null}
             </span>
@@ -696,6 +729,12 @@ export function ProviderTestPanelDialog({
                     </Button>
                   </div>
                 </form>
+
+                <IqLiveProgressBanner
+                  progress={quickProbeProgress.state}
+                  externalRunning={isProbeBusy}
+                  externalStepLabel="连通性探测"
+                />
 
                 {probeOutcome ? (
                   <div className="space-y-2 border-t border-line-subtle pt-3 text-xs">
@@ -880,6 +919,14 @@ export function ProviderTestPanelDialog({
                   </Button>
                 </div>
 
+                {iqProgressSlot === "runNow" || runNowMutation.isPending ? (
+                  <IqLiveProgressBanner
+                    progress={iqProgressSlot === "runNow" ? iqRunProgress.state : null}
+                    externalRunning={runNowMutation.isPending}
+                    externalStepLabel="准备中"
+                  />
+                ) : null}
+
                 {iqRunError ? (
                   <div role="alert" className="break-words text-xs text-rose-700 dark:text-rose-300">
                     运行失败：{iqRunError}
@@ -952,6 +999,9 @@ export function ProviderTestPanelDialog({
                             caseResult={caseResult}
                             requestedModel={iqRunResult.summary.testedModel}
                           />
+                          {caseResult.fingerprint ? (
+                            <IqCaseFingerprintDetail fingerprint={caseResult.fingerprint} />
+                          ) : null}
                         </div>
                       ))}
                     </div>
@@ -980,6 +1030,7 @@ export function ProviderTestPanelDialog({
                         aria-checked={checked}
                         onClick={() => {
                           justCreatedRunIdRef.current = null;
+                          pendingCompletedRunRef.current = null;
                           setHistoryFilter(item.value);
                         }}
                         className={cn(
@@ -998,12 +1049,12 @@ export function ProviderTestPanelDialog({
               </div>
 
               <div className="md:min-h-0 md:flex-1 md:overflow-y-auto scrollbar-overlay">
-                {runsQuery.isLoading ? (
+                {visibleActiveRuns.length === 0 && runsQuery.isLoading ? (
                   <div className="flex items-center gap-2 px-4 py-5 text-xs text-muted-foreground">
                     <Spinner size="sm" />
                     <span>正在加载历史记录…</span>
                   </div>
-                ) : runsQuery.isError ? (
+                ) : visibleActiveRuns.length === 0 && runsQuery.isError ? (
                   <div className="space-y-2 px-4 py-5 text-xs">
                     <div role="alert" className="text-rose-700 dark:text-rose-300">
                       读取失败：{formatUnknownError(runsQuery.error)}
@@ -1016,101 +1067,191 @@ export function ProviderTestPanelDialog({
                       重试
                     </Button>
                   </div>
-                ) : filteredRuns.length === 0 ? (
+                ) : visibleActiveRuns.length === 0 && filteredRuns.length === 0 ? (
                   <div className="px-4 py-6 text-center text-xs text-muted-foreground">
                     暂无匹配的智商测试记录
                   </div>
                 ) : (
                   <div className="divide-y divide-line-subtle/70">
-                    {filteredRuns.map((run) => {
-                      const active = selectedRunId === run.id;
-                      const protectBusy =
-                        protectRunMutation.isPending && pendingProtectRunId === run.id;
+                    {visibleActiveRuns.map((run) => {
+                      const active = selectedActiveRun?.providerId === run.providerId;
+                      const stepCounter = formatIqActiveStepCounter(run.stepIndex, run.stepTotal);
+                      const stepSummary = run.stepLabel.trim() || "准备中";
                       return (
-                        <div
-                          key={run.id}
+                        <button
+                          key={`active-${run.providerId}`}
+                          type="button"
+                          aria-pressed={active}
+                          data-testid={`active-iq-run-item-${run.providerId}`}
+                          onClick={() => {
+                            justCreatedRunIdRef.current = null;
+                            pendingCompletedRunRef.current = null;
+                            selectedActiveSnapshotRef.current = {
+                              providerId: run.providerId,
+                              startedAtMs: run.startedAtMs,
+                            };
+                            setSelectedActiveProviderId(run.providerId);
+                            setSelectedRunId(null);
+                          }}
                           className={cn(
-                            "flex items-stretch transition-colors",
+                            "flex w-full min-w-0 flex-col gap-1 px-3.5 py-2.5 text-left transition-colors",
+                            "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/35",
                             active
                               ? "bg-state-selected text-state-selected-foreground"
-                              : "hover:bg-state-hover/70"
+                              : "bg-primary/5 hover:bg-state-hover/70"
                           )}
                         >
-                          <button
-                            type="button"
-                            aria-pressed={active}
-                            onClick={() => {
-                              justCreatedRunIdRef.current = null;
-                              setSelectedRunId(run.id);
-                            }}
-                            className="flex min-w-0 flex-1 flex-col gap-1 px-3.5 py-2.5 pr-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/35"
-                          >
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="inline-flex min-w-0 items-center gap-1.5 text-xs font-medium text-foreground">
-                                <span
-                                  aria-hidden="true"
-                                  className={cn(
-                                    "h-1.5 w-1.5 shrink-0 rounded-full",
-                                    verdictDotClass(run.overallVerdict)
-                                  )}
-                                />
-                                <span
-                                  className={cn(
-                                    "truncate",
-                                    verdictTextClass(run.overallVerdict)
-                                  )}
-                                >
-                                  {IQ_VERDICT_LABELS[run.overallVerdict]}
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="inline-flex min-w-0 items-center gap-1.5 text-xs font-medium">
+                              <span
+                                aria-hidden="true"
+                                className="h-1.5 w-1.5 shrink-0 rounded-full bg-primary animate-pulse motion-reduce:animate-none"
+                              />
+                              <span className="shrink-0 whitespace-nowrap font-medium text-primary">
+                                测试中
+                              </span>
+                              {stepCounter ? (
+                                <span className="shrink-0 whitespace-nowrap font-mono text-[10.5px] tabular-nums text-muted-foreground">
+                                  {stepCounter}
                                 </span>
-                                {run.hasVisualArtifact ? (
-                                  <ImageIcon
-                                    className="h-3 w-3 shrink-0 text-muted-foreground"
-                                    aria-label="包含画图作品"
-                                  />
-                                ) : null}
-                              </span>
-                              <span className="shrink-0 font-mono text-[11px] tabular-nums text-muted-foreground">
-                                {run.overallScore != null ? `${run.overallScore} 分` : "—"}
-                              </span>
+                              ) : null}
+                            </span>
+                            <span className="shrink-0 whitespace-nowrap font-mono text-[11px] font-medium tabular-nums text-primary">
+                              {formatIqActiveElapsed(run.startedAtMs, activeNowMs)}
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between gap-2 font-mono text-[10.5px] tabular-nums text-muted-foreground">
+                            <span className="whitespace-nowrap">
+                              {formatIqRunTime(run.startedAtMs)}
+                            </span>
+                            <span className="shrink-0 whitespace-nowrap font-sans">
+                              {IQ_TRIGGER_LABELS[run.triggerSource]}
+                            </span>
+                          </div>
+                          {run.testedModel ? (
+                            <div className="truncate font-mono text-[10.5px] text-muted-foreground">
+                              {run.testedModel}
                             </div>
-                            <div className="flex items-center justify-between gap-2 font-mono text-[10.5px] tabular-nums text-muted-foreground">
-                              <span>{RUN_TIME_FORMATTER.format(new Date(run.finishedAtMs))}</span>
-                              <span>{TRIGGER_LABELS[run.triggerSource]}</span>
-                            </div>
-                            {run.testedModel ? (
-                              <div className="truncate font-mono text-[10.5px] text-muted-foreground">
-                                {run.testedModel}
-                              </div>
-                            ) : null}
-                          </button>
-                          <button
-                            type="button"
-                            aria-label={run.isProtected ? "取消保护该记录" : "保护锁定该记录"}
-                            aria-pressed={run.isProtected}
-                            title={run.isProtected ? "已保护锁定，点击取消" : "保护锁定，避免自动清理"}
-                            disabled={protectBusy}
-                            onClick={(event) => {
-                              event.stopPropagation();
-                              void handleToggleRunProtected(run);
-                            }}
-                            className={cn(
-                              "flex w-9 shrink-0 items-center justify-center transition-colors",
-                              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/35",
-                              run.isProtected
-                                ? "text-amber-600 hover:text-amber-700 dark:text-amber-400 dark:hover:text-amber-300"
-                                : "text-muted-foreground/55 hover:text-foreground",
-                              protectBusy ? "cursor-not-allowed opacity-50" : "cursor-pointer"
-                            )}
-                          >
-                            {run.isProtected ? (
-                              <Lock className="h-3.5 w-3.5" aria-hidden="true" />
-                            ) : (
-                              <LockOpen className="h-3.5 w-3.5" aria-hidden="true" />
-                            )}
-                          </button>
-                        </div>
+                          ) : null}
+                          <div className="truncate text-[10.5px] text-muted-foreground">
+                            {stepSummary}
+                          </div>
+                        </button>
                       );
                     })}
+
+                    {runsQuery.isLoading ? (
+                      <div className="flex items-center gap-2 px-3.5 py-4 text-xs text-muted-foreground">
+                        <Spinner size="sm" />
+                        <span>正在加载历史记录…</span>
+                      </div>
+                    ) : runsQuery.isError ? (
+                      <div className="space-y-2 px-3.5 py-4 text-xs">
+                        <div role="alert" className="text-rose-700 dark:text-rose-300">
+                          读取失败：{formatUnknownError(runsQuery.error)}
+                        </div>
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          onClick={() => void runsQuery.refetch()}
+                        >
+                          重试
+                        </Button>
+                      </div>
+                    ) : (
+                      filteredRuns.map((run) => {
+                        const active = selectedActiveRun == null && selectedRunId === run.id;
+                        const protectBusy =
+                          protectRunMutation.isPending && pendingProtectRunId === run.id;
+                        return (
+                          <div
+                            key={run.id}
+                            className={cn(
+                              "flex items-stretch transition-colors",
+                              active
+                                ? "bg-state-selected text-state-selected-foreground"
+                                : "hover:bg-state-hover/70"
+                            )}
+                          >
+                            <button
+                              type="button"
+                              aria-pressed={active}
+                              onClick={() => {
+                                justCreatedRunIdRef.current = null;
+                                pendingCompletedRunRef.current = null;
+                                selectedActiveSnapshotRef.current = null;
+                                setSelectedActiveProviderId(null);
+                                setSelectedRunId(run.id);
+                              }}
+                              className="flex min-w-0 flex-1 flex-col gap-1 px-3.5 py-2.5 pr-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/35"
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="inline-flex min-w-0 items-center gap-1.5 text-xs font-medium text-foreground">
+                                  <span
+                                    aria-hidden="true"
+                                    className={cn(
+                                      "h-1.5 w-1.5 shrink-0 rounded-full",
+                                      verdictDotClass(run.overallVerdict)
+                                    )}
+                                  />
+                                  <span
+                                    className={cn(
+                                      "truncate",
+                                      verdictTextClass(run.overallVerdict)
+                                    )}
+                                  >
+                                    {IQ_VERDICT_LABELS[run.overallVerdict]}
+                                  </span>
+                                  {run.hasVisualArtifact ? (
+                                    <ImageIcon
+                                      className="h-3 w-3 shrink-0 text-muted-foreground"
+                                      aria-label="包含画图作品"
+                                    />
+                                  ) : null}
+                                </span>
+                                <span className="shrink-0 font-mono text-[11px] tabular-nums text-muted-foreground">
+                                  {run.overallScore != null ? `${run.overallScore} 分` : "—"}
+                                </span>
+                              </div>
+                              <div className="flex items-center justify-between gap-2 font-mono text-[10.5px] tabular-nums text-muted-foreground">
+                                <span>{formatIqRunTime(run.finishedAtMs)}</span>
+                                <span>{IQ_TRIGGER_LABELS[run.triggerSource]}</span>
+                              </div>
+                              {run.testedModel ? (
+                                <div className="truncate font-mono text-[10.5px] text-muted-foreground">
+                                  {run.testedModel}
+                                </div>
+                              ) : null}
+                            </button>
+                            <button
+                              type="button"
+                              aria-label={run.isProtected ? "取消保护该记录" : "保护锁定该记录"}
+                              aria-pressed={run.isProtected}
+                              title={run.isProtected ? "已保护锁定，点击取消" : "保护锁定，避免自动清理"}
+                              disabled={protectBusy}
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                void handleToggleRunProtected(run);
+                              }}
+                              className={cn(
+                                "flex w-9 shrink-0 items-center justify-center transition-colors",
+                                "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/35",
+                                run.isProtected
+                                  ? "text-amber-600 hover:text-amber-700 dark:text-amber-400 dark:hover:text-amber-300"
+                                  : "text-muted-foreground/55 hover:text-foreground",
+                                protectBusy ? "cursor-not-allowed opacity-50" : "cursor-pointer"
+                              )}
+                            >
+                              {run.isProtected ? (
+                                <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+                              ) : (
+                                <LockOpen className="h-3.5 w-3.5" aria-hidden="true" />
+                              )}
+                            </button>
+                          </div>
+                        );
+                      })
+                    )}
                   </div>
                 )}
               </div>
@@ -1118,7 +1259,12 @@ export function ProviderTestPanelDialog({
 
             {/* Detail inspector */}
             <div className="min-h-0 min-w-0 flex-1 px-5 py-4 md:overflow-y-auto scrollbar-overlay">
-              {selectedRunId == null ? (
+              {selectedActiveRun != null ? (
+                <IqActiveRunDetailView
+                  run={selectedActiveRun}
+                  casePromptByUuid={casePromptByUuid}
+                />
+              ) : selectedRunId == null ? (
                 <EmptyState title="未选择记录" description="从左侧选择一条运行记录查看明细。" />
               ) : runDetailQuery.isLoading ? (
                 <div className="flex items-center gap-2 py-8 text-xs text-muted-foreground">
@@ -1139,200 +1285,22 @@ export function ProviderTestPanelDialog({
                   </Button>
                 </div>
               ) : activeRunDetail ? (
-                <div className="space-y-4">
-                  <div className="space-y-2.5 border-b border-line-subtle pb-3">
-                    <div className="flex flex-wrap items-start justify-between gap-3">
-                      <div className="min-w-0 space-y-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span
-                            aria-hidden="true"
-                            className={cn(
-                              "h-2 w-2 rounded-full",
-                              verdictDotClass(activeRunDetail.summary.overallVerdict)
-                            )}
-                          />
-                          <span
-                            className={cn(
-                              "text-sm font-semibold",
-                              verdictTextClass(activeRunDetail.summary.overallVerdict)
-                            )}
-                          >
-                            {IQ_VERDICT_LABELS[activeRunDetail.summary.overallVerdict]}
-                          </span>
-                          {activeRunDetail.summary.overallScore != null ? (
-                            <span className="font-mono text-sm font-semibold tabular-nums text-foreground">
-                              {activeRunDetail.summary.overallScore} 分
-                            </span>
-                          ) : null}
-                          <span className="text-xs text-muted-foreground">
-                            {TRIGGER_LABELS[activeRunDetail.summary.triggerSource]}
-                          </span>
-                        </div>
-                        <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 font-mono text-[11px] tabular-nums text-muted-foreground">
-                          <span>
-                            {RUN_TIME_FORMATTER.format(
-                              new Date(activeRunDetail.summary.finishedAtMs)
-                            )}
-                          </span>
-                          {activeRunDetail.summary.testedModel ? (
-                            <span>模型：{activeRunDetail.summary.testedModel}</span>
-                          ) : null}
-                        </div>
-                        {activeRunDetail.summary.summary ? (
-                          <div className="text-xs text-muted-foreground">
-                            {activeRunDetail.summary.summary}
-                          </div>
-                        ) : null}
-                      </div>
-
-                      <div className="flex shrink-0 flex-wrap items-center gap-1.5">
-                        <Button
-                          type="button"
-                          variant="secondary"
-                          size="sm"
-                          className="whitespace-nowrap"
-                          aria-pressed={activeRunDetail.summary.isProtected}
-                          disabled={
-                            protectRunMutation.isPending &&
-                            pendingProtectRunId === activeRunDetail.summary.id
-                          }
-                          onClick={() => void handleToggleRunProtected(activeRunDetail.summary)}
-                        >
-                          {activeRunDetail.summary.isProtected ? (
-                            <Lock
-                              className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400"
-                              aria-hidden="true"
-                            />
-                          ) : (
-                            <LockOpen className="h-3.5 w-3.5" aria-hidden="true" />
-                          )}
-                          {activeRunDetail.summary.isProtected ? "已保护" : "保护锁定"}
-                        </Button>
-
-                        <Button
-                          type="button"
-                          variant="secondary"
-                          size="sm"
-                          className="whitespace-nowrap"
-                          disabled={
-                            retestMutation.isPending ||
-                            unretestableRunIds.has(activeRunDetail.summary.id)
-                          }
-                          title={
-                            unretestableRunIds.has(activeRunDetail.summary.id)
-                              ? "此历史记录没有原始运行条件，无法按原条件复测"
-                              : "按原始模型、题组、思考档位与模拟模式重新测试"
-                          }
-                          onClick={() => void handleRetestRun(activeRunDetail.summary.id)}
-                        >
-                          {retestMutation.isPending ? (
-                            <span aria-hidden="true" className="inline-flex">
-                              <Spinner size="sm" />
-                            </span>
-                          ) : (
-                            <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-                          )}
-                          原条件复测
-                        </Button>
-
-                        {activeRunDetail.artifacts.length > 0 ||
-                        activeRunDetail.summary.hasVisualArtifact ? (
-                          <Button
-                            type="button"
-                            variant="secondary"
-                            size="sm"
-                            className="shrink-0 whitespace-nowrap"
-                            onClick={() => jumpToGallery(activeRunDetail.summary.id)}
-                          >
-                            <ImageIcon className="h-3.5 w-3.5" aria-hidden="true" />
-                            查看画作
-                          </Button>
-                        ) : null}
-                      </div>
-                    </div>
-
-                    {hasTokenBreakdown(activeRunUsage) ? (
-                      <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 font-mono text-[11px] tabular-nums text-muted-foreground">
-                        <span>输入 {formatTokenCount(activeRunUsage.inputTokens)}</span>
-                        <span>输出 {formatTokenCount(activeRunUsage.outputTokens)}</span>
-                        <span>思考 {formatTokenCount(activeRunUsage.reasoningTokens)}</span>
-                        <span>缓存 {formatTokenCount(activeRunUsage.cacheReadTokens)}</span>
-                        <span className="font-medium text-foreground">
-                          总计 {formatTokenCount(activeRunUsage.totalTokens)} Token
-                        </span>
-                      </div>
-                    ) : null}
-
-                    {retestError ? (
-                      <div role="alert" className="break-words text-xs text-rose-700 dark:text-rose-300">
-                        复测失败：{retestError}
-                      </div>
-                    ) : null}
-                  </div>
-
-                  <div className="divide-y divide-line-subtle">
-                    {activeRunDetail.caseResults.map((caseResult) => {
-                      const prompt = casePromptByUuid.get(caseResult.caseUuid);
-                      const badgeClass = verdictBadgeClass(caseResult.verdict);
-                      return (
-                        <article key={caseResult.caseUuid} className="space-y-2.5 py-3.5 first:pt-0">
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <span className="text-[13px] font-semibold text-foreground">
-                              {caseResult.caseName}
-                            </span>
-                            <span className="flex flex-wrap items-center gap-2 font-mono text-[11px] tabular-nums">
-                              <span className="rounded border border-line-subtle bg-surface-inset px-1.5 py-0.5 text-muted-foreground">
-                                {IQ_JUDGE_MODE_LABELS[caseResult.judgeMode]}
-                              </span>
-                              <span
-                                className={cn(
-                                  "font-medium",
-                                  badgeClass ?? verdictTextClass(caseResult.verdict)
-                                )}
-                              >
-                                {IQ_VERDICT_LABELS[caseResult.verdict]}
-                              </span>
-                              {caseResult.score != null ? (
-                                <span className="text-foreground">{caseResult.score} 分</span>
-                              ) : null}
-                            </span>
-                          </div>
-
-                          <CaseObservationMeta
-                            caseResult={caseResult}
-                            requestedModel={activeRunDetail.summary.testedModel}
-                          />
-
-                          {caseResult.reason ? (
-                            <div className="text-xs text-muted-foreground">
-                              判定说明：{caseResult.reason}
-                            </div>
-                          ) : null}
-
-                          {prompt ? (
-                            <div className="space-y-1">
-                              <div className="text-[11px] font-medium text-muted-foreground">
-                                题目 Prompt
-                              </div>
-                              <div className="whitespace-pre-wrap break-words rounded-md border border-line-subtle bg-surface-inset/60 px-2.5 py-2 text-xs text-foreground/90">
-                                {prompt}
-                              </div>
-                            </div>
-                          ) : null}
-
-                          <div className="space-y-1">
-                            <div className="text-[11px] font-medium text-muted-foreground">
-                              模型原始回答
-                            </div>
-                            <pre className="whitespace-pre-wrap break-words rounded-md border border-line-subtle bg-surface-inset p-2.5 font-mono text-[11.5px] leading-relaxed text-foreground">
-                              {caseResult.responseText || "（空响应）"}
-                            </pre>
-                          </div>
-                        </article>
-                      );
-                    })}
-                  </div>
-                </div>
+                <IqRunDetailView
+                  detail={activeRunDetail}
+                  casePromptByUuid={casePromptByUuid}
+                  protectPending={
+                    protectRunMutation.isPending &&
+                    pendingProtectRunId === activeRunDetail.summary.id
+                  }
+                  retestPending={retestMutation.isPending}
+                  retestDisabled={unretestableRunIds.has(activeRunDetail.summary.id)}
+                  retestProgress={iqProgressSlot === "retest" ? iqRunProgress.state : null}
+                  showRetestBanner={iqProgressSlot === "retest"}
+                  retestError={retestError}
+                  onToggleProtected={(summary) => void handleToggleRunProtected(summary)}
+                  onRetest={(runId) => void handleRetestRun(runId)}
+                  onJumpToGallery={jumpToGallery}
+                />
               ) : null}
             </div>
           </div>

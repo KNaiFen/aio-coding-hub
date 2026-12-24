@@ -21,12 +21,16 @@ function activeRequest(
     query: null,
     requested_model: "claude-3-opus",
     special_settings_json: null,
+    internal_source: null,
     created_at_ms: 1_700_000_000_000,
     last_activity_ms: 1_700_000_000_000,
     current_attempt: null,
     live_phase: null,
     upload_sent_bytes: null,
     upload_total_bytes: null,
+    stream_chunks: null,
+    stream_received_bytes: null,
+    live_output_tokens: null,
     ...overrides,
   };
 }
@@ -86,6 +90,7 @@ function log(overrides: Partial<RequestLogSummary> = {}): RequestLogSummary {
     cost_usd: null,
     cost_multiplier: 1,
     special_settings_json: null,
+    internal_source: null,
     provider_chain_json: null,
     error_details_json: null,
     final_provider_id: null,
@@ -106,6 +111,7 @@ function summaryOf(traceId: string): TraceSummary {
     query: null,
     requested_model: null,
     special_settings_json: null,
+    internal_source: null,
     status: 200,
     error_category: null,
     error_code: null,
@@ -250,6 +256,10 @@ describe("services/gateway/requestActivityProjection", () => {
           created_at_ms: nowMs - 3_000,
           last_activity_ms: nowMs - 240,
           current_attempt: currentAttempt,
+          internal_source: "iq_test",
+          stream_chunks: 4,
+          stream_received_bytes: 4096,
+          live_output_tokens: 32,
         }),
       ],
       traces: [],
@@ -260,6 +270,12 @@ describe("services/gateway/requestActivityProjection", () => {
     expect(projection.realtimeCards[0]?.kind).toBe("active");
     expect(projection.realtimeCards[0]?.trace.attempts).toEqual([currentAttempt]);
     expect(projection.realtimeCards[0]?.trace.last_seen_ms).toBe(nowMs - 240);
+    expect(projection.realtimeCards[0]?.trace.internal_source).toBe("iq_test");
+    expect(projection.realtimeCards[0]?.activeRequest).toMatchObject({
+      stream_chunks: 4,
+      stream_received_bytes: 4096,
+      live_output_tokens: 32,
+    });
   });
 
   it("fills a missing newer attempt from the active snapshot without replaying older progress", () => {
@@ -627,7 +643,7 @@ describe("services/gateway/requestActivityProjection", () => {
           requested_model: "gpt-5.5",
           special_settings_json: startSettingsJson,
           summary: {
-            trace_id: "codex-route",
+            ...summaryOf("codex-route"),
             cli_key: "codex",
             method: "POST",
             path: "/v1/responses",
@@ -638,7 +654,7 @@ describe("services/gateway/requestActivityProjection", () => {
             duration_ms: 500,
             ttfb_ms: null,
             attempts: [],
-          } as unknown as TraceSession["summary"],
+          },
         }),
       ],
       nowMs: 1_700_000_000_000,

@@ -12,6 +12,7 @@ pub struct RequestLogInsert {
     pub path: String,
     pub query: Option<String>,
     pub excluded_from_stats: bool,
+    pub internal_source: Option<String>,
     pub special_settings_json: Option<String>,
     pub status: Option<i64>,
     pub error_code: Option<String>,
@@ -74,6 +75,7 @@ pub struct RequestLogSummary {
     pub method: String,
     pub path: String,
     pub excluded_from_stats: bool,
+    pub internal_source: Option<String>,
     pub special_settings_json: Option<String>,
     pub requested_model: Option<String>,
     pub status: Option<i64>,
@@ -141,6 +143,8 @@ pub struct RequestLogPageFilters {
     pub min_ttfb_ms: Option<i64>,
     #[serde(default)]
     pub truncated_only: bool,
+    #[serde(default)]
+    pub exclude_internal_probes: bool,
 }
 
 #[derive(Debug, Clone, Copy, Default, Deserialize, Serialize, PartialEq, Eq, specta::Type)]
@@ -197,6 +201,7 @@ pub struct RequestLogDetail {
     pub path: String,
     pub query: Option<String>,
     pub excluded_from_stats: bool,
+    pub internal_source: Option<String>,
     pub special_settings_json: Option<String>,
     pub status: Option<i64>,
     pub error_code: Option<String>,
@@ -270,6 +275,7 @@ mod tests {
             min_upload_ms: Some(1_000),
             min_ttfb_ms: Some(3_000),
             truncated_only: true,
+            exclude_internal_probes: true,
         };
 
         assert_eq!(
@@ -285,7 +291,8 @@ mod tests {
                 "hasImages": true,
                 "minUploadMs": 1000,
                 "minTtfbMs": 3000,
-                "truncatedOnly": true
+                "truncatedOnly": true,
+                "excludeInternalProbes": true
             })
         );
         assert_eq!(

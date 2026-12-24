@@ -44,6 +44,7 @@ import {
   type LogMetaItem,
 } from "./LogBadges";
 import { getErrorCodeLabel } from "./requestLogErrorLabels";
+import { InternalSourceBadge } from "./InternalSourceBadge";
 
 export type RealtimeTraceCardsProps = {
   cards: ProjectedRealtimeCard[];
@@ -500,7 +501,14 @@ export const RealtimeTraceCards = memo(function RealtimeTraceCards({
                   modelTitle={modelTitle}
                   isSevereRouteMismatch={isSevereRouteMismatch}
                   isExpectedAutoReviewRoute={modelDisplayMeta.isExpectedAutoReviewRoute}
-                  suffix={isFree ? <FreeBadge /> : undefined}
+                  suffix={
+                    <>
+                      <InternalSourceBadge
+                        source={trace.internal_source ?? activeRequest?.internal_source}
+                      />
+                      {isFree ? <FreeBadge /> : null}
+                    </>
+                  }
                 />
                 <LogDotMetaList items={metaItems} />
               </div>

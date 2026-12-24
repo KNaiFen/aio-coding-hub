@@ -831,12 +831,13 @@ fn insert_batch_with_rules(
 		  final_provider_id,
 		  provider_chain_json,
 		  error_details_json,
-		  request_telemetry_json
+		  request_telemetry_json,
+		  internal_source
 		) VALUES (
 		  ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10,
 		  ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20,
 		  ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30,
-		  ?31, ?32, ?33, ?34, ?35, ?36, ?37, ?38
+		  ?31, ?32, ?33, ?34, ?35, ?36, ?37, ?38, ?39
 		)
 		ON CONFLICT(trace_id) DO UPDATE SET
 		  method = excluded.method,
@@ -852,6 +853,7 @@ fn insert_batch_with_rules(
 	  upstream_stream_duration_ms = excluded.upstream_stream_duration_ms,
 	  upstream_stream_timing_version = excluded.upstream_stream_timing_version,
 	  request_telemetry_json = COALESCE(excluded.request_telemetry_json, request_logs.request_telemetry_json),
+	  internal_source = COALESCE(excluded.internal_source, request_logs.internal_source),
 	  final_upstream_attempt_duration_ms = excluded.final_upstream_attempt_duration_ms,
 	  final_upstream_attempt_timing_version = excluded.final_upstream_attempt_timing_version,
 	  estimated_final_upstream_attempt_duration_ms = excluded.estimated_final_upstream_attempt_duration_ms,
@@ -1047,6 +1049,7 @@ fn insert_batch_with_rules(
                 item.provider_chain_json,
                 item.error_details_json,
                 item.request_telemetry_json,
+                item.internal_source,
             ])
             .map_err(|e| DbWriteError::from_rusqlite("failed to insert request_log", e))?;
             let oauth_source = item
@@ -1173,6 +1176,7 @@ mod tests {
     fn request_log_insert(trace_id: &str) -> RequestLogInsert {
         RequestLogInsert {
             oauth_cost_source_provider_id: None,
+            internal_source: None,
             trace_id: trace_id.to_string(),
             cli_key: "claude".to_string(),
             session_id: None,
@@ -1749,7 +1753,7 @@ WHERE trace_id = ?1
         assert_eq!(detail.id, pending_row.id);
         assert_eq!(detail.status, Some(200));
         assert_eq!(detail.request_telemetry_json.as_deref(), Some(telemetry));
-        let recent = list_recent_all(&db, 10).unwrap();
+        let recent = list_recent_all(&db, 10, false).unwrap();
         assert_eq!(recent[0].request_telemetry_json.as_deref(), Some(telemetry));
         let ids =
             snapshot_membership_excluding_traces(&db, &RequestLogPageFilters::default(), &[], 10)

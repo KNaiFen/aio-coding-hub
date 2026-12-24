@@ -41,6 +41,7 @@ import {
   useProvidersReorderMutation,
 } from "../../../query/providers";
 import {
+  useActiveIqRunsQuery,
   useIqFingerprintBankStatusQuery,
   useIqFingerprintBankSyncMutation,
   useIqGlobalSettingsQuery,
@@ -247,6 +248,7 @@ vi.mock("../../../query/sortModes", async () => {
 });
 
 vi.mock("../../../query/iqTest", () => ({
+  useActiveIqRunsQuery: vi.fn(),
   useIqFingerprintBankStatusQuery: vi.fn(),
   useIqFingerprintBankSyncMutation: vi.fn(),
   useIqTestCasesQuery: vi.fn(),
@@ -393,6 +395,8 @@ beforeEach(() => {
       defaultJudgeModel: null,
       retentionDays: 7,
       maxArtifactsPerProvider: 30,
+      fingerprintAutoSyncEnabled: true,
+      fingerprintLastSyncCheckAt: null,
       updatedAt: 1,
     },
     isLoading: false,
@@ -419,6 +423,8 @@ beforeEach(() => {
       normalIntervalMinutes: 60,
       abnormalIntervalMinutes: 10,
       testModel: null,
+      fingerprintExpectedTarget: null,
+      fingerprintMinConfidence: 85,
       suiteMode: "all",
       caseUuids: [],
       roundRobinCursor: 0,
@@ -439,6 +445,14 @@ beforeEach(() => {
     isError: false,
     error: null,
   } as any);
+  vi.mocked(useActiveIqRunsQuery).mockReturnValue({
+    data: [],
+    isLoading: false,
+    isFetching: false,
+    isError: false,
+    error: null,
+    refetch: vi.fn(),
+  } as unknown as ReturnType<typeof useActiveIqRunsQuery>);
   vi.mocked(useProviderIqRunsQuery).mockReturnValue({
     data: [],
     isLoading: false,

@@ -1363,12 +1363,16 @@ mod tests {
             session_id: None,
             requested_model: None,
             special_settings_json: None,
+            internal_source: None,
             created_at_ms,
             last_activity_ms: created_at_ms,
             current_attempt: None,
             live_phase: None,
             upload_sent_bytes: None,
             upload_total_bytes: None,
+            stream_chunks: None,
+            stream_received_bytes: None,
+            live_output_tokens: None,
         }
     }
 
@@ -1499,6 +1503,7 @@ mod tests {
             method: "POST".to_string(),
             path: "/v1/responses".to_string(),
             excluded_from_stats: false,
+            internal_source: None,
             special_settings_json: None,
             requested_model: None,
             status: Some(200),

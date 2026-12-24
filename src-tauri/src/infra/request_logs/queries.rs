@@ -17,7 +17,8 @@ pub const OBSERVER_TRACE_ID_QUERY_LIMIT: usize = 400;
 
 #[cfg(test)]
 const CLAUDE_VISIBLE_LOG_PATH: &str = "/v1/messages";
-const CLAUDE_VISIBLE_LOG_CONDITION: &str = "(cli_key != 'claude' OR path = '/v1/messages')";
+const CLAUDE_VISIBLE_LOG_CONDITION: &str =
+    "(cli_key != 'claude' OR path = '/v1/messages' OR internal_source IS NOT NULL)";
 const OBSERVER_MODEL_INFERENCE_CONDITION: &str = r#"
 lower(trim(method)) = 'post'
 AND (
@@ -127,7 +128,8 @@ const REQUEST_LOG_SUMMARY_FIELDS: &str = "
   activity_details_json,
   created_at,
   provider_chain_json,
-  error_details_json
+  error_details_json,
+  internal_source
 ";
 
 /// Common SELECT fields for request_logs queries (detail view).
@@ -169,7 +171,8 @@ const REQUEST_LOG_DETAIL_FIELDS: &str = "
   activity_details_json,
   created_at,
   provider_chain_json,
-  error_details_json
+  error_details_json,
+  internal_source
 ";
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -301,8 +304,12 @@ fn page_conditions_and_params(
     excluded_trace_ids: &[String],
     cursor: Option<&RequestLogPageCursor>,
 ) -> crate::shared::error::AppResult<(Vec<String>, Vec<rusqlite::types::Value>)> {
+    let exclude_internal_probes = filters.exclude_internal_probes;
     let filters = validate_page_filters(filters)?;
     let mut conditions = vec![CLAUDE_VISIBLE_LOG_CONDITION.to_string()];
+    if exclude_internal_probes {
+        conditions.push("internal_source IS NULL".to_string());
+    }
     let mut query_params = Vec::<rusqlite::types::Value>::new();
 
     if let Some(cli_key) = filters.cli_key {
@@ -710,6 +717,7 @@ fn row_to_summary(row: &rusqlite::Row<'_>) -> Result<RequestLogSummary, rusqlite
         path: row.get("path")?,
         excluded_from_stats: row.get::<_, i64>("excluded_from_stats").unwrap_or(0) != 0,
         special_settings_json: row.get("special_settings_json")?,
+        internal_source: row.get("internal_source")?,
         requested_model: row.get("requested_model")?,
         status,
         error_code,
@@ -779,6 +787,7 @@ fn row_to_detail(row: &rusqlite::Row<'_>) -> Result<RequestLogDetail, rusqlite::
         query: row.get("query")?,
         excluded_from_stats: row.get::<_, i64>("excluded_from_stats").unwrap_or(0) != 0,
         special_settings_json: row.get("special_settings_json")?,
+        internal_source: row.get("internal_source")?,
         status,
         error_code,
         is_interrupted,
@@ -897,11 +906,17 @@ fn list_recent(
 pub fn list_recent_all(
     db: &db::Db,
     limit: usize,
+    exclude_internal_probes: bool,
 ) -> crate::shared::error::AppResult<Vec<RequestLogSummary>> {
     let conn = db.open_connection()?;
+    let internal_filter = if exclude_internal_probes {
+        " AND internal_source IS NULL"
+    } else {
+        ""
+    };
 
     let sql = format!(
-        "SELECT{}FROM request_logs WHERE {} ORDER BY created_at_ms DESC, id DESC LIMIT ?1",
+        "SELECT{}FROM request_logs WHERE {}{internal_filter} ORDER BY created_at_ms DESC, id DESC LIMIT ?1",
         REQUEST_LOG_SUMMARY_FIELDS, CLAUDE_VISIBLE_LOG_CONDITION
     );
     let mut stmt = conn
@@ -1138,12 +1153,18 @@ pub fn list_after_id_all(
     db: &db::Db,
     after_id: i64,
     limit: usize,
+    exclude_internal_probes: bool,
 ) -> crate::shared::error::AppResult<Vec<RequestLogSummary>> {
     let conn = db.open_connection()?;
 
     let after_id = after_id.max(0);
+    let internal_filter = if exclude_internal_probes {
+        " AND internal_source IS NULL"
+    } else {
+        ""
+    };
     let sql = format!(
-        "SELECT{}FROM request_logs WHERE {} AND id > ?1 ORDER BY id ASC LIMIT ?2",
+        "SELECT{}FROM request_logs WHERE {}{internal_filter} AND id > ?1 ORDER BY id ASC LIMIT ?2",
         REQUEST_LOG_SUMMARY_FIELDS, CLAUDE_VISIBLE_LOG_CONDITION
     );
     let mut stmt = conn
@@ -1294,7 +1315,7 @@ mod tests {
     use crate::db;
     use crate::request_logs::{
         RequestLogErrorScope, RequestLogPageFilters, RequestLogStatusFilter,
-        RequestLogStatusFilterOp,
+        RequestLogStatusFilterOp, RequestLogSummary,
     };
     use base64::Engine as _;
     use rusqlite::Connection;
@@ -1317,6 +1338,75 @@ INSERT INTO request_logs (
             rusqlite::params![id, trace_id, cli_key, path, id * 1000, id],
         )
         .unwrap();
+    }
+
+    #[test]
+    fn internal_source_filters_agree_across_log_queries() {
+        let dir = tempdir().unwrap();
+        let db = db::init_for_tests(&dir.path().join("request-logs-internal.sqlite")).unwrap();
+        let conn = db.open_connection().unwrap();
+        let rows = [
+            (1, None),
+            (2, Some("availability_probe")),
+            (3, Some("iq_test")),
+            (4, Some("iq_judge")),
+            (5, Some("iq_fingerprint")),
+            (6, None),
+        ];
+        for (id, source) in rows {
+            seed_request_log(&conn, id, &format!("trace-{id}"), "codex", "/v1/responses");
+            conn.execute(
+                "UPDATE request_logs SET internal_source = ?1 WHERE id = ?2",
+                rusqlite::params![source, id],
+            )
+            .unwrap();
+        }
+        drop(conn);
+
+        for exclude_internal_probes in [false, true] {
+            let expected: Vec<_> = rows
+                .into_iter()
+                .filter(|(_, source)| !exclude_internal_probes || source.is_none())
+                .collect();
+            let newest_first: Vec<_> = expected.iter().rev().copied().collect();
+            let filters = RequestLogPageFilters {
+                exclude_internal_probes,
+                ..Default::default()
+            };
+            let assert_rows = |items: &[RequestLogSummary], expected: &[(i64, Option<&str>)]| {
+                let actual: Vec<_> = items
+                    .iter()
+                    .map(|item| (item.id, item.internal_source.as_deref()))
+                    .collect();
+                assert_eq!(actual, expected);
+            };
+            assert_rows(
+                &list_recent_all(&db, 10, exclude_internal_probes).unwrap(),
+                &newest_first,
+            );
+            assert_rows(
+                &list_after_id_all(&db, 0, 10, exclude_internal_probes).unwrap(),
+                &expected,
+            );
+            let page = page_all_excluding_traces(&db, &filters, None, 10, &[]).unwrap();
+            assert_rows(&page.items, &newest_first);
+            assert!(page.next_cursor.is_none());
+            assert_eq!(
+                snapshot_membership_excluding_traces(&db, &filters, &[], 10).unwrap(),
+                newest_first.iter().map(|(id, _)| *id).collect::<Vec<_>>(),
+            );
+        }
+
+        for (id, source) in rows {
+            assert_eq!(
+                get_by_id(&db, id).unwrap().internal_source.as_deref(),
+                source
+            );
+            let detail = get_by_trace_id(&db, &format!("trace-{id}"))
+                .unwrap()
+                .unwrap();
+            assert_eq!(detail.internal_source.as_deref(), source);
+        }
     }
 
     #[test]
@@ -1733,7 +1823,7 @@ INSERT INTO providers (id, name, source_provider_id, bridge_type) VALUES (12, 'C
         seed_request_log(&conn, 3, "trace-codex", "codex", "/v1/responses");
         drop(conn);
 
-        let all = list_recent_all(&db, 10).unwrap();
+        let all = list_recent_all(&db, 10, false).unwrap();
         assert_eq!(
             all.iter().map(|item| item.id).collect::<Vec<_>>(),
             vec![3, 1]
@@ -1745,7 +1835,7 @@ INSERT INTO providers (id, name, source_provider_id, bridge_type) VALUES (12, 'C
             vec![1]
         );
 
-        let after = list_after_id_all(&db, 1, 10).unwrap();
+        let after = list_after_id_all(&db, 1, 10, false).unwrap();
         assert_eq!(
             after.iter().map(|item| item.id).collect::<Vec<_>>(),
             vec![3]
@@ -2367,7 +2457,7 @@ INSERT INTO request_logs (
         .unwrap();
         drop(conn);
 
-        let summary = list_recent_all(&db, 10).unwrap();
+        let summary = list_recent_all(&db, 10, false).unwrap();
         assert_eq!(summary[0].session_id.as_deref(), Some("sess-123"));
 
         let detail = get_by_id(&db, 11).unwrap();
@@ -2446,7 +2536,7 @@ INSERT INTO request_logs (
         drop(conn);
 
         let assert_effective = |expected: &[(i64, i64)]| {
-            let summaries = list_recent_all(&db, 20).unwrap();
+            let summaries = list_recent_all(&db, 20, false).unwrap();
             for (id, tokens) in expected {
                 let summary = summaries
                     .iter()

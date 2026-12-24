@@ -123,6 +123,7 @@ pub(super) async fn all_providers_unavailable<R: tauri::Runtime>(
     emit_request_event_and_enqueue_request_log(
         RequestEndArgs::from_context(RequestEndContextArgs {
             request_telemetry_json: abort_guard.telemetry_json(),
+            internal_source: abort_guard.internal_source(),
             oauth_cost_source_provider_id: abort_guard.oauth_cost_source_provider_id(),
             deps: RequestEndDeps::new(&state.app, &state.db, &state.log_tx, &state.active_requests),
             trace_id: trace_id.as_str(),
@@ -148,9 +149,9 @@ pub(super) async fn all_providers_unavailable<R: tauri::Runtime>(
     )
     .await;
 
-    if let Some(retry_after_seconds) =
-        retry_after_seconds.filter(|v| *v > 0 && skipped_iq_quarantined == 0)
-    {
+    if let Some(retry_after_seconds) = retry_after_seconds.filter(|v| {
+        *v > 0 && skipped_iq_quarantined == 0 && abort_guard.internal_source().is_none()
+    }) {
         let mut cache = state.recent_errors.lock_or_recover();
         cache.insert_error(
             now_unix,
@@ -245,8 +246,19 @@ pub(super) async fn all_providers_failed<R: tauri::Runtime>(
 
     let final_message = format!("all providers failed for cli_key={cli_key}");
 
-    let mut client_status = StatusCode::BAD_GATEWAY;
-    let resp = last_outcome
+    let mut client_status = if abort_guard.internal_source()
+        == Some(crate::gateway::GatewayInternalSource::AvailabilityProbe)
+    {
+        attempts
+            .last()
+            .and_then(|attempt| attempt.status)
+            .and_then(|status| StatusCode::from_u16(status).ok())
+            .filter(|status| status.is_client_error() || status.is_server_error())
+            .unwrap_or(StatusCode::BAD_GATEWAY)
+    } else {
+        StatusCode::BAD_GATEWAY
+    };
+    let mut resp = last_outcome
         .as_ref()
         .and_then(|outcome| outcome.error_response_rewrite.as_ref())
         .and_then(|rewrite| {
@@ -257,7 +269,7 @@ pub(super) async fn all_providers_failed<R: tauri::Runtime>(
         })
         .unwrap_or_else(|| {
             error_response(
-                StatusCode::BAD_GATEWAY,
+                client_status,
                 trace_id.clone(),
                 final_error_code,
                 final_message,
@@ -268,11 +280,16 @@ pub(super) async fn all_providers_failed<R: tauri::Runtime>(
                 },
             )
         });
+    if last_outcome.is_some_and(|outcome| outcome.probe_auth_failure) {
+        resp.extensions_mut()
+            .insert(crate::domain::provider_availability::ProbeAuthFailure);
+    }
 
     let duration_ms = started.elapsed().as_millis();
     emit_request_event_and_enqueue_request_log(
         RequestEndArgs::from_context(RequestEndContextArgs {
             request_telemetry_json: abort_guard.telemetry_json(),
+            internal_source: abort_guard.internal_source(),
             oauth_cost_source_provider_id: abort_guard.oauth_cost_source_provider_id(),
             deps: RequestEndDeps::new(&state.app, &state.db, &state.log_tx, &state.active_requests),
             trace_id: trace_id.as_str(),
@@ -375,6 +392,7 @@ pub(super) async fn terminal_request_error<R: tauri::Runtime>(
     emit_request_event_and_enqueue_request_log(
         RequestEndArgs::from_context(RequestEndContextArgs {
             request_telemetry_json: abort_guard.telemetry_json(),
+            internal_source: abort_guard.internal_source(),
             oauth_cost_source_provider_id: abort_guard.oauth_cost_source_provider_id(),
             deps: RequestEndDeps::new(&state.app, &state.db, &state.log_tx, &state.active_requests),
             trace_id: trace_id.as_str(),

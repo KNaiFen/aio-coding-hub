@@ -12,6 +12,9 @@ impl CodexSessionCompletionMiddleware {
     pub(in crate::gateway::proxy::handler) fn run<R: tauri::Runtime>(
         mut ctx: ProxyContext<R>,
     ) -> MiddlewareAction<R> {
+        if ctx.internal_context.is_some() {
+            return MiddlewareAction::Continue(Box::new(ctx));
+        }
         let enabled = ctx
             .runtime_settings
             .as_ref()

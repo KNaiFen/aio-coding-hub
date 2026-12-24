@@ -36,9 +36,12 @@ import { Input } from "../../ui/Input";
 import { Spinner } from "../../ui/Spinner";
 import { cn } from "../../utils/cn";
 import { formatUnknownError } from "../../utils/errors";
+import { useIqRunProgress } from "../../hooks/useIqRunProgress";
+import { IqLiveProgressBanner } from "./IqLiveProgressBanner";
 import { getConfiguredProbeModel, validateProbeOverride } from "./providerProbeDefaults";
 
 const FINGERPRINT_HISTORY_LIMIT = 50;
+const FINGERPRINT_KINDS = ["fingerprint"] as const;
 
 const RUN_TIME_FORMATTER = new Intl.DateTimeFormat("zh-CN", {
   month: "2-digit",
@@ -236,6 +239,10 @@ export function IqFingerprintPane({ provider }: { provider: ProviderSummary }) {
   const syncMutation = useIqFingerprintBankSyncMutation();
   const runMutation = useProviderIqFingerprintRunMutation();
   const protectMutation = useProviderIqFingerprintRunSetProtectedMutation();
+  const fingerprintProgress = useIqRunProgress({
+    providerId: provider.id,
+    kinds: FINGERPRINT_KINDS,
+  });
 
   const modelOverrideError = validateProbeOverride(modelOverride, 256);
   const configuredProbeModel = getConfiguredProbeModel(provider);
@@ -311,6 +318,12 @@ export function IqFingerprintPane({ provider }: { provider: ProviderSummary }) {
       return;
     }
     setRunError(null);
+    const epoch = fingerprintProgress.startOptimistic({
+      kind: "fingerprint",
+      stepLabel: "准备中",
+      stepTotal: 3,
+    });
+    let succeeded = false;
     try {
       const created = await runMutation.mutateAsync({
         providerId: provider.id,
@@ -318,11 +331,14 @@ export function IqFingerprintPane({ provider }: { provider: ProviderSummary }) {
       });
       setCreatedRunFallback(created);
       setSelectedRunId(created.id);
+      succeeded = true;
       toast("模型指纹 3 采样检测已完成");
     } catch (error) {
       const message = formatUnknownError(error);
       setRunError(message);
       toast(`模型指纹检测失败：${message}`);
+    } finally {
+      fingerprintProgress.finishRun(succeeded, epoch);
     }
   };
 
@@ -532,12 +548,13 @@ export function IqFingerprintPane({ provider }: { provider: ProviderSummary }) {
           <span>
             基于 3 次低熵随机序列离线统计匹配，沿用供应商智商配置，仅供辅助鉴别底层模型，不入定时调度与熔断。
           </span>
-          {runMutation.isPending ? (
-            <span role="status" aria-live="polite" className="font-medium text-foreground">
-              正在执行 3 次采样并离线分析，请稍候…
-            </span>
-          ) : null}
         </div>
+
+        <IqLiveProgressBanner
+          progress={fingerprintProgress.state}
+          externalRunning={runMutation.isPending}
+          externalStepLabel="正在执行 3 次采样并离线分析，请稍候…"
+        />
 
         {runError ? (
           <div role="alert" className="break-words text-xs text-rose-700 dark:text-rose-300">

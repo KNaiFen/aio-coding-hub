@@ -21,7 +21,7 @@ struct Preset {
 
 const PELICAN_PROMPT: &str = r#"请创作一只清晰可辨、比例协调的鹈鹕骑自行车的动态插画。只输出一个完整、自包含的 HTML 文档，必须包含内联 SVG、CSS 和 JavaScript；禁止任何外链、网络请求、CDN、外部字体或外部图片。画面应有车架、两个圆形车轮、车把、座椅、脚踏与链条，鹈鹕应有长喙、眼睛、翅膀、身体、双脚和安全地坐骑姿势。使用平滑循环动画让车轮与脚踏板持续转动，构图居中、对比明确、背景简洁，适配 640×480 画布。不要在 HTML 之外输出解释文字。"#;
 
-const PRESETS: [Preset; 5] = [
+const PRESETS: [Preset; 6] = [
     Preset {
         id: "builtin-candy-logic",
         name: "糖果分配逻辑测试",
@@ -87,20 +87,40 @@ const PRESETS: [Preset; 5] = [
         temperature: Some(0.0),
         sort_order: 5,
     },
+    Preset {
+        id: "builtin-model-fingerprint",
+        name: "模型指纹验真（3 采样）",
+        description: "执行 3 次离线随机数字分布采样并与本地参考库比对底层模型家族；置信度不足或未配预期时仅标待复核，避免误熔断。",
+        kind: "fingerprint",
+        prompt: "由内置 3 采样模型指纹挑战自动生成",
+        mode: "fingerprint",
+        config: "{}",
+        max_tokens: 16384,
+        timeout_secs: 120,
+        temperature: None,
+        sort_order: 6,
+    },
 ];
 
-pub(crate) fn seed_builtin_cases(conn: &Connection, include_shape_choice: bool) -> AppResult<()> {
+pub(crate) enum BuiltinCaseSchema {
+    V59,
+    V60,
+    V61,
+}
+
+pub(crate) fn seed_builtin_cases(conn: &Connection, schema: BuiltinCaseSchema) -> AppResult<()> {
     let now = now_unix_seconds();
     conn.execute(
         "INSERT OR IGNORE INTO iq_global_settings(id, updated_at) VALUES (1, ?1)",
         [now],
     )
     .map_err(|error| db_err!("failed to seed IQ-test global settings: {error}"))?;
-    for preset in &PRESETS[..if include_shape_choice {
-        PRESETS.len()
-    } else {
-        4
-    }] {
+    let count = match schema {
+        BuiltinCaseSchema::V59 => 4,
+        BuiltinCaseSchema::V60 => 5,
+        BuiltinCaseSchema::V61 => PRESETS.len(),
+    };
+    for preset in &PRESETS[..count] {
         conn.execute(
             r#"INSERT OR IGNORE INTO iq_test_cases(
                 case_uuid, name, description, case_kind, prompt, eval_mode,

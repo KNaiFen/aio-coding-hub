@@ -21,6 +21,9 @@ impl WarmupInterceptorMiddleware {
     pub(in crate::gateway::proxy::handler) fn run<R: tauri::Runtime>(
         ctx: ProxyContext<R>,
     ) -> MiddlewareAction<R> {
+        if ctx.internal_context.is_some() {
+            return MiddlewareAction::Continue(Box::new(ctx));
+        }
         let intercept_warmup = ctx
             .runtime_settings
             .as_ref()
@@ -75,6 +78,7 @@ fn respond_warmup_intercept<R: tauri::Runtime>(
             ctx.query.clone(),
             ctx.requested_model.clone(),
             Some(special_settings_json.clone()),
+            None,
             ctx.created_at,
         );
     }
@@ -116,6 +120,7 @@ fn respond_warmup_intercept<R: tauri::Runtime>(
     emit_request_event_and_spawn_request_log(
         RequestEndArgs::from_context(RequestEndContextArgs {
             oauth_cost_source_provider_id: None,
+            internal_source: None,
             request_telemetry_json: ctx.telemetry.json(None),
             deps: RequestEndDeps::new(
                 &ctx.state.app,

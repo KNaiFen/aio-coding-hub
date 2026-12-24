@@ -20,12 +20,16 @@ function activeRequest(overrides: Partial<ActiveRequest> = {}): ActiveRequest {
     query: null,
     session_id: "session-1",
     requested_model: "gpt-5",
+    internal_source: null,
     created_at_ms: 1_000,
     last_activity_ms: 2_000,
     current_attempt: null,
     live_phase: null,
     upload_sent_bytes: null,
     upload_total_bytes: null,
+    stream_chunks: null,
+    stream_received_bytes: null,
+    live_output_tokens: null,
     ...overrides,
     special_settings_json: overrides.special_settings_json ?? null,
   };
@@ -38,22 +42,41 @@ describe("services/gateway/activeRequests", () => {
       upload_sent_bytes: 0,
       upload_total_bytes: 1024,
     });
-    const legacy = { ...row, live_phase: undefined, upload_sent_bytes: undefined, upload_total_bytes: undefined };
+    const legacy = {
+      ...row,
+      live_phase: undefined,
+      upload_sent_bytes: undefined,
+      upload_total_bytes: undefined,
+    };
     const invalid = { ...row, live_phase: "done", upload_sent_bytes: "10", upload_total_bytes: 1.5 };
+    const streaming = activeRequest({
+      live_phase: "streaming",
+      internal_source: "iq_test",
+      stream_chunks: 4,
+      stream_received_bytes: 4096,
+      live_output_tokens: 32,
+    });
     vi.mocked(commands.activeRequestLogsSnapshot).mockResolvedValue({
       status: "ok",
-      data: [row, legacy, invalid, {
-        ...row,
-        live_phase: "streaming",
-        upload_sent_bytes: -1,
-        upload_total_bytes: Infinity,
-      }] as ActiveRequest[],
+      data: [
+        row,
+        legacy,
+        invalid,
+        {
+          ...row,
+          live_phase: "streaming",
+          upload_sent_bytes: -1,
+          upload_total_bytes: Infinity,
+        },
+        streaming,
+      ] as ActiveRequest[],
     });
     await expect(activeRequestLogsSnapshot()).resolves.toEqual([
       row,
       activeRequest(),
       activeRequest(),
       activeRequest({ live_phase: "streaming" }),
+      streaming,
     ]);
   });
 

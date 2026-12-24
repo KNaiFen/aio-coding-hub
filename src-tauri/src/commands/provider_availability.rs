@@ -14,27 +14,73 @@ pub(crate) async fn provider_test_availability(
     model: Option<String>,
     prompt: Option<String>,
 ) -> Result<provider_availability::ProviderAvailabilityResult, String> {
-    let overrides = provider_availability::ProbeOverrides::parse(model, prompt)?;
-    let db = ensure_db_ready(app.clone(), db_state.inner()).await?;
-    if let Some(overrides) = overrides {
-        return provider_availability::test_provider_availability_isolated(
-            &app,
-            db,
+    let trace_id = crate::gateway::util::new_trace_id();
+    let started_at_ms = crate::shared::time::now_unix_millis();
+    crate::app::heartbeat_watchdog::gated_emit(
+        &app,
+        crate::domain::iq_test::types::IQ_TEST_PROGRESS_EVENT_NAME,
+        crate::domain::iq_test::types::IqRunProgressEvent {
             provider_id,
-            overrides,
-        )
-        .await
-        .map_err(Into::into);
+            kind: "quick_probe".into(),
+            phase: "running_case".into(),
+            step_index: 1,
+            step_total: 1,
+            step_label: "连通性探测".into(),
+            started_at_ms,
+            active_trace_id: Some(trace_id.clone()),
+            completed_tokens: 0,
+            done: false,
+            trigger_source: Some(crate::domain::iq_test::types::IqTriggerSource::Manual),
+        },
+    );
+    let result = async {
+        let overrides = provider_availability::ProbeOverrides::parse(model, prompt)?;
+        let db = ensure_db_ready(app.clone(), db_state.inner()).await?;
+        if let Some(overrides) = overrides {
+            return provider_availability::test_provider_availability_isolated_with_trace_id(
+                &app,
+                db,
+                provider_id,
+                overrides,
+                Some(trace_id.clone()),
+            )
+            .await
+            .map_err(Into::into);
+        }
+        let Some(runtime) = app.try_state::<
+            crate::app::provider_availability_probe_runtime::ProviderAvailabilityProbeRuntimeState,
+        >() else {
+            return Err("SYSTEM_ERROR: provider availability runtime is unavailable".to_string());
+        };
+        runtime
+            .probe_manual_with_trace_id(app.clone(), db, provider_id, trace_id.clone())
+            .await
+            .map_err(Into::into)
     }
-    let Some(runtime) = app.try_state::<
-        crate::app::provider_availability_probe_runtime::ProviderAvailabilityProbeRuntimeState,
-    >() else {
-        return Err("SYSTEM_ERROR: provider availability runtime is unavailable".to_string());
+    .await;
+    let phase = if result.as_ref().is_ok_and(|result| result.ok) {
+        "done"
+    } else {
+        "error"
     };
-    runtime
-        .probe_manual(app.clone(), db, provider_id)
-        .await
-        .map_err(Into::into)
+    crate::app::heartbeat_watchdog::gated_emit(
+        &app,
+        crate::domain::iq_test::types::IQ_TEST_PROGRESS_EVENT_NAME,
+        crate::domain::iq_test::types::IqRunProgressEvent {
+            provider_id,
+            kind: "quick_probe".into(),
+            phase: phase.into(),
+            step_index: 1,
+            step_total: 1,
+            step_label: "连通性探测".into(),
+            started_at_ms,
+            active_trace_id: None,
+            completed_tokens: 0,
+            done: true,
+            trigger_source: Some(crate::domain::iq_test::types::IqTriggerSource::Manual),
+        },
+    );
+    result
 }
 
 #[tauri::command]

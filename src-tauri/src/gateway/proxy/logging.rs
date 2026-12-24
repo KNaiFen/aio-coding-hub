@@ -113,6 +113,7 @@ fn request_log_insert_from_args(
 ) -> Option<request_logs::RequestLogInsert> {
     let super::RequestLogEnqueueArgs {
         oauth_cost_source_provider_id,
+        internal_source,
         trace_id,
         cli_key,
         session_id,
@@ -217,6 +218,7 @@ fn request_log_insert_from_args(
 
     Some(request_logs::RequestLogInsert {
         oauth_cost_source_provider_id,
+        internal_source,
         trace_id,
         cli_key,
         session_id: bound_optional_chars(session_id, REQUEST_LOG_SHORT_TEXT_MAX_CHARS),
@@ -593,6 +595,7 @@ WHERE trace_id = ?1
     fn base_args() -> super::super::RequestLogEnqueueArgs {
         super::super::RequestLogEnqueueArgs {
             oauth_cost_source_provider_id: None,
+            internal_source: None,
             trace_id: "t".to_string(),
             cli_key: "claude".to_string(),
             session_id: None,

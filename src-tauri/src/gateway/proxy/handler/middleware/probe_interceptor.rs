@@ -12,6 +12,9 @@ impl ProbeInterceptorMiddleware {
     pub(in crate::gateway::proxy::handler) fn run<R: tauri::Runtime>(
         ctx: ProxyContext<R>,
     ) -> MiddlewareAction<R> {
+        if ctx.internal_context.is_some() {
+            return MiddlewareAction::Continue(Box::new(ctx));
+        }
         if ctx.cli_key != "claude" {
             return MiddlewareAction::Continue(Box::new(ctx));
         }

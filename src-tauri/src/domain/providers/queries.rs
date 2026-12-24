@@ -1093,6 +1093,45 @@ ORDER BY drp.sort_order ASC
     Ok(items)
 }
 
+pub(crate) fn get_enabled_for_gateway(
+    db: &db::Db,
+    cli_key: &str,
+    provider_id: i64,
+) -> crate::shared::error::AppResult<Option<ProviderForGateway>> {
+    validate_cli_key(cli_key)?;
+    let conn = db.open_connection()?;
+    let cli_key_owned = cli_key.to_string();
+    let provider = conn
+        .query_row(
+            r#"
+SELECT
+  0 AS session_reuse_priority,
+  p.id, p.provider_uuid, p.name, p.base_url, p.base_urls_json, p.base_url_mode,
+  p.api_key_plaintext, p.claude_models_json, p.model_mapping_json,
+  p.availability_test_model, p.availability_probe_enabled,
+  p.availability_probe_interval_minutes, p.limit_5h_usd, p.limit_daily_usd,
+  p.daily_reset_mode, p.daily_reset_time, p.limit_weekly_usd, p.limit_monthly_usd,
+  p.limit_total_usd, p.auth_mode, p.oauth_provider_type,
+  p.oauth_min_remaining_percent, p.oauth_use_credits, p.source_provider_id,
+  p.bridge_type, p.stream_idle_timeout_seconds, p.custom_headers_json,
+  p.proxy_mode, p.proxy_preset_uuid, p.upstream_retry_policy_json,
+  p.model_routing_policy_json, NULL AS cross_provider_model_routing_policy_json
+FROM providers p
+WHERE p.id = ?1 AND p.cli_key = ?2 AND p.enabled = 1
+"#,
+            params![provider_id, cli_key],
+            |row| map_gateway_provider_row(row, &cli_key_owned, row.get("session_reuse_priority")?),
+        )
+        .optional()
+        .map_err(|error| db_err!("failed to load enabled gateway provider: {error}"))?;
+    let Some(mut provider) = provider else {
+        return Ok(None);
+    };
+    let mut extensions = list_extension_values_for_providers(&conn, [provider.id].into_iter())?;
+    provider.extension_values = extensions.remove(&provider.id).unwrap_or_default();
+    Ok(Some(provider))
+}
+
 pub(crate) fn list_enabled_for_gateway_using_active_mode(
     db: &db::Db,
     cli_key: &str,
@@ -1415,11 +1454,10 @@ fn source_cli_key_for_bridge_type(bridge_type: &str) -> Option<&'static str> {
     }
 }
 
-fn get_source_provider(
+pub(crate) fn get_source_provider_for_gateway(
     db: &db::Db,
     source_provider_id: i64,
     bridge_type: &str,
-    require_enabled: bool,
 ) -> crate::shared::error::AppResult<(ProviderForGateway, String)> {
     let conn = db.open_connection()?;
     let cli_key_owned = conn
@@ -1480,17 +1518,15 @@ SELECT
   model_routing_policy_json
 FROM providers
 WHERE id = ?1
-  AND (?2 = 0 OR enabled = 1)
+  AND enabled = 1
   AND source_provider_id IS NULL
   AND bridge_type IS NULL
 "#;
 
     let mut provider = conn
-        .query_row(
-            sql,
-            params![source_provider_id, i64::from(require_enabled)],
-            |row| map_gateway_provider_row(row, &cli_key_owned, 0),
-        )
+        .query_row(sql, params![source_provider_id], |row| {
+            map_gateway_provider_row(row, &cli_key_owned, 0)
+        })
         .optional()
         .map_err(|e| db_err!("failed to query source provider: {e}"))?
         .ok_or_else(|| {
@@ -1498,24 +1534,6 @@ WHERE id = ?1
         })?;
     fill_gateway_extension_values(&conn, &mut provider)?;
     Ok((provider, cli_key_owned))
-}
-
-pub(crate) fn get_source_provider_for_gateway(
-    db: &db::Db,
-    source_provider_id: i64,
-    bridge_type: &str,
-) -> crate::shared::error::AppResult<(ProviderForGateway, String)> {
-    get_source_provider(db, source_provider_id, bridge_type, true)
-}
-
-/// Manual diagnostics may inspect a disabled source without making it eligible
-/// for gateway routing.
-pub(crate) fn get_source_provider_for_availability(
-    db: &db::Db,
-    source_provider_id: i64,
-    bridge_type: &str,
-) -> crate::shared::error::AppResult<(ProviderForGateway, String)> {
-    get_source_provider(db, source_provider_id, bridge_type, false)
 }
 
 #[derive(Default)]
@@ -1539,30 +1557,15 @@ impl EffectiveCredential {
     }
 }
 
-/// Resolve the effective API credential for a provider.
-/// For `api_key` mode, returns the plaintext key.
-/// For `oauth` mode, checks token freshness and refreshes inline if needed.
-pub(crate) async fn resolve_effective_transport_credential(
-    db: &db::Db,
-    client: &reqwest::Client,
-    cli_key: &str,
-    transport: &ProviderTransportContext,
-) -> crate::shared::error::AppResult<String> {
-    resolve_effective_transport_credential_inner(db, client, cli_key, transport, None, None)
-        .await
-        .map(|credential| credential.access_token)
-}
-
 pub(crate) async fn resolve_effective_transport_credential_for_probe(
     db: &db::Db,
     client: &reqwest::Client,
     cli_key: &str,
     transport: &ProviderTransportContext,
     budget: std::sync::Arc<crate::domain::provider_availability::ProbeBudget>,
-) -> crate::shared::error::AppResult<String> {
+) -> crate::shared::error::AppResult<EffectiveCredential> {
     resolve_effective_transport_credential_inner(db, client, cli_key, transport, None, Some(budget))
         .await
-        .map(|credential| credential.access_token)
 }
 
 pub(crate) async fn resolve_effective_transport_credential_with_probe_runtime(

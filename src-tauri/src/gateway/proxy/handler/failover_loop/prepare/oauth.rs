@@ -26,18 +26,26 @@ pub(super) async fn resolve_effective_credential<R: tauri::Runtime>(
     state: &crate::gateway::runtime::GatewayAppState<R>,
     cli_key: &str,
     provider: &crate::providers::ProviderForGateway,
+    internal_context: Option<&crate::gateway::InternalGatewayRequestContext>,
 ) -> crate::shared::error::AppResult<EffectiveCredential> {
     let route = crate::gateway::http_client::resolve_provider_proxy(
         provider.proxy_mode,
         provider.proxy_preset_uuid.as_deref(),
     );
     let client = state.provider_client(&route, false)?;
+    let transport = provider.transport_context();
+    if let Some(budget) = internal_context.and_then(|ctx| ctx.probe_budget.clone()) {
+        return crate::providers::resolve_effective_transport_credential_for_probe(
+            &state.db, &client, cli_key, &transport, budget,
+        )
+        .await;
+    }
     let probe_runtime = ProviderAvailabilityProbeRuntimeState::from_app(&state.app);
     crate::providers::resolve_effective_transport_credential_with_probe_runtime(
         &state.db,
         &client,
         cli_key,
-        &provider.transport_context(),
+        &transport,
         probe_runtime,
     )
     .await

@@ -404,6 +404,7 @@ mod tests {
                 session_id: None,
                 requested_model: None,
                 special_settings_json: None,
+                internal_source: None,
                 created_at_ms: 0,
             });
             let reporter = Arc::new(LiveUploadReporter {
@@ -511,6 +512,7 @@ mod tests {
             session_id: None,
             requested_model: None,
             special_settings_json: None,
+            internal_source: None,
             created_at_ms: 0,
         });
         let mut upload = MeteredUploadBody {

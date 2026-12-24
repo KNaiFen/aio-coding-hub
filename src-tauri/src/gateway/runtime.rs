@@ -14,7 +14,7 @@ use super::events::emit_circuit_transition;
 use super::proxy::{ProviderBaseUrlPingCache, RecentErrorCache};
 use super::{GatewayProviderCircuitStatus, GatewayStatus};
 
-pub(in crate::gateway) struct GatewayAppState<R: tauri::Runtime = tauri::Wry> {
+pub(crate) struct GatewayAppState<R: tauri::Runtime = tauri::Wry> {
     pub(super) app: tauri::AppHandle<R>,
     pub(super) db: db::Db,
     pub(super) log_tx: tokio::sync::mpsc::Sender<request_logs::RequestLogInsert>,
@@ -199,6 +199,7 @@ pub(crate) struct GatewayRouteRuntimeClearResult {
 }
 
 pub(super) struct GatewayRuntimeInit {
+    pub(super) app_state: Option<GatewayAppState>,
     pub(super) port: u16,
     pub(super) base_url: String,
     pub(super) listen_addr: String,
@@ -214,6 +215,7 @@ pub(super) struct GatewayRuntimeInit {
 }
 
 pub(crate) struct GatewayRuntime {
+    app_state: Option<GatewayAppState>,
     port: u16,
     base_url: String,
     listen_addr: String,
@@ -231,6 +233,7 @@ pub(crate) struct GatewayRuntime {
 impl GatewayRuntime {
     pub(super) fn new(init: GatewayRuntimeInit) -> Self {
         Self {
+            app_state: init.app_state,
             port: init.port,
             base_url: init.base_url,
             listen_addr: init.listen_addr,
@@ -244,6 +247,10 @@ impl GatewayRuntime {
             task: init.task,
             background_tasks: init.background_tasks,
         }
+    }
+
+    pub(crate) fn app_state_clone(&self) -> Option<GatewayAppState> {
+        self.app_state.clone()
     }
 
     pub(crate) fn status(&self) -> GatewayStatus {
@@ -477,6 +484,13 @@ impl GatewayRuntime {
     }
 
     #[cfg(test)]
+    pub(super) fn set_test_listener(&mut self, addr: std::net::SocketAddr) {
+        self.port = addr.port();
+        self.base_url = format!("http://{addr}");
+        self.listen_addr = addr.to_string();
+    }
+
+    #[cfg(test)]
     pub(super) fn for_tests(
         rt: &tokio::runtime::Runtime,
         session: Arc<session_manager::SessionManager>,
@@ -490,6 +504,7 @@ impl GatewayRuntime {
         let (shutdown, _shutdown_rx) = oneshot::channel();
 
         Self {
+            app_state: None,
             port: 1,
             base_url: "http://127.0.0.1:1".to_string(),
             listen_addr: "127.0.0.1:1".to_string(),
@@ -521,6 +536,7 @@ mod tests {
             session_id: Some("sess-runtime".to_string()),
             requested_model: Some("gpt-5".to_string()),
             special_settings_json: None,
+            internal_source: None,
             created_at_ms: 1_700_000_000_000,
         }
     }

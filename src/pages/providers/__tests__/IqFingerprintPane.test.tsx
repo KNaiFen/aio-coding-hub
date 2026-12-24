@@ -1,7 +1,14 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { QueryClientProvider } from "@tanstack/react-query";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { focusManager, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { toast } from "sonner";
+import { IQ_TEST_PROGRESS_EVENT_NAME } from "../../../constants/iqTest";
+import {
+  clearTauriEventListeners,
+  emitTauriEvent,
+  tauriInvoke,
+} from "../../../test/mocks/tauri";
+import { clearTauriRuntime, setTauriRuntime } from "../../../test/utils/tauriRuntime";
 import {
   useIqFingerprintBankStatusQuery,
   useIqFingerprintBankSyncMutation,
@@ -81,6 +88,7 @@ const BANK_SHA = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcd
 const READY_BANK: IqFingerprintBankStatus = {
   ready: true,
   modelCount: 48,
+  models: [],
   builtAt: "2026-04-12",
   sha256: BANK_SHA,
 };
@@ -88,6 +96,7 @@ const READY_BANK: IqFingerprintBankStatus = {
 const NOT_READY_BANK: IqFingerprintBankStatus = {
   ready: false,
   modelCount: 0,
+  models: [],
   builtAt: null,
   sha256: null,
 };
@@ -98,6 +107,8 @@ const DEFAULT_CONFIG: ProviderIqConfig = {
   normalIntervalMinutes: 60,
   abnormalIntervalMinutes: 10,
   testModel: "claude-sonnet-4.5",
+  fingerprintExpectedTarget: null,
+  fingerprintMinConfidence: 85,
   suiteMode: "all",
   caseUuids: [],
   roundRobinCursor: 0,
@@ -564,5 +575,120 @@ describe("pages/providers/IqFingerprintPane", () => {
     expect(screen.getByText(/读取历史失败：历史读取超时/)).toBeInTheDocument();
     fireEvent.click(within(screen.getByLabelText("指纹检测历史")).getByRole("button", { name: "重试" }));
     expect(runsRefetch).toHaveBeenCalledOnce();
+  });
+
+  it("displays live 3-sample progress events with streaming trace telemetry and settles on completion", async () => {
+    vi.useFakeTimers();
+    setTauriRuntime();
+    const baseTime = new Date("2026-12-24T04:10:00.000Z").getTime();
+    vi.setSystemTime(baseTime);
+
+    tauriInvoke.mockImplementation(async (command) => {
+      if (command === "active_request_logs_snapshot") {
+        return [
+          {
+            trace_id: "trace-fp-sample-2",
+            cli_key: "claude",
+            session_id: null,
+            method: "POST",
+            path: "/v1/messages",
+            query: null,
+            requested_model: "claude-sonnet-4.5",
+            special_settings_json: null,
+            internal_source: "iq_fingerprint",
+            created_at_ms: baseTime,
+            last_activity_ms: baseTime,
+            current_attempt: null,
+            live_phase: "streaming",
+            upload_sent_bytes: null,
+            upload_total_bytes: null,
+            stream_chunks: 8,
+            stream_received_bytes: 2048,
+            live_output_tokens: 512,
+          },
+        ];
+      }
+      return null;
+    });
+
+    let resolveRun: ((detail: ProviderIqFingerprintRunDetail) => void) | null = null;
+    const runMutate = vi.fn().mockImplementation(
+      () =>
+        new Promise<ProviderIqFingerprintRunDetail>((resolve) => {
+          resolveRun = resolve;
+        })
+    );
+    vi.mocked(useProviderIqFingerprintRunMutation).mockReturnValue({
+      isPending: false,
+      mutateAsync: runMutate,
+    } as unknown as ReturnType<typeof useProviderIqFingerprintRunMutation>);
+
+    try {
+      focusManager.setFocused(true);
+      renderPane();
+      await act(async () => {
+        await Promise.resolve();
+      });
+
+      fireEvent.click(screen.getByRole("button", { name: "开始 3 采样检测" }));
+      expect(screen.getByTestId("iq-live-progress-banner")).toHaveTextContent("准备中");
+
+      await act(async () => {
+        emitTauriEvent(IQ_TEST_PROGRESS_EVENT_NAME, {
+          providerId: 7,
+          kind: "fingerprint",
+          phase: "sampling_fingerprint",
+          stepIndex: 2,
+          stepTotal: 3,
+          stepLabel: "采样 2/3 · 模型指纹",
+          startedAtMs: baseTime,
+          activeTraceId: "trace-fp-sample-2",
+          completedTokens: 320,
+          done: false,
+        });
+      });
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(200);
+        for (let i = 0; i < 8; i += 1) await Promise.resolve();
+        await vi.advanceTimersByTimeAsync(0);
+      });
+
+      const banner = screen.getByTestId("iq-live-progress-banner");
+      expect(banner).toHaveTextContent("采样 2/3 · 模型指纹");
+      expect(banner).toHaveTextContent("接收流中");
+      expect(banner).toHaveTextContent("8 分片");
+      expect(banner).toHaveTextContent("2.0 KB");
+      expect(banner).toHaveTextContent("512 tok");
+      expect(banner).toHaveTextContent("已耗 320 tok");
+      expect(banner).toHaveTextContent("已耗时 0.2s");
+
+      await act(async () => {
+        emitTauriEvent(IQ_TEST_PROGRESS_EVENT_NAME, {
+          providerId: 7,
+          kind: "fingerprint",
+          phase: "done",
+          stepIndex: 3,
+          stepTotal: 3,
+          stepLabel: "模型指纹检测完成",
+          startedAtMs: baseTime,
+          activeTraceId: null,
+          completedTokens: 1160,
+          done: true,
+        });
+        resolveRun?.(SCORED_RUN);
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      expect(screen.getByTestId("iq-live-progress-banner")).toHaveTextContent("模型指纹检测完成");
+      expect(screen.getByTestId("iq-live-progress-banner")).toHaveTextContent("耗时 0.2s");
+    } finally {
+      focusManager.setFocused(undefined);
+      clearTauriEventListeners();
+      clearTauriRuntime();
+      tauriInvoke.mockImplementation(async () => null);
+      vi.useRealTimers();
+    }
   });
 });

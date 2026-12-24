@@ -38,12 +38,13 @@ impl BodyReaderMiddleware {
                 ctx.body_bytes = bytes;
             }
             Err(err) => {
-                ctx.observe_request = compute_observe_request(
-                    &ctx.cli_key,
-                    &ctx.req_method,
-                    &ctx.forwarded_path,
-                    None,
-                );
+                ctx.observe_request = ctx.internal_context.is_some()
+                    || compute_observe_request(
+                        &ctx.cli_key,
+                        &ctx.req_method,
+                        &ctx.forwarded_path,
+                        None,
+                    );
                 let contract = early_error_contract(EarlyErrorKind::BodyTooLarge);
                 let log_ctx = build_early_error_log_ctx(&ctx);
 
@@ -70,12 +71,13 @@ impl BodyReaderMiddleware {
         ) {
             Ok(body) => ctx.body_bytes = body,
             Err(err) => {
-                ctx.observe_request = compute_observe_request(
-                    &ctx.cli_key,
-                    &ctx.req_method,
-                    &ctx.forwarded_path,
-                    None,
-                );
+                ctx.observe_request = ctx.internal_context.is_some()
+                    || compute_observe_request(
+                        &ctx.cli_key,
+                        &ctx.req_method,
+                        &ctx.forwarded_path,
+                        None,
+                    );
                 let (contract, message) = match err {
                     CodexRequestNormalizationError::InvalidContentEncoding => (
                         early_error_contract(EarlyErrorKind::InvalidRequestContentEncoding),

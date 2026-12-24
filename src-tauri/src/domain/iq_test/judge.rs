@@ -33,6 +33,7 @@ pub(crate) struct JudgeInput<'a> {
     pub visual_case: bool,
     pub images: Vec<InlinePngImage>,
     pub runtime_errors: &'a [String],
+    pub preassigned_trace_id: Option<String>,
 }
 
 struct JudgeRequest<'a> {
@@ -44,6 +45,7 @@ struct JudgeRequest<'a> {
     timeout_secs: u16,
     visual: bool,
     runtime_errors: &'a [String],
+    preassigned_trace_id: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -170,6 +172,7 @@ fn user_prompt(question: &str, response: &str, visual: bool, runtime_errors: &[S
 }
 
 async fn request_judge(
+    app: &tauri::AppHandle,
     db: db::Db,
     input: JudgeRequest<'_>,
 ) -> AppResult<(IqVerdict, Option<u8>, String)> {
@@ -182,9 +185,14 @@ async fn request_judge(
         timeout_secs,
         visual,
         runtime_errors,
+        preassigned_trace_id,
     } = input;
     let request = IqTransportRequest {
         provider_id: target.provider_id,
+        source: crate::gateway::GatewayInternalSource::IqJudge,
+        preassigned_trace_id: Some(
+            preassigned_trace_id.unwrap_or_else(crate::shared::uuid::new_uuid_v4),
+        ),
         model: target.model.clone(),
         prompt: user_prompt(question, response, visual, runtime_errors),
         system_prompt: Some(judge_system_prompt(criteria)),
@@ -195,13 +203,17 @@ async fn request_judge(
         reasoning_effort: None,
         client_simulation_mode: IqClientSimulationMode::Standard,
     };
-    let answer = super::transport::send(db, &request)
+    let answer = super::transport::send(app, db, &request)
         .await
         .map_err(|error| AppError::new("IQ_JUDGE_ERROR", error.message))?;
     parse_judge_json(&answer.text)
 }
 
-pub(crate) async fn judge(db: db::Db, input: JudgeInput<'_>) -> JudgeResult {
+pub(crate) async fn judge(
+    app: &tauri::AppHandle,
+    db: db::Db,
+    input: JudgeInput<'_>,
+) -> JudgeResult {
     let JudgeInput {
         target,
         question,
@@ -211,6 +223,7 @@ pub(crate) async fn judge(db: db::Db, input: JudgeInput<'_>) -> JudgeResult {
         visual_case,
         images,
         runtime_errors,
+        preassigned_trace_id,
     } = input;
     let criteria = match judge_config_string(eval_config_json, "judge_criteria") {
         Ok(criteria) => criteria,
@@ -230,6 +243,7 @@ pub(crate) async fn judge(db: db::Db, input: JudgeInput<'_>) -> JudgeResult {
     if visual_case && !images.is_empty() {
         let visual_source = truncate_utf8(&source, VISUAL_SUMMARY_BYTES);
         match request_judge(
+            app,
             db.clone(),
             JudgeRequest {
                 target,
@@ -240,6 +254,7 @@ pub(crate) async fn judge(db: db::Db, input: JudgeInput<'_>) -> JudgeResult {
                 timeout_secs,
                 visual: true,
                 runtime_errors,
+                preassigned_trace_id,
             },
         )
         .await
@@ -254,6 +269,7 @@ pub(crate) async fn judge(db: db::Db, input: JudgeInput<'_>) -> JudgeResult {
             }
             Err(error) if should_fallback_visual(&error) => {
                 match request_judge(
+                    app,
                     db,
                     JudgeRequest {
                         target,
@@ -264,6 +280,7 @@ pub(crate) async fn judge(db: db::Db, input: JudgeInput<'_>) -> JudgeResult {
                         timeout_secs,
                         visual: false,
                         runtime_errors,
+                        preassigned_trace_id: None,
                     },
                 )
                 .await
@@ -283,6 +300,7 @@ pub(crate) async fn judge(db: db::Db, input: JudgeInput<'_>) -> JudgeResult {
         }
     }
     match request_judge(
+        app,
         db,
         JudgeRequest {
             target,
@@ -293,6 +311,7 @@ pub(crate) async fn judge(db: db::Db, input: JudgeInput<'_>) -> JudgeResult {
             timeout_secs,
             visual: false,
             runtime_errors,
+            preassigned_trace_id,
         },
     )
     .await

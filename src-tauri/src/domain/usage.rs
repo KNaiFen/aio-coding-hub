@@ -1459,6 +1459,18 @@ impl SseUsageTracker {
         self.output_delta_event_count
     }
 
+    pub(crate) fn live_output_tokens(&self) -> Option<u64> {
+        [
+            self.claude_message_delta.as_ref(),
+            self.last_generic.as_ref(),
+            self.claude_message_start.as_ref(),
+        ]
+        .into_iter()
+        .flatten()
+        .filter_map(|metrics| metrics.output_tokens)
+        .find_map(|tokens| u64::try_from(tokens).ok())
+    }
+
     pub fn is_empty_success(&self, path: &str, status: u16, usage: Option<&UsageExtract>) -> bool {
         self.semantics == UsageSemantics::OpenAi
             && is_codex_responses_path(path)

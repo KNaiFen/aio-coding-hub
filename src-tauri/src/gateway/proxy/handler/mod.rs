@@ -60,6 +60,7 @@ fn build_in_progress_request_log_args<R: tauri::Runtime>(
 
     Some(super::RequestLogEnqueueArgs {
         oauth_cost_source_provider_id: None,
+        internal_source: ctx.internal_source.map(|source| source.as_str().to_owned()),
         trace_id: ctx.trace_id.to_string(),
         cli_key: ctx.cli_key.to_string(),
         session_id: ctx.session_id.as_deref().map(str::to_string),
@@ -108,6 +109,7 @@ fn register_active_request_from_proxy_context<R: tauri::Runtime>(
         session_id: ctx.session_id.clone(),
         requested_model: ctx.requested_model.clone(),
         special_settings_json: response_fixer::special_settings_json(&ctx.special_settings),
+        internal_source: ctx.internal_source.map(|source| source.as_str().to_owned()),
         created_at_ms: ctx.created_at_ms,
     });
 }
@@ -125,6 +127,7 @@ fn abort_guard_from_proxy_context<R: tauri::Runtime>(
         ctx.state.log_tx.clone(),
         ctx.state.active_requests.clone(),
         ctx.trace_id.clone(),
+        ctx.internal_source,
         ctx.cli_key.clone(),
         ctx.method_hint.clone(),
         ctx.forwarded_path.clone(),
@@ -148,14 +151,23 @@ pub(in crate::gateway) async fn proxy_impl<R>(
     state: crate::gateway::runtime::GatewayAppState<R>,
     cli_key: String,
     forwarded_path: String,
-    req: Request<Body>,
+    mut req: Request<Body>,
 ) -> Response
 where
     R: tauri::Runtime + 'static,
     R::Handle: Unpin,
 {
     let started = Instant::now();
-    let trace_id = new_trace_id();
+    let internal_context = req
+        .extensions_mut()
+        .remove::<super::InternalGatewayRequestContext>();
+    let trace_id = internal_context
+        .as_ref()
+        .and_then(|ctx| ctx.preassigned_trace_id.as_deref())
+        .map(str::trim)
+        .filter(|trace_id| !trace_id.is_empty())
+        .map(str::to_string)
+        .unwrap_or_else(new_trace_id);
     let created_at_ms = now_unix_millis() as i64;
     let created_at = (created_at_ms / 1000).max(0);
     let method = req.method().clone();
@@ -176,6 +188,7 @@ where
         }
     }
 
+    let internal_source = internal_context.as_ref().map(|ctx| ctx.source);
     let (headers, body) = {
         let (parts, b) = req.into_parts();
         (parts.headers, b)
@@ -204,7 +217,12 @@ where
         observe_request: false,
         strip_request_content_encoding_seed: false,
         special_settings: new_special_settings(),
-        provider_health_neutral: is_codex_model_discovery,
+        provider_health_neutral: is_codex_model_discovery
+            || internal_context
+                .as_ref()
+                .is_some_and(|ctx| ctx.provider_health_neutral),
+        internal_source,
+        internal_context,
         requested_model: None,
         requested_model_location: None,
         is_compact_request: false,
@@ -222,6 +240,13 @@ where
         unavailable_fingerprint_key: 0,
         unavailable_fingerprint_debug: String::new(),
     };
+
+    if let Some(source) = ctx.internal_source {
+        crate::gateway::proxy::handler::early_error::push_special_setting(
+            &ctx.special_settings,
+            serde_json::json!({"type":"internal_gateway_source","source":source.as_str()}),
+        );
+    }
 
     // --- Middleware chain ---
     // 3. Body reader + size validator.
@@ -307,6 +332,7 @@ where
             ctx.query.clone(),
             ctx.requested_model.clone(),
             response_fixer::special_settings_json(&ctx.special_settings),
+            ctx.internal_source.map(|source| source.as_str().to_owned()),
             ctx.created_at,
         );
     }
@@ -482,6 +508,8 @@ mod tests {
             strip_request_content_encoding_seed: false,
             special_settings: Arc::new(Mutex::new(Vec::new())),
             provider_health_neutral: false,
+            internal_source: None,
+            internal_context: None,
             requested_model: Some("claude-sonnet-4".to_string()),
             requested_model_location: None,
             is_compact_request: false,
@@ -563,6 +591,8 @@ mod tests {
             strip_request_content_encoding_seed: false,
             special_settings: Arc::new(Mutex::new(Vec::new())),
             provider_health_neutral: false,
+            internal_source: None,
+            internal_context: None,
             requested_model: Some("claude-sonnet-4".to_string()),
             requested_model_location: None,
             is_compact_request: false,
@@ -620,6 +650,8 @@ mod tests {
             strip_request_content_encoding_seed: false,
             special_settings: Arc::new(Mutex::new(Vec::new())),
             provider_health_neutral: false,
+            internal_source: None,
+            internal_context: None,
             requested_model: Some("claude-sonnet-4".to_string()),
             requested_model_location: None,
             is_compact_request: false,

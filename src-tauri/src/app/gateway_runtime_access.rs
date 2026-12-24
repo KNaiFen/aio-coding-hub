@@ -2,6 +2,81 @@
 
 use crate::shared::error::AppResult;
 use crate::{db, gateway};
+use axum::{body::Body, http::Request, response::Response};
+#[cfg(test)]
+use tauri::Manager;
+
+#[cfg(test)]
+type MockGatewayState =
+    std::sync::Mutex<Option<gateway::runtime::GatewayAppState<tauri::test::MockRuntime>>>;
+
+#[cfg(test)]
+pub(super) fn install_mock_internal_gateway<'a>(
+    app: &'a tauri::AppHandle<tauri::test::MockRuntime>,
+    db: &db::Db,
+) -> impl Drop + 'a {
+    struct Reset<'a>(tauri::State<'a, MockGatewayState>);
+    impl Drop for Reset<'_> {
+        fn drop(&mut self) {
+            self.0.lock().unwrap().take();
+        }
+    }
+
+    if app.try_state::<MockGatewayState>().is_none() {
+        assert!(app.manage(MockGatewayState::default()));
+    }
+    let slot = app.state::<MockGatewayState>();
+    let (log_tx, mut log_rx) = tokio::sync::mpsc::channel(64);
+    tauri::async_runtime::spawn(async move { while log_rx.recv().await.is_some() {} });
+    let state = gateway::mock_gateway_app_state(app.clone(), db.clone(), log_tx);
+    assert!(slot.lock().unwrap().replace(state).is_none());
+    Reset(slot)
+}
+
+fn app_gateway_app_state<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+) -> Option<gateway::runtime::GatewayAppState> {
+    super::gateway_state::try_with_app_running_gateway(app, |running| {
+        running.and_then(gateway::runtime::GatewayRuntime::app_state_clone)
+    })
+    .flatten()
+}
+
+pub(crate) async fn app_dispatch_internal_gateway_request<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    cli_key: String,
+    forwarded_path: String,
+    req: Request<Body>,
+    internal_ctx: gateway::InternalGatewayRequestContext,
+) -> Result<Response, String> {
+    #[cfg(test)]
+    {
+        let mock = app
+            .try_state::<MockGatewayState>()
+            .and_then(|slot| slot.lock().unwrap().clone());
+        if let Some(state) = mock {
+            return Ok(gateway::dispatch_internal_gateway_request(
+                state,
+                cli_key,
+                forwarded_path,
+                req,
+                internal_ctx,
+            )
+            .await);
+        }
+    }
+    let Some(state) = app_gateway_app_state(app) else {
+        return Err("GW_NOT_RUNNING: 本地网关未运行，无法执行测试".into());
+    };
+    Ok(gateway::dispatch_internal_gateway_request(
+        state,
+        cli_key,
+        forwarded_path,
+        req,
+        internal_ctx,
+    )
+    .await)
+}
 
 pub(crate) fn app_gateway_status<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,

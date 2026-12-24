@@ -134,6 +134,9 @@ export function validateEvalConfigDraft(
 
 // Field names strictly match src-tauri/src/domain/iq_test/{evaluator,judge}.rs.
 export function buildEvalConfigJson(evalMode: IqEvalMode, draft: EvalConfigDraft): string {
+  if (evalMode === "fingerprint") {
+    return "{}";
+  }
   if (evalMode === "exact") {
     const config: Record<string, unknown> = {
       expected: draft.expected.trim(),

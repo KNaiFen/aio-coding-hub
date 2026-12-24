@@ -21,6 +21,8 @@ import {
 import { DEFAULT_UPSTREAM_RETRY_POLICY } from "../../../services/gateway/upstreamRetryPolicy";
 import { providerModelsRefresh } from "../../../services/providers/providerModels";
 import {
+  iqFingerprintBankStatusGet,
+  iqFingerprintBankSync,
   iqGlobalSettingsGet,
   iqTestCasesList,
   providerIqConfigGet,
@@ -114,6 +116,8 @@ vi.mock("../../../services/providers/iqTest", async () => {
   );
   return {
     ...actual,
+    iqFingerprintBankStatusGet: vi.fn(),
+    iqFingerprintBankSync: vi.fn(),
     providerIqConfigGet: vi.fn(),
     providerIqConfigSet: vi.fn(),
     iqTestCasesList: vi.fn(),
@@ -338,6 +342,8 @@ function makeIqConfig(partial: Partial<ProviderIqConfig> = {}): ProviderIqConfig
     normalIntervalMinutes: 60,
     abnormalIntervalMinutes: 10,
     testModel: null,
+    fingerprintExpectedTarget: null,
+    fingerprintMinConfidence: 85,
     suiteMode: "all",
     caseUuids: [],
     roundRobinCursor: 0,
@@ -439,13 +445,21 @@ describe("pages/providers/ProviderEditorDialog", () => {
       .mockImplementation(async (providerId) => makeIqConfig({ providerId }));
     vi.mocked(providerIqConfigSet)
       .mockReset()
-      .mockImplementation(async (input) => ({ ...input, updatedAt: 2 }));
+      .mockImplementation(async (input) => ({
+        ...input,
+        fingerprintMinConfidence: input.fingerprintMinConfidence ?? 70,
+        updatedAt: 2,
+      }));
     vi.mocked(iqTestCasesList).mockReset().mockResolvedValue([]);
+    vi.mocked(iqFingerprintBankStatusGet).mockReset().mockResolvedValue(null);
+    vi.mocked(iqFingerprintBankSync).mockReset();
     vi.mocked(iqGlobalSettingsGet).mockReset().mockResolvedValue({
       defaultJudgeProviderUuid: null,
       defaultJudgeModel: null,
       retentionDays: 7,
       maxArtifactsPerProvider: 30,
+      fingerprintAutoSyncEnabled: true,
+      fingerprintLastSyncCheckAt: null,
       updatedAt: 0,
     });
   });
@@ -4117,6 +4131,8 @@ describe("pages/providers/ProviderEditorDialog", () => {
         enabled: false,
         normalIntervalMinutes: 60,
         abnormalIntervalMinutes: 10,
+        fingerprintExpectedTarget: "claude-sonnet-4",
+        fingerprintMinConfidence: 92,
         roundRobinCursor: 4,
       })
     );
@@ -4210,6 +4226,8 @@ describe("pages/providers/ProviderEditorDialog", () => {
       normalIntervalMinutes: 45,
       abnormalIntervalMinutes: 5,
       testModel: "claude-sonnet-4",
+      fingerprintExpectedTarget: "claude-sonnet-4",
+      fingerprintMinConfidence: 92,
       suiteMode: "round_robin",
       caseUuids: ["c-visual"],
       roundRobinCursor: 4,
@@ -4389,7 +4407,12 @@ describe("pages/providers/ProviderEditorDialog", () => {
       providerId === 12 ? { ...storedIqConfig } : makeIqConfig({ providerId })
     );
     vi.mocked(providerIqConfigSet).mockImplementation(async (input) => {
-      storedIqConfig = { ...input, updatedAt: storedIqConfig.updatedAt + 1 };
+      storedIqConfig = {
+        ...input,
+        fingerprintMinConfidence:
+          input.fingerprintMinConfidence ?? storedIqConfig.fingerprintMinConfidence,
+        updatedAt: storedIqConfig.updatedAt + 1,
+      };
       return { ...storedIqConfig };
     });
     vi.mocked(iqTestCasesList).mockResolvedValue([
@@ -4480,6 +4503,114 @@ describe("pages/providers/ProviderEditorDialog", () => {
           clientSimulationMode: "match_cli",
         })
       )
+    );
+  });
+
+  it("expands fingerprint target config when selected and rolls back invalid hidden confidence", async () => {
+    const provider = makeProvider({ id: 22, api_key_configured: true });
+    vi.mocked(providerIqConfigGet).mockResolvedValue(
+      makeIqConfig({
+        providerId: 22,
+        enabled: true,
+        caseUuids: ["c-text"],
+        fingerprintExpectedTarget: null,
+        fingerprintMinConfidence: 88,
+        updatedAt: 1,
+      })
+    );
+    vi.mocked(iqTestCasesList).mockResolvedValue([
+      makeIqCase({ caseUuid: "c-text", name: "糖果逻辑", caseKind: "text", evalMode: "exact" }),
+      makeIqCase({
+        caseUuid: "builtin-model-fingerprint",
+        name: "模型指纹验真（3 采样）",
+        caseKind: "fingerprint",
+        evalMode: "fingerprint",
+      }),
+    ]);
+    vi.mocked(iqFingerprintBankStatusGet).mockResolvedValue({
+      ready: true,
+      modelCount: 2,
+      builtAt: "2026-04-12",
+      sha256: "abcdef0123456789abcdef0123456789",
+      models: [
+        {
+          id: "claude-sonnet-4",
+          displayName: "Claude Sonnet 4",
+          family: "claude",
+          familyName: "Claude",
+        },
+        {
+          id: "gpt-4o",
+          displayName: "GPT-4o",
+          family: "openai",
+          familyName: "OpenAI",
+        },
+      ],
+    });
+    vi.mocked(iqFingerprintBankSync).mockResolvedValue({
+      ready: true,
+      modelCount: 2,
+      builtAt: "2026-04-12",
+      sha256: "abcdef0123456789abcdef0123456789",
+      models: [],
+    });
+    vi.mocked(providerUpsert).mockResolvedValue(provider);
+
+    const onOpenChange = vi.fn();
+    render(
+      <ProviderEditorDialog
+        mode="edit"
+        open
+        provider={provider}
+        onSaved={vi.fn()}
+        onOpenChange={onOpenChange}
+      />
+    );
+
+    const dialogElement = screen.getByRole("dialog");
+    const dialog = within(dialogElement);
+    openSection(dialogElement, "定时测试与智商");
+
+    const scheduledTab = dialog.getByRole("tab", { name: "定时测试与智商" });
+    const fpCheckbox = await dialog.findByRole("checkbox", { name: "模型指纹验真（3 采样）" });
+    expect(dialog.queryByTestId("fingerprint-target-section")).not.toBeInTheDocument();
+
+    // Checking fingerprint case expands target section with grouped bank options
+    fireEvent.click(fpCheckbox);
+    const targetSection = await dialog.findByTestId("fingerprint-target-section");
+    const presetSelect = within(targetSection).getByLabelText("预期底层家族或模型预设");
+    await within(presetSelect).findByRole("option", { name: "家族 · Claude" });
+    expect(
+      within(presetSelect).getByRole("option", { name: "Claude Sonnet 4 (claude-sonnet-4)" })
+    ).toBeInTheDocument();
+
+    fireEvent.change(presetSelect, { target: { value: "family:claude" } });
+    expect(within(targetSection).getByLabelText("预期底层家族或模型")).toHaveValue("family:claude");
+
+    // Confidence validation 50..=99
+    const confidenceInput = within(targetSection).getByLabelText("指纹最低置信度门槛");
+    fireEvent.change(confidenceInput, { target: { value: "49" } });
+    expect(within(targetSection).getByText("最低置信度门槛必须为 50–99 的整数。")).toBeInTheDocument();
+    expect(scheduledTab).toHaveAccessibleDescription("存在校验错误");
+
+    fireEvent.change(confidenceInput, { target: { value: "100" } });
+    expect(scheduledTab).toHaveAccessibleDescription("存在校验错误");
+
+    // Unchecking fingerprint case hides section, clears blocking error, and rolls back confidence to baseline (88)
+    fireEvent.click(fpCheckbox);
+    expect(dialog.queryByTestId("fingerprint-target-section")).not.toBeInTheDocument();
+    expect(scheduledTab).not.toHaveAccessibleDescription("存在校验错误");
+
+    fireEvent.click(dialog.getByRole("button", { name: "保存" }));
+    await waitFor(() => expect(providerIqConfigSet).toHaveBeenCalledTimes(1));
+    expect(providerIqConfigSet).toHaveBeenCalledWith(
+      expect.objectContaining({
+        providerId: 22,
+        enabled: true,
+        caseUuids: ["c-text"],
+        fingerprintExpectedTarget: "family:claude",
+        fingerprintMinConfidence: 88,
+      })
     );
   });
 });

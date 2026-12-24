@@ -8,14 +8,19 @@ import {
 import { useCallback } from "react";
 import { useAsyncListener } from "../hooks/useAsyncListener";
 import {
+  iqArtifactsListAll,
+  iqActiveRunsSnapshot,
   iqFingerprintBankStatusGet,
   iqFingerprintBankSync,
   iqGlobalSettingsGet,
   iqGlobalSettingsSet,
+  iqRunsListAll,
   iqTestCaseDelete,
   iqTestCaseUpsert,
   iqTestCasesList,
   listenIqTestUpdated,
+  listenIqRunProgress,
+  normalizeOptionalText,
   providerIqArtifactSetProtected,
   providerIqArtifactsList,
   providerIqConfigGet,
@@ -31,6 +36,8 @@ import {
   providerIqRunsList,
   providerIqTimelinesGet,
   providerIqUsageSummaryGet,
+  type GlobalIqArtifactsParams,
+  type GlobalIqRunsParams,
   type IqGlobalSettingsInput,
   type IqTestCaseUpsertInput,
   type ProviderIqConfigInput,
@@ -38,7 +45,17 @@ import {
 } from "../services/providers/iqTest";
 import { iqTestKeys } from "./keys";
 
+export type {
+  ActiveIqRunSnapshot,
+  GlobalIqArtifactView,
+  GlobalIqRunSummary,
+  IqCaseFingerprintResult,
+  IqFingerprintBankModelOption,
+  IqRunProgressEvent,
+} from "../services/providers/iqTest";
+
 type QueryOptions = { enabled?: boolean };
+type ActiveRunsQueryOptions = { enabled?: boolean; refetchIntervalMs?: number };
 
 export function useIqTestCasesQuery(options?: QueryOptions) {
   return useQuery({
@@ -119,6 +136,38 @@ export function useProviderIqUsageSummaryQuery(providerId: number | null, option
   });
 }
 
+export function useGlobalIqRunsQuery(params?: GlobalIqRunsParams, options?: QueryOptions) {
+  const cliKey = normalizeOptionalText(params?.cliKey);
+  const providerId = params?.providerId ?? null;
+  const verdictFilter = normalizeOptionalText(params?.verdictFilter);
+  const limit = params?.limit ?? null;
+  return useQuery({
+    queryKey: iqTestKeys.globalRuns(cliKey, providerId, verdictFilter, limit),
+    queryFn: () => iqRunsListAll({ cliKey, providerId, verdictFilter, limit }),
+    enabled: options?.enabled,
+  });
+}
+
+export function useActiveIqRunsQuery(options?: ActiveRunsQueryOptions) {
+  return useQuery({
+    queryKey: iqTestKeys.activeRuns(),
+    queryFn: iqActiveRunsSnapshot,
+    enabled: options?.enabled,
+    refetchInterval: options?.refetchIntervalMs,
+  });
+}
+
+export function useGlobalIqArtifactsQuery(params?: GlobalIqArtifactsParams, options?: QueryOptions) {
+  const cliKey = normalizeOptionalText(params?.cliKey);
+  const providerId = params?.providerId ?? null;
+  const limit = params?.limit ?? null;
+  return useQuery({
+    queryKey: iqTestKeys.globalArtifacts(cliKey, providerId, limit),
+    queryFn: () => iqArtifactsListAll({ cliKey, providerId, limit }),
+    enabled: options?.enabled,
+  });
+}
+
 export function useIqFingerprintBankStatusQuery(options?: QueryOptions) {
   return useQuery({
     queryKey: iqTestKeys.fingerprintBankStatus(),
@@ -152,6 +201,9 @@ function invalidateProviderRunData(client: QueryClient, providerId: number) {
     invalidateProviderTimelines(client, providerId),
     client.invalidateQueries({ queryKey: iqTestKeys.runsByProvider(providerId) }),
     client.invalidateQueries({ queryKey: iqTestKeys.artifactsByProvider(providerId) }),
+    client.invalidateQueries({ queryKey: iqTestKeys.globalRunLists() }),
+    client.invalidateQueries({ queryKey: iqTestKeys.globalArtifactLists() }),
+    client.invalidateQueries({ queryKey: iqTestKeys.activeRuns() }),
     client.invalidateQueries({ queryKey: iqTestKeys.providerConfig(providerId) }),
     client.invalidateQueries({ queryKey: iqTestKeys.usageSummary(providerId) }),
   ]);
@@ -244,6 +296,7 @@ export function useProviderIqRunSetProtectedMutation() {
       if (!updated) return;
       return Promise.all([
         client.invalidateQueries({ queryKey: iqTestKeys.runsByProvider(providerId) }),
+        client.invalidateQueries({ queryKey: iqTestKeys.globalRunLists() }),
         client.invalidateQueries({ queryKey: iqTestKeys.runDetail(runId) }),
       ]);
     },
@@ -263,6 +316,7 @@ export function useProviderIqArtifactSetProtectedMutation() {
       if (!updated) return;
       return Promise.all([
         client.invalidateQueries({ queryKey: iqTestKeys.artifactsByProvider(providerId) }),
+        client.invalidateQueries({ queryKey: iqTestKeys.globalArtifactLists() }),
         client.invalidateQueries({ queryKey: iqTestKeys.runDetail(runId) }),
       ]);
     },
@@ -311,12 +365,20 @@ export function useProviderIqFingerprintRunSetProtectedMutation() {
 
 export function useIqTestEventsInvalidation() {
   const client = useQueryClient();
-  const subscribe = useCallback(
+  const subscribeUpdated = useCallback(
     () =>
       listenIqTestUpdated(async ({ providerId }) => {
         await invalidateProviderRunData(client, providerId);
       }),
     [client]
   );
-  useAsyncListener(subscribe, "listenIqTestUpdated", "智商测试更新监听初始化失败");
+  const subscribeProgress = useCallback(
+    () =>
+      listenIqRunProgress(async () => {
+        await client.invalidateQueries({ queryKey: iqTestKeys.activeRuns() });
+      }),
+    [client]
+  );
+  useAsyncListener(subscribeUpdated, "listenIqTestUpdated", "智商测试更新监听初始化失败");
+  useAsyncListener(subscribeProgress, "listenIqRunProgress", "智商测试进度监听初始化失败");
 }

@@ -26,6 +26,7 @@ type UseRequestLogsFeedOptions = {
   liveUpdateIntervalMs?: number | false;
   refreshOnForeground?: boolean;
   foregroundThrottleMs?: number;
+  excludeInternalProbes?: boolean;
 };
 
 const ACTIVE_REQUEST_SIGNAL_REFRESH_WINDOW_MS = 200;
@@ -49,14 +50,18 @@ export function useRequestLogsFeed({
   liveUpdateIntervalMs = false,
   refreshOnForeground = false,
   foregroundThrottleMs = 1000,
+  excludeInternalProbes = false,
 }: UseRequestLogsFeedOptions) {
   const foregroundActive = useDocumentVisibility();
-  const requestLogsQuery = useRequestLogsListAllQuery(limit, { enabled });
+  const requestLogsQuery = useRequestLogsListAllQuery(limit, { enabled, excludeInternalProbes });
   const activeRequestsQuery = useActiveRequestLogsSnapshotQuery({
     enabled,
     pollWhenActive: enabled && foregroundActive && pollWhenActive === true,
   });
-  const incrementalRefreshMutation = useRequestLogsIncrementalRefreshMutation(limit);
+  const incrementalRefreshMutation = useRequestLogsIncrementalRefreshMutation(
+    limit,
+    excludeInternalProbes
+  );
   const liveRefreshEnabled = enabled && liveUpdatesEnabled && foregroundActive;
   const signalSubscriptionEnabled = enabled && liveUpdatesEnabled;
   const liveRefreshWindowMs = resolveSignalRefreshWindowMs(liveUpdateIntervalMs);

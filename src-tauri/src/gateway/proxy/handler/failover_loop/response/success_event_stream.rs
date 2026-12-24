@@ -96,8 +96,12 @@ struct EffectiveStreamIdleTimeout {
 fn resolve_effective_stream_idle_timeout(
     provider_seconds: Option<u32>,
     global_timeout: Option<Duration>,
+    provider_override_allowed: bool,
 ) -> EffectiveStreamIdleTimeout {
-    if let Some(seconds) = provider_seconds.filter(|seconds| *seconds > 0) {
+    if let Some(seconds) = provider_seconds
+        .filter(|seconds| *seconds > 0)
+        .filter(|_| provider_override_allowed)
+    {
         return EffectiveStreamIdleTimeout {
             duration: Some(Duration::from_secs(seconds as u64)),
             #[cfg(test)]
@@ -787,6 +791,7 @@ async fn finalize_buffered_stream_error_response<R: tauri::Runtime>(
     emit_request_event_and_enqueue_request_log(
         RequestEndArgs::from_context(RequestEndContextArgs {
             request_telemetry_json: abort_guard.telemetry_json(),
+            internal_source: abort_guard.internal_source(),
             oauth_cost_source_provider_id: abort_guard.oauth_cost_source_provider_id(),
             deps: RequestEndDeps::new(
                 &common.state.app,
@@ -929,6 +934,7 @@ where
     let effective_stream_idle_timeout = resolve_effective_stream_idle_timeout(
         provider_ctx_owned.stream_idle_timeout_seconds,
         common.upstream_stream_idle_timeout,
+        !common.internal_timeout_override,
     );
     let upstream_stream_idle_timeout = effective_stream_idle_timeout.duration;
     let enable_response_fixer = common.enable_response_fixer;
@@ -1602,9 +1608,8 @@ where
             &provider_ctx_owned,
             attempts.as_slice(),
             status.as_u16(),
-            attempt_started,
+            attempt_ctx,
             native_codex_responses,
-            attempt_ctx.has_custom_headers,
         );
         ctx.first_output_deadline = first_output;
         ctx.upstream_output_timing = upstream_output_timing.clone();
@@ -1790,13 +1795,13 @@ mod tests {
     #[test]
     fn effective_stream_idle_timeout_uses_one_policy_for_execution_and_diagnostics() {
         let provider_override =
-            resolve_effective_stream_idle_timeout(Some(90), Some(Duration::from_secs(300)));
+            resolve_effective_stream_idle_timeout(Some(90), Some(Duration::from_secs(300)), true);
         assert_eq!(provider_override.duration, Some(Duration::from_secs(90)));
         assert_eq!(provider_override.seconds, Some(90));
         assert_eq!(provider_override.source, "provider");
 
         let provider_zero_inherits_global =
-            resolve_effective_stream_idle_timeout(Some(0), Some(Duration::from_secs(300)));
+            resolve_effective_stream_idle_timeout(Some(0), Some(Duration::from_secs(300)), true);
         assert_eq!(
             provider_zero_inherits_global.duration,
             Some(Duration::from_secs(300))
@@ -1804,7 +1809,13 @@ mod tests {
         assert_eq!(provider_zero_inherits_global.seconds, Some(300));
         assert_eq!(provider_zero_inherits_global.source, "global");
 
-        let disabled_global = resolve_effective_stream_idle_timeout(None, None);
+        let internal_budget =
+            resolve_effective_stream_idle_timeout(Some(90), Some(Duration::from_secs(120)), false);
+        assert_eq!(internal_budget.duration, Some(Duration::from_secs(120)));
+        assert_eq!(internal_budget.seconds, Some(120));
+        assert_eq!(internal_budget.source, "global");
+
+        let disabled_global = resolve_effective_stream_idle_timeout(None, None, true);
         assert_eq!(disabled_global.duration, None);
         assert_eq!(disabled_global.seconds, None);
         assert_eq!(disabled_global.source, "global");

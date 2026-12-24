@@ -1,6 +1,7 @@
 //! Usage: SQLite migration v59->v60 - IQ-test limits, observability and protected history.
 
-use rusqlite::Connection;
+use crate::domain::iq_test::presets::{seed_builtin_cases, BuiltinCaseSchema};
+use rusqlite::{Connection, OptionalExtension};
 
 const CASE_SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS iq_test_cases (
@@ -138,7 +139,7 @@ CREATE INDEX IF NOT EXISTS idx_provider_iq_fp_provider_time
 
 pub(super) fn ensure_iq_test_schema(conn: &Connection) -> crate::shared::error::AppResult<()> {
     create_iq_test_schema_v60(conn)?;
-    crate::domain::iq_test::presets::seed_builtin_cases(conn, true)
+    seed_builtin_cases(conn, BuiltinCaseSchema::V60)
 }
 
 fn ensure_config_columns(conn: &Connection) -> crate::shared::error::AppResult<()> {
@@ -157,6 +158,20 @@ fn ensure_config_columns(conn: &Connection) -> crate::shared::error::AppResult<(
 }
 
 fn rebuild_cases(conn: &Connection) -> crate::shared::error::AppResult<()> {
+    let existing_schema: Option<String> = conn
+        .query_row(
+            "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'iq_test_cases'",
+            [],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(|error| format!("failed to inspect IQ-test cases schema: {error}"))?;
+    if existing_schema
+        .as_deref()
+        .is_some_and(|sql| sql.contains("'fingerprint'"))
+    {
+        return Ok(());
+    }
     conn.execute_batch(&CASE_SCHEMA.replace("iq_test_cases", "iq_test_cases_new"))
         .map_err(|error| format!("failed to create v60 IQ-test cases: {error}"))?;
     conn.execute_batch(

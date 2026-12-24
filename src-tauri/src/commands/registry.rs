@@ -103,10 +103,13 @@ macro_rules! generated_command_registry {
             provider_iq_config_get => crate::commands::iq_test::provider_iq_config_get,
             provider_iq_config_set => crate::commands::iq_test::provider_iq_config_set,
             provider_iq_run_now => crate::commands::iq_test::provider_iq_run_now,
+            iq_active_runs_snapshot => crate::commands::iq_test::iq_active_runs_snapshot,
             provider_iq_timelines_get => crate::commands::iq_test::provider_iq_timelines_get,
             provider_iq_runs_list => crate::commands::iq_test::provider_iq_runs_list,
+            iq_runs_list_all => crate::commands::iq_test::iq_runs_list_all,
             provider_iq_run_detail_get => crate::commands::iq_test::provider_iq_run_detail_get,
             provider_iq_artifacts_list => crate::commands::iq_test::provider_iq_artifacts_list,
+            iq_artifacts_list_all => crate::commands::iq_test::iq_artifacts_list_all,
             provider_iq_quarantine_clear => crate::commands::iq_test::provider_iq_quarantine_clear,
             provider_iq_artifact_preview_url_get => crate::commands::iq_test::provider_iq_artifact_preview_url_get,
             iq_test_capture_submit => crate::commands::iq_test::iq_test_capture_submit,
@@ -243,7 +246,8 @@ pub(crate) fn export_typescript_bindings(output_path: &str) -> Result<(), String
         .typ::<crate::gateway::events::GatewayLogEvent>()
         .typ::<crate::gateway::events::GatewayCircuitEvent>()
         .typ::<crate::domain::iq_test::types::IqVisualCaptureRequestEvent>()
-        .typ::<crate::domain::iq_test::types::IqTestUpdatedEvent>();
+        .typ::<crate::domain::iq_test::types::IqTestUpdatedEvent>()
+        .typ::<crate::domain::iq_test::types::IqRunProgressEvent>();
 
     builder
         .export(
@@ -353,6 +357,7 @@ mod tests {
             "provider_iq_config_get",
             "provider_iq_config_set",
             "provider_iq_run_now",
+            "iq_active_runs_snapshot",
             "provider_iq_timelines_get",
             "provider_iq_runs_list",
             "provider_iq_run_detail_get",

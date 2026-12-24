@@ -19,6 +19,7 @@ pub(super) struct RequestAbortGuard<R: tauri::Runtime = tauri::Wry> {
     log_tx: tokio::sync::mpsc::Sender<request_logs::RequestLogInsert>,
     active_requests: Arc<ActiveRequestRegistry>,
     trace_id: String,
+    internal_source: Option<super::GatewayInternalSource>,
     cli_key: String,
     method: String,
     path: String,
@@ -42,6 +43,7 @@ impl<R: tauri::Runtime> RequestAbortGuard<R> {
         log_tx: tokio::sync::mpsc::Sender<request_logs::RequestLogInsert>,
         active_requests: Arc<ActiveRequestRegistry>,
         trace_id: String,
+        internal_source: Option<super::GatewayInternalSource>,
         cli_key: String,
         method: String,
         path: String,
@@ -62,6 +64,7 @@ impl<R: tauri::Runtime> RequestAbortGuard<R> {
             log_tx,
             active_requests,
             trace_id,
+            internal_source,
             cli_key,
             method,
             path,
@@ -90,6 +93,10 @@ impl<R: tauri::Runtime> RequestAbortGuard<R> {
         self.telemetry.oauth_cost_source_provider_id()
     }
 
+    pub(super) fn internal_source(&self) -> Option<super::GatewayInternalSource> {
+        self.internal_source
+    }
+
     pub(super) fn update_requested_model(&mut self, requested_model: Option<String>) {
         self.requested_model = requested_model;
     }
@@ -105,6 +112,7 @@ impl<R: tauri::Runtime> RequestAbortGuard<R> {
             log_tx: self.log_tx.clone(),
             active_requests: self.active_requests.clone(),
             trace_id: std::mem::take(&mut self.trace_id),
+            internal_source: self.internal_source,
             cli_key: std::mem::take(&mut self.cli_key),
             method: std::mem::take(&mut self.method),
             path: std::mem::take(&mut self.path),
@@ -167,6 +175,7 @@ impl<R: tauri::Runtime> Drop for RequestAbortGuard<R> {
         emit_request_event_and_spawn_request_log(
             RequestEndArgs::from_context(RequestEndContextArgs {
                 oauth_cost_source_provider_id: self.oauth_cost_source_provider_id(),
+                internal_source: self.internal_source,
                 request_telemetry_json: self.telemetry_json(),
                 deps: RequestEndDeps::new(&self.app, &self.db, &self.log_tx, &self.active_requests),
                 trace_id: self.trace_id.as_str(),

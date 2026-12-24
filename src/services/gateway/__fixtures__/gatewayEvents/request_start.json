@@ -1,4 +1,5 @@
 {
+  "internal_source": null,
   "trace_id": "trace-fixture-001",
   "cli_key": "claude",
   "session_id": "sess-fixture-001",

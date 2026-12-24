@@ -108,7 +108,7 @@ impl GatewayControlService {
             active_requests: active_requests.clone(),
             access_control: super::access_token::access_control(app),
         };
-        let router = build_router(state);
+        let router = build_router(state.clone());
         let (shutdown, shutdown_rx) = oneshot::channel::<()>();
         let task = tauri::async_runtime::spawn(async move {
             let listener = match tokio::net::TcpListener::from_std(std_listener) {
@@ -137,6 +137,7 @@ impl GatewayControlService {
         });
 
         let runtime = GatewayRuntime::new(GatewayRuntimeInit {
+            app_state: Some(state),
             port,
             base_url,
             listen_addr,

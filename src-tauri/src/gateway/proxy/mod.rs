@@ -1,6 +1,7 @@
 //! Usage: Gateway proxy module facade (exports the proxy handler + shared types).
 
 use axum::http::Method;
+use axum::{body::Body, http::Request, response::Response};
 
 mod abort_guard;
 mod caches;
@@ -31,57 +32,56 @@ mod upstream_error_response_rules;
 
 pub(super) use caches::{ProviderBaseUrlPingCache, RecentErrorCache};
 pub(super) use error_code::GatewayErrorCode;
-pub(crate) use failover::resolve_transport_base_url;
 pub(in crate::gateway) use fake_200::{detect_fake_200_non_stream_body, Fake200Profile};
 pub(in crate::gateway) use logging::spawn_enqueue_request_log_with_backpressure;
 pub(super) use types::ErrorCategory;
 
 pub(super) use handler::proxy_impl;
 
-pub(super) async fn prepare_gemini_oauth_probe(
-    client: &reqwest::Client,
-    access_token: &str,
-    path: &str,
-    body: &serde_json::Value,
-) -> Result<(String, serde_json::Value), String> {
-    #[cfg(test)]
-    if let Ok(project) = std::env::var("AIO_CODING_HUB_TEST_PROBE_GEMINI_PROJECT") {
-        let request = gemini_oauth::prepare_upstream_request_with_project(
-            path,
-            None,
-            body.clone(),
-            None,
-            Some(&project),
-        )?;
-        let base_url = std::env::var("AIO_CODING_HUB_TEST_PROBE_OAUTH_BASE_URL")
-            .expect("synthetic project requires a mock upstream");
-        let url = crate::gateway::util::build_target_url(
-            &base_url,
-            &request.forwarded_path,
-            request.query.as_deref(),
-        )?;
-        let body = serde_json::from_slice(&request.body_bytes)
-            .map_err(|_| "PROBE_STRUCTURE".to_string())?;
-        return Ok((url.to_string(), body));
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum GatewayInternalSource {
+    AvailabilityProbe,
+    IqTest,
+    IqJudge,
+    IqFingerprint,
+}
+
+impl GatewayInternalSource {
+    pub(crate) fn as_str(&self) -> &'static str {
+        match self {
+            Self::AvailabilityProbe => "availability_probe",
+            Self::IqTest => "iq_test",
+            Self::IqJudge => "iq_judge",
+            Self::IqFingerprint => "iq_fingerprint",
+        }
     }
-    let request = gemini_oauth::prepare_upstream_request(
-        client,
-        access_token,
-        path,
-        None,
-        Some(body),
-        &bytes::Bytes::new(),
-        None,
-    )
-    .await?;
-    let url = crate::gateway::util::build_target_url(
-        &request.base_url,
-        &request.forwarded_path,
-        request.query.as_deref(),
-    )?;
-    let body =
-        serde_json::from_slice(&request.body_bytes).map_err(|_| "PROBE_STRUCTURE".to_string())?;
-    Ok((url.to_string(), body))
+}
+
+#[derive(Clone)]
+pub(crate) struct InternalGatewayRequestContext {
+    pub(crate) source: GatewayInternalSource,
+    pub(crate) pinned_provider_id: i64,
+    pub(crate) bypass_circuit_gates: bool,
+    pub(crate) provider_health_neutral: bool,
+    pub(crate) preassigned_trace_id: Option<String>,
+    pub(crate) timeout_override_secs: Option<u32>,
+    pub(crate) probe_budget:
+        Option<std::sync::Arc<crate::domain::provider_availability::ProbeBudget>>,
+}
+
+pub(crate) async fn dispatch_internal_gateway_request<R>(
+    state: crate::gateway::runtime::GatewayAppState<R>,
+    cli_key: String,
+    forwarded_path: String,
+    mut req: Request<Body>,
+    internal_ctx: InternalGatewayRequestContext,
+) -> Response
+where
+    R: tauri::Runtime + 'static,
+    R::Handle: Unpin,
+{
+    req.extensions_mut().insert(internal_ctx);
+    handler::proxy_impl(state, cli_key, forwarded_path, req).await
 }
 
 const CLAUDE_COUNT_TOKENS_PATH: &str = "/v1/messages/count_tokens";
@@ -179,6 +179,7 @@ fn build_claude_probe_response_body() -> serde_json::Value {
 
 pub(super) struct RequestLogEnqueueArgs {
     pub(super) oauth_cost_source_provider_id: Option<i64>,
+    pub(super) internal_source: Option<String>,
     pub(super) trace_id: String,
     pub(super) cli_key: String,
     pub(super) session_id: Option<String>,

@@ -325,6 +325,10 @@ pub(super) fn emit_request_event_and_spawn_request_log<R: tauri::Runtime>(
         .telemetry
         .json(ctx.upstream_output_timing.first_output_ms());
     log_args.oauth_cost_source_provider_id = ctx.telemetry.oauth_cost_source_provider_id();
+    log_args.internal_source = ctx.internal_source.map(|source| source.as_str().to_owned());
+    if log_args.internal_source.is_some() {
+        log_args.excluded_from_stats = false;
+    }
 
     ctx.active_requests.finish(
         ctx.trace_id.as_str(),
@@ -372,6 +376,7 @@ mod tests {
             session_id: Some("sess-stream-end".to_string()),
             requested_model: Some("gpt-5".to_string()),
             special_settings_json: None,
+            internal_source: None,
             created_at_ms: 1_700_000_000_000,
         }
     }
@@ -411,6 +416,8 @@ mod tests {
             excluded_from_stats: false,
             special_settings: Arc::new(Mutex::new(Vec::new())),
             provider_health_neutral: false,
+            internal_source: None,
+            attempt_index: 1,
             status: 200,
             error_category: None,
             error_code: None,

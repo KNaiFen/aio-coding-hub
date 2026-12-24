@@ -1,10 +1,21 @@
 use serde::{Deserialize, Serialize};
 
+pub(crate) const IQ_TEST_PROGRESS_EVENT_NAME: &str = "iq_test:progress";
+
+pub(crate) fn default_fingerprint_min_confidence() -> u8 {
+    85
+}
+
+pub(crate) fn default_fingerprint_auto_sync_enabled() -> bool {
+    true
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum IqCaseKind {
     Text,
     VisualHtml,
+    Fingerprint,
 }
 
 impl IqCaseKind {
@@ -12,6 +23,7 @@ impl IqCaseKind {
         match self {
             Self::Text => "text",
             Self::VisualHtml => "visual_html",
+            Self::Fingerprint => "fingerprint",
         }
     }
 }
@@ -23,6 +35,7 @@ pub(crate) enum IqEvalMode {
     KeywordRegex,
     LlmJudge,
     Hybrid,
+    Fingerprint,
 }
 
 impl IqEvalMode {
@@ -32,6 +45,7 @@ impl IqEvalMode {
             Self::KeywordRegex => "keyword_regex",
             Self::LlmJudge => "llm_judge",
             Self::Hybrid => "hybrid",
+            Self::Fingerprint => "fingerprint",
         }
     }
 }
@@ -218,6 +232,8 @@ pub(crate) struct IqGlobalSettings {
     pub default_judge_model: Option<String>,
     pub retention_days: u16,
     pub max_artifacts_per_provider: u16,
+    pub fingerprint_auto_sync_enabled: bool,
+    pub fingerprint_last_sync_check_at: Option<i64>,
     pub updated_at: i64,
 }
 
@@ -228,6 +244,8 @@ pub(crate) struct IqGlobalSettingsInput {
     pub default_judge_model: Option<String>,
     pub retention_days: u16,
     pub max_artifacts_per_provider: u16,
+    #[serde(default = "default_fingerprint_auto_sync_enabled")]
+    pub fingerprint_auto_sync_enabled: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
@@ -238,6 +256,8 @@ pub(crate) struct ProviderIqConfig {
     pub normal_interval_minutes: u16,
     pub abnormal_interval_minutes: u16,
     pub test_model: Option<String>,
+    pub fingerprint_expected_target: Option<String>,
+    pub fingerprint_min_confidence: u8,
     pub suite_mode: IqSuiteMode,
     pub case_uuids: Vec<String>,
     pub round_robin_cursor: i64,
@@ -263,6 +283,9 @@ pub(crate) struct ProviderIqConfigInput {
     pub normal_interval_minutes: u16,
     pub abnormal_interval_minutes: u16,
     pub test_model: Option<String>,
+    pub fingerprint_expected_target: Option<String>,
+    #[serde(default = "default_fingerprint_min_confidence")]
+    pub fingerprint_min_confidence: u8,
     pub suite_mode: IqSuiteMode,
     pub case_uuids: Vec<String>,
     pub round_robin_cursor: i64,
@@ -312,6 +335,10 @@ pub(crate) struct IqRunConditions {
     #[serde(default)]
     pub tested_model: Option<String>,
     #[serde(default)]
+    pub fingerprint_expected_target: Option<String>,
+    #[serde(default)]
+    pub fingerprint_min_confidence: Option<u8>,
+    #[serde(default)]
     pub case_uuids: Vec<String>,
     #[serde(default)]
     pub reasoning_effort: Option<String>,
@@ -358,6 +385,79 @@ pub(crate) struct IqCaseResult {
     #[serde(default)]
     #[specta(optional)]
     pub usage: Option<IqTokenUsage>,
+    #[serde(default)]
+    #[specta(optional)]
+    pub fingerprint: Option<IqCaseFingerprintResult>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct IqCaseFingerprintResult {
+    pub decision: crate::domain::iq_test::fingerprint::ProviderIqFingerprintDecision,
+    pub expected_target: Option<String>,
+    pub min_confidence: u8,
+    pub matched_expected: Option<bool>,
+    pub predicted_model_id: Option<String>,
+    pub predicted_model_name: Option<String>,
+    pub predicted_family_id: Option<String>,
+    pub predicted_family_name: Option<String>,
+    pub confidence: Option<f64>,
+    pub valid_samples: u8,
+    pub total_samples: u8,
+    pub bank_version: Option<String>,
+    pub top_k: Vec<crate::domain::iq_test::fingerprint::ProviderIqFingerprintCandidate>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct IqRunProgressEvent {
+    pub provider_id: i64,
+    pub kind: String,
+    pub phase: String,
+    pub step_index: u16,
+    pub step_total: u16,
+    pub step_label: String,
+    pub started_at_ms: i64,
+    pub active_trace_id: Option<String>,
+    pub completed_tokens: u64,
+    pub done: bool,
+    #[serde(default)]
+    #[specta(optional)]
+    pub trigger_source: Option<IqTriggerSource>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ActiveIqRunSnapshot {
+    pub provider_id: i64,
+    pub provider_name: String,
+    pub cli_key: String,
+    pub trigger_source: IqTriggerSource,
+    pub tested_model: Option<String>,
+    pub started_at_ms: i64,
+    pub phase: String,
+    pub step_index: u16,
+    pub step_total: u16,
+    pub step_label: String,
+    pub active_trace_id: Option<String>,
+    pub completed_tokens: u64,
+    pub completed_cases: Vec<IqCaseResult>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct GlobalIqRunSummary {
+    pub provider_name: String,
+    pub cli_key: String,
+    pub summary: ProviderIqRunSummary,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct GlobalIqArtifactView {
+    pub provider_name: String,
+    pub cli_key: String,
+    pub artifact: ProviderIqArtifactView,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
@@ -484,6 +584,8 @@ pub(crate) enum IqTransportProtocol {
 #[derive(Debug, Clone)]
 pub(crate) struct IqTransportRequest {
     pub provider_id: i64,
+    pub source: crate::gateway::GatewayInternalSource,
+    pub preassigned_trace_id: Option<String>,
     pub model: String,
     pub prompt: String,
     pub system_prompt: Option<String>,

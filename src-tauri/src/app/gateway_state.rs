@@ -58,6 +58,15 @@ where
     with_gateway_running_slot_mut(state.inner(), access)
 }
 
+#[cfg(test)]
+pub(crate) fn install_test_gateway<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    runtime: GatewayRuntime,
+) {
+    assert!(app.manage(GatewayState::default()));
+    with_app_running_gateway_slot_mut(app, |slot| *slot = Some(runtime));
+}
+
 pub(super) fn take_app_running_gateway<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
 ) -> Option<crate::gateway::runtime::GatewayRuntimeHandles> {

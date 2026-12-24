@@ -99,6 +99,7 @@ function makeRequestLog(
     method: partial.method ?? "POST",
     path: partial.path ?? "/v1/messages",
     excluded_from_stats: partial.excluded_from_stats ?? false,
+    internal_source: null,
     special_settings_json: partial.special_settings_json ?? null,
     requested_model: partial.requested_model ?? null,
     status: partial.status ?? 200,

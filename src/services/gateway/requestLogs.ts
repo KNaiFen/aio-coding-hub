@@ -223,6 +223,7 @@ function toGeneratedRequestLogPageFilters(
     minUploadMs: filters.minUploadMs ?? null,
     minTtfbMs: filters.minTtfbMs ?? null,
     truncatedOnly: filters.truncatedOnly ?? false,
+    excludeInternalProbes: filters.excludeInternalProbes ?? false,
   };
 }
 
@@ -233,16 +234,21 @@ function toRequestLogSnapshotPage(value: GeneratedRequestLogSnapshotPage): Reque
   };
 }
 
-export async function requestLogsListAll(limit?: number | null) {
+export async function requestLogsListAll(
+  limit?: number | null,
+  excludeInternalProbes?: boolean | null
+) {
   const normalizedLimit = normalizeRequestLogsLimit(limit);
+  const excludeProbes = excludeInternalProbes ?? false;
 
   return invokeGeneratedIpc<RequestLogSummary[]>({
     title: "读取全局请求日志失败",
     cmd: "request_logs_list_all",
-    args: { limit: normalizedLimit },
+    args: { limit: normalizedLimit, excludeInternalProbes: excludeProbes },
     invoke: async () =>
-      mapGeneratedCommandResponse(await commands.requestLogsListAll(normalizedLimit), (rows) =>
-        rows.map(toRequestLogSummary)
+      mapGeneratedCommandResponse(
+        await commands.requestLogsListAll(normalizedLimit, excludeProbes),
+        (rows) => rows.map(toRequestLogSummary)
       ),
   });
 }
@@ -299,17 +305,22 @@ export async function requestLogsSnapshotPageAll(
   });
 }
 
-export async function requestLogsListAfterIdAll(afterId: number, limit?: number | null) {
+export async function requestLogsListAfterIdAll(
+  afterId: number,
+  limit?: number | null,
+  excludeInternalProbes?: boolean | null
+) {
   const normalizedLimit = normalizeRequestLogsLimit(limit);
   const normalizedAfterId = normalizeRequestLogCursorId(afterId);
+  const excludeProbes = excludeInternalProbes ?? false;
 
   return invokeGeneratedIpc<RequestLogSummary[]>({
     title: "读取全局增量请求日志失败",
     cmd: "request_logs_list_after_id_all",
-    args: { afterId: normalizedAfterId, limit: normalizedLimit },
+    args: { afterId: normalizedAfterId, limit: normalizedLimit, excludeInternalProbes: excludeProbes },
     invoke: async () =>
       mapGeneratedCommandResponse(
-        await commands.requestLogsListAfterIdAll(normalizedAfterId, normalizedLimit),
+        await commands.requestLogsListAfterIdAll(normalizedAfterId, normalizedLimit, excludeProbes),
         (rows) => rows.map(toRequestLogSummary)
       ),
   });

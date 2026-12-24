@@ -33,6 +33,7 @@ export type RequestLogTraceMergeSource = Pick<
   | "cost_usd"
   | "cost_multiplier"
   | "special_settings_json"
+  | "internal_source"
   | "final_provider_id"
   | "created_at_ms"
   | "created_at"
@@ -90,6 +91,7 @@ export function mergeTraceWithRequestLog(
       requested_model: trace.requested_model ?? requestLog.requested_model ?? null,
       special_settings_json:
         trace.special_settings_json ?? requestLog.special_settings_json ?? null,
+      internal_source: requestLog.internal_source ?? trace.internal_source ?? null,
       claude_model_mapping: claudeModelMapping,
       last_seen_ms: Math.max(trace.last_seen_ms, requestLogTsMs),
     };
@@ -114,6 +116,8 @@ export function mergeTraceWithRequestLog(
     query: trace.query,
     requested_model: mergedRequestedModel,
     special_settings_json: mergedSpecialSettingsJson,
+    internal_source:
+      requestLog.internal_source ?? summary?.internal_source ?? trace.internal_source ?? null,
     request_telemetry_json:
       (requestLogInProgress ? null : requestLog.request_telemetry_json) ??
       summary?.request_telemetry_json ??
@@ -160,6 +164,7 @@ export function mergeTraceWithRequestLog(
     session_id: trace.session_id ?? summary?.session_id ?? requestLog.session_id ?? null,
     requested_model: mergedRequestedModel,
     special_settings_json: mergedSpecialSettingsJson,
+    internal_source: mergedSummary.internal_source,
     claude_model_mapping: claudeModelMapping,
     summary: mergedSummary,
     last_seen_ms: Math.max(trace.last_seen_ms, requestLogTsMs),

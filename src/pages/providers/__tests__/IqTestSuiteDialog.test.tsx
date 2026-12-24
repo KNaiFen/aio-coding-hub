@@ -103,6 +103,8 @@ beforeEach(() => {
       defaultJudgeModel: "claude-sonnet-4",
       retentionDays: 7,
       maxArtifactsPerProvider: 30,
+      fingerprintAutoSyncEnabled: false,
+      fingerprintLastSyncCheckAt: 9,
       updatedAt: 10,
     },
     isLoading: false,
@@ -119,7 +121,11 @@ beforeEach(() => {
   } as any);
   vi.mocked(useIqGlobalSettingsSetMutation).mockReturnValue({
     isPending: false,
-    mutateAsync: vi.fn().mockImplementation(async (input) => ({ ...input, updatedAt: 11 })),
+    mutateAsync: vi.fn().mockImplementation(async (input) => ({
+      ...input,
+      fingerprintLastSyncCheckAt: 9,
+      updatedAt: 11,
+    })),
   } as any);
   vi.mocked(useIqTestCaseUpsertMutation).mockReturnValue({
     isPending: false,
@@ -144,6 +150,8 @@ describe("pages/providers/IqTestSuiteDialog", () => {
       defaultJudgeModel: "claude-opus-4",
       retentionDays: 14,
       maxArtifactsPerProvider: 50,
+      fingerprintAutoSyncEnabled: false,
+      fingerprintLastSyncCheckAt: 9,
       updatedAt: 12,
     });
     vi.mocked(useIqGlobalSettingsSetMutation).mockReturnValue({
@@ -170,6 +178,7 @@ describe("pages/providers/IqTestSuiteDialog", () => {
         defaultJudgeModel: "claude-opus-4",
         retentionDays: 14,
         maxArtifactsPerProvider: 50,
+        fingerprintAutoSyncEnabled: false,
       })
     );
   });
@@ -338,5 +347,76 @@ describe("pages/providers/IqTestSuiteDialog", () => {
     const confirmDialog = within(screen.getByRole("dialog", { name: "确认删除题目" }));
     fireEvent.click(confirmDialog.getByRole("button", { name: "确认删除" }));
     await waitFor(() => expect(deleteMutate).toHaveBeenCalledWith("custom-1"));
+  });
+
+  it("pairs fingerprint caseKind with fingerprint evalMode and saves auto-sync toggle", async () => {
+    const mutateGlobal = vi.fn().mockResolvedValue({
+      defaultJudgeProviderUuid: "judge-claude-1",
+      defaultJudgeModel: "claude-sonnet-4",
+      retentionDays: 7,
+      maxArtifactsPerProvider: 30,
+      fingerprintAutoSyncEnabled: true,
+      fingerprintLastSyncCheckAt: 9,
+      updatedAt: 20,
+    });
+    const upsertMutate = vi.fn().mockImplementation(async (input) => ({
+      ...input,
+      caseUuid: "custom-fp-uuid",
+      isBuiltin: false,
+      createdAt: 1,
+      updatedAt: 2,
+    }));
+    vi.mocked(useIqGlobalSettingsSetMutation).mockReturnValue({
+      isPending: false,
+      mutateAsync: mutateGlobal,
+    } as unknown as ReturnType<typeof useIqGlobalSettingsSetMutation>);
+    vi.mocked(useIqTestCaseUpsertMutation).mockReturnValue({
+      isPending: false,
+      mutateAsync: upsertMutate,
+    } as unknown as ReturnType<typeof useIqTestCaseUpsertMutation>);
+
+    renderDialog();
+
+    fireEvent.click(screen.getByRole("switch", { name: "指纹参考库自动更新" }));
+    fireEvent.click(screen.getByRole("button", { name: "保存全局设置" }));
+    await waitFor(() =>
+      expect(mutateGlobal).toHaveBeenCalledWith({
+        defaultJudgeProviderUuid: "judge-claude-1",
+        defaultJudgeModel: "claude-sonnet-4",
+        retentionDays: 7,
+        maxArtifactsPerProvider: 30,
+        fingerprintAutoSyncEnabled: true,
+      })
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "新建题目" }));
+    const caseKindSelect = screen.getByLabelText("题型");
+    const evalModeSelect = screen.getByLabelText("校验方式");
+
+    // Non-fingerprint caseKind must not allow fingerprint evalMode
+    expect(within(evalModeSelect).queryByRole("option", { name: "模型指纹" })).toBeNull();
+
+    // Selecting fingerprint caseKind locks evalMode to fingerprint
+    fireEvent.change(caseKindSelect, { target: { value: "fingerprint" } });
+    expect(evalModeSelect).toHaveValue("fingerprint");
+    expect(evalModeSelect).toBeDisabled();
+
+    fireEvent.change(screen.getByLabelText("题目名称"), { target: { value: "自定义指纹题" } });
+    fireEvent.change(screen.getByLabelText("题目 Prompt"), { target: { value: "输出随机数列" } });
+    fireEvent.click(screen.getByRole("button", { name: "保存题目" }));
+
+    await waitFor(() => expect(upsertMutate).toHaveBeenCalledTimes(1));
+    expect(upsertMutate.mock.calls[0][0]).toMatchObject({
+      caseKind: "fingerprint",
+      evalMode: "fingerprint",
+      evalConfigJson: "{}",
+    });
+
+    // Switching back to text unpairs evalMode away from fingerprint
+    fireEvent.click(screen.getByRole("button", { name: "新建题目" }));
+    fireEvent.change(screen.getByLabelText("题型"), { target: { value: "fingerprint" } });
+    fireEvent.change(screen.getByLabelText("题型"), { target: { value: "text" } });
+    expect(screen.getByLabelText("校验方式")).toHaveValue("exact");
+    expect(screen.getByLabelText("校验方式")).toBeEnabled();
   });
 });

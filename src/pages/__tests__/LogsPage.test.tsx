@@ -151,12 +151,16 @@ function activeRequest(trace_id: string, cli_key = "claude"): ActiveRequestSnaps
     session_id: null,
     requested_model: null,
     special_settings_json: null,
+    internal_source: null,
     created_at_ms: 1_000,
     last_activity_ms: 2_000,
     current_attempt: null,
     live_phase: null,
     upload_sent_bytes: null,
     upload_total_bytes: null,
+    stream_chunks: null,
+    stream_received_bytes: null,
+    live_output_tokens: null,
   };
 }
 
@@ -823,5 +827,44 @@ describe("pages/LogsPage", () => {
     fireEvent.change(screen.getByLabelText("结束时间"), { target: { value: "2026-08-01T10:00" } });
     fireEvent.click(screen.getByRole("button", { name: "应用" }));
     expect(screen.getByTestId("trace-ids")).toHaveTextContent("trace-stream");
+  });
+
+  it("toggles internal probes across request logs, active requests, and traces, and resets to default on", () => {
+    traceStoreState.traces = [
+      createTrace("trace-user", { internal_source: null }),
+      createTrace("trace-iq", { internal_source: "iq_test" }),
+    ];
+    mockPageFeed({
+      requestLogs: [
+        createRequestLogSummary({ id: 10, internal_source: null }),
+        createRequestLogSummary({ id: 11, internal_source: "availability_probe" }),
+      ],
+      activeRequests: [
+        activeRequest("active-user"),
+        { ...activeRequest("active-probe"), internal_source: "iq_fingerprint" },
+      ],
+    });
+    renderWithProviders(<LogsPage />);
+
+    const probeToggle = screen.getByRole("button", { name: "显示探测与测试" });
+    expect(probeToggle).toHaveAttribute("aria-pressed", "true");
+    expect(latestFeedOptions()?.filters.excludeInternalProbes).toBe(false);
+    expect(screen.getByTestId("page-log-ids")).toHaveTextContent("10,11");
+    expect(screen.getByTestId("active-ids")).toHaveTextContent("active-user,active-probe");
+    expect(screen.getByTestId("trace-ids")).toHaveTextContent("trace-user,trace-iq");
+
+    fireEvent.click(probeToggle);
+    expect(probeToggle).toHaveAttribute("aria-pressed", "false");
+    expect(latestFeedOptions()?.filters.excludeInternalProbes).toBe(true);
+    expect(screen.getByTestId("page-log-ids")).toHaveTextContent("10");
+    expect(screen.getByTestId("active-ids")).toHaveTextContent("active-user");
+    expect(screen.getByTestId("trace-ids")).toHaveTextContent("trace-user");
+
+    fireEvent.click(screen.getByRole("button", { name: /清空筛选.*1/ }));
+    expect(probeToggle).toHaveAttribute("aria-pressed", "true");
+    expect(latestFeedOptions()?.filters.excludeInternalProbes).toBe(false);
+    expect(screen.getByTestId("page-log-ids")).toHaveTextContent("10,11");
+    expect(screen.getByTestId("active-ids")).toHaveTextContent("active-user,active-probe");
+    expect(screen.getByTestId("trace-ids")).toHaveTextContent("trace-user,trace-iq");
   });
 });

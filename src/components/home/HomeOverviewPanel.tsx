@@ -149,6 +149,8 @@ export type HomeOverviewPanelProps = {
   requestLogsRefreshing: boolean;
   requestLogsAvailable: boolean | null;
   onRefreshRequestLogs: () => void;
+  showInternalProbes?: boolean;
+  onShowInternalProbesChange?: (next: boolean) => void;
   selectedLogId: number | null;
   onSelectLogId: (id: number | null) => void;
 };
@@ -186,6 +188,8 @@ export function HomeOverviewPanel({
   requestLogsRefreshing,
   requestLogsAvailable,
   onRefreshRequestLogs,
+  showInternalProbes,
+  onShowInternalProbesChange,
   selectedLogId,
   onSelectLogId,
 }: HomeOverviewPanelProps) {
@@ -218,6 +222,7 @@ export function HomeOverviewPanel({
       openLogsPageButton: false,
       refreshButton: true,
       compactModeToggle: true,
+      internalProbeToggle: true,
       quickFilters: true,
     },
     devPreviewEnabled,
@@ -229,6 +234,8 @@ export function HomeOverviewPanel({
     requestLogsRefreshing,
     requestLogsAvailable,
     onRefreshRequestLogs,
+    showInternalProbes,
+    onShowInternalProbesChange,
     headerRightSlotRef: setRuntimeTriggersSlot,
     overlaySlotRef: setRuntimeOverlaySlot,
     selectedLogId,

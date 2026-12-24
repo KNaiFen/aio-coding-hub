@@ -108,7 +108,7 @@ describe("query/requestLogs", () => {
     renderHook(() => useRequestLogsListAllQuery(10), { wrapper });
 
     await waitFor(() => {
-      expect(requestLogsListAll).toHaveBeenCalledWith(10);
+      expect(requestLogsListAll).toHaveBeenCalledWith(10, false);
     });
   });
 
@@ -120,15 +120,19 @@ describe("query/requestLogs", () => {
     const client = createTestQueryClient();
     const wrapper = createQueryWrapper(client);
 
-    const { result } = renderHook(() => useRequestLogsListAllQuery(999), { wrapper });
+    const { result } = renderHook(
+      () => useRequestLogsListAllQuery(999, { excludeInternalProbes: true }),
+      { wrapper }
+    );
 
     await waitFor(() => {
       expect(result.current.isSuccess).toBe(true);
     });
 
-    expect(requestLogsListAll).toHaveBeenCalledWith(REQUEST_LOGS_MAX_LIMIT);
-    expect(client.getQueryState(requestLogsKeys.listAll(REQUEST_LOGS_MAX_LIMIT))).toBeTruthy();
-    expect(client.getQueryState(requestLogsKeys.listAll(999))).toBeUndefined();
+    expect(requestLogsListAll).toHaveBeenCalledWith(REQUEST_LOGS_MAX_LIMIT, true);
+    expect(client.getQueryState(requestLogsKeys.listAll(REQUEST_LOGS_MAX_LIMIT, true))).toBeTruthy();
+    expect(client.getQueryState(requestLogsKeys.listAll(REQUEST_LOGS_MAX_LIMIT))).toBeUndefined();
+    expect(client.getQueryState(requestLogsKeys.listAll(999, true))).toBeUndefined();
   });
 
   it("uses the backend default request log list limit when omitted", async () => {
@@ -142,7 +146,7 @@ describe("query/requestLogs", () => {
     renderHook(() => useRequestLogsListAllQuery(), { wrapper });
 
     await waitFor(() => {
-      expect(requestLogsListAll).toHaveBeenCalledWith(REQUEST_LOGS_DEFAULT_LIMIT);
+      expect(requestLogsListAll).toHaveBeenCalledWith(REQUEST_LOGS_DEFAULT_LIMIT, false);
     });
     expect(client.getQueryState(requestLogsKeys.listAll(REQUEST_LOGS_DEFAULT_LIMIT))).toBeTruthy();
   });
@@ -371,12 +375,16 @@ describe("query/requestLogs", () => {
         session_id: "sess-1",
         requested_model: "gpt-5",
         special_settings_json: null,
+        internal_source: null,
         created_at_ms: 1_000,
         last_activity_ms: 2_000,
         current_attempt: null,
         live_phase: null,
         upload_sent_bytes: null,
         upload_total_bytes: null,
+        stream_chunks: null,
+        stream_received_bytes: null,
+        live_output_tokens: null,
       },
     ]);
 
@@ -421,12 +429,16 @@ describe("query/requestLogs", () => {
         session_id: null,
         requested_model: null,
         special_settings_json: null,
+        internal_source: null,
         created_at_ms: 1000,
         last_activity_ms: 1000,
         current_attempt: null,
         live_phase: "waiting_first_byte",
         upload_sent_bytes: null,
         upload_total_bytes: null,
+        stream_chunks: null,
+        stream_received_bytes: null,
+        live_output_tokens: null,
       }])
       .mockResolvedValue([]);
     const wrapper = createQueryWrapper(createTestQueryClient());
@@ -635,13 +647,15 @@ describe("query/requestLogs", () => {
     const client = createTestQueryClient();
     const wrapper = createQueryWrapper(client);
 
-    const listKey = requestLogsKeys.listAll(10);
+    const listKey = requestLogsKeys.listAll(10, true);
 
     vi.mocked(requestLogsListAll).mockResolvedValueOnce([
       makeRequestLogSummary({ id: 1, created_at: 9, created_at_ms: null }),
       makeRequestLogSummary({ id: 2, created_at: 10, created_at_ms: null }),
     ]);
-    const { result } = renderHook(() => useRequestLogsIncrementalRefreshMutation(10), { wrapper });
+    const { result } = renderHook(() => useRequestLogsIncrementalRefreshMutation(10, true), {
+      wrapper,
+    });
 
     await act(async () => {
       const res = await result.current.mutateAsync();
@@ -692,6 +706,9 @@ describe("query/requestLogs", () => {
     expect(
       (client.getQueryData<RequestLogSummary[]>(listKey) ?? []).some((row) => row.id === 8)
     ).toBe(true);
+    expect(requestLogsListAll).toHaveBeenCalledWith(10, true);
+    expect(requestLogsListAfterIdAll).toHaveBeenCalledWith(5, 10, true);
+    expect(client.getQueryData(requestLogsKeys.listAll(10))).toBeUndefined();
   });
 
   it("caps full refresh mutation results before returning and caching them", async () => {
@@ -763,7 +780,7 @@ describe("query/requestLogs", () => {
       await result.current.mutateAsync();
     });
 
-    expect(requestLogsListAll).toHaveBeenCalledWith(REQUEST_LOGS_MAX_LIMIT);
+    expect(requestLogsListAll).toHaveBeenCalledWith(REQUEST_LOGS_MAX_LIMIT, false);
     expect(
       (
         client.getQueryData<RequestLogSummary[]>(requestLogsKeys.listAll(REQUEST_LOGS_MAX_LIMIT)) ??

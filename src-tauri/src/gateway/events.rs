@@ -144,6 +144,7 @@ pub(crate) struct GatewayRequestEvent {
     query: Option<String>,
     requested_model: Option<String>,
     special_settings_json: Option<String>,
+    internal_source: Option<String>,
     status: Option<u16>,
     error_category: Option<&'static str>,
     error_code: Option<&'static str>,
@@ -179,6 +180,7 @@ pub(crate) struct GatewayRequestStartEvent {
     query: Option<String>,
     requested_model: Option<String>,
     special_settings_json: Option<String>,
+    internal_source: Option<String>,
     ts: i64,
 }
 
@@ -609,6 +611,7 @@ pub(super) fn emit_request_event<R: tauri::Runtime>(
     query: Option<String>,
     requested_model: Option<String>,
     special_settings_json: Option<String>,
+    internal_source: Option<String>,
     status: Option<u16>,
     error_category: Option<&'static str>,
     error_code: Option<&'static str>,
@@ -651,6 +654,7 @@ pub(super) fn emit_request_event<R: tauri::Runtime>(
     let usage = usage.unwrap_or_default();
     let effective_input_tokens = request_event_effective_input_tokens(&cli_key, &attempts, &usage);
     let payload = GatewayRequestEvent {
+        internal_source,
         request_telemetry_json,
         trace_id,
         cli_key,
@@ -712,6 +716,7 @@ pub(super) fn emit_request_start_event<R: tauri::Runtime>(
     query: Option<String>,
     requested_model: Option<String>,
     special_settings_json: Option<String>,
+    internal_source: Option<String>,
     ts: i64,
 ) {
     emit_request_signal(
@@ -729,6 +734,7 @@ pub(super) fn emit_request_start_event<R: tauri::Runtime>(
     }
 
     let payload = GatewayRequestStartEvent {
+        internal_source,
         trace_id,
         cli_key,
         session_id,
@@ -937,6 +943,7 @@ mod tests {
     #[test]
     fn request_event_payload_matches_shared_fixture() {
         let event = GatewayRequestEvent {
+            internal_source: None,
             trace_id: "trace-fixture-001".to_string(),
             cli_key: "claude".to_string(),
             session_id: Some("sess-fixture-001".to_string()),
@@ -1010,6 +1017,7 @@ mod tests {
     #[test]
     fn request_start_event_payload_matches_shared_fixture() {
         let event = GatewayRequestStartEvent {
+            internal_source: None,
             trace_id: "trace-fixture-001".to_string(),
             cli_key: "claude".to_string(),
             session_id: Some("sess-fixture-001".to_string()),
@@ -1384,6 +1392,7 @@ mod tests {
     #[test]
     fn request_event_serializes_empty_claude_model_mapping_as_null() {
         let payload = GatewayRequestEvent {
+            internal_source: None,
             trace_id: "trace-2".to_string(),
             cli_key: "claude".to_string(),
             session_id: None,

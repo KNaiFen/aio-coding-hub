@@ -143,6 +143,8 @@ mod tests {
             excluded_from_stats: false,
             special_settings: Arc::new(Mutex::new(Vec::new())),
             provider_health_neutral: false,
+            internal_source: None,
+            attempt_index: 1,
             status: 200,
             error_category: None,
             error_code: None,

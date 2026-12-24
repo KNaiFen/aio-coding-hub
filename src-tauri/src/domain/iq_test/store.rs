@@ -70,6 +70,7 @@ fn decode_case(row: &rusqlite::Row<'_>) -> rusqlite::Result<IqTestCase> {
         case_kind: match case_kind.as_str() {
             "text" => IqCaseKind::Text,
             "visual_html" => IqCaseKind::VisualHtml,
+            "fingerprint" => IqCaseKind::Fingerprint,
             _ => return Err(rusqlite::Error::InvalidQuery),
         },
         prompt: row.get("prompt")?,
@@ -78,6 +79,7 @@ fn decode_case(row: &rusqlite::Row<'_>) -> rusqlite::Result<IqTestCase> {
             "keyword_regex" => IqEvalMode::KeywordRegex,
             "llm_judge" => IqEvalMode::LlmJudge,
             "hybrid" => IqEvalMode::Hybrid,
+            "fingerprint" => IqEvalMode::Fingerprint,
             _ => return Err(rusqlite::Error::InvalidQuery),
         },
         eval_config_json: row.get("eval_config_json")?,
@@ -111,6 +113,10 @@ pub(crate) fn list_cases(conn: &Connection) -> AppResult<Vec<IqTestCase>> {
 }
 
 fn validate_case_input(input: &IqTestCaseUpsertInput) -> AppResult<()> {
+    if (input.case_kind == IqCaseKind::Fingerprint) != (input.eval_mode == IqEvalMode::Fingerprint)
+    {
+        return Err(invalid("模型指纹题目类型与评估模式必须成对使用"));
+    }
     if input
         .case_uuid
         .as_ref()
@@ -278,13 +284,15 @@ pub(crate) fn delete_case(conn: &mut Connection, case_uuid: &str) -> AppResult<b
 
 pub(crate) fn get_global_settings(conn: &Connection) -> AppResult<IqGlobalSettings> {
     conn.query_row(
-        "SELECT default_judge_provider_uuid, default_judge_model, retention_days, max_artifacts_per_provider, updated_at FROM iq_global_settings WHERE id = 1",
+        "SELECT default_judge_provider_uuid, default_judge_model, retention_days, max_artifacts_per_provider, fingerprint_auto_sync_enabled, fingerprint_last_sync_check_at, updated_at FROM iq_global_settings WHERE id = 1",
         [],
         |row| Ok(IqGlobalSettings {
             default_judge_provider_uuid: row.get(0)?, default_judge_model: row.get(1)?,
             retention_days: row.get::<_, i64>(2)?.try_into().map_err(|_| rusqlite::Error::InvalidQuery)?,
             max_artifacts_per_provider: row.get::<_, i64>(3)?.try_into().map_err(|_| rusqlite::Error::InvalidQuery)?,
-            updated_at: row.get(4)?,
+            fingerprint_auto_sync_enabled: row.get::<_, i64>(4)? != 0,
+            fingerprint_last_sync_check_at: row.get(5)?,
+            updated_at: row.get(6)?,
         }),
     )
     .map_err(|error| db_err!("failed to read IQ-test global settings: {error}"))
@@ -312,16 +320,26 @@ pub(crate) fn set_global_settings(
     }
     conn.execute(
         r#"INSERT INTO iq_global_settings(id, default_judge_provider_uuid, default_judge_model,
-            retention_days, max_artifacts_per_provider, updated_at)
-           VALUES (1, ?1, ?2, ?3, ?4, ?5)
+            retention_days, max_artifacts_per_provider, fingerprint_auto_sync_enabled, updated_at)
+           VALUES (1, ?1, ?2, ?3, ?4, ?5, ?6)
            ON CONFLICT(id) DO UPDATE SET default_judge_provider_uuid=excluded.default_judge_provider_uuid,
             default_judge_model=excluded.default_judge_model, retention_days=excluded.retention_days,
-            max_artifacts_per_provider=excluded.max_artifacts_per_provider, updated_at=excluded.updated_at"#,
+            max_artifacts_per_provider=excluded.max_artifacts_per_provider,
+            fingerprint_auto_sync_enabled=excluded.fingerprint_auto_sync_enabled, updated_at=excluded.updated_at"#,
         params![input.default_judge_provider_uuid, input.default_judge_model, input.retention_days,
-            input.max_artifacts_per_provider, now_unix_seconds()],
+            input.max_artifacts_per_provider, input.fingerprint_auto_sync_enabled, now_unix_seconds()],
     )
     .map_err(|error| db_err!("failed to update IQ-test global settings: {error}"))?;
     get_global_settings(conn)
+}
+
+pub(crate) fn touch_fingerprint_sync_check_at(conn: &Connection, unix_secs: i64) -> AppResult<()> {
+    conn.execute(
+        "UPDATE iq_global_settings SET fingerprint_last_sync_check_at = ?1 WHERE id = 1",
+        [unix_secs],
+    )
+    .map(|_| ())
+    .map_err(|error| db_err!("failed to update fingerprint sync check time: {error}"))
 }
 
 fn default_config(provider_id: i64) -> ProviderIqConfig {
@@ -331,6 +349,8 @@ fn default_config(provider_id: i64) -> ProviderIqConfig {
         normal_interval_minutes: 60,
         abnormal_interval_minutes: 10,
         test_model: None,
+        fingerprint_expected_target: None,
+        fingerprint_min_confidence: default_fingerprint_min_confidence(),
         suite_mode: IqSuiteMode::All,
         case_uuids: Vec::new(),
         round_robin_cursor: 0,
@@ -357,27 +377,29 @@ pub(crate) fn get_provider_config(
         return Err(invalid("供应商 ID 无效"));
     }
     let config = conn.query_row(
-        "SELECT provider_id, enabled, normal_interval_minutes, abnormal_interval_minutes, test_model, suite_mode, case_uuids_json, round_robin_cursor, judge_provider_uuid, judge_model, quarantine_enabled, quarantine_trigger_level, quarantine_consecutive_failures, quarantine_max_duration_minutes, daily_max_runs, quiet_hours_start, quiet_hours_end, reasoning_effort, client_simulation_mode, updated_at FROM provider_iq_configs WHERE provider_id = ?1",
+        "SELECT provider_id, enabled, normal_interval_minutes, abnormal_interval_minutes, test_model, fingerprint_expected_target, fingerprint_min_confidence, suite_mode, case_uuids_json, round_robin_cursor, judge_provider_uuid, judge_model, quarantine_enabled, quarantine_trigger_level, quarantine_consecutive_failures, quarantine_max_duration_minutes, daily_max_runs, quiet_hours_start, quiet_hours_end, reasoning_effort, client_simulation_mode, updated_at FROM provider_iq_configs WHERE provider_id = ?1",
         [provider_id],
         |row| {
-            let suite: String = row.get(5)?;
-            let level: String = row.get(11)?;
-            let simulation: String = row.get(18)?;
+            let suite: String = row.get(7)?;
+            let level: String = row.get(13)?;
+            let simulation: String = row.get(20)?;
             Ok(ProviderIqConfig {
                 provider_id: row.get(0)?, enabled: row.get::<_, i64>(1)? != 0,
                 normal_interval_minutes: row.get::<_, i64>(2)?.try_into().map_err(|_| rusqlite::Error::InvalidQuery)?,
                 abnormal_interval_minutes: row.get::<_, i64>(3)?.try_into().map_err(|_| rusqlite::Error::InvalidQuery)?,
-                test_model: row.get(4)?, suite_mode: match suite.as_str() { "all" => IqSuiteMode::All, "round_robin" => IqSuiteMode::RoundRobin, _ => return Err(rusqlite::Error::InvalidQuery) },
-                case_uuids: serde_json::from_str(&row.get::<_, String>(6)?).map_err(|_| rusqlite::Error::InvalidQuery)?,
-                round_robin_cursor: row.get(7)?, judge_provider_uuid: row.get(8)?, judge_model: row.get(9)?,
-                quarantine_enabled: row.get::<_, i64>(10)? != 0,
+                test_model: row.get(4)?, fingerprint_expected_target: row.get(5)?,
+                fingerprint_min_confidence: row.get::<_, i64>(6)?.try_into().map_err(|_| rusqlite::Error::InvalidQuery)?,
+                suite_mode: match suite.as_str() { "all" => IqSuiteMode::All, "round_robin" => IqSuiteMode::RoundRobin, _ => return Err(rusqlite::Error::InvalidQuery) },
+                case_uuids: serde_json::from_str(&row.get::<_, String>(8)?).map_err(|_| rusqlite::Error::InvalidQuery)?,
+                round_robin_cursor: row.get(9)?, judge_provider_uuid: row.get(10)?, judge_model: row.get(11)?,
+                quarantine_enabled: row.get::<_, i64>(12)? != 0,
                 quarantine_trigger_level: match level.as_str() { "fail_only" => IqQuarantineTriggerLevel::FailOnly, "degraded_or_fail" => IqQuarantineTriggerLevel::DegradedOrFail, _ => return Err(rusqlite::Error::InvalidQuery) },
-                quarantine_consecutive_failures: row.get::<_, i64>(12)?.try_into().map_err(|_| rusqlite::Error::InvalidQuery)?,
-                quarantine_max_duration_minutes: row.get::<_, i64>(13)?.try_into().map_err(|_| rusqlite::Error::InvalidQuery)?,
-                daily_max_runs: row.get::<_, i64>(14)?.try_into().map_err(|_| rusqlite::Error::InvalidQuery)?,
-                quiet_hours_start: row.get(15)?, quiet_hours_end: row.get(16)?, reasoning_effort: row.get(17)?,
+                quarantine_consecutive_failures: row.get::<_, i64>(14)?.try_into().map_err(|_| rusqlite::Error::InvalidQuery)?,
+                quarantine_max_duration_minutes: row.get::<_, i64>(15)?.try_into().map_err(|_| rusqlite::Error::InvalidQuery)?,
+                daily_max_runs: row.get::<_, i64>(16)?.try_into().map_err(|_| rusqlite::Error::InvalidQuery)?,
+                quiet_hours_start: row.get(17)?, quiet_hours_end: row.get(18)?, reasoning_effort: row.get(19)?,
                 client_simulation_mode: match simulation.as_str() { "standard" => IqClientSimulationMode::Standard, "match_cli" => IqClientSimulationMode::MatchCli, _ => return Err(rusqlite::Error::InvalidQuery) },
-                updated_at: row.get(19)?,
+                updated_at: row.get(21)?,
             })
         },
     ).optional().map_err(|error| db_err!("failed to read provider IQ-test config: {error}"))?;
@@ -388,12 +410,20 @@ pub(crate) fn load_provider_target(
     conn: &Connection,
     provider_id: i64,
 ) -> AppResult<(String, Option<String>)> {
+    let (_, _, target_cli_key, default_model) = load_provider_target_meta(conn, provider_id)?;
+    Ok((target_cli_key, default_model))
+}
+
+pub(crate) fn load_provider_target_meta(
+    conn: &Connection,
+    provider_id: i64,
+) -> AppResult<(String, String, String, Option<String>)> {
     conn.query_row(
-        "SELECT COALESCE(source.cli_key, p.cli_key), COALESCE(NULLIF(TRIM(p.availability_test_model), ''), source.availability_test_model)
+        "SELECT p.name, p.cli_key, COALESCE(source.cli_key, p.cli_key), COALESCE(NULLIF(TRIM(p.availability_test_model), ''), source.availability_test_model)
          FROM providers p LEFT JOIN providers source ON source.id = p.source_provider_id AND p.bridge_type IS NOT NULL
          WHERE p.id = ?1 AND p.enabled = 1",
         [provider_id],
-        |row| Ok((row.get(0)?, row.get(1)?)),
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
     ).map_err(|error| AppError::new("IQ_TEST_ERROR", format!("测试供应商不存在或已停用：{error}")))
 }
 
@@ -408,6 +438,11 @@ pub(crate) fn set_provider_config(
         || input.quarantine_max_duration_minutes > 10080
         || input.round_robin_cursor < 0
         || input.daily_max_runs > 288
+        || !(50..=99).contains(&input.fingerprint_min_confidence)
+        || input
+            .fingerprint_expected_target
+            .as_deref()
+            .is_some_and(|value| value.trim().len() > 256 || value.chars().any(char::is_control))
         || input.quiet_hours_start.is_some() != input.quiet_hours_end.is_some()
         || input
             .quiet_hours_start
@@ -432,6 +467,11 @@ pub(crate) fn set_provider_config(
     {
         return Err(invalid("供应商智商测试配置超出允许范围"));
     }
+    let fingerprint_expected_target = input
+        .fingerprint_expected_target
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty());
     for value in [
         &input.test_model,
         &input.judge_provider_uuid,
@@ -472,13 +512,14 @@ pub(crate) fn set_provider_config(
         .map_err(|error| db_err!("failed to encode IQ-test case selection: {error}"))?;
     tx.execute(
         r#"INSERT INTO provider_iq_configs(provider_id, enabled, normal_interval_minutes, abnormal_interval_minutes,
-          test_model, suite_mode, case_uuids_json, round_robin_cursor, judge_provider_uuid, judge_model,
+          test_model, fingerprint_expected_target, fingerprint_min_confidence, suite_mode, case_uuids_json, round_robin_cursor, judge_provider_uuid, judge_model,
           quarantine_enabled, quarantine_trigger_level, quarantine_consecutive_failures,
           quarantine_max_duration_minutes, daily_max_runs, quiet_hours_start, quiet_hours_end, reasoning_effort, client_simulation_mode, updated_at)
-          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20)
+          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22)
           ON CONFLICT(provider_id) DO UPDATE SET enabled=excluded.enabled,
           normal_interval_minutes=excluded.normal_interval_minutes, abnormal_interval_minutes=excluded.abnormal_interval_minutes,
-          test_model=excluded.test_model, suite_mode=excluded.suite_mode, case_uuids_json=excluded.case_uuids_json,
+          test_model=excluded.test_model, fingerprint_expected_target=excluded.fingerprint_expected_target,
+          fingerprint_min_confidence=excluded.fingerprint_min_confidence, suite_mode=excluded.suite_mode, case_uuids_json=excluded.case_uuids_json,
           judge_provider_uuid=excluded.judge_provider_uuid,
           judge_model=excluded.judge_model, quarantine_enabled=excluded.quarantine_enabled,
           quarantine_trigger_level=excluded.quarantine_trigger_level,
@@ -488,7 +529,7 @@ pub(crate) fn set_provider_config(
           reasoning_effort=excluded.reasoning_effort, client_simulation_mode=excluded.client_simulation_mode,
           updated_at=excluded.updated_at"#,
         params![input.provider_id, input.enabled, input.normal_interval_minutes, input.abnormal_interval_minutes,
-            input.test_model, input.suite_mode.as_str(), case_json, input.round_robin_cursor, input.judge_provider_uuid,
+            input.test_model, fingerprint_expected_target, input.fingerprint_min_confidence, input.suite_mode.as_str(), case_json, input.round_robin_cursor, input.judge_provider_uuid,
             input.judge_model, input.quarantine_enabled, input.quarantine_trigger_level.as_str(),
             input.quarantine_consecutive_failures, input.quarantine_max_duration_minutes, input.daily_max_runs,
             input.quiet_hours_start, input.quiet_hours_end, input.reasoning_effort, input.client_simulation_mode.as_str(), now_unix_seconds()],
@@ -684,6 +725,107 @@ pub(crate) fn list_runs(
         .map_err(|error| db_err!("failed to query IQ-test runs: {error}"))?;
     rows.collect::<Result<Vec<_>, _>>()
         .map_err(|error| db_err!("failed to decode IQ-test runs: {error}"))
+}
+
+fn validate_global_filters(cli_key: Option<&str>, provider_id: Option<i64>) -> AppResult<()> {
+    if cli_key.is_some_and(|value| !matches!(value, "claude" | "codex" | "gemini" | "grok"))
+        || provider_id.is_some_and(|value| value <= 0)
+    {
+        return Err(invalid("跨供应商智商测试查询参数无效"));
+    }
+    Ok(())
+}
+
+pub(crate) fn list_all_runs(
+    conn: &Connection,
+    cli_key: Option<&str>,
+    provider_id: Option<i64>,
+    verdict_filter: Option<&str>,
+    limit: u32,
+) -> AppResult<Vec<GlobalIqRunSummary>> {
+    validate_global_filters(cli_key, provider_id)?;
+    if verdict_filter.is_some_and(|verdict| parse_verdict(verdict).is_none()) {
+        return Err(invalid("跨供应商智商测试判定筛选无效"));
+    }
+    let mut statement = conn.prepare(
+        "SELECT p.name, p.cli_key, r.id, r.provider_id, r.trace_id, r.trigger_source, r.started_at_ms, r.finished_at_ms, r.tested_model, r.overall_verdict, r.overall_score, r.summary, EXISTS(SELECT 1 FROM provider_iq_artifacts a WHERE a.run_id = r.id), r.input_tokens, r.output_tokens, r.reasoning_tokens, r.cache_read_tokens, r.total_tokens, r.is_protected FROM provider_iq_runs r JOIN providers p ON p.id = r.provider_id WHERE (?1 IS NULL OR p.cli_key = ?1) AND (?2 IS NULL OR r.provider_id = ?2) AND (?3 IS NULL OR r.overall_verdict = ?3) ORDER BY r.finished_at_ms DESC, r.id DESC LIMIT ?4",
+    ).map_err(|error| db_err!("failed to prepare global IQ-test run list: {error}"))?;
+    let runs = statement
+        .query_map(
+            params![cli_key, provider_id, verdict_filter, limit.clamp(1, 200)],
+            |row| {
+                Ok(GlobalIqRunSummary {
+                    provider_name: row.get(0)?,
+                    cli_key: row.get(1)?,
+                    summary: decode_run_summary_offset(row, 2)?,
+                })
+            },
+        )
+        .map_err(|error| db_err!("failed to query global IQ-test runs: {error}"))?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|error| db_err!("failed to decode global IQ-test runs: {error}"))?;
+    Ok(runs)
+}
+
+fn decode_run_summary_offset(
+    row: &rusqlite::Row<'_>,
+    offset: usize,
+) -> rusqlite::Result<ProviderIqRunSummary> {
+    let trigger: String = row.get(offset + 3)?;
+    let verdict: String = row.get(offset + 7)?;
+    let usage = usage_from_row(row, offset + 11)?;
+    Ok(ProviderIqRunSummary {
+        id: row.get(offset)?,
+        provider_id: row.get(offset + 1)?,
+        trace_id: row.get(offset + 2)?,
+        trigger_source: match trigger.as_str() {
+            "scheduled" => IqTriggerSource::Scheduled,
+            "manual" => IqTriggerSource::Manual,
+            "abnormal_retry" => IqTriggerSource::AbnormalRetry,
+            _ => return Err(rusqlite::Error::InvalidQuery),
+        },
+        started_at_ms: row.get(offset + 4)?,
+        finished_at_ms: row.get(offset + 5)?,
+        tested_model: row.get(offset + 6)?,
+        overall_verdict: parse_verdict(&verdict).ok_or(rusqlite::Error::InvalidQuery)?,
+        overall_score: row
+            .get::<_, Option<i64>>(offset + 8)?
+            .map(u8::try_from)
+            .transpose()
+            .map_err(|_| rusqlite::Error::InvalidQuery)?,
+        summary: row.get(offset + 9)?,
+        has_visual_artifact: row.get(offset + 10)?,
+        input_tokens: usage.input_tokens,
+        output_tokens: usage.output_tokens,
+        reasoning_tokens: usage.reasoning_tokens,
+        cache_read_tokens: usage.cache_read_tokens,
+        total_tokens: usage.total_tokens,
+        is_protected: row.get::<_, i64>(offset + 16)? != 0,
+    })
+}
+
+pub(crate) fn list_all_artifacts(
+    conn: &Connection,
+    cli_key: Option<&str>,
+    provider_id: Option<i64>,
+    limit: u32,
+) -> AppResult<Vec<GlobalIqArtifactView>> {
+    validate_global_filters(cli_key, provider_id)?;
+    let mut statement = conn.prepare(
+        "SELECT a.id, a.run_id, a.provider_id, a.case_uuid, a.case_name, a.created_at_ms, a.artifact_kind, a.content_text, a.preview_frame_png_base64, a.judge_mode, a.judge_verdict, a.judge_score, a.judge_reason, a.runtime_errors_json, a.is_protected, p.name, p.cli_key FROM provider_iq_artifacts a JOIN providers p ON p.id = a.provider_id WHERE (?1 IS NULL OR p.cli_key = ?1) AND (?2 IS NULL OR a.provider_id = ?2) ORDER BY a.created_at_ms DESC, a.id DESC LIMIT ?3",
+    ).map_err(|error| db_err!("failed to prepare global IQ-test artifact list: {error}"))?;
+    let artifacts = statement
+        .query_map(params![cli_key, provider_id, limit.clamp(1, 200)], |row| {
+            Ok(GlobalIqArtifactView {
+                provider_name: row.get(15)?,
+                cli_key: row.get(16)?,
+                artifact: decode_artifact(row)?,
+            })
+        })
+        .map_err(|error| db_err!("failed to query global IQ-test artifacts: {error}"))?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|error| db_err!("failed to decode global IQ-test artifacts: {error}"))?;
+    Ok(artifacts)
 }
 
 fn decode_run_summary(row: &rusqlite::Row<'_>) -> rusqlite::Result<ProviderIqRunSummary> {
@@ -1198,13 +1340,13 @@ mod tests {
     #[test]
     fn cleanup_retention_cascades_runs_and_keeps_only_newest_provider_artifacts() {
         let mut conn = Connection::open_in_memory().unwrap();
-        conn.execute_batch("PRAGMA foreign_keys=ON; CREATE TABLE providers(id INTEGER PRIMARY KEY); CREATE TABLE iq_global_settings(id INTEGER PRIMARY KEY, default_judge_provider_uuid TEXT, default_judge_model TEXT, retention_days INTEGER NOT NULL, max_artifacts_per_provider INTEGER NOT NULL, updated_at INTEGER NOT NULL); CREATE TABLE provider_iq_runs(id INTEGER PRIMARY KEY, provider_id INTEGER NOT NULL REFERENCES providers(id) ON DELETE CASCADE, finished_at_ms INTEGER NOT NULL, is_protected INTEGER NOT NULL DEFAULT 0); CREATE TABLE provider_iq_artifacts(id INTEGER PRIMARY KEY, run_id INTEGER NOT NULL REFERENCES provider_iq_runs(id) ON DELETE CASCADE, provider_id INTEGER NOT NULL REFERENCES providers(id) ON DELETE CASCADE, created_at_ms INTEGER NOT NULL, is_protected INTEGER NOT NULL DEFAULT 0);").unwrap();
+        conn.execute_batch("PRAGMA foreign_keys=ON; CREATE TABLE providers(id INTEGER PRIMARY KEY); CREATE TABLE iq_global_settings(id INTEGER PRIMARY KEY, default_judge_provider_uuid TEXT, default_judge_model TEXT, retention_days INTEGER NOT NULL, max_artifacts_per_provider INTEGER NOT NULL, fingerprint_auto_sync_enabled INTEGER NOT NULL DEFAULT 1, fingerprint_last_sync_check_at INTEGER, updated_at INTEGER NOT NULL); CREATE TABLE provider_iq_runs(id INTEGER PRIMARY KEY, provider_id INTEGER NOT NULL REFERENCES providers(id) ON DELETE CASCADE, finished_at_ms INTEGER NOT NULL, is_protected INTEGER NOT NULL DEFAULT 0); CREATE TABLE provider_iq_artifacts(id INTEGER PRIMARY KEY, run_id INTEGER NOT NULL REFERENCES provider_iq_runs(id) ON DELETE CASCADE, provider_id INTEGER NOT NULL REFERENCES providers(id) ON DELETE CASCADE, created_at_ms INTEGER NOT NULL, is_protected INTEGER NOT NULL DEFAULT 0);").unwrap();
         let now = now_unix_millis();
         conn.execute_batch(FINGERPRINT_RETENTION_TABLE).unwrap();
         conn.execute("INSERT INTO providers VALUES (1)", [])
             .unwrap();
         conn.execute(
-            "INSERT INTO iq_global_settings VALUES (1, NULL, NULL, 1, 5, 1)",
+            "INSERT INTO iq_global_settings VALUES (1, NULL, NULL, 1, 5, 1, NULL, 1)",
             [],
         )
         .unwrap();
@@ -1233,13 +1375,15 @@ mod tests {
     #[test]
     fn provider_config_update_preserves_cursor_and_reports_stale_quarantine_clear() {
         let mut conn = Connection::open_in_memory().unwrap();
-        conn.execute_batch("CREATE TABLE iq_test_cases(case_uuid TEXT PRIMARY KEY, enabled INTEGER NOT NULL); CREATE TABLE provider_iq_configs(provider_id INTEGER PRIMARY KEY, enabled INTEGER NOT NULL, normal_interval_minutes INTEGER NOT NULL, abnormal_interval_minutes INTEGER NOT NULL, test_model TEXT, suite_mode TEXT NOT NULL, case_uuids_json TEXT NOT NULL, round_robin_cursor INTEGER NOT NULL, judge_provider_uuid TEXT, judge_model TEXT, quarantine_enabled INTEGER NOT NULL, quarantine_trigger_level TEXT NOT NULL, quarantine_consecutive_failures INTEGER NOT NULL, quarantine_max_duration_minutes INTEGER NOT NULL, daily_max_runs INTEGER NOT NULL DEFAULT 24, quiet_hours_start TEXT, quiet_hours_end TEXT, reasoning_effort TEXT, client_simulation_mode TEXT NOT NULL DEFAULT 'standard', updated_at INTEGER NOT NULL); CREATE TABLE provider_iq_quarantine(provider_id INTEGER PRIMARY KEY); INSERT INTO iq_test_cases VALUES ('case-a', 1); INSERT INTO provider_iq_configs VALUES (7, 1, 60, 10, 'model-a', 'all', '[\"case-a\"]', 9, NULL, NULL, 1, 'fail_only', 2, 0, 24, NULL, NULL, NULL, 'standard', 1); INSERT INTO provider_iq_quarantine VALUES (7);").unwrap();
+        conn.execute_batch("CREATE TABLE iq_test_cases(case_uuid TEXT PRIMARY KEY, enabled INTEGER NOT NULL); CREATE TABLE provider_iq_configs(provider_id INTEGER PRIMARY KEY, enabled INTEGER NOT NULL, normal_interval_minutes INTEGER NOT NULL, abnormal_interval_minutes INTEGER NOT NULL, test_model TEXT, fingerprint_expected_target TEXT, fingerprint_min_confidence INTEGER NOT NULL DEFAULT 85, suite_mode TEXT NOT NULL, case_uuids_json TEXT NOT NULL, round_robin_cursor INTEGER NOT NULL, judge_provider_uuid TEXT, judge_model TEXT, quarantine_enabled INTEGER NOT NULL, quarantine_trigger_level TEXT NOT NULL, quarantine_consecutive_failures INTEGER NOT NULL, quarantine_max_duration_minutes INTEGER NOT NULL, daily_max_runs INTEGER NOT NULL DEFAULT 24, quiet_hours_start TEXT, quiet_hours_end TEXT, reasoning_effort TEXT, client_simulation_mode TEXT NOT NULL DEFAULT 'standard', updated_at INTEGER NOT NULL); CREATE TABLE provider_iq_quarantine(provider_id INTEGER PRIMARY KEY); INSERT INTO iq_test_cases VALUES ('case-a', 1); INSERT INTO provider_iq_configs VALUES (7, 1, 60, 10, 'model-a', NULL, 85, 'all', '[\"case-a\"]', 9, NULL, NULL, 1, 'fail_only', 2, 0, 24, NULL, NULL, NULL, 'standard', 1); INSERT INTO provider_iq_quarantine VALUES (7);").unwrap();
         let input = ProviderIqConfigInput {
             provider_id: 7,
             enabled: true,
             normal_interval_minutes: 60,
             abnormal_interval_minutes: 10,
             test_model: Some("model-a".into()),
+            fingerprint_expected_target: Some("model-a".into()),
+            fingerprint_min_confidence: 92,
             suite_mode: IqSuiteMode::All,
             case_uuids: vec!["case-a".into()],
             round_robin_cursor: 0,
@@ -1259,6 +1403,11 @@ mod tests {
         let (saved, cleared) = set_provider_config(&mut conn, &input).unwrap();
         assert_eq!(saved.round_robin_cursor, 9);
         assert_eq!(saved.daily_max_runs, 24);
+        assert_eq!(
+            saved.fingerprint_expected_target.as_deref(),
+            Some("model-a")
+        );
+        assert_eq!(saved.fingerprint_min_confidence, 92);
         assert!(!cleared);
 
         let changed = ProviderIqConfigInput {
@@ -1272,13 +1421,15 @@ mod tests {
     #[test]
     fn provider_config_rejects_bad_daily_limit_and_quiet_hours() {
         let mut conn = Connection::open_in_memory().unwrap();
-        conn.execute_batch("CREATE TABLE iq_test_cases(case_uuid TEXT PRIMARY KEY, enabled INTEGER NOT NULL); CREATE TABLE provider_iq_configs(provider_id INTEGER PRIMARY KEY, enabled INTEGER NOT NULL, normal_interval_minutes INTEGER NOT NULL, abnormal_interval_minutes INTEGER NOT NULL, test_model TEXT, suite_mode TEXT NOT NULL, case_uuids_json TEXT NOT NULL, round_robin_cursor INTEGER NOT NULL, judge_provider_uuid TEXT, judge_model TEXT, quarantine_enabled INTEGER NOT NULL, quarantine_trigger_level TEXT NOT NULL, quarantine_consecutive_failures INTEGER NOT NULL, quarantine_max_duration_minutes INTEGER NOT NULL, daily_max_runs INTEGER NOT NULL DEFAULT 24, quiet_hours_start TEXT, quiet_hours_end TEXT, reasoning_effort TEXT, client_simulation_mode TEXT NOT NULL DEFAULT 'standard', updated_at INTEGER NOT NULL); CREATE TABLE provider_iq_quarantine(provider_id INTEGER PRIMARY KEY); INSERT INTO iq_test_cases VALUES('case-a', 1);").unwrap();
+        conn.execute_batch("CREATE TABLE iq_test_cases(case_uuid TEXT PRIMARY KEY, enabled INTEGER NOT NULL); CREATE TABLE provider_iq_configs(provider_id INTEGER PRIMARY KEY, enabled INTEGER NOT NULL, normal_interval_minutes INTEGER NOT NULL, abnormal_interval_minutes INTEGER NOT NULL, test_model TEXT, fingerprint_expected_target TEXT, fingerprint_min_confidence INTEGER NOT NULL DEFAULT 85, suite_mode TEXT NOT NULL, case_uuids_json TEXT NOT NULL, round_robin_cursor INTEGER NOT NULL, judge_provider_uuid TEXT, judge_model TEXT, quarantine_enabled INTEGER NOT NULL, quarantine_trigger_level TEXT NOT NULL, quarantine_consecutive_failures INTEGER NOT NULL, quarantine_max_duration_minutes INTEGER NOT NULL, daily_max_runs INTEGER NOT NULL DEFAULT 24, quiet_hours_start TEXT, quiet_hours_end TEXT, reasoning_effort TEXT, client_simulation_mode TEXT NOT NULL DEFAULT 'standard', updated_at INTEGER NOT NULL); CREATE TABLE provider_iq_quarantine(provider_id INTEGER PRIMARY KEY); INSERT INTO iq_test_cases VALUES('case-a', 1);").unwrap();
         let input = ProviderIqConfigInput {
             provider_id: 1,
             enabled: true,
             normal_interval_minutes: 60,
             abnormal_interval_minutes: 10,
             test_model: None,
+            fingerprint_expected_target: None,
+            fingerprint_min_confidence: 85,
             suite_mode: IqSuiteMode::All,
             case_uuids: vec!["case-a".into()],
             round_robin_cursor: 0,
@@ -1295,6 +1446,37 @@ mod tests {
             client_simulation_mode: IqClientSimulationMode::Standard,
         };
         assert!(set_provider_config(&mut conn, &input).is_err());
+        assert!(set_provider_config(
+            &mut conn,
+            &ProviderIqConfigInput {
+                daily_max_runs: 24,
+                fingerprint_min_confidence: 49,
+                ..input.clone()
+            }
+        )
+        .is_err());
+        assert!(set_provider_config(
+            &mut conn,
+            &ProviderIqConfigInput {
+                daily_max_runs: 24,
+                fingerprint_min_confidence: 100,
+                ..input.clone()
+            }
+        )
+        .is_err());
+        for confidence in [50, 99] {
+            let saved = set_provider_config(
+                &mut conn,
+                &ProviderIqConfigInput {
+                    daily_max_runs: 24,
+                    fingerprint_min_confidence: confidence,
+                    ..input.clone()
+                },
+            )
+            .unwrap()
+            .0;
+            assert_eq!(saved.fingerprint_min_confidence, confidence);
+        }
         let invalid_window = ProviderIqConfigInput {
             daily_max_runs: 24,
             quiet_hours_start: Some("23:00".into()),
@@ -1364,11 +1546,13 @@ mod tests {
     #[test]
     fn protected_runs_and_artifacts_survive_retention_and_run_conditions_round_trip() {
         let mut conn = Connection::open_in_memory().unwrap();
-        conn.execute_batch("PRAGMA foreign_keys=ON; CREATE TABLE providers(id INTEGER PRIMARY KEY); CREATE TABLE iq_global_settings(id INTEGER PRIMARY KEY, default_judge_provider_uuid TEXT, default_judge_model TEXT, retention_days INTEGER NOT NULL, max_artifacts_per_provider INTEGER NOT NULL, updated_at INTEGER NOT NULL); CREATE TABLE provider_iq_runs(id INTEGER PRIMARY KEY, provider_id INTEGER NOT NULL REFERENCES providers(id) ON DELETE CASCADE, finished_at_ms INTEGER NOT NULL, is_protected INTEGER NOT NULL DEFAULT 0, run_conditions_json TEXT NOT NULL DEFAULT '{}'); CREATE TABLE provider_iq_artifacts(id INTEGER PRIMARY KEY, run_id INTEGER NOT NULL REFERENCES provider_iq_runs(id) ON DELETE CASCADE, provider_id INTEGER NOT NULL REFERENCES providers(id) ON DELETE CASCADE, created_at_ms INTEGER NOT NULL, is_protected INTEGER NOT NULL DEFAULT 0); CREATE TABLE provider_iq_quarantine(provider_id INTEGER PRIMARY KEY); INSERT INTO providers VALUES(1); INSERT INTO iq_global_settings VALUES(1, NULL, NULL, 1, 5, 1);").unwrap();
+        conn.execute_batch("PRAGMA foreign_keys=ON; CREATE TABLE providers(id INTEGER PRIMARY KEY); CREATE TABLE iq_global_settings(id INTEGER PRIMARY KEY, default_judge_provider_uuid TEXT, default_judge_model TEXT, retention_days INTEGER NOT NULL, max_artifacts_per_provider INTEGER NOT NULL, fingerprint_auto_sync_enabled INTEGER NOT NULL DEFAULT 1, fingerprint_last_sync_check_at INTEGER, updated_at INTEGER NOT NULL); CREATE TABLE provider_iq_runs(id INTEGER PRIMARY KEY, provider_id INTEGER NOT NULL REFERENCES providers(id) ON DELETE CASCADE, finished_at_ms INTEGER NOT NULL, is_protected INTEGER NOT NULL DEFAULT 0, run_conditions_json TEXT NOT NULL DEFAULT '{}'); CREATE TABLE provider_iq_artifacts(id INTEGER PRIMARY KEY, run_id INTEGER NOT NULL REFERENCES provider_iq_runs(id) ON DELETE CASCADE, provider_id INTEGER NOT NULL REFERENCES providers(id) ON DELETE CASCADE, created_at_ms INTEGER NOT NULL, is_protected INTEGER NOT NULL DEFAULT 0); CREATE TABLE provider_iq_quarantine(provider_id INTEGER PRIMARY KEY); INSERT INTO providers VALUES(1); INSERT INTO iq_global_settings VALUES(1, NULL, NULL, 1, 5, 1, NULL, 1);").unwrap();
         let expired = now_unix_millis() - 2 * 24 * 60 * 60 * 1000;
         conn.execute_batch(FINGERPRINT_RETENTION_TABLE).unwrap();
         let conditions = IqRunConditions {
             tested_model: Some("m".into()),
+            fingerprint_expected_target: None,
+            fingerprint_min_confidence: None,
             case_uuids: vec!["case".into()],
             reasoning_effort: Some("high".into()),
             client_simulation_mode: IqClientSimulationMode::MatchCli,
@@ -1452,6 +1636,67 @@ mod tests {
     }
 
     #[test]
+    fn global_fingerprint_sync_settings_round_trip_and_touch_check_time() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch("CREATE TABLE iq_global_settings(id INTEGER PRIMARY KEY, default_judge_provider_uuid TEXT, default_judge_model TEXT, retention_days INTEGER NOT NULL, max_artifacts_per_provider INTEGER NOT NULL, fingerprint_auto_sync_enabled INTEGER NOT NULL DEFAULT 1, fingerprint_last_sync_check_at INTEGER, updated_at INTEGER NOT NULL);").unwrap();
+        let input = IqGlobalSettingsInput {
+            default_judge_provider_uuid: None,
+            default_judge_model: None,
+            retention_days: 30,
+            max_artifacts_per_provider: 20,
+            fingerprint_auto_sync_enabled: false,
+        };
+        let saved = set_global_settings(&conn, &input).unwrap();
+        assert!(!saved.fingerprint_auto_sync_enabled);
+        assert_eq!(saved.fingerprint_last_sync_check_at, None);
+        touch_fingerprint_sync_check_at(&conn, 123456).unwrap();
+        let loaded = get_global_settings(&conn).unwrap();
+        assert!(!loaded.fingerprint_auto_sync_enabled);
+        assert_eq!(loaded.fingerprint_last_sync_check_at, Some(123456));
+    }
+
+    #[test]
+    fn global_run_and_artifact_lists_filter_providers_and_sort_newest_first() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch("CREATE TABLE providers(id INTEGER PRIMARY KEY, name TEXT NOT NULL, cli_key TEXT NOT NULL); CREATE TABLE provider_iq_runs(id INTEGER PRIMARY KEY, provider_id INTEGER NOT NULL, trace_id TEXT NOT NULL, trigger_source TEXT NOT NULL, started_at_ms INTEGER NOT NULL, finished_at_ms INTEGER NOT NULL, tested_model TEXT, overall_verdict TEXT NOT NULL, overall_score INTEGER, summary TEXT NOT NULL, input_tokens INTEGER NOT NULL, output_tokens INTEGER NOT NULL, reasoning_tokens INTEGER NOT NULL, cache_read_tokens INTEGER NOT NULL, total_tokens INTEGER NOT NULL, is_protected INTEGER NOT NULL); CREATE TABLE provider_iq_artifacts(id INTEGER PRIMARY KEY, run_id INTEGER NOT NULL, provider_id INTEGER NOT NULL, case_uuid TEXT NOT NULL, case_name TEXT NOT NULL, created_at_ms INTEGER NOT NULL, artifact_kind TEXT NOT NULL, content_text TEXT NOT NULL, preview_frame_png_base64 TEXT, judge_mode TEXT NOT NULL, judge_verdict TEXT NOT NULL, judge_score INTEGER, judge_reason TEXT NOT NULL, runtime_errors_json TEXT NOT NULL, is_protected INTEGER NOT NULL);
+            INSERT INTO providers VALUES (1,'Claude A','claude'),(2,'Codex','codex'),(3,'Claude B','claude');
+            INSERT INTO provider_iq_runs VALUES (1,1,'t1','manual',1,100,'m','pass',100,'first',2,3,0,0,5,0),(2,2,'t2','scheduled',2,200,'m','fail',0,'second',4,1,0,0,5,0),(3,3,'t3','manual',3,300,'m','review',NULL,'third',0,0,0,0,0,0);
+            INSERT INTO provider_iq_artifacts VALUES (1,1,1,'a','one',100,'html','<html/>',NULL,'source','pass',100,'ok','[]',0),(2,2,2,'b','two',200,'svg','<svg/>',NULL,'visual','fail',0,'bad','[]',0),(3,3,3,'c','three',300,'html','<html/>',NULL,'none','review',NULL,'review','[]',0);").unwrap();
+        let claude_runs = list_all_runs(&conn, Some("claude"), None, None, 20).unwrap();
+        assert_eq!(
+            claude_runs
+                .iter()
+                .map(|run| run.summary.id)
+                .collect::<Vec<_>>(),
+            vec![3, 1]
+        );
+        let codex_runs = list_all_runs(&conn, None, Some(2), None, 20).unwrap();
+        assert_eq!(
+            codex_runs
+                .iter()
+                .map(|run| run.summary.id)
+                .collect::<Vec<_>>(),
+            vec![2]
+        );
+        let claude_artifacts = list_all_artifacts(&conn, Some("claude"), None, 20).unwrap();
+        assert_eq!(
+            claude_artifacts
+                .iter()
+                .map(|item| item.artifact.id)
+                .collect::<Vec<_>>(),
+            vec![3, 1]
+        );
+        let provider_artifacts = list_all_artifacts(&conn, None, Some(2), 20).unwrap();
+        assert_eq!(
+            provider_artifacts
+                .iter()
+                .map(|item| item.artifact.id)
+                .collect::<Vec<_>>(),
+            vec![2]
+        );
+    }
+
+    #[test]
     fn fingerprint_history_round_trips_and_keeps_protected_expired_records() {
         use super::super::fingerprint::ProviderIqFingerprintCandidate;
 
@@ -1462,8 +1707,8 @@ mod tests {
              INSERT INTO providers VALUES (7), (8);
              CREATE TABLE iq_global_settings(id INTEGER PRIMARY KEY, default_judge_provider_uuid TEXT,
                 default_judge_model TEXT, retention_days INTEGER NOT NULL,
-                max_artifacts_per_provider INTEGER NOT NULL, updated_at INTEGER NOT NULL);
-             INSERT INTO iq_global_settings VALUES (1, NULL, NULL, 1, 5, 1);
+                max_artifacts_per_provider INTEGER NOT NULL, fingerprint_auto_sync_enabled INTEGER NOT NULL DEFAULT 1, fingerprint_last_sync_check_at INTEGER, updated_at INTEGER NOT NULL);
+             INSERT INTO iq_global_settings VALUES (1, NULL, NULL, 1, 5, 1, NULL, 1);
              CREATE TABLE provider_iq_runs(id INTEGER PRIMARY KEY, finished_at_ms INTEGER, is_protected INTEGER);
              CREATE TABLE provider_iq_artifacts(id INTEGER PRIMARY KEY, run_id INTEGER, provider_id INTEGER,
                 created_at_ms INTEGER, is_protected INTEGER);
@@ -1569,6 +1814,7 @@ mod tests {
                 cache_read_tokens: 1,
                 total_tokens: 13,
             }),
+            fingerprint: None,
         }];
         let usage = IqTokenUsage {
             input_tokens: 5,

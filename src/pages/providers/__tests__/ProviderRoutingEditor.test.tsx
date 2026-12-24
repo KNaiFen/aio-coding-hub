@@ -258,6 +258,8 @@ describe("pages/providers/ProviderRoutingEditor", () => {
       normalIntervalMinutes: 60,
       abnormalIntervalMinutes: 10,
       testModel: null,
+      fingerprintExpectedTarget: null,
+      fingerprintMinConfidence: 85,
       suiteMode: "all",
       caseUuids: [],
       roundRobinCursor: 0,
@@ -281,6 +283,8 @@ describe("pages/providers/ProviderRoutingEditor", () => {
       defaultJudgeModel: null,
       retentionDays: 7,
       maxArtifactsPerProvider: 30,
+      fingerprintAutoSyncEnabled: true,
+      fingerprintLastSyncCheckAt: null,
       updatedAt: 0,
     });
     vi.mocked(providerModelRoutingPolicyGet).mockReset();

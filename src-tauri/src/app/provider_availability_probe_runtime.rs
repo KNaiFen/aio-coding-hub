@@ -307,13 +307,31 @@ impl ProviderAvailabilityProbeRuntimeState {
         db: db::Db,
         provider_id: i64,
     ) -> AppResult<ProviderAvailabilityResult> {
+        self.probe_manual_with_trace_id(app, db, provider_id, manual_trace_id(provider_id))
+            .await
+    }
+
+    pub(crate) async fn probe_manual_with_trace_id<R: tauri::Runtime>(
+        &self,
+        app: tauri::AppHandle<R>,
+        db: db::Db,
+        provider_id: i64,
+        trace_id: String,
+    ) -> AppResult<ProviderAvailabilityResult> {
         if provider_id <= 0 {
             return Err(AppError::from("SEC_INVALID_INPUT: invalid provider_id"));
         }
-        self.probe(app, db, provider_id, None, ProbeSource::Manual)
-            .await
-            .ok_or_else(|| AppError::new("SYSTEM_ERROR", "provider probe became stale"))?
-            .result
+        self.probe(
+            app,
+            db,
+            provider_id,
+            None,
+            ProbeSource::Manual,
+            Some(trace_id),
+        )
+        .await
+        .ok_or_else(|| AppError::new("SYSTEM_ERROR", "provider probe became stale"))?
+        .result
     }
 
     async fn probe<R: tauri::Runtime>(
@@ -323,6 +341,7 @@ impl ProviderAvailabilityProbeRuntimeState {
         provider_id: i64,
         expected_generation: Option<u64>,
         source: ProbeSource,
+        preassigned_manual_trace_id: Option<String>,
     ) -> Option<CompletedProbe> {
         loop {
             if source.is_expired(provider_id, crate::shared::time::now_unix_millis()) {
@@ -364,7 +383,9 @@ impl ProviderAvailabilityProbeRuntimeState {
                     receiver,
                 } => {
                     let trace_id = match source {
-                        ProbeSource::Manual => manual_trace_id(provider_id),
+                        ProbeSource::Manual => preassigned_manual_trace_id
+                            .clone()
+                            .unwrap_or_else(|| manual_trace_id(provider_id)),
                         ProbeSource::Scheduled { boundary_ms } => {
                             scheduled_trace_id(provider_id, boundary_ms)
                         }
@@ -372,6 +393,7 @@ impl ProviderAvailabilityProbeRuntimeState {
                             recovery_trace_id(provider_id, due_at_ms)
                         }
                     };
+                    budget.set_preassigned_trace_id(trace_id.clone());
                     // The requester may time out or disconnect. Keep the real probe
                     // alive so its shared flight is always completed and released.
                     let state = self.clone();
@@ -982,6 +1004,7 @@ impl ProviderAvailabilityProbeRuntimeState {
                 target.provider_id,
                 Some(target.generation),
                 target.probe_source(),
+                None,
             )
             .await;
         drop(permit);
@@ -2196,7 +2219,7 @@ INSERT INTO providers(
             .unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
         let _upstream = crate::test_support::ScopedTestEnvVar::set(
-            "AIO_CODING_HUB_TEST_PROBE_OAUTH_BASE_URL",
+            "AIO_CODING_HUB_TEST_CLAUDE_OAUTH_BASE_URL",
             &url,
         );
         let requests = Arc::new(std::sync::atomic::AtomicUsize::new(0));
@@ -2223,6 +2246,10 @@ INSERT INTO providers(
             "configuration_change",
         ] {
             let db = crate::db::init_for_tests(&temp.path().join(format!("{stage}.db"))).unwrap();
+            let _gateway = super::super::gateway_runtime_access::install_mock_internal_gateway(
+                app.handle(),
+                &db,
+            );
             let conn = db.open_connection().unwrap();
             conn.execute("INSERT INTO providers(provider_uuid, cli_key, name, base_url, api_key_plaintext, created_at, updated_at) VALUES (?1, 'claude', 'synthetic probe', ?2, 'synthetic-key', 1, 1)", params![crate::shared::uuid::new_uuid_v4(), url]).unwrap();
             let provider_id = conn.last_insert_rowid();
@@ -2515,6 +2542,9 @@ INSERT INTO providers(
             }));
             let server = tokio::spawn(async move { axum::serve(listener, upstream).await.unwrap() });
             let db = crate::db::init_for_tests(&temp.path().join("isolated-probe.db")).unwrap();
+            let _gateway = super::super::gateway_runtime_access::install_mock_internal_gateway(
+                app.handle(), &db,
+            );
             let conn = db.open_connection().unwrap();
             conn.execute(
                 "INSERT INTO providers(provider_uuid, cli_key, name, base_url, api_key_plaintext, created_at, updated_at, custom_headers_json)
@@ -2610,6 +2640,8 @@ INSERT INTO providers(
             axum::serve(listener, router).await.unwrap();
         });
         let db = crate::db::init_for_tests(&temp.path().join("completion-queue.db")).unwrap();
+        let _gateway =
+            super::super::gateway_runtime_access::install_mock_internal_gateway(app.handle(), &db);
         let conn = db.open_connection().unwrap();
         for name in ["blocked completion", "independent provider"] {
             conn.execute("INSERT INTO providers(provider_uuid, cli_key, name, base_url, api_key_plaintext, created_at, updated_at) VALUES (?1, 'claude', ?2, ?3, 'synthetic-key', 1, 1)", params![crate::shared::uuid::new_uuid_v4(), name, url]).unwrap();
@@ -2818,7 +2850,7 @@ INSERT INTO providers(
             .unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
         let _upstream = crate::test_support::ScopedTestEnvVar::set(
-            "AIO_CODING_HUB_TEST_PROBE_OAUTH_BASE_URL",
+            "AIO_CODING_HUB_TEST_CLAUDE_OAUTH_BASE_URL",
             &url,
         );
         let refreshes = Arc::new(std::sync::atomic::AtomicUsize::new(0));
@@ -2846,6 +2878,10 @@ INSERT INTO providers(
                     4,
                 )
                 .unwrap();
+                let _gateway = super::super::gateway_runtime_access::install_mock_internal_gateway(
+                    app.handle(),
+                    &db,
+                );
                 let conn = db.open_connection().unwrap();
                 conn.execute("INSERT INTO providers(provider_uuid, cli_key, name, base_url, api_key_plaintext, created_at, updated_at) VALUES (?1, 'claude', 'synthetic oauth', ?2, '', 1, 1)", params![crate::shared::uuid::new_uuid_v4(), url]).unwrap();
                 let provider_id = conn.last_insert_rowid();
@@ -2997,7 +3033,7 @@ INSERT INTO providers(
             .unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
         let _upstream = crate::test_support::ScopedTestEnvVar::set(
-            "AIO_CODING_HUB_TEST_PROBE_OAUTH_BASE_URL",
+            "AIO_CODING_HUB_TEST_CLAUDE_OAUTH_BASE_URL",
             &url,
         );
         let refreshes = Arc::new(std::sync::atomic::AtomicUsize::new(0));
@@ -3036,6 +3072,10 @@ INSERT INTO providers(
                 4,
             )
             .unwrap();
+            let _gateway = super::super::gateway_runtime_access::install_mock_internal_gateway(
+                app.handle(),
+                &db,
+            );
             let conn = db.open_connection().unwrap();
             assert_eq!(
                 conn.query_row("PRAGMA journal_mode", [], |row| row.get::<_, String>(0))
@@ -3270,6 +3310,9 @@ INSERT INTO providers(
                 }));
                 let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap(); });
                 let db = crate::db::init_for_tests(&temp.path().join(format!("lock-{hold_manager}-{before_configuration}-{change_configuration}.db"))).unwrap();
+                let _gateway = super::super::gateway_runtime_access::install_mock_internal_gateway(
+                    app.handle(), &db,
+                );
                 let conn = db.open_connection().unwrap();
                 conn.execute("INSERT INTO providers(provider_uuid, cli_key, name, base_url, api_key_plaintext, created_at, updated_at) VALUES (?1, 'claude', 'synthetic lock probe', ?2, 'synthetic-key', 1, 1)", params![crate::shared::uuid::new_uuid_v4(), url]).unwrap();
                 let provider_id = conn.last_insert_rowid();

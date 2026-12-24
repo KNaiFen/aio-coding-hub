@@ -461,6 +461,9 @@ where
     idle_sleep: Option<Pin<Box<tokio::time::Sleep>>>,
     finalized: bool,
     defer_terminal_error: bool,
+    stream_chunks: u64,
+    stream_received_bytes: u64,
+    last_stream_progress_update: Option<Instant>,
 }
 
 impl<S, B, R> UsageSseTeeStream<S, B, R>
@@ -500,6 +503,9 @@ where
             idle_sleep: idle_timeout.map(|d| Box::pin(tokio::time::sleep(d))),
             finalized: false,
             defer_terminal_error: false,
+            stream_chunks: 0,
+            stream_received_bytes: 0,
+            last_stream_progress_update: None,
         }
     }
 
@@ -567,6 +573,25 @@ where
                 );
                 let was_terminal_error = self.tracker.terminal_error_seen();
                 self.tracker.ingest_chunk(chunk.as_ref());
+                self.stream_chunks = self.stream_chunks.saturating_add(1);
+                self.stream_received_bytes = self
+                    .stream_received_bytes
+                    .saturating_add(chunk.as_ref().len() as u64);
+                let now = Instant::now();
+                if self
+                    .last_stream_progress_update
+                    .is_none_or(|last| now.duration_since(last) >= Duration::from_millis(150))
+                {
+                    self.ctx.active_requests.update_stream_progress(
+                        &self.ctx.trace_id,
+                        self.ctx.attempt_index,
+                        self.stream_chunks,
+                        self.stream_received_bytes,
+                        self.tracker.live_output_tokens(),
+                        now_unix_millis().min(i64::MAX as u64) as i64,
+                    );
+                    self.last_stream_progress_update = Some(now);
+                }
                 if let Ok(mut activity) = self.ctx.activity.lock() {
                     if activity.observe_chunk_at(now_unix_millis().min(i64::MAX as u64) as i64) {
                         spawn_touch_activity(
@@ -1555,6 +1580,8 @@ mod tests {
             excluded_from_stats: false,
             special_settings: Arc::new(Mutex::new(Vec::new())),
             provider_health_neutral: false,
+            internal_source: None,
+            attempt_index: 1,
             status: 200,
             error_category: None,
             error_code: None,
@@ -1600,6 +1627,7 @@ mod tests {
             session_id: Some("sess-usage-tee-drain".to_string()),
             requested_model: Some("gpt-5".to_string()),
             special_settings_json: None,
+            internal_source: None,
             created_at_ms: 1_700_000_000_000,
         }
     }

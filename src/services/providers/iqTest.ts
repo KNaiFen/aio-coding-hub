@@ -1,9 +1,17 @@
-import { IQ_TEST_CAPTURE_REQUEST_EVENT, IQ_TEST_UPDATED_EVENT } from "../../constants/iqTest";
+import {
+  IQ_TEST_CAPTURE_REQUEST_EVENT,
+  IQ_TEST_PROGRESS_EVENT_NAME,
+  IQ_TEST_UPDATED_EVENT,
+} from "../../constants/iqTest";
 import {
   commands,
+  type ActiveIqRunSnapshot,
+  type GlobalIqArtifactView,
+  type GlobalIqRunSummary,
   type IqFingerprintBankStatus,
   type IqGlobalSettings,
   type IqGlobalSettingsInput,
+  type IqRunProgressEvent,
   type IqTestCase,
   type IqTestCaseUpsertInput,
   type IqTestUpdatedEvent,
@@ -23,18 +31,24 @@ import { listenDesktopEvent } from "../desktop/event";
 import { invokeGeneratedIpc } from "../generatedIpc";
 
 export type {
+  ActiveIqRunSnapshot,
+  GlobalIqArtifactView,
+  GlobalIqRunSummary,
   InlinePngImage,
   IqArtifactKind,
   IqBucketState,
+  IqCaseFingerprintResult,
   IqCaseKind,
   IqCaseResult,
   IqClientSimulationMode,
   IqEvalMode,
+  IqFingerprintBankModelOption,
   IqFingerprintBankStatus,
   IqGlobalSettings,
   IqGlobalSettingsInput,
   IqJudgeMode,
   IqQuarantineTriggerLevel,
+  IqRunProgressEvent,
   IqSuiteMode,
   IqTestCase,
   IqTestCaseUpsertInput,
@@ -120,6 +134,7 @@ export function providerIqConfigSet(input: ProviderIqConfigInput) {
   const normalized = {
     ...input,
     testModel: normalizeOptionalText(input.testModel),
+    fingerprintExpectedTarget: normalizeOptionalText(input.fingerprintExpectedTarget),
     judgeProviderUuid: normalizeOptionalText(input.judgeProviderUuid),
     judgeModel: normalizeOptionalText(input.judgeModel),
     quietHoursStart: normalizeOptionalText(input.quietHoursStart),
@@ -175,11 +190,59 @@ export function providerIqRunDetailGet(runId: number) {
   });
 }
 
+export type GlobalIqArtifactsParams = {
+  cliKey?: string | null;
+  providerId?: number | null;
+  limit?: number | null;
+};
+
+export type GlobalIqRunsParams = GlobalIqArtifactsParams & { verdictFilter?: string | null };
+
+export function iqRunsListAll({
+  cliKey = null,
+  providerId = null,
+  verdictFilter = null,
+  limit = null,
+}: GlobalIqRunsParams = {}) {
+  return invokeGeneratedIpc<GlobalIqRunSummary[]>({
+    title: "读取全局智商测试历史失败",
+    cmd: "iq_runs_list_all",
+    invoke: () =>
+      commands.iqRunsListAll(
+        normalizeOptionalText(cliKey),
+        providerId,
+        normalizeOptionalText(verdictFilter),
+        limit
+      ),
+  });
+}
+
+export async function iqActiveRunsSnapshot(): Promise<ActiveIqRunSnapshot[]> {
+  if (!hasIqDesktopRuntime()) return [];
+  return invokeGeneratedIpc<ActiveIqRunSnapshot[]>({
+    title: "读取进行中的智商测试失败",
+    cmd: "iq_active_runs_snapshot",
+    invoke: () => commands.iqActiveRunsSnapshot(),
+  });
+}
+
 export function providerIqArtifactsList(providerId: number, limit: number | null = null) {
   return invokeGeneratedIpc<ProviderIqArtifactView[]>({
     title: "读取智商测试画作失败",
     cmd: "provider_iq_artifacts_list",
     invoke: () => commands.providerIqArtifactsList(providerId, limit),
+  });
+}
+
+export function iqArtifactsListAll({
+  cliKey = null,
+  providerId = null,
+  limit = null,
+}: GlobalIqArtifactsParams = {}) {
+  return invokeGeneratedIpc<GlobalIqArtifactView[]>({
+    title: "读取全局智商测试画作失败",
+    cmd: "iq_artifacts_list_all",
+    invoke: () => commands.iqArtifactsListAll(normalizeOptionalText(cliKey), providerId, limit),
   });
 }
 
@@ -315,4 +378,10 @@ export function listenIqTestUpdated(
   handler: (payload: IqTestUpdatedEvent) => void | Promise<void>
 ) {
   return listenIqEvent(IQ_TEST_UPDATED_EVENT, handler);
+}
+
+export function listenIqRunProgress(
+  handler: (payload: IqRunProgressEvent) => void | Promise<void>
+) {
+  return listenIqEvent(IQ_TEST_PROGRESS_EVENT_NAME, handler);
 }
