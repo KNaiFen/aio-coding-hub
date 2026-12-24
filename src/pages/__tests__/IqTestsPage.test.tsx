@@ -743,6 +743,63 @@ describe("pages/IqTestsPage", () => {
     expect(collapseButton).toHaveAttribute("aria-expanded", "true");
   });
 
+  it("renders visual case artifacts inline in history detail with preview, judge contact sheet, source toggle, and loopback URL protection", async () => {
+    const drawingDetail: ProviderIqRunDetail = {
+      summary: GLOBAL_RUN_ONE.summary,
+      caseResults: [
+        {
+          caseUuid: "builtin-pelican-bicycle",
+          caseName: "鹈鹕骑自行车",
+          verdict: "pass",
+          score: 95,
+          reason: "动作流畅",
+          responseText: "以下是作品：\n```html\n<!-- raw response wrapper -->\n```",
+          extractedArtifact: ARTIFACT_ENTRY_A.artifact.contentText,
+          judgeMode: "visual",
+        },
+      ],
+      artifacts: [
+        {
+          ...ARTIFACT_ENTRY_A.artifact,
+          previewSheetBase64: "iVBORw0KGgo=",
+        },
+      ],
+    };
+
+    vi.mocked(useProviderIqRunDetailQuery).mockReturnValue({
+      data: drawingDetail,
+      isLoading: false,
+      isError: false,
+      error: null,
+      refetch: vi.fn(),
+    } as unknown as ReturnType<typeof useProviderIqRunDetailQuery>);
+
+    renderPage("/iq-tests?tab=history");
+
+    const iframe = await screen.findByTitle("鹈鹕骑自行车 沙箱预览");
+    expect(iframe).toHaveAttribute("sandbox", "allow-scripts");
+    expect(iframe.getAttribute("sandbox")).not.toContain("allow-same-origin");
+    expect(iframe).toHaveAttribute("src", "http://127.0.0.1:43210/render/tok_701_abcdefgh");
+    expect(screen.getByText("模型原始回答（4 行）")).toBeInTheDocument();
+    expect(screen.getByText(/raw response wrapper/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "裁判切片" }));
+    expect(screen.queryByTitle("鹈鹕骑自行车 沙箱预览")).not.toBeInTheDocument();
+    const sheetImg = screen.getByAltText("鹈鹕骑自行车 裁判实拍多帧切片");
+    expect(sheetImg).toHaveAttribute("src", "data:image/png;base64,iVBORw0KGgo=");
+
+    fireEvent.click(screen.getByRole("button", { name: "原始源码" }));
+    expect(screen.getByText(/svg id='official'/)).toBeInTheDocument();
+
+    vi.mocked(providerIqArtifactPreviewUrlGet).mockResolvedValueOnce(
+      "https://evil.example/render/tok_701_abcdefgh"
+    );
+    fireEvent.click(screen.getByRole("button", { name: "渲染预览" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("已拦截非受信任的预览地址，未加载沙箱画面");
+    expect(document.querySelector("iframe")).toBeNull();
+  });
+
   it("pins active runs at top without empty state, filters them by CLI/provider/verdict, shows live telemetry and completed cases, and transitions seamlessly on completion", async () => {
     vi.useFakeTimers();
     const baseTime = new Date("2026-12-24T04:00:00.000Z").getTime();

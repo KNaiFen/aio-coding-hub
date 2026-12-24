@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { ChevronDown, ChevronUp, Copy, Image as ImageIcon, Lock, LockOpen, RotateCcw } from "lucide-react";
 import { toast } from "sonner";
 import { IQ_JUDGE_MODE_LABELS, IQ_VERDICT_LABELS } from "../../constants/iqTest";
@@ -7,6 +7,7 @@ import { copyText } from "../../services/clipboard";
 import type {
   IqCaseResult,
   IqTokenUsage,
+  ProviderIqArtifactView,
   ProviderIqRunDetail,
   ProviderIqRunSummary,
 } from "../../services/providers/iqTest";
@@ -14,6 +15,7 @@ import { Button } from "../../ui/Button";
 import { Spinner } from "../../ui/Spinner";
 import { cn } from "../../utils/cn";
 import { formatDurationMs } from "../../utils/formatters";
+import { IqArtifactStage, type IqArtifactStageViewMode } from "./IqArtifactStage";
 import { IqCaseFingerprintDetail } from "./IqCaseFingerprintDetail";
 import { IqLiveProgressBanner } from "./IqLiveProgressBanner";
 import {
@@ -184,16 +186,35 @@ function CollapsibleModelResponse({ responseText }: { responseText: string }) {
   );
 }
 
+function InlineCaseArtifactPreview({ artifact }: { artifact: ProviderIqArtifactView }) {
+  const [viewMode, setViewMode] = useState<IqArtifactStageViewMode>("render");
+  const [replayVersion, setReplayVersion] = useState(0);
+
+  return (
+    <IqArtifactStage
+      artifact={artifact}
+      embedded
+      viewMode={viewMode}
+      replayVersion={replayVersion}
+      onReplayStage={() => setReplayVersion((version) => version + 1)}
+      onViewModeChange={setViewMode}
+      stageHeightClassName="h-[300px] sm:h-[360px]"
+    />
+  );
+}
+
 export function IqCaseResultRow({
   index,
   caseResult,
   requestedModel,
   prompt,
+  artifact = null,
 }: {
   index: number;
   caseResult: IqCaseResult;
   requestedModel: string | null;
   prompt?: string;
+  artifact?: ProviderIqArtifactView | null;
 }) {
   const badgeClass = verdictBadgeClass(caseResult.verdict);
   const reasoningChars = caseResult.reasoningChars ?? 0;
@@ -211,6 +232,10 @@ export function IqCaseResultRow({
     responseModel != null ||
     reasoningChars > 0 ||
     hasIqTokenBreakdown(caseUsage);
+  const rawResponseLineCount = caseResult.responseText
+    ? caseResult.responseText.split(/\r?\n/).length
+    : 0;
+  const hasCollapsedRawResponse = Boolean(artifact && caseResult.responseText);
 
   return (
     <article className="py-3 first:pt-2.5">
@@ -294,9 +319,13 @@ export function IqCaseResultRow({
           </div>
         ) : null}
 
-        <CollapsibleModelResponse responseText={caseResult.responseText} />
+        {artifact ? (
+          <InlineCaseArtifactPreview key={artifact.id} artifact={artifact} />
+        ) : (
+          <CollapsibleModelResponse responseText={caseResult.responseText} />
+        )}
 
-        {prompt || reasoningPreview ? (
+        {prompt || reasoningPreview || hasCollapsedRawResponse ? (
           <div className="flex flex-wrap items-start gap-x-4 gap-y-1.5 text-[11px] text-muted-foreground">
             {prompt ? (
               <details className="min-w-0 max-w-full">
@@ -316,6 +345,33 @@ export function IqCaseResultRow({
                 <pre className="mt-1.5 whitespace-pre-wrap break-words border-l-2 border-line-subtle pl-2.5 font-mono text-[11px] leading-relaxed text-foreground">
                   {reasoningPreview}
                 </pre>
+              </details>
+            ) : null}
+            {hasCollapsedRawResponse ? (
+              <details className="min-w-0 max-w-full">
+                <summary className="cursor-pointer select-none font-medium hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/35">
+                  模型原始回答（{rawResponseLineCount} 行）
+                </summary>
+                <div className="mt-1.5 space-y-1 border-l-2 border-line-subtle pl-2.5">
+                  <div className="flex items-center justify-end">
+                    <button
+                      type="button"
+                      className="inline-flex h-5 items-center gap-1 rounded px-1.5 text-[11px] text-muted-foreground transition-colors hover:bg-state-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/35"
+                      onClick={() => {
+                        void copyText(caseResult.responseText).then(
+                          () => toast("回答内容已复制"),
+                          () => toast("复制回答失败")
+                        );
+                      }}
+                    >
+                      <Copy className="h-3 w-3" aria-hidden="true" />
+                      复制
+                    </button>
+                  </div>
+                  <pre className="max-h-[260px] overflow-auto whitespace-pre-wrap break-words font-mono text-[11px] leading-relaxed text-foreground scrollbar-overlay">
+                    {caseResult.responseText}
+                  </pre>
+                </div>
               </details>
             ) : null}
           </div>
@@ -373,6 +429,15 @@ export function IqRunDetailView({
       ? Math.max(0, summary.finishedAtMs - summary.startedAtMs)
       : null;
   const hasArtifacts = detail.artifacts.length > 0 || summary.hasVisualArtifact;
+  const artifactByCaseUuid = useMemo(() => {
+    const map = new Map<string, ProviderIqArtifactView>();
+    for (const artifact of detail.artifacts) {
+      if (!map.has(artifact.caseUuid)) {
+        map.set(artifact.caseUuid, artifact);
+      }
+    }
+    return map;
+  }, [detail.artifacts]);
 
   return (
     <div className="space-y-1">
@@ -523,11 +588,12 @@ export function IqRunDetailView({
       <div className="divide-y divide-line-subtle">
         {detail.caseResults.map((caseResult, index) => (
           <IqCaseResultRow
-            key={caseResult.caseUuid}
+            key={`${summary.id}-${caseResult.caseUuid}`}
             index={index}
             caseResult={caseResult}
             requestedModel={summary.testedModel}
             prompt={casePromptByUuid.get(caseResult.caseUuid)}
+            artifact={artifactByCaseUuid.get(caseResult.caseUuid) ?? null}
           />
         ))}
       </div>

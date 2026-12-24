@@ -434,13 +434,22 @@ describe("pages/providers/ProviderTestPanelDialog", () => {
     await waitFor(() => expect(screen.getByTitle("鹈鹕骑自行车 沙箱预览")).toBeInTheDocument());
   });
 
-  it("locates initialRunId in history and displays prompt and raw output", () => {
+  it("locates initialRunId in history and displays inline visual artifact preview, prompt, and collapsed raw output", async () => {
     renderPanel({ initialTab: "history", initialRunId: 91 });
 
     expect(useProviderIqRunDetailQuery).toHaveBeenCalledWith(91, { enabled: true });
     expect(screen.getByText("画一只鹈鹕骑自行车")).toBeInTheDocument();
     expect(screen.getByText(/```html/)).toBeInTheDocument();
     expect(screen.getByText("视觉评判")).toBeInTheDocument();
+
+    const iframe = await screen.findByTitle("鹈鹕骑自行车 沙箱预览");
+    expect(iframe).toHaveAttribute("sandbox", "allow-scripts");
+    expect(iframe.getAttribute("sandbox")).not.toContain("allow-same-origin");
+    expect(iframe).toHaveAttribute("src", "http://127.0.0.1:43210/render/tok_501_abcdefgh");
+
+    fireEvent.click(screen.getByRole("button", { name: "原始源码" }));
+    expect(screen.queryByTitle("鹈鹕骑自行车 沙箱预览")).not.toBeInTheDocument();
+    expect(screen.getByText(/svg id='a'/)).toBeInTheDocument();
   });
 
   it("enforces loopback URL check and strict allow-scripts sandbox without allow-same-origin", async () => {
