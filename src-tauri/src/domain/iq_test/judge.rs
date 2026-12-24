@@ -267,10 +267,10 @@ fn verdict_from_score(score: u8) -> IqVerdict {
 }
 
 fn breakdown_total(breakdown: &VisualScoreBreakdown) -> Option<u8> {
-    let subject = u8::try_from(breakdown.subject?).ok()?.min(25);
+    let subject = u8::try_from(breakdown.subject?).ok()?.min(20);
     let structure = u8::try_from(breakdown.structure?).ok()?.min(25);
-    let animation = u8::try_from(breakdown.animation?).ok()?.min(20);
-    let composition = u8::try_from(breakdown.composition?).ok()?.min(20);
+    let animation = u8::try_from(breakdown.animation?).ok()?.min(30);
+    let composition = u8::try_from(breakdown.composition?).ok()?.min(15);
     let stability = u8::try_from(breakdown.stability?).ok()?.min(10);
     Some(subject + structure + animation + composition + stability)
 }
@@ -337,7 +337,7 @@ fn visual_judge_system_prompt(criteria: Option<&str>, reference_score: Option<u8
         .map(|value| format!("\n本题专项标准：{value}"))
         .unwrap_or_default();
     format!(
-        "你是独立的视觉与动效作品裁判。必须严格按照下面 5 个维度逐项独立打分，仅输出一个 JSON 对象，不要输出任何额外文字：\n{{\"breakdown\":{{\"subject\":0到25的整数,\"structure\":0到25的整数,\"animation\":0到20的整数,\"composition\":0到20的整数,\"stability\":0到10的整数}},\"verdict\":\"pass|degraded|fail\",\"score\":五项之和,\"reason\":\"不超过 200 字的中文评语，简明指出优点与具体扣分项\"}}\n\n评分细则（总分 100 分，>=75 为 pass，45-74 为 degraded，<45 为 fail）：\n1. subject（主体辨识与比例，0-25）：0-5 无法辨认；6-14 严重畸形/比例失衡/拼凑感强（如圆球堆叠身材、特征错位）；15-19 可辨但简陋粗糙；20-25 特征准确、体态自然协调。\n2. structure（关键结构完整度与接触贴合，0-25）：逐项核验题目要求的全部关键部件及物理连接/接触关系（如骑行题的三角车架、双圆带辐条轮、车把、坐垫、脚踏曲柄、链条，以及坐姿/扶把/踩踏接触）；缺件、未扶把、悬空、穿模或部件错位按件严格扣分。\n3. animation（连续多帧动画与物理联动，0-20）：直接比对候选作品各连续时间帧的部件旋转角度、相位变化、关节弯曲与辅动变化，并结合程序实测帧间像素变化率评估——完全静止 0 分；仅整体微晃/闪烁无核心转动 4-8 分；单轴机械旋转但动作怪异或穿模（如直条腿无膝关节、脚掌随曲柄 360 度倒挂乱甩）9-13 分；多部件自然联动平滑循环 15-20 分。\n4. composition（构图、色彩与视觉完成度，0-20）：居中无裁切、前景背景层次、色彩和谐与细节精致度。\n5. stability（运行稳定性与自包含，0-10）：以程序对完整源码与沙箱实跑的确定性核验报告为准——完整闭合、零外链、零报错且画面无黑块破图得 9-10 分；每条运行期报错或外链违规扣 3-5 分；黑块破图或无法渲染 0-3 分。\n\n重要纪律：文档闭合性、全文外链扫描与动画脚本特征已由程序核验完毕并附在提示中；禁止以“未提供完整源码或看不到 JS 代码”为由扣分。{reference_anchor}{extra}"
+        "你是独立的视觉与动效作品裁判。必须严格按照下面 5 个维度逐项独立打分，仅输出一个 JSON 对象，不要输出任何额外文字：\n{{\"breakdown\":{{\"subject\":0到20的整数,\"structure\":0到25的整数,\"animation\":0到30的整数,\"composition\":0到15的整数,\"stability\":0到10的整数}},\"verdict\":\"pass|degraded|fail\",\"score\":五项之和,\"reason\":\"不超过 200 字的中文评语，简明指出优点与具体扣分项\"}}\n\n评分细则（总分 100 分，>=75 为 pass，45-74 为 degraded，<45 为 fail）：\n1. subject（主体辨识与比例，0-20）：0-4 无法辨认；5-10 严重畸形/比例失衡/拼凑感强（如圆球堆叠身材、特征错位）；11-15 可辨但简陋粗糙；16-20 特征准确、体态自然协调。\n2. structure（关键结构完整度与接触贴合，0-25）：逐项核验题目要求的全部关键部件及物理连接/接触关系（如骑行题的三角车架、双圆带辐条轮、车把、坐垫、脚踏曲柄、链条，以及坐姿/扶把/踩踏接触）；缺件、未扶把、悬空、穿模或部件错位按件严格扣分。\n3. animation（连续多帧动画与物理联动，0-30，核心高权重维度）：逐帧比对候选作品各连续时间帧的部件位置、旋转轴心、相位变化与关节联动，并结合程序实测帧间像素变化率评估——完全静止 0 分；仅整体微晃/闪烁/背景漂移但车轮和脚踏未动 1-7 分；部件旋转轴心错误、轮子飞离/漂移/脱轨或严重穿模（如车轮绕原点公转飞出、直条腿无膝关节、脚掌随曲柄 360 度倒挂乱甩、部件脱离车身）8-14 分；核心部件绕正确轴心转动但联动生硬或局部不连贯 15-22 分；车轮绕轴心平滑旋转、脚踏与双腿关节自然联动、各部件稳固不飞不脱轨、循环流畅 23-30 分。\n4. composition（构图、色彩与视觉完成度，0-15）：居中无裁切、前景背景层次、色彩和谐与细节精致度。\n5. stability（运行稳定性与自包含，0-10）：以程序对完整源码与沙箱实跑的确定性核验报告为准——完整闭合、零外链、零报错且画面无黑块破图得 9-10 分；每条运行期报错或外链违规扣 3-5 分；黑块破图或无法渲染 0-3 分。\n\n重要纪律：文档闭合性、全文外链扫描与动画脚本特征已由程序核验完毕并附在提示中；禁止以“未提供完整源码或看不到 JS 代码”为由扣分。{reference_anchor}{extra}"
     )
 }
 
@@ -676,20 +676,29 @@ mod tests {
 
     #[test]
     fn parses_visual_breakdown_and_calibrates_total_score_and_verdict() {
-        let raw = r#"{"breakdown":{"subject":23,"structure":24,"animation":19,"composition":18,"stability":10},"verdict":"degraded","score":62,"reason":"细节扎实"}"#;
+        let raw = r#"{"breakdown":{"subject":19,"structure":24,"animation":28,"composition":14,"stability":10},"verdict":"degraded","score":62,"reason":"细节扎实且动画联动流畅"}"#;
         assert_eq!(
             parse_judge_json(raw).unwrap(),
-            (IqVerdict::Pass, Some(94), "细节扎实".into())
+            (IqVerdict::Pass, Some(95), "细节扎实且动画联动流畅".into())
         );
-        let degraded = r#"{"breakdown":{"subject":12,"structure":13,"animation":10,"composition":14,"stability":9},"verdict":"pass","score":80,"reason":"腿部穿模且未扶车把"}"#;
+        let static_perfect = r#"{"breakdown":{"subject":20,"structure":25,"animation":0,"composition":15,"stability":10},"verdict":"pass","score":75,"reason":"静图精致但完全静止"}"#;
+        assert_eq!(
+            parse_judge_json(static_perfect).unwrap(),
+            (IqVerdict::Degraded, Some(70), "静图精致但完全静止".into())
+        );
+        let degraded = r#"{"breakdown":{"subject":15,"structure":16,"animation":10,"composition":12,"stability":9},"verdict":"pass","score":80,"reason":"车轮漂移且脚掌倒挂乱甩"}"#;
         assert_eq!(
             parse_judge_json(degraded).unwrap(),
-            (IqVerdict::Degraded, Some(58), "腿部穿模且未扶车把".into())
+            (
+                IqVerdict::Degraded,
+                Some(62),
+                "车轮漂移且脚掌倒挂乱甩".into()
+            )
         );
-        let fail = r#"{"breakdown":{"subject":5,"structure":6,"animation":0,"composition":8,"stability":5},"reason":"几乎静止且结构缺失"}"#;
+        let fail = r#"{"breakdown":{"subject":4,"structure":6,"animation":0,"composition":6,"stability":5},"reason":"几乎静止且结构缺失"}"#;
         assert_eq!(
             parse_judge_json(fail).unwrap(),
-            (IqVerdict::Fail, Some(24), "几乎静止且结构缺失".into())
+            (IqVerdict::Fail, Some(21), "几乎静止且结构缺失".into())
         );
     }
 

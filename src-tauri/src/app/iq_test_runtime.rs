@@ -101,9 +101,13 @@ struct CaseRunContext<'a> {
     fingerprint_concurrency: u8,
 }
 
+const REFERENCE_PREVIEW_CACHE_VERSION: u8 = 2;
+
 #[derive(serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct CachedReferencePreview {
+    #[serde(default)]
+    cache_version: u8,
     html_sha256: String,
     images: Vec<InlinePngImage>,
 }
@@ -1720,7 +1724,10 @@ impl IqTestRuntimeState {
         .await
         {
             if let Ok(cached) = serde_json::from_str::<CachedReferencePreview>(&raw_json) {
-                if cached.html_sha256 == expected_hash && !cached.images.is_empty() {
+                if cached.cache_version == REFERENCE_PREVIEW_CACHE_VERSION
+                    && cached.html_sha256 == expected_hash
+                    && !cached.images.is_empty()
+                {
                     return cached.images;
                 }
             }
@@ -1737,6 +1744,7 @@ impl IqTestRuntimeState {
             images.push(sheet);
         }
         if let Ok(serialized) = serde_json::to_string(&CachedReferencePreview {
+            cache_version: REFERENCE_PREVIEW_CACHE_VERSION,
             html_sha256: expected_hash,
             images: images.clone(),
         }) {

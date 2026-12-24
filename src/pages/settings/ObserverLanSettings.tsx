@@ -103,9 +103,9 @@ export function ObserverLanSettings() {
     }
   }
   return (
-    <section aria-label="局域网观察" className="py-5">
-      <div className="flex items-center justify-between gap-2 pb-2.5">
-        <h2 className="text-[12.5px] font-semibold tracking-[-0.015em] text-foreground">
+    <section aria-label="局域网观察" className="px-5 py-3.5">
+      <div className="flex items-center justify-between gap-2 pb-1.5">
+        <h2 className="text-[13.5px] font-semibold tracking-[-0.015em] text-foreground">
           局域网观察
         </h2>
         <span
@@ -126,7 +126,7 @@ export function ObserverLanSettings() {
           {status?.running ? "运行中" : "未运行"}
         </span>
       </div>
-        <div className="divide-y divide-line-subtle border-t border-line-subtle">
+        <div className="divide-y divide-line-subtle/65">
           <SettingsRow label="允许局域网观察">
             <Switch
               checked={status?.enabled ?? false}
@@ -147,7 +147,7 @@ export function ObserverLanSettings() {
                 value={port}
                 disabled={busy}
                 onChange={(event) => setPort(event.target.value)}
-                className="h-7 w-24 text-xs tabular-nums"
+                className="h-8 w-24 text-xs tabular-nums"
               />
               <Button
                 variant="secondary"

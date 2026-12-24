@@ -55,7 +55,13 @@ describe("IqVisualCaptureHost", () => {
     const frame = container.querySelector("iframe")!;
     expect(frame).toHaveAttribute("sandbox", "allow-scripts");
     expect(frame).not.toHaveStyle({ display: "none" });
-    expect(frame).toHaveStyle({ width: "800px", height: "500px" });
+    expect(frame).toHaveStyle({
+      left: "0px",
+      top: "0px",
+      width: "800px",
+      height: "500px",
+      zIndex: "-1",
+    });
 
     act(() => {
       window.dispatchEvent(new MessageEvent("message", { source: window, data: capture }));

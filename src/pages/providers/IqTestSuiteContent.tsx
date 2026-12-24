@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
 import { useQueries } from "@tanstack/react-query";
-import { Copy, EyeOff, Lock, Plus, RotateCcw, Trash2, Upload } from "lucide-react";
+import { Copy, EyeOff, Lock, Plus, RefreshCw, RotateCcw, Trash2, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { CLI_KEYS, cliShortLabel } from "../../constants/clis";
 import {
@@ -9,6 +9,8 @@ import {
   IQ_TEST_LIMITS,
 } from "../../constants/iqTest";
 import {
+  useIqFingerprintBankStatusQuery,
+  useIqFingerprintBankSyncMutation,
   useIqGlobalSettingsQuery,
   useIqGlobalSettingsSetMutation,
   useIqTestCaseDeleteMutation,
@@ -21,6 +23,7 @@ import { providersList } from "../../services/providers/providers";
 import { ProviderModelCombobox } from "../../components/providers/ProviderModelCombobox";
 import { Button } from "../../ui/Button";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
+import { Dialog } from "../../ui/Dialog";
 import { FormField } from "../../ui/FormField";
 import { Input } from "../../ui/Input";
 import { Select } from "../../ui/Select";
@@ -30,6 +33,7 @@ import { Textarea } from "../../ui/Textarea";
 import { cn } from "../../utils/cn";
 import { formatUnknownError } from "../../utils/errors";
 import { formatUnixSeconds } from "../../utils/formatters";
+import { GlobalFingerprintBankTab } from "../iq-tests/GlobalFingerprintBankTab";
 import {
   buildEvalConfigJson,
   createEmptyEvalConfigDraft,
@@ -170,6 +174,7 @@ export type IqTestSuiteContentProps = {
 export function IqTestSuiteContent({ active = true, onBusyChange }: IqTestSuiteContentProps) {
   const casesQuery = useIqTestCasesQuery({ enabled: active });
   const globalQuery = useIqGlobalSettingsQuery({ enabled: active });
+  const bankStatusQuery = useIqFingerprintBankStatusQuery({ enabled: active });
   const crossCliQueries = useQueries({
     queries: CLI_KEYS.map((cliKey) => ({
       queryKey: providersKeys.list(cliKey),
@@ -181,6 +186,21 @@ export function IqTestSuiteContent({ active = true, onBusyChange }: IqTestSuiteC
   const saveGlobalMutation = useIqGlobalSettingsSetMutation();
   const upsertCaseMutation = useIqTestCaseUpsertMutation();
   const deleteCaseMutation = useIqTestCaseDeleteMutation();
+  const syncBankMutation = useIqFingerprintBankSyncMutation();
+  const [bankCatalogOpen, setBankCatalogOpen] = useState(false);
+
+  const bankStatus = bankStatusQuery.data ?? null;
+  const isBankDesktopUnavailable = bankStatusQuery.isSuccess && bankStatusQuery.data === null;
+
+  const handleSyncFingerprintBank = async () => {
+    if (isBankDesktopUnavailable || syncBankMutation.isPending) return;
+    try {
+      const updated = await syncBankMutation.mutateAsync(Boolean(bankStatus?.ready));
+      toast(updated.ready ? "指纹参考库已同步" : "指纹参考库仍未就绪");
+    } catch (error) {
+      toast(`同步指纹参考库失败：${formatUnknownError(error)}`);
+    }
+  };
 
   const isBusy = saveGlobalMutation.isPending || upsertCaseMutation.isPending;
   useEffect(() => {
@@ -727,7 +747,7 @@ export function IqTestSuiteContent({ active = true, onBusyChange }: IqTestSuiteC
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line-subtle/60 pt-2 text-xs">
-                <div className="flex flex-wrap items-center gap-4">
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
                   <div className="flex items-center gap-2">
                     <Switch
                       checked={globalDraft.fingerprintAutoSyncEnabled}
@@ -760,12 +780,65 @@ export function IqTestSuiteContent({ active = true, onBusyChange }: IqTestSuiteC
                           prev ? { ...prev, fingerprintConcurrency: value } : prev
                         );
                       }}
-                      className="h-7 w-auto min-w-[104px] text-xs"
+                      className="h-8 w-auto min-w-[132px] text-xs"
                     >
                       <option value="1">1 并发（串行）</option>
                       <option value="2">2 并发</option>
                       <option value="3">3 并发（默认）</option>
                     </Select>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 border-l border-line-subtle pl-3">
+                    <span className="inline-flex items-center gap-1.5 font-mono text-[11px] tabular-nums text-muted-foreground">
+                      <span
+                        aria-hidden="true"
+                        className={cn(
+                          "h-1.5 w-1.5 rounded-full",
+                          bankStatus?.ready
+                            ? "bg-emerald-500"
+                            : isBankDesktopUnavailable
+                              ? "bg-line-strong"
+                              : "bg-amber-500"
+                        )}
+                      />
+                      {isBankDesktopUnavailable
+                        ? "仅桌面端支持"
+                        : bankStatusQuery.isLoading
+                          ? "读取参考库…"
+                          : bankStatus?.ready
+                            ? `参考库 ${bankStatus.modelCount} 模型`
+                            : "参考库未同步"}
+                    </span>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      className="h-7 whitespace-nowrap text-xs"
+                      disabled={
+                        isBankDesktopUnavailable ||
+                        bankStatusQuery.isLoading ||
+                        syncBankMutation.isPending
+                      }
+                      onClick={() => void handleSyncFingerprintBank()}
+                    >
+                      <RefreshCw
+                        className={cn(
+                          "h-3 w-3",
+                          syncBankMutation.isPending && "animate-spin motion-reduce:animate-none"
+                        )}
+                        aria-hidden="true"
+                      />
+                      {syncBankMutation.isPending ? "同步中…" : "刷新指纹库"}
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="h-7 whitespace-nowrap px-2 text-xs text-primary"
+                      onClick={() => setBankCatalogOpen(true)}
+                    >
+                      查看目录
+                    </Button>
                   </div>
                 </div>
                 {globalQuery.data?.fingerprintLastSyncCheckAt != null ? (
@@ -907,17 +980,20 @@ export function IqTestSuiteContent({ active = true, onBusyChange }: IqTestSuiteC
 
           {/* Right: Case Editor */}
           <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4 scrollbar-overlay">
+            <div className="mx-auto w-full max-w-[920px]">
             {!caseDraft ? (
               <div className="py-12 text-center text-xs text-muted-foreground">
                 请选择一道题目，或点击「新建题目」。
               </div>
             ) : isBuiltinSelected && selectedCase ? (
               <div className="space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line-subtle pb-3">
+                <div className="flex flex-wrap items-start justify-between gap-3 border-b border-line-subtle pb-3">
                   <div className="min-w-0 space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <h3 className="text-sm font-semibold text-foreground">{selectedCase.name}</h3>
-                      <span className="inline-flex items-center gap-1 whitespace-nowrap rounded border border-line-subtle bg-surface-inset px-1.5 py-0.5 text-[11px] text-muted-foreground">
+                      <h3 className="text-[13.5px] font-semibold tracking-[-0.015em] text-foreground">
+                        {selectedCase.name}
+                      </h3>
+                      <span className="inline-flex items-center gap-1 whitespace-nowrap rounded bg-surface-inset px-1.5 py-0.5 text-[11px] text-muted-foreground">
                         <Lock className="h-3 w-3" aria-hidden="true" />
                         内置预设（核心题目只读）
                       </span>
@@ -927,7 +1003,20 @@ export function IqTestSuiteContent({ active = true, onBusyChange }: IqTestSuiteC
                     ) : null}
                   </div>
 
-                  <div className="flex shrink-0 flex-wrap items-center gap-2">
+                  <div className="flex shrink-0 flex-wrap items-center gap-3">
+                    <div className="flex items-center gap-2 text-xs">
+                      <span className="text-muted-foreground">
+                        {selectedCase.enabled ? "已启用" : "已停用"}
+                      </span>
+                      <Switch
+                        checked={selectedCase.enabled}
+                        onCheckedChange={(enabled) =>
+                          void handleQuickToggleEnabled(selectedCase, enabled)
+                        }
+                        aria-label="启用该内置题目"
+                        disabled={upsertCaseMutation.isPending}
+                      />
+                    </div>
                     <Button
                       type="button"
                       variant="secondary"
@@ -941,30 +1030,14 @@ export function IqTestSuiteContent({ active = true, onBusyChange }: IqTestSuiteC
                   </div>
                 </div>
 
-                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line-subtle pb-3">
-                  <div className="flex items-center gap-2.5 text-xs">
-                    <Switch
-                      checked={selectedCase.enabled}
-                      onCheckedChange={(enabled) =>
-                        void handleQuickToggleEnabled(selectedCase, enabled)
-                      }
-                      aria-label="启用该内置题目"
-                      disabled={upsertCaseMutation.isPending}
-                    />
-                    <span className="font-medium text-foreground">
-                      {selectedCase.enabled ? "已启用（切换即刻生效）" : "已停用（不占供应商题组位置）"}
-                    </span>
-                  </div>
-                </div>
-
                 {selectedCase.caseKind === "visual_html" ? (
-                  <div className="space-y-3 rounded-md border border-line-subtle bg-surface-inset/35 p-3.5">
+                  <div className="space-y-3 border-b border-line-subtle pb-4">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
-                        <div className="text-xs font-semibold text-foreground">
+                        <div className="text-[13px] font-semibold tracking-[-0.01em] text-foreground">
                           视觉参考标杆与截帧设置
                         </div>
-                        <p className="mt-0.5 text-[11px] text-muted-foreground">
+                        <p className="mt-0.5 text-[11.5px] text-muted-foreground">
                           裁判会将候选作品的连续多帧实拍与参考标杆画面并排对比打分（仅校准质量水准，不因画风不同扣分）。
                         </p>
                       </div>
@@ -973,7 +1046,7 @@ export function IqTestSuiteContent({ active = true, onBusyChange }: IqTestSuiteC
                           type="button"
                           variant="secondary"
                           size="sm"
-                          className="h-7 whitespace-nowrap text-xs"
+                          className="h-8 whitespace-nowrap text-xs"
                           disabled={upsertCaseMutation.isPending}
                           onClick={() => referenceFileInputRef.current?.click()}
                         >
@@ -985,7 +1058,7 @@ export function IqTestSuiteContent({ active = true, onBusyChange }: IqTestSuiteC
                             type="button"
                             variant="secondary"
                             size="sm"
-                            className="h-7 whitespace-nowrap text-xs"
+                            className="h-8 whitespace-nowrap text-xs"
                             disabled={upsertCaseMutation.isPending}
                             onClick={() => void handleSaveBuiltinVisualSettings(true)}
                           >
@@ -1744,9 +1817,22 @@ export function IqTestSuiteContent({ active = true, onBusyChange }: IqTestSuiteC
                 </div>
               </form>
             )}
+            </div>
           </div>
         </div>
       </div>
+
+      <Dialog
+        open={bankCatalogOpen}
+        title="模型指纹参考库目录"
+        description="离线参考库按模型家族归类，用于定时与手动指纹验真比对。"
+        onOpenChange={setBankCatalogOpen}
+        className="max-w-3xl"
+      >
+        <div className="-mx-5 -my-4">
+          <GlobalFingerprintBankTab />
+        </div>
+      </Dialog>
 
       <input
         ref={referenceFileInputRef}

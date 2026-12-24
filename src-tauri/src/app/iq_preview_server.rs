@@ -118,19 +118,174 @@ impl IqPreviewServer {
     }
 }
 
+const CAPTURE_CLOCK_PRELUDE: &str = r##"try {
+    Object.defineProperty(document, "hidden", { configurable: true, get: () => false });
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "visible" });
+} catch {}
+if (typeof window.matchMedia === "function") {
+    const origMatchMedia = window.matchMedia.bind(window);
+    window.matchMedia = (q) => {
+        const s = String(q || "");
+        if (s.includes("prefers-reduced-motion") && s.includes("reduce")) {
+            return {
+                matches: false,
+                media: s,
+                onchange: null,
+                addListener() {},
+                removeListener() {},
+                addEventListener() {},
+                removeEventListener() {},
+                dispatchEvent() { return false; },
+            };
+        }
+        return origMatchMedia(q);
+    };
+}
+const nativePerfNow = typeof performance !== "undefined" && typeof performance.now === "function"
+    ? performance.now.bind(performance)
+    : () => Date.now();
+const nativeDateNow = Date.now.bind(Date);
+const nativeSetTimeout = window.setTimeout.bind(window);
+const nativeClearTimeout = window.clearTimeout.bind(window);
+let virtualNow = Math.max(1000, nativePerfNow());
+const baseVirtualNow = virtualNow;
+const baseDateNow = nativeDateNow();
+try {
+    performance.now = () => virtualNow;
+} catch {
+    try {
+        Object.defineProperty(performance, "now", { configurable: true, value: () => virtualNow });
+    } catch {}
+}
+try {
+    Date.now = () => Math.round(baseDateNow + (virtualNow - baseVirtualNow));
+} catch {}
+let nextRafId = 1;
+const rafQueue = new Map();
+const cancelledRaf = new Set();
+window.requestAnimationFrame = (cb) => {
+    const id = nextRafId++;
+    if (typeof cb === "function") rafQueue.set(id, cb);
+    return id;
+};
+window.cancelAnimationFrame = (id) => {
+    rafQueue.delete(id);
+    cancelledRaf.add(id);
+};
+let nextTimerId = 1;
+const virtualTimers = new Map();
+window.setTimeout = (fn, delay = 0, ...args) => {
+    const id = nextTimerId++;
+    if (typeof fn === "function") {
+        const ms = Math.max(0, Number(delay) || 0);
+        virtualTimers.set(id, { fn, args, due: virtualNow + ms, interval: null });
+    }
+    return id;
+};
+window.clearTimeout = (id) => { virtualTimers.delete(id); };
+window.setInterval = (fn, delay = 16, ...args) => {
+    const id = nextTimerId++;
+    if (typeof fn === "function") {
+        const ms = Math.max(16, Number(delay) || 16);
+        virtualTimers.set(id, { fn, args, due: virtualNow + ms, interval: ms });
+    }
+    return id;
+};
+window.clearInterval = (id) => { virtualTimers.delete(id); };
+function syncDomAnimations(elapsedMs) {
+    if (typeof document.getAnimations === "function") {
+        for (const anim of document.getAnimations()) {
+            try {
+                anim.pause();
+                anim.currentTime = elapsedMs;
+            } catch {}
+        }
+    }
+    for (const svgEl of document.querySelectorAll("svg")) {
+        try {
+            if (
+                typeof svgEl.pauseAnimations === "function" &&
+                typeof svgEl.setCurrentTime === "function"
+            ) {
+                svgEl.pauseAnimations();
+                svgEl.setCurrentTime(elapsedMs / 1000);
+            }
+        } catch {}
+    }
+}
+function advanceClock(deltaMs, stepMs = 16) {
+    let remaining = Math.max(0, Number(deltaMs) || 0);
+    const step = Math.max(4, Math.min(32, Number(stepMs) || 16));
+    while (remaining > 0) {
+        const dt = Math.min(step, remaining);
+        virtualNow += dt;
+        remaining -= dt;
+        cancelledRaf.clear();
+        const batch = Array.from(rafQueue.entries());
+        rafQueue.clear();
+        for (const [id, cb] of batch) {
+            if (cancelledRaf.has(id)) continue;
+            try {
+                cb(virtualNow);
+            } catch (err) {
+                report("error", err && err.message ? err.message : String(err));
+            }
+        }
+        let fired = 0;
+        while (fired < 64) {
+            let nextEntry = null;
+            for (const [id, entry] of virtualTimers.entries()) {
+                if (entry.due <= virtualNow && (!nextEntry || entry.due < nextEntry[1].due)) {
+                    nextEntry = [id, entry];
+                }
+            }
+            if (!nextEntry) break;
+            const [id, entry] = nextEntry;
+            if (entry.interval !== null) {
+                entry.due += entry.interval;
+            } else {
+                virtualTimers.delete(id);
+            }
+            fired += 1;
+            try {
+                entry.fn(...entry.args);
+            } catch (err) {
+                report("error", err && err.message ? err.message : String(err));
+            }
+        }
+    }
+    syncDomAnimations(Math.max(0, virtualNow - baseVirtualNow));
+}
+function yieldFrame() {
+    return new Promise((resolve) => {
+        if (typeof MessageChannel !== "undefined") {
+            const ch = new MessageChannel();
+            ch.port1.onmessage = () => resolve();
+            ch.port2.postMessage(null);
+        } else {
+            nativeSetTimeout(resolve, 0);
+        }
+    });
+}
+window.__aioIqClock = {
+    now: () => virtualNow,
+    elapsed: () => Math.max(0, virtualNow - baseVirtualNow),
+    advance: advanceClock,
+    syncDomAnimations,
+    yieldFrame,
+    nativeSetTimeout,
+    nativeClearTimeout,
+};"##;
+
 fn inject_diagnostics(document: &str, token: &str, preview: bool) -> String {
     let token = serde_json::to_string(token).expect("diagnostic token serializes as JSON string");
-    let motion_override = if preview {
-        ""
-    } else {
-        r#"if (typeof window.matchMedia === "function") { const origMatchMedia = window.matchMedia.bind(window); window.matchMedia = (q) => { const s = String(q || ""); if (s.includes("prefers-reduced-motion") && s.includes("reduce")) { return { matches: false, media: s, onchange: null, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {}, dispatchEvent() { return false; } }; } return origMatchMedia(q); }; }"#
-    };
+    let capture_prelude = if preview { "" } else { CAPTURE_CLOCK_PRELUDE };
     let script = format!(
         r#"<script>(() => {{
-{motion_override}
 window.__aioIqRuntimeErrors = [];
 const token = {token}, preview = {preview};
 const report = (kind, raw) => {{ if (window.__aioIqRuntimeErrors.length >= 5) return; const message = String(raw || kind).slice(0, 240); window.__aioIqRuntimeErrors.push(message); if (preview) parent.postMessage({{type:"aio-iq-preview-diag", token, kind:"error", message}}, "*"); }};
+{capture_prelude}
 addEventListener("error", event => report("error", event.message));
 addEventListener("unhandledrejection", event => report("unhandledrejection", event.reason));
 if (preview) addEventListener("load", () => parent.postMessage({{type:"aio-iq-preview-diag", token, kind:"ready", message:""}}, "*"), {{once:true}});
@@ -307,11 +462,10 @@ const CAPTURE_HARNESS: &str = r##"(token, maxFrames, interval) => {
         const tag = origEl.tagName ? origEl.tagName.toLowerCase() : "";
         if (origEl !== rootSvg && SKIP_TAGS.has(tag)) return;
         const cs = getComputedStyle(origEl);
-        if (tag !== "use" && cs.animationName && cs.animationName !== "none") {
-            const animatedProps = [
-                "transform", "transform-origin", "transform-box",
-                "opacity", "fill", "stroke", "stroke-dashoffset",
-            ];
+        if (cs.animationName && cs.animationName !== "none") {
+            const animatedProps = tag === "use"
+                ? ["transform", "transform-origin", "transform-box", "opacity", "stroke-dashoffset"]
+                : ["transform", "transform-origin", "transform-box", "opacity", "fill", "stroke", "stroke-dashoffset"];
             for (const prop of animatedProps) {
                 const value = cs.getPropertyValue(prop);
                 if (value) copyEl.style?.setProperty(prop, value);
@@ -322,6 +476,28 @@ const CAPTURE_HARNESS: &str = r##"(token, maxFrames, interval) => {
         const copyChildren = Array.from(copyEl.children).filter((child) => child !== injectedStyleEl);
         for (let i = 0; i < origChildren.length && i < copyChildren.length; i++) {
             syncAnimatedStyles(origChildren[i], copyChildren[i], rootSvg, injectedStyleEl);
+        }
+        const hasSmilTransform = origChildren.some((child) => {
+            const childTag = child.tagName ? child.tagName.toLowerCase() : "";
+            return childTag === "animatetransform" || childTag === "animatemotion";
+        });
+        if (hasSmilTransform && origEl.transform && origEl.transform.animVal) {
+            try {
+                const consolidated = origEl.transform.animVal.consolidate();
+                if (consolidated && consolidated.matrix) {
+                    const m = consolidated.matrix;
+                    copyEl.setAttribute(
+                        "transform",
+                        `matrix(${m.a} ${m.b} ${m.c} ${m.d} ${m.e} ${m.f})`
+                    );
+                }
+            } catch {}
+            for (const smil of Array.from(copyEl.children)) {
+                const smilTag = smil.tagName ? smil.tagName.toLowerCase() : "";
+                if (smilTag === "animatetransform" || smilTag === "animatemotion") {
+                    smil.remove();
+                }
+            }
         }
     }
     async function captureSingleFrame(label) {
@@ -468,17 +644,50 @@ const CAPTURE_HARNESS: &str = r##"(token, maxFrames, interval) => {
         if (pairs === 0) return null;
         return Number(((ratioSum / pairs) * 100).toFixed(2));
     }
+    async function waitReady(clock) {
+        if (document.readyState === "complete") return;
+        await new Promise((resolve) => {
+            let done = false;
+            const finish = () => {
+                if (!done) {
+                    done = true;
+                    resolve();
+                }
+            };
+            window.addEventListener("load", finish, { once: true });
+            if (clock && typeof clock.nativeSetTimeout === "function") {
+                clock.nativeSetTimeout(finish, 300);
+            } else {
+                finish();
+            }
+        });
+    }
     async function run() {
         const count = Math.max(1, Math.min(8, Number(maxFrames) || 6));
         const stepMs = Math.max(80, Math.min(1500, Number(interval) || 320));
+        const clock = window.__aioIqClock || null;
         try {
-            await sleep(150);
+            await waitReady(clock);
+            if (clock) {
+                clock.advance(16, 16);
+                await clock.yieldFrame();
+            } else {
+                await sleep(150);
+            }
             const captured = [];
-            const t0 = performance.now();
+            const t0 = clock ? clock.now() : performance.now();
             for (let i = 0; i < count; i++) {
                 if (sent) return;
-                if (i > 0) await sleep(stepMs);
-                const dt = Math.max(0, performance.now() - t0);
+                if (i > 0) {
+                    if (clock) {
+                        clock.advance(stepMs, 16);
+                        await clock.yieldFrame();
+                    } else {
+                        await sleep(stepMs);
+                    }
+                }
+                const now = clock ? clock.now() : performance.now();
+                const dt = Math.max(0, now - t0);
                 const label = `Frame ${i + 1}/${count} · t=${(dt / 1000).toFixed(2)}s`;
                 captured.push(await captureSingleFrame(label));
             }
@@ -548,10 +757,15 @@ mod tests {
         assert!(document.contains("contactSheet"));
         assert!(document.contains("avgMotionPercent"));
         assert!(document.contains("prefers-reduced-motion"));
+        assert!(document.contains("__aioIqClock"));
+        assert!(document.contains("MessageChannel"));
+        assert!(document.contains("visibilityState"));
+        assert!(document.contains("getAnimations"));
+        assert!(document.contains("setCurrentTime"));
         assert!(
-            document.find("__aioIqRuntimeErrors").unwrap()
-                < document.find("aio-iq-capture").unwrap()
+            document.find("__aioIqRuntimeErrors").unwrap() < document.find("__aioIqClock").unwrap()
         );
+        assert!(document.find("__aioIqClock").unwrap() < document.find("aio-iq-capture").unwrap());
     }
 
     #[test]

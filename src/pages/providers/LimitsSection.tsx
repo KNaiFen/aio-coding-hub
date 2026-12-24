@@ -163,7 +163,7 @@ export function LimitsSection(props: { form: UseProviderEditorFormReturn }) {
           </div>
         ) : null}
         <div>
-          <h4 className="mb-2 text-[11px] font-medium text-muted-foreground">
+          <h4 className="mb-2.5 text-xs font-semibold text-foreground">
             时间维度限制
           </h4>
           <div className="grid gap-x-5 gap-y-3 sm:grid-cols-2">
@@ -219,8 +219,8 @@ export function LimitsSection(props: { form: UseProviderEditorFormReturn }) {
         </div>
 
         <div className="border-t border-line-subtle pt-3.5">
-          <div className="mb-2.5 flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground">
-            <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+          <div className="mb-2.5 flex items-center gap-1.5 text-xs font-semibold text-foreground">
+            <RotateCcw className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
             <h4>每日重置设置</h4>
           </div>
           <div className="grid gap-4 sm:grid-cols-2">
@@ -264,7 +264,7 @@ export function LimitsSection(props: { form: UseProviderEditorFormReturn }) {
         </div>
 
         <div className="border-t border-line-subtle pt-3.5">
-          <h4 className="mb-2 text-[11px] font-medium text-muted-foreground">其他限制</h4>
+          <h4 className="mb-2.5 text-xs font-semibold text-foreground">其他限制</h4>
           <div className="grid gap-x-5 gap-y-3 sm:grid-cols-2">
             <LimitCard
               icon={<Gauge className="h-3.5 w-3.5 text-muted-foreground" />}

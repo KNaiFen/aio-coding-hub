@@ -31,6 +31,7 @@ const NAV_SECTIONS: NavSection[] = [
     items: [
       { to: "/", label: "首页", icon: Activity },
       { to: "/providers", label: "供应商", icon: Boxes },
+      { to: "/iq-tests", label: "智商测试", icon: FlaskConical },
     ],
   },
   {
@@ -47,7 +48,6 @@ const NAV_SECTIONS: NavSection[] = [
     label: "CONFIG",
     items: [
       { to: "/gateway", label: "网关策略", icon: Network },
-      { to: "/iq-tests", label: "智商测试", icon: FlaskConical },
       { to: "/settings", label: "设置", icon: Settings2 },
     ],
   },

@@ -9,11 +9,11 @@ type SettingsAboutCardProps = {
 
 export function SettingsAboutCard({ about, checkingUpdate, checkUpdate }: SettingsAboutCardProps) {
   return (
-    <section className="py-5">
-      <div className="flex items-center justify-between gap-2 pb-2.5">
-        <div className="text-[12.5px] font-semibold tracking-[-0.015em] text-foreground">
+    <section className="px-5 py-3.5">
+      <div className="flex items-center justify-between gap-2 pb-1.5">
+        <h2 className="text-[13.5px] font-semibold tracking-[-0.015em] text-foreground">
           关于应用
-        </div>
+        </h2>
         {about ? (
           <div className="flex items-center gap-2.5">
             <span className="text-xs text-muted-foreground">
@@ -32,7 +32,7 @@ export function SettingsAboutCard({ about, checkingUpdate, checkUpdate }: Settin
         ) : null}
       </div>
       {about ? (
-        <dl className="grid grid-cols-2 gap-x-6 gap-y-2 border-t border-line-subtle pt-3 text-xs sm:grid-cols-3 lg:grid-cols-5">
+        <dl className="grid grid-cols-2 gap-x-6 gap-y-2 pt-1.5 text-xs sm:grid-cols-3 lg:grid-cols-5">
           <div className="min-w-0">
             <dt className="text-[11px] text-muted-foreground">版本</dt>
             <dd className="mt-0.5 font-mono text-xs font-medium tabular-nums text-foreground">
@@ -63,7 +63,7 @@ export function SettingsAboutCard({ about, checkingUpdate, checkUpdate }: Settin
           ) : null}
         </dl>
       ) : (
-        <div className="border-t border-line-subtle pt-2.5 text-xs text-muted-foreground">
+        <div className="pt-1.5 text-xs text-muted-foreground">
           加载中…
         </div>
       )}

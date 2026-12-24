@@ -4,17 +4,15 @@ import { useIqTestEventsInvalidation } from "../query/iqTest";
 import { PageHeader } from "../ui/PageHeader";
 import { TabList, type TabListItem } from "../ui/TabList";
 import { IqTestSuiteContent } from "./providers/IqTestSuiteContent";
-import { GlobalFingerprintBankTab } from "./iq-tests/GlobalFingerprintBankTab";
 import { GlobalIqGalleryTab } from "./iq-tests/GlobalIqGalleryTab";
 import { GlobalIqHistoryTab } from "./iq-tests/GlobalIqHistoryTab";
 
-export type IqTestsTabKey = "history" | "gallery" | "suite" | "fingerprint_bank";
+export type IqTestsTabKey = "history" | "gallery" | "suite";
 
 const IQ_TESTS_TABS: Array<TabListItem<IqTestsTabKey>> = [
   { key: "history", label: "历史记录" },
   { key: "gallery", label: "画图画廊" },
   { key: "suite", label: "题库与裁判" },
-  { key: "fingerprint_bank", label: "指纹参考库" },
 ];
 
 function parseIqTestsTab(raw: string | null): IqTestsTabKey {
@@ -22,9 +20,8 @@ function parseIqTestsTab(raw: string | null): IqTestsTabKey {
     case "gallery":
       return "gallery";
     case "suite":
-      return "suite";
     case "fingerprint_bank":
-      return "fingerprint_bank";
+      return "suite";
     default:
       return "history";
   }
@@ -99,10 +96,8 @@ export function IqTestsPage() {
             focusRunId={galleryFocusRunId}
             onConsumeFocusRunId={handleConsumeFocusRunId}
           />
-        ) : tab === "suite" ? (
-          <IqTestSuiteContent active={true} />
         ) : (
-          <GlobalFingerprintBankTab />
+          <IqTestSuiteContent active={true} />
         )}
       </div>
     </div>

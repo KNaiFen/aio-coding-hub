@@ -450,7 +450,7 @@ beforeEach(() => {
 });
 
 describe("pages/IqTestsPage", () => {
-  it("renders four tabs and filters global history with fingerprint detail, protection toggle, and retest", async () => {
+  it("renders three tabs and filters global history with fingerprint detail, protection toggle, and retest", async () => {
     const protectMutate = vi.fn().mockResolvedValue(true);
     const retestMutate = vi.fn().mockResolvedValue(RUN_DETAIL_101);
     vi.mocked(useProviderIqRunSetProtectedMutation).mockReturnValue({
@@ -469,7 +469,6 @@ describe("pages/IqTestsPage", () => {
       "历史记录",
       "画图画廊",
       "题库与裁判",
-      "指纹参考库",
     ]);
 
     const historyList = within(screen.getByRole("complementary", { name: "全站智商测试历史列表" }));
@@ -638,7 +637,7 @@ describe("pages/IqTestsPage", () => {
     expect(screen.getByLabelText("校验方式")).toBeDisabled();
   });
 
-  it("renders fingerprint bank catalog grouped by family, supports search, auto-sync toggle, and unsynced empty state", async () => {
+  it("integrates fingerprint bank sync and catalog dialog inside suite tab and routes legacy fingerprint_bank tab to suite", async () => {
     const mutateGlobal = vi.fn().mockResolvedValue({
       ...GLOBAL_SETTINGS,
       fingerprintAutoSyncEnabled: false,
@@ -656,23 +655,29 @@ describe("pages/IqTestsPage", () => {
 
     const { unmount } = renderPage("/iq-tests?tab=fingerprint_bank");
 
-    expect(screen.getByText("已就绪")).toBeInTheDocument();
-    expect(screen.getByText("0123456789ab…")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Claude" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "OpenAI" })).toBeInTheDocument();
-    expect(screen.getByText("2 个模型")).toBeInTheDocument();
-    expect(screen.getByText("1 个模型")).toBeInTheDocument();
+    // Legacy tab query gracefully lands on suite tab with inline bank status + refresh + catalog
+    expect(screen.getByText("参考库 3 模型")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "刷新指纹库" }));
+    await waitFor(() => expect(syncMutate).toHaveBeenCalledWith(true));
 
-    // Search filters catalog across families
-    fireEvent.change(screen.getByLabelText("搜索指纹参考库模型"), { target: { value: "opus" } });
-    expect(screen.getByText("Claude Opus 4")).toBeInTheDocument();
-    expect(screen.queryByText("GPT-5")).not.toBeInTheDocument();
+    // Open catalog dialog and test search / auto-sync toggle inside catalog
+    fireEvent.click(screen.getByRole("button", { name: "查看目录" }));
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByText("已就绪")).toBeInTheDocument();
+    expect(within(dialog).getByText("0123456789ab…")).toBeInTheDocument();
+    expect(within(dialog).getByRole("heading", { name: "Claude" })).toBeInTheDocument();
+    expect(within(dialog).getByRole("heading", { name: "OpenAI" })).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "清空搜索" }));
-    expect(screen.getByText("GPT-5")).toBeInTheDocument();
+    fireEvent.change(within(dialog).getByLabelText("搜索指纹参考库模型"), {
+      target: { value: "opus" },
+    });
+    expect(within(dialog).getByText("Claude Opus 4")).toBeInTheDocument();
+    expect(within(dialog).queryByText("GPT-5")).not.toBeInTheDocument();
 
-    // Auto-sync toggle preserves all other global settings fields
-    fireEvent.click(screen.getByRole("switch", { name: "每 24 小时自动更新参考库" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "清空搜索" }));
+    expect(within(dialog).getByText("GPT-5")).toBeInTheDocument();
+
+    fireEvent.click(within(dialog).getByRole("switch", { name: "每 24 小时自动更新参考库" }));
     await waitFor(() =>
       expect(mutateGlobal).toHaveBeenCalledWith({
         defaultJudgeProviderUuid: "uuid-claude-1",
@@ -684,13 +689,9 @@ describe("pages/IqTestsPage", () => {
       })
     );
 
-    // Manual sync triggers force=true when already ready
-    fireEvent.click(screen.getByRole("button", { name: "立即同步参考库" }));
-    await waitFor(() => expect(syncMutate).toHaveBeenCalledWith(true));
-
     unmount();
 
-    // Unsynced state renders empty state CTA and triggers force=false
+    // Unsynced state triggers force=false on inline refresh button
     syncMutate.mockClear();
     vi.mocked(useIqFingerprintBankStatusQuery).mockReturnValue({
       data: { ready: false, modelCount: 0, builtAt: null, sha256: null, models: [] },
@@ -708,12 +709,38 @@ describe("pages/IqTestsPage", () => {
       refetch: vi.fn(),
     } as unknown as ReturnType<typeof useIqGlobalSettingsQuery>);
 
-    renderPage("/iq-tests?tab=fingerprint_bank");
-    expect(screen.getByText("尚未同步模型指纹参考库")).toBeInTheDocument();
-    expect(screen.getByText("尚未检查")).toBeInTheDocument();
+    renderPage("/iq-tests?tab=suite");
+    expect(screen.getByText("参考库未同步")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "立即同步参考库" }));
+    fireEvent.click(screen.getByRole("button", { name: "刷新指纹库" }));
     await waitFor(() => expect(syncMutate).toHaveBeenCalledWith(false));
+  });
+
+  it("collapses long raw model responses by default and toggles expansion in history detail", () => {
+    const longResponse = Array.from({ length: 12 }, (_, idx) => `line-${idx + 1}`).join("\n");
+    vi.mocked(useProviderIqRunDetailQuery).mockReturnValue({
+      data: {
+        ...RUN_DETAIL_101,
+        caseResults: [
+          {
+            ...RUN_DETAIL_101.caseResults[0],
+            responseText: longResponse,
+          },
+        ],
+      },
+      isLoading: false,
+      isError: false,
+      error: null,
+      refetch: vi.fn(),
+    } as unknown as ReturnType<typeof useProviderIqRunDetailQuery>);
+
+    renderPage("/iq-tests?tab=history");
+
+    const expandButton = screen.getByRole("button", { name: /展开全部回答（12 行）/ });
+    expect(expandButton).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(expandButton);
+    const collapseButton = screen.getByRole("button", { name: /收起回答/ });
+    expect(collapseButton).toHaveAttribute("aria-expanded", "true");
   });
 
   it("pins active runs at top without empty state, filters them by CLI/provider/verdict, shows live telemetry and completed cases, and transitions seamlessly on completion", async () => {

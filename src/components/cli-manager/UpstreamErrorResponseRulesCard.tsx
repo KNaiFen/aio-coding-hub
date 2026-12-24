@@ -25,6 +25,7 @@ type Props = {
   rules: readonly UpstreamErrorResponseRule[];
   disabled: boolean;
   onPersist: (rules: UpstreamErrorResponseRule[]) => Promise<AppSettings | null>;
+  embedded?: boolean;
 };
 
 type EditorState = {
@@ -105,8 +106,13 @@ function ruleActionSummary(rule: UpstreamErrorResponseRule): string {
   return `${status} · ${message}`;
 }
 
-export function UpstreamErrorResponseRulesCard({ rules, disabled, onPersist }: Props) {
-  const [open, setOpen] = useState(false);
+export function UpstreamErrorResponseRulesCard({
+  rules,
+  disabled,
+  onPersist,
+  embedded = false,
+}: Props) {
+  const [open, setOpen] = useState(embedded);
   const [editor, setEditor] = useState<EditorState | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<UpstreamErrorResponseRule | null>(null);
   const [saving, setSaving] = useState(false);
@@ -133,8 +139,10 @@ export function UpstreamErrorResponseRulesCard({ rules, disabled, onPersist }: P
     };
   }, []);
 
+  const isExpanded = embedded || open;
+
   useEffect(() => {
-    if ((!open && !editor) || providerLoadState !== "idle") return;
+    if ((!isExpanded && !editor) || providerLoadState !== "idle") return;
     setProviderLoadState("loading");
     void Promise.all(CLI_REGISTRY.map((cli) => providersList(cli.key)))
       .then((groups) => {
@@ -145,7 +153,7 @@ export function UpstreamErrorResponseRulesCard({ rules, disabled, onPersist }: P
       .catch(() => {
         if (providerLoadMountedRef.current) setProviderLoadState("error");
       });
-  }, [editor, open, providerLoadState]);
+  }, [editor, isExpanded, providerLoadState]);
 
   function openCreateEditor() {
     if (busy || stableRules.length >= MAX_UPSTREAM_ERROR_RESPONSE_RULES) return;
@@ -222,53 +230,82 @@ export function UpstreamErrorResponseRulesCard({ rules, disabled, onPersist }: P
 
   return (
     <>
-      <section className="border-b border-line-subtle">
-        <div className="flex items-center gap-3 py-4">
-          <button
-            type="button"
-            className="flex min-w-0 flex-1 items-center text-left"
-            aria-expanded={open}
-            onClick={() => setOpen((value) => !value)}
-          >
-            <div className="min-w-0 flex-1">
+      <section className={cn(!embedded && "border-b border-line-subtle")}>
+        {embedded ? (
+          <div className="flex flex-wrap items-center justify-between gap-3 pb-3">
+            <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="text-[12.5px] font-semibold tracking-[-0.015em] text-foreground">
+                <h3 className="text-[13.5px] font-semibold tracking-[-0.015em] text-foreground">
                   上游错误响应规则
-                </span>
+                </h3>
                 <span className="font-mono text-xs tabular-nums text-muted-foreground">
-                  {stableRules.length}
+                  {stableRules.length} 条
                 </span>
               </div>
-              <div className="mt-0.5 text-xs text-muted-foreground">
+              <p className="mt-0.5 text-xs text-muted-foreground">
                 匹配最终上游错误，并调整返回客户端的状态码或错误信息。
-              </div>
+              </p>
             </div>
-          </button>
-          <Tooltip content="新建规则">
             <Button
-              size="icon"
-              variant="ghost"
+              size="sm"
+              variant="primary"
               aria-label="新建上游错误响应规则"
               disabled={busy || stableRules.length >= MAX_UPSTREAM_ERROR_RESPONSE_RULES}
               onClick={openCreateEditor}
-              className="h-7 w-7 text-muted-foreground hover:text-foreground"
+              className="whitespace-nowrap"
             >
-              <Plus className="h-4 w-4" />
+              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+              新建规则
             </Button>
-          </Tooltip>
-          <button
-            type="button"
-            aria-label={open ? "收起上游错误响应规则" : "展开上游错误响应规则"}
-            aria-expanded={open}
-            className="inline-flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-state-hover hover:text-foreground"
-            onClick={() => setOpen((value) => !value)}
-          >
-            <ChevronDown className={cn("h-4 w-4 transition-transform", open && "rotate-180")} />
-          </button>
-        </div>
+          </div>
+        ) : (
+          <div className="flex items-center gap-3 py-4">
+            <button
+              type="button"
+              className="flex min-w-0 flex-1 items-center text-left"
+              aria-expanded={open}
+              onClick={() => setOpen((value) => !value)}
+            >
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-[13px] font-semibold tracking-[-0.015em] text-foreground">
+                    上游错误响应规则
+                  </span>
+                  <span className="font-mono text-xs tabular-nums text-muted-foreground">
+                    {stableRules.length}
+                  </span>
+                </div>
+                <div className="mt-0.5 text-xs text-muted-foreground">
+                  匹配最终上游错误，并调整返回客户端的状态码或错误信息。
+                </div>
+              </div>
+            </button>
+            <Tooltip content="新建规则">
+              <Button
+                size="icon"
+                variant="ghost"
+                aria-label="新建上游错误响应规则"
+                disabled={busy || stableRules.length >= MAX_UPSTREAM_ERROR_RESPONSE_RULES}
+                onClick={openCreateEditor}
+                className="h-7 w-7 text-muted-foreground hover:text-foreground"
+              >
+                <Plus className="h-4 w-4" />
+              </Button>
+            </Tooltip>
+            <button
+              type="button"
+              aria-label={open ? "收起上游错误响应规则" : "展开上游错误响应规则"}
+              aria-expanded={open}
+              className="inline-flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-state-hover hover:text-foreground"
+              onClick={() => setOpen((value) => !value)}
+            >
+              <ChevronDown className={cn("h-4 w-4 transition-transform", open && "rotate-180")} />
+            </button>
+          </div>
+        )}
 
-        {open ? (
-          <div className="border-t border-line-subtle py-4">
+        {isExpanded ? (
+          <div className={cn("border-t border-line-subtle", embedded ? "pt-1" : "py-4")}>
             {sortedRules.length === 0 ? (
               <div className="py-5 text-center text-sm text-muted-foreground">暂无规则</div>
             ) : (
