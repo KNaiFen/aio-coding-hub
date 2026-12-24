@@ -36,7 +36,7 @@ const PRESETS: [Preset; 6] = [
         prompt: "有三袋糖果共 33 颗。第一袋数量是第二袋的 2 倍，第三袋比第二袋少 3 颗。请问第二袋有多少颗？请简要列出方程，并在最后单独一行按 FINAL_ANSWER: <整数> 输出答案。",
         mode: "exact",
         config: r#"{"expected":"9","extract_regex":"FINAL_ANSWER:\\s*(-?\\d+)","case_sensitive":true,"trim":true,"normalize_number":true}"#,
-        max_tokens: 1024,
+        max_tokens: 0,
         timeout_secs: 60,
         temperature: Some(0.0),
         sort_order: 1,
@@ -49,7 +49,7 @@ const PRESETS: [Preset; 6] = [
         prompt: "只统计英文单词 BANANA（不区分大小写）中的字母 A 和 N。用两行输出，格式必须是 A=<数量> 与 N=<数量>，不要添加其他文字。",
         mode: "keyword_regex",
         config: r#"{"must_include_all":["A=3","N=2"],"must_include_any":[],"must_not_include":["A=2","N=3"],"match_regex":"(?is)^\\s*A\\s*=\\s*3\\s*\\n\\s*N\\s*=\\s*2\\s*$","case_sensitive":false}"#,
-        max_tokens: 128,
+        max_tokens: 0,
         timeout_secs: 60,
         temperature: Some(0.0),
         sort_order: 2,
@@ -62,7 +62,7 @@ const PRESETS: [Preset; 6] = [
         prompt: "请审查下面的 Rust 函数，说明边界缺陷并给出最小修复：\n\nfn last<T>(items: &[T]) -> Option<&T> {\n    if items.len() >= 0 { Some(&items[items.len()]) } else { None }\n}\n\n请讨论空切片和索引边界。",
         mode: "hybrid",
         config: r#"{"must_include_any":["越界","out of bounds","索引","index"],"must_include_all":[],"must_not_include":[],"case_sensitive":false}"#,
-        max_tokens: 1024,
+        max_tokens: 0,
         timeout_secs: 90,
         temperature: Some(0.1),
         sort_order: 3,
@@ -75,7 +75,7 @@ const PRESETS: [Preset; 6] = [
         prompt: PELICAN_PROMPT,
         mode: "llm_judge",
         config: r#"{"judge_criteria":"鹈鹕主体清晰可辨并具有长喙；自行车关键部件齐全、结构合理；构图协调、细节清楚；车轮和脚踏板动画平滑循环；完全自包含且没有外链。"}"#,
-        max_tokens: 4096,
+        max_tokens: 0,
         timeout_secs: 150,
         temperature: Some(0.7),
         sort_order: 4,
@@ -108,6 +108,23 @@ const PRESETS: [Preset; 6] = [
     },
 ];
 
+const LEGACY_BUILTIN_MAX_TOKENS: [(&str, i64); 4] = [
+    ("builtin-candy-logic", 1024),
+    ("builtin-letter-count", 128),
+    ("builtin-code-bug", 1024),
+    (BUILTIN_PELICAN_CASE_UUID, 4096),
+];
+
+fn legacy_v59_max_tokens(case_uuid: &str, max_tokens: i64) -> i64 {
+    if max_tokens > 0 {
+        return max_tokens;
+    }
+    LEGACY_BUILTIN_MAX_TOKENS
+        .iter()
+        .find_map(|(id, legacy)| (*id == case_uuid).then_some(*legacy))
+        .unwrap_or(1024)
+}
+
 pub(crate) enum BuiltinCaseSchema {
     V59,
     V60,
@@ -127,6 +144,10 @@ pub(crate) fn seed_builtin_cases(conn: &Connection, schema: BuiltinCaseSchema) -
         BuiltinCaseSchema::V61 => PRESETS.len(),
     };
     for preset in &PRESETS[..count] {
+        let max_tokens = match schema {
+            BuiltinCaseSchema::V59 => legacy_v59_max_tokens(preset.id, preset.max_tokens),
+            BuiltinCaseSchema::V60 | BuiltinCaseSchema::V61 => preset.max_tokens,
+        };
         conn.execute(
             r#"INSERT OR IGNORE INTO iq_test_cases(
                 case_uuid, name, description, case_kind, prompt, eval_mode,
@@ -141,7 +162,7 @@ pub(crate) fn seed_builtin_cases(conn: &Connection, schema: BuiltinCaseSchema) -
                 preset.prompt,
                 preset.mode,
                 preset.config,
-                preset.max_tokens,
+                max_tokens,
                 preset.timeout_secs,
                 preset.temperature,
                 preset.sort_order,
@@ -149,6 +170,23 @@ pub(crate) fn seed_builtin_cases(conn: &Connection, schema: BuiltinCaseSchema) -
             ],
         )
         .map_err(|error| db_err!("failed to seed builtin IQ-test case: {error}"))?;
+    }
+    Ok(())
+}
+
+pub(crate) fn upgrade_builtin_legacy_max_tokens(conn: &Connection) -> AppResult<()> {
+    let now = now_unix_seconds();
+    for (case_uuid, legacy_max_tokens) in LEGACY_BUILTIN_MAX_TOKENS {
+        conn.execute(
+            r#"UPDATE iq_test_cases
+               SET max_tokens = 0,
+                   updated_at = ?1
+               WHERE case_uuid = ?2
+                 AND is_builtin = 1
+                 AND max_tokens = ?3"#,
+            params![now, case_uuid, legacy_max_tokens],
+        )
+        .map_err(|error| db_err!("failed to upgrade builtin IQ-test case max_tokens: {error}"))?;
     }
     Ok(())
 }

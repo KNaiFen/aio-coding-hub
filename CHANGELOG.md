@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.60.79](https://github.com/KNaiFen/aio-coding-hub/releases/tag/aio-coding-hub-v0.60.79) (2026-12-24)
+
+### 智商测试内置题默认输出上限解除封顶
+
+* 将内置智商题库中 4 道带有偏小 `max_tokens` 封顶的题目（「糖果分配逻辑测试」`1024`、「精确计数与格式遵循」`128`、「边界 Bug 定位」`1024`、「鹈鹕骑自行车」`4096`）默认输出上限统一调整为 `0`（不设上限：OpenAI / Gemini 不下发 `max_output_tokens` / `max_tokens` / `maxOutputTokens`，Anthropic 自动按 `64000` 处理），彻底避免深度思考模型（如 `xhigh` / 高推理档位）在思考阶段即耗尽额度导致画图或答题提前截断。
+* 新增幂等数据库平滑升级补丁：已有数据库启动时自动将仍为旧默认值的上述 4 道内置题升级为 `0`，同时保持自定义题目与手动覆写值不受影响。
+
 ## [0.60.78](https://github.com/KNaiFen/aio-coding-hub/releases/tag/aio-coding-hub-v0.60.78) (2026-12-24)
 
 ### 画图截帧防冻结虚拟时钟与动画权重升级
