@@ -2,6 +2,8 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  useIqFingerprintBankStatusQuery,
+  useIqFingerprintBankSyncMutation,
   useIqGlobalSettingsQuery,
   useIqGlobalSettingsSetMutation,
   useIqTestCaseDeleteMutation,
@@ -20,6 +22,8 @@ vi.mock("../../../query/iqTest", () => ({
   useIqGlobalSettingsSetMutation: vi.fn(),
   useIqTestCaseUpsertMutation: vi.fn(),
   useIqTestCaseDeleteMutation: vi.fn(),
+  useIqFingerprintBankStatusQuery: vi.fn(),
+  useIqFingerprintBankSyncMutation: vi.fn(),
 }));
 vi.mock("../../../services/providers/providers", () => ({
   providersList: vi.fn(),
@@ -149,6 +153,24 @@ beforeEach(() => {
   vi.mocked(useIqTestCaseDeleteMutation).mockReturnValue({
     isPending: false,
     mutateAsync: vi.fn().mockResolvedValue(true),
+  } as any);
+  vi.mocked(useIqFingerprintBankStatusQuery).mockReturnValue({
+    data: { ready: true, modelCount: 2, builtAt: "2026-04-12", sha256: "abcdef012345", models: [] },
+    isLoading: false,
+    isSuccess: true,
+    isError: false,
+    error: null,
+    refetch: vi.fn(),
+  } as any);
+  vi.mocked(useIqFingerprintBankSyncMutation).mockReturnValue({
+    isPending: false,
+    mutateAsync: vi.fn().mockResolvedValue({
+      ready: true,
+      modelCount: 2,
+      builtAt: "2026-04-12",
+      sha256: "abcdef012345",
+      models: [],
+    }),
   } as any);
 });
 

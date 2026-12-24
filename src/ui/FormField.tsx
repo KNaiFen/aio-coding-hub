@@ -33,22 +33,17 @@ export function FormField(props: FormFieldProps) {
   const hintId = props.hint ? `${fieldId}-hint` : undefined;
 
   return (
-    <div className={cn("space-y-1.5", props.className)}>
-      <div className="flex items-center justify-between gap-3">
+    <div className={cn("min-w-0 space-y-1.5", props.className)}>
+      <div>
         {props.group ? (
-          <span id={labelId} className="text-[13px] font-medium text-foreground">
+          <span id={labelId} className="block text-[12.5px] font-medium text-foreground">
             {props.label}
           </span>
         ) : (
-          <label htmlFor={fieldId} className="text-[13px] font-medium text-foreground">
+          <label htmlFor={fieldId} className="block text-[12.5px] font-medium text-foreground">
             {props.label}
           </label>
         )}
-        {props.hint ? (
-          <div id={hintId} className="text-xs text-muted-foreground">
-            {props.hint}
-          </div>
-        ) : null}
       </div>
       {props.group ? (
         <div role="group" aria-labelledby={labelId} aria-describedby={hintId}>
@@ -57,6 +52,11 @@ export function FormField(props: FormFieldProps) {
       ) : (
         props.children(fieldId, hintId)
       )}
+      {props.hint ? (
+        <div id={hintId} className="text-[11.5px] leading-relaxed text-muted-foreground">
+          {props.hint}
+        </div>
+      ) : null}
     </div>
   );
 }

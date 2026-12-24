@@ -210,9 +210,9 @@ export function NetworkSettingsCard({
   }
 
   return (
-    <section className="border-b border-line-subtle py-5">
-      <div className="min-w-0 pb-2.5">
-        <h2 className="text-[12.5px] font-semibold tracking-[-0.015em] text-foreground">
+    <section className="py-4 first:pt-0">
+      <div className="min-w-0 pb-2">
+        <h2 className="text-[13.5px] font-semibold tracking-[-0.015em] text-foreground">
           网络设置
         </h2>
         <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
@@ -220,13 +220,13 @@ export function NetworkSettingsCard({
         </p>
       </div>
 
-      <div className="min-w-0 border-t border-line-subtle">
+      <div className="min-w-0">
         {!available ? (
-          <div className="py-4 text-xs font-medium text-muted-foreground">数据不可用</div>
+          <div className="py-3 text-xs font-medium text-muted-foreground">数据不可用</div>
         ) : (
-          <div className="divide-y divide-line-subtle">
+          <div className="divide-y divide-line-subtle/65">
             <SettingsRow label="监听模式">
-              <div className="flex min-h-7 flex-wrap items-center justify-end gap-2">
+              <div className="flex min-h-8 flex-wrap items-center justify-end gap-2">
                 <Select
                   aria-label="监听模式"
                   value={listenMode}
@@ -234,7 +234,7 @@ export function NetworkSettingsCard({
                     void commitListenMode(e.currentTarget.value as GatewayListenMode)
                   }
                   disabled={networkSettingsPending}
-                  className="h-7 w-52 text-xs"
+                  className="h-8 w-52 text-xs"
                 >
                   <option value="localhost">仅本地 (127.0.0.1)</option>
                   <option value="lan">局域网 (0.0.0.0)</option>
@@ -260,7 +260,7 @@ export function NetworkSettingsCard({
                   onChange={(e) => setCustomAddress(e.currentTarget.value)}
                   onBlur={() => void commitCustomAddress()}
                   disabled={networkSettingsPending}
-                  className="h-7 w-64 max-w-full text-xs"
+                  className="h-8 w-64 max-w-full text-xs"
                   mono
                 />
               </SettingsRow>
@@ -291,7 +291,7 @@ export function NetworkSettingsCard({
                     onClick={() => void onRotateGatewayToken()}
                     aria-label="轮换访问令牌"
                     title="轮换访问令牌"
-                    className="h-7 w-7 text-muted-foreground hover:text-foreground"
+                    className="h-8 w-8 text-muted-foreground hover:text-foreground"
                   >
                     <RefreshCw className="h-3.5 w-3.5" />
                   </Button>

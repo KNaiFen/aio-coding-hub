@@ -209,16 +209,15 @@ beforeEach(() => {
 });
 
 describe("pages/GatewayPolicyPage", () => {
-  it("keeps the three tabs accessible in a narrow window", () => {
+  it("keeps all left-rail tabs accessible in a narrow window", () => {
     renderWithProviders(<GatewayPolicyPage />);
 
     const tabList = screen.getByRole("tablist", { name: "网关策略视图切换" });
-    expect(tabList.parentElement).toHaveClass("overflow-x-auto", "scrollbar-none");
-    expect(tabList).toHaveClass("w-max");
+    expect(tabList).toHaveClass("overflow-x-auto", "scrollbar-none");
     for (const tab of within(tabList).getAllByRole("tab")) {
       expect(tab).toHaveClass("shrink-0", "whitespace-nowrap");
     }
-    expect(within(tabList).getAllByRole("tab")).toHaveLength(3);
+    expect(within(tabList).getAllByRole("tab")).toHaveLength(8);
   });
 
   it("reads the proxy tab from the URL and renders ProxyManagementTab", async () => {
@@ -239,10 +238,10 @@ describe("pages/GatewayPolicyPage", () => {
     await waitFor(() =>
       expect(persist).toHaveBeenCalledWith(expect.objectContaining({ cx2cc_service_tier: "fast" }))
     );
-    expect(screen.getAllByRole("tab")).toHaveLength(3);
+    expect(screen.getAllByRole("tab")).toHaveLength(8);
   });
 
-  it("lists and copies runtime client endpoints in normalized CLI priority order", async () => {
+  it("opens local client endpoints dialog and copies addresses in normalized CLI priority order", async () => {
     renderActualGeneralTab = true;
     gatewayMeta.gateway = {
       running: true,
@@ -256,12 +255,16 @@ describe("pages/GatewayPolicyPage", () => {
     } as unknown as ReturnType<typeof useSettingsQuery>);
     renderWithProviders(<GatewayPolicyPage />, "/gateway?tab=invalid");
 
-    expect(screen.getByRole("tab", { name: "通用策略" })).toHaveAttribute("aria-selected", "true");
-    const endpoints = screen.getByRole("list", { name: "网关接入地址" });
+    expect(screen.getByRole("tab", { name: "整流与兼容" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.queryByRole("list", { name: "网关接入地址" })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /本地接入端点/ }));
+    const dialog = screen.getByRole("dialog");
+    const endpoints = within(dialog).getByRole("list", { name: "网关接入地址" });
     expect(within(endpoints).getAllByRole("listitem").map((row) => row.querySelector("code")?.textContent))
       .toEqual(["grok", "codex", "claude", "gemini", "v1"].map((path) => `http://127.0.0.1:38380/${path}`));
-    expect(screen.getByText("OpenAI 兼容入口（固定路由至 Codex）")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "复制 /v1 接入地址" }));
+    expect(within(dialog).getByText("OpenAI 兼容入口（固定路由至 Codex）")).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: "复制 /v1 接入地址" }));
     await waitFor(() => expect(copyText).toHaveBeenCalledWith("http://127.0.0.1:38380/v1"));
   });
 
@@ -272,17 +275,21 @@ describe("pages/GatewayPolicyPage", () => {
       isLoading: false,
     } as unknown as ReturnType<typeof useSettingsQuery>);
     persist.mockResolvedValue(createSettingsMutationResult({ gateway_listen_mode: "localhost" }));
-    renderWithProviders(<GatewayPolicyPage />);
+    renderWithProviders(<GatewayPolicyPage />, "/gateway?tab=network");
 
     const select = screen.getByRole("combobox", { name: "监听模式" });
     expect(select).toHaveValue("lan");
     await waitFor(() =>
       expect(screen.getByRole("button", { name: "轮换访问令牌" })).toBeEnabled()
     );
-    expect(screen.getByText("网关未运行，启动后可查看并复制接入地址")).toBeInTheDocument();
-    for (const copyButton of screen.getAllByRole("button", { name: /复制 \/.+ 接入地址/ })) {
+    fireEvent.click(screen.getByRole("button", { name: /本地接入端点/ }));
+    const endpointsDialog = screen.getByRole("dialog");
+    expect(within(endpointsDialog).getByText("网关未运行，启动后可查看并复制接入地址")).toBeInTheDocument();
+    for (const copyButton of within(endpointsDialog).getAllByRole("button", { name: /复制 \/.+ 接入地址/ })) {
       expect(copyButton).toBeDisabled();
     }
+    fireEvent.click(within(endpointsDialog).getByRole("button", { name: "关闭" }));
+
     fireEvent.change(select, { target: { value: "localhost" } });
     await waitFor(() => expect(select).toBeEnabled());
     expect(select).toHaveValue("localhost");
@@ -372,7 +379,7 @@ describe("pages/GatewayPolicyPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "关闭" }));
     expect(gatewayBearerTokenAcknowledge).not.toHaveBeenCalled();
 
-    fireEvent.click(screen.getByRole("tab", { name: "通用策略" }));
+    fireEvent.click(screen.getByRole("tab", { name: "整流与兼容" }));
     fireEvent.click(screen.getByRole("button", { name: "rotate-gateway-token" }));
     expect(await screen.findByText(rotatedToken)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "已保存" }));

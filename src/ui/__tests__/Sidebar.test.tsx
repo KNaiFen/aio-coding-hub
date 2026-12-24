@@ -12,9 +12,9 @@ describe("ui/Sidebar", () => {
     );
 
     for (const [group, paths] of [
-      ["MAIN", ["/", "/providers"]],
+      ["MAIN", ["/", "/providers", "/iq-tests"]],
       ["OBSERVE", ["/usage", "/logs", "/console"]],
-      ["CONFIG", ["/gateway", "/iq-tests", "/settings"]],
+      ["CONFIG", ["/gateway", "/settings"]],
     ] as const) {
       const region = screen.getByRole("region", { name: group });
       expect(within(region).getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual(

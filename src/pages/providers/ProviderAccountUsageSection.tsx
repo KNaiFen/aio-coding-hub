@@ -328,7 +328,7 @@ export function ProviderAccountUsageSection({ form }: { form: UseProviderEditorF
                     type="button"
                     variant="secondary"
                     size="sm"
-                    className="h-9"
+                    className="h-8"
                     aria-describedby={describedBy(hintId, customSecurityWarningId)}
                     aria-busy={form.accountUsageCustomTestInFlight}
                     onClick={() => void form.testAccountUsageCustomScript()}
@@ -356,13 +356,13 @@ export function ProviderAccountUsageSection({ form }: { form: UseProviderEditorF
                 className="min-w-0"
               >
                 {(id, hintId) => (
-                  <div className="flex h-9 items-center justify-between gap-3 border-b border-line-subtle px-1">
+                  <div className="flex h-8 items-center justify-between gap-3 border-b border-line-subtle px-1">
                     <span
                       role="status"
                       aria-label="自定义账户用量确认状态"
                       aria-live="polite"
                       aria-atomic="true"
-                      className="text-sm text-foreground"
+                      className="text-xs text-foreground"
                     >
                       {form.accountUsageCustomEnabled ? "已启用" : "未启用"}
                     </span>
@@ -463,7 +463,7 @@ export function ProviderAccountUsageSection({ form }: { form: UseProviderEditorF
                         type="button"
                         variant="secondary"
                         size="icon"
-                        className="h-9 w-9 shrink-0"
+                        className="h-8 w-8 shrink-0"
                         onClick={() => setShowAccessToken((visible) => !visible)}
                         disabled={form.saving}
                         aria-label={showAccessToken ? "隐藏系统访问令牌" : "显示系统访问令牌"}
@@ -492,7 +492,7 @@ export function ProviderAccountUsageSection({ form }: { form: UseProviderEditorF
                   type="button"
                   variant="secondary"
                   size="sm"
-                  className="h-9"
+                  className="h-8"
                   onClick={form.clearAccountUsageCredentials}
                   disabled={form.saving}
                 >
@@ -508,8 +508,8 @@ export function ProviderAccountUsageSection({ form }: { form: UseProviderEditorF
           <div role="group" aria-label="账户用量刷新设置" className="grid gap-3 sm:grid-cols-2">
             <FormField label="定时刷新" className="min-w-0">
               {(id) => (
-                <div className="flex h-9 items-center justify-between gap-3 border-b border-line-subtle px-1">
-                  <span className="text-sm text-foreground">启用</span>
+                <div className="flex h-8 items-center justify-between gap-3 border-b border-line-subtle px-1">
+                  <span className="text-xs text-foreground">启用</span>
                   <Switch
                     id={id}
                     size="sm"

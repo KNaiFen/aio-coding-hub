@@ -126,7 +126,7 @@ export function ApiKeySection(props: { form: UseProviderEditorFormReturn }) {
                 onClick={() => void copyApiKey()}
                 variant="secondary"
                 size="sm"
-                className="h-9 shrink-0"
+                className="h-8 shrink-0"
                 disabled={saving || copyingApiKey || !canCopyApiKey}
               >
                 {copyingApiKey ? "复制中…" : "复制"}
@@ -156,8 +156,8 @@ export function ApiKeySection(props: { form: UseProviderEditorFormReturn }) {
                 size="sm"
                 className={
                   isZeroMultiplier(costMultiplierValue)
-                    ? "h-9 shrink-0 border-emerald-500/30 bg-emerald-500/10 text-emerald-700 hover:bg-emerald-500/15 dark:border-emerald-400/30 dark:bg-emerald-500/15 dark:text-emerald-300 dark:hover:bg-emerald-500/20"
-                    : "h-9 shrink-0"
+                    ? "h-8 shrink-0 border-emerald-500/30 bg-emerald-500/10 text-emerald-700 hover:bg-emerald-500/15 dark:border-emerald-400/30 dark:bg-emerald-500/15 dark:text-emerald-300 dark:hover:bg-emerald-500/20"
+                    : "h-8 shrink-0"
                 }
                 disabled={saving}
                 onClick={() =>

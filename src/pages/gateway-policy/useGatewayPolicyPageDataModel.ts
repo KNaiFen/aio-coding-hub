@@ -28,13 +28,69 @@ import {
 } from "../../services/gateway/modelRoutingPolicy";
 import { formatActionFailureToast } from "../../utils/errors";
 
-type GatewayPolicyTabKey = "general" | "proxy" | "cx2cc";
+export type GatewayPolicyGeneralSectionKey =
+  | "rectifier"
+  | "network"
+  | "session"
+  | "retry"
+  | "error_rules"
+  | "model_routing";
 
-export const GATEWAY_POLICY_TABS: Array<{ key: GatewayPolicyTabKey; label: string }> = [
-  { key: "general", label: "通用策略" },
-  { key: "proxy", label: "代理管理" },
-  { key: "cx2cc", label: "CX2CC 桥接" },
+export type GatewayPolicyTabKey = GatewayPolicyGeneralSectionKey | "proxy" | "cx2cc";
+
+export type GatewayPolicyTabGroup = {
+  id: string;
+  label: string;
+  items: Array<{ key: GatewayPolicyTabKey; label: string }>;
+};
+
+export const GATEWAY_POLICY_TAB_GROUPS: GatewayPolicyTabGroup[] = [
+  {
+    id: "core",
+    label: "基础策略",
+    items: [
+      { key: "rectifier", label: "整流与兼容" },
+      { key: "network", label: "网络与超时" },
+      { key: "session", label: "会话与提醒" },
+    ],
+  },
+  {
+    id: "rules",
+    label: "容错与路由",
+    items: [
+      { key: "retry", label: "熔断与重试" },
+      { key: "error_rules", label: "错误响应规则" },
+      { key: "model_routing", label: "全局模型路由" },
+    ],
+  },
+  {
+    id: "extensions",
+    label: "代理与桥接",
+    items: [
+      { key: "proxy", label: "代理管理" },
+      { key: "cx2cc", label: "CX2CC 桥接" },
+    ],
+  },
 ];
+
+export const GATEWAY_POLICY_TABS: Array<{ key: GatewayPolicyTabKey; label: string }> =
+  GATEWAY_POLICY_TAB_GROUPS.flatMap((group) => group.items);
+
+function parseGatewayPolicyTab(raw: string | null): GatewayPolicyTabKey {
+  switch (raw) {
+    case "network":
+    case "session":
+    case "retry":
+    case "error_rules":
+    case "model_routing":
+    case "proxy":
+    case "cx2cc":
+    case "rectifier":
+      return raw;
+    default:
+      return "rectifier";
+  }
+}
 
 const DEFAULT_RECTIFIER: GatewayRectifierSettingsPatch = {
   verbose_provider_error: true,
@@ -76,9 +132,7 @@ function readRectifierSettings(settings: AppSettings): GatewayRectifierSettingsP
 
 export function useGatewayPolicyPageDataModel() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const rawTab = searchParams.get("tab");
-  const tab: GatewayPolicyTabKey =
-    rawTab === "proxy" ? "proxy" : rawTab === "cx2cc" ? "cx2cc" : "general";
+  const tab: GatewayPolicyTabKey = parseGatewayPolicyTab(searchParams.get("tab"));
 
   function setTab(next: GatewayPolicyTabKey) {
     setSearchParams(

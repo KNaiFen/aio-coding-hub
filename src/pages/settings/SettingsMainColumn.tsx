@@ -115,11 +115,11 @@ function GatewayServiceCard({
   gatewayStopMutation: ReturnType<typeof useGatewayStopMutation>;
 }) {
   return (
-    <section className="py-5 first:pt-0">
-      <div className="flex items-center justify-between gap-2 pb-2.5">
-        <div className="text-[12.5px] font-semibold tracking-[-0.015em] text-foreground">
+    <section className="px-5 py-3.5">
+      <div className="flex items-center justify-between gap-2 pb-1.5">
+        <h2 className="text-[13.5px] font-semibold tracking-[-0.015em] text-foreground">
           网关服务
-        </div>
+        </h2>
         <span
           className={cn(
             "inline-flex items-center gap-1.5 font-mono text-xs font-medium",
@@ -149,7 +149,7 @@ function GatewayServiceCard({
         </span>
       </div>
 
-      <div className="divide-y divide-line-subtle border-t border-line-subtle">
+      <div className="divide-y divide-line-subtle/65">
         <SettingsRow label="服务状态">
           <div className="flex gap-2">
             <Button
@@ -225,7 +225,7 @@ function GatewayServiceCard({
               })
             }
             onKeyDown={blurOnEnter}
-            className="h-7 w-24 font-mono text-xs tabular-nums"
+            className="h-8 w-24 font-mono text-xs tabular-nums"
             min={1024}
             max={65535}
             disabled={settingsInputsDisabled}
@@ -301,11 +301,11 @@ function SystemSettingsPanel({
   settingsInputsDisabled: boolean;
 }) {
   return (
-    <section className="min-w-0 py-5">
-      <h3 className="pb-2.5 text-[12.5px] font-semibold tracking-[-0.015em] text-foreground">
+    <section className="min-w-0 px-5 py-3.5">
+      <h3 className="pb-1.5 text-[13.5px] font-semibold tracking-[-0.015em] text-foreground">
         系统设置
       </h3>
-      <div className="divide-y divide-line-subtle border-t border-line-subtle">
+      <div className="divide-y divide-line-subtle/65">
         <BooleanSettingsSwitchRow
           label="开机自启"
           persistKey="auto_start"
@@ -360,7 +360,7 @@ function SystemSettingsPanel({
                 })
               }
               onKeyDown={blurOnEnter}
-              className="h-7 w-16 text-xs tabular-nums"
+              className="h-8 w-20 text-xs tabular-nums"
               min={1}
               max={3650}
               disabled={settingsInputsDisabled}
@@ -388,7 +388,7 @@ function SystemSettingsPanel({
                 })
               }
               onKeyDown={blurOnEnter}
-              className="h-7 w-16 text-xs tabular-nums"
+              className="h-8 w-20 text-xs tabular-nums"
               min={1}
               max={3650}
               disabled={settingsInputsDisabled}
@@ -416,11 +416,11 @@ function NotificationSettingsPanel({
   | "sendSystemNotificationTest"
 >) {
   return (
-    <section className="min-w-0 py-5">
-      <h3 className="pb-2.5 text-[12.5px] font-semibold tracking-[-0.015em] text-foreground">
+    <section className="min-w-0 px-5 py-3.5">
+      <h3 className="pb-1.5 text-[13.5px] font-semibold tracking-[-0.015em] text-foreground">
         系统通知
       </h3>
-      <div className="divide-y divide-line-subtle border-t border-line-subtle">
+      <div className="divide-y divide-line-subtle/65">
         <SettingsRow label="权限状态">
           <span
             className={cn(
@@ -630,11 +630,11 @@ function UiPreferencesPanel({
   settingsInputsDisabled: boolean;
 }) {
   return (
-    <section className="min-w-0 py-5">
-      <h3 className="pb-2.5 text-[12.5px] font-semibold tracking-[-0.015em] text-foreground">
+    <section className="min-w-0 px-5 py-3.5">
+      <h3 className="pb-1.5 text-[13.5px] font-semibold tracking-[-0.015em] text-foreground">
         UI 偏好
       </h3>
-      <div className="divide-y divide-line-subtle border-t border-line-subtle">
+      <div className="divide-y divide-line-subtle/65">
         <ThemeSelector theme={theme} setTheme={setTheme} />
         <HomeUsagePeriodSelector
           homeUsagePeriod={homeUsagePeriod}
@@ -737,11 +737,11 @@ export function SettingsMainColumn({
     gatewayAvailable !== "available" || !gateway?.running || settingsSaving;
 
   return (
-    <div className="min-w-0 divide-y divide-line-subtle">
+    <div className="min-w-0 divide-y divide-line-subtle pb-4">
       {settingsReadErrorMessage ? (
         <div
           role="alert"
-          className="mb-4 border-l-2 border-amber-500 bg-amber-500/[0.06] px-3.5 py-2.5 text-xs text-amber-800 dark:text-amber-300"
+          className="border-l-2 border-amber-500 bg-amber-500/[0.06] px-5 py-2.5 text-xs text-amber-800 dark:text-amber-300"
         >
           {settingsReadErrorMessage}
         </div>

@@ -18,7 +18,7 @@ export function SettingsSidebar({
 
   return (
     <>
-      <div className="min-w-0 divide-y divide-line-subtle pb-6">
+      <div className="min-w-0 divide-y divide-line-subtle pb-4">
         <SettingsDataManagementCard {...sidebar.dataManagementCardProps} />
 
         <SettingsDataSyncCard {...sidebar.dataSyncCardProps} />

@@ -157,6 +157,7 @@ describe("cli-manager/GeneralTab", () => {
     const onRotateGatewayToken = vi.fn();
     renderTab(
       <GatewayPolicyGeneralTab
+        section="network"
         {...createDefaultTabProps({
           onGatewayListenSaved,
           onRotateGatewayToken,
@@ -174,7 +175,7 @@ describe("cli-manager/GeneralTab", () => {
     );
   });
 
-  it("creates an upstream error response rule below circuit and retry settings", async () => {
+  it("creates an upstream error response rule in dedicated error_rules section", async () => {
     const appSettings = createTestAppSettings();
     const onPersistCommonSettings = vi.fn().mockImplementation(async (patch) =>
       createTestAppSettings({
@@ -183,7 +184,10 @@ describe("cli-manager/GeneralTab", () => {
       })
     );
     renderTab(
-      <GatewayPolicyGeneralTab {...createDefaultTabProps({ appSettings, onPersistCommonSettings })} />
+      <GatewayPolicyGeneralTab
+        section="error_rules"
+        {...createDefaultTabProps({ appSettings, onPersistCommonSettings })}
+      />
     );
 
     expect(screen.getByText("上游错误响应规则")).toBeInTheDocument();
@@ -227,9 +231,10 @@ describe("cli-manager/GeneralTab", () => {
         },
       ],
     });
-    renderTab(<GatewayPolicyGeneralTab {...createDefaultTabProps({ appSettings })} />);
+    renderTab(
+      <GatewayPolicyGeneralTab section="error_rules" {...createDefaultTabProps({ appSettings })} />
+    );
 
-    fireEvent.click(screen.getByRole("button", { name: "展开上游错误响应规则" }));
     expect(screen.getByText(/供应商 #7$/u)).toBeInTheDocument();
     expect(screen.queryByText(/已删除供应商/u)).not.toBeInTheDocument();
 
@@ -250,7 +255,7 @@ describe("cli-manager/GeneralTab", () => {
     expect(screen.getAllByText("数据不可用").length).toBeGreaterThan(0);
   });
 
-  it("wires switches, inputs and navigation actions when available", () => {
+  it("wires switches, inputs and navigation actions across sections when available", () => {
     navigateMock.mockClear();
 
     const rectifier = createTestGatewayRectifierSettingsPatch();
@@ -275,88 +280,80 @@ describe("cli-manager/GeneralTab", () => {
     const setCircuitBreakerOpenDurationMinutes = vi.fn();
     const blurOnEnter = vi.fn();
 
-    const props = createDefaultTabProps({
+    const baseProps = createDefaultTabProps({
       appSettings: createTestAppSettings(),
       onPersistCommonSettings,
     });
-    renderTab(
-      <GatewayPolicyGeneralTab
-        {...props}
-        rectifier={{ draft: rectifier, saving: false, persist: onPersistRectifier }}
-        toggles={{
-          ...props.toggles,
-          circuitBreakerNotice: {
-            ...props.toggles.circuitBreakerNotice,
-            persist: onPersistCircuitBreakerNotice,
-          },
-          sessionReuse: {
-            ...props.toggles.sessionReuse,
-            persist: onPersistSessionReuse,
-          },
-          codexSessionIdCompletion: {
-            ...props.toggles.codexSessionIdCompletion,
-            persist: onPersistCodexSessionIdCompletion,
-          },
-          cacheAnomalyMonitor: {
-            ...props.toggles.cacheAnomalyMonitor,
-            persist: onPersistCacheAnomalyMonitor,
-          },
-        }}
-        timeouts={{
-          firstByte: {
-            ...props.timeouts.firstByte,
-            setValue: setUpstreamFirstByteTimeoutSeconds,
-          },
-          streamErrorGuard: {
-            ...props.timeouts.streamErrorGuard,
-            setValue: setStreamInternalErrorGuardMs,
-          },
-          streamIdle: {
-            ...props.timeouts.streamIdle,
-            setValue: setUpstreamStreamIdleTimeoutSeconds,
-          },
-          nonStreaming: {
-            ...props.timeouts.nonStreaming,
-            setValue: setUpstreamRequestTimeoutNonStreamingSeconds,
-          },
-        }}
-        circuitBreaker={{
-          cooldown: {
-            ...props.circuitBreaker.cooldown,
-            setValue: setProviderCooldownSeconds,
-          },
-          pingCacheTtl: {
-            ...props.circuitBreaker.pingCacheTtl,
-            setValue: setProviderBaseUrlPingCacheTtlSeconds,
-          },
-          failureThreshold: {
-            ...props.circuitBreaker.failureThreshold,
-            setValue: setCircuitBreakerFailureThreshold,
-          },
-          openDuration: {
-            ...props.circuitBreaker.openDuration,
-            setValue: setCircuitBreakerOpenDurationMinutes,
-          },
-        }}
-        blurOnEnter={blurOnEnter}
-      />
-    );
+    const fullProps: GatewayPolicyGeneralTabProps = {
+      ...baseProps,
+      rectifier: { draft: rectifier, saving: false, persist: onPersistRectifier },
+      toggles: {
+        ...baseProps.toggles,
+        circuitBreakerNotice: {
+          ...baseProps.toggles.circuitBreakerNotice,
+          persist: onPersistCircuitBreakerNotice,
+        },
+        sessionReuse: {
+          ...baseProps.toggles.sessionReuse,
+          persist: onPersistSessionReuse,
+        },
+        codexSessionIdCompletion: {
+          ...baseProps.toggles.codexSessionIdCompletion,
+          persist: onPersistCodexSessionIdCompletion,
+        },
+        cacheAnomalyMonitor: {
+          ...baseProps.toggles.cacheAnomalyMonitor,
+          persist: onPersistCacheAnomalyMonitor,
+        },
+      },
+      timeouts: {
+        firstByte: {
+          ...baseProps.timeouts.firstByte,
+          setValue: setUpstreamFirstByteTimeoutSeconds,
+        },
+        streamErrorGuard: {
+          ...baseProps.timeouts.streamErrorGuard,
+          setValue: setStreamInternalErrorGuardMs,
+        },
+        streamIdle: {
+          ...baseProps.timeouts.streamIdle,
+          setValue: setUpstreamStreamIdleTimeoutSeconds,
+        },
+        nonStreaming: {
+          ...baseProps.timeouts.nonStreaming,
+          setValue: setUpstreamRequestTimeoutNonStreamingSeconds,
+        },
+      },
+      circuitBreaker: {
+        cooldown: {
+          ...baseProps.circuitBreaker.cooldown,
+          setValue: setProviderCooldownSeconds,
+        },
+        pingCacheTtl: {
+          ...baseProps.circuitBreaker.pingCacheTtl,
+          setValue: setProviderBaseUrlPingCacheTtlSeconds,
+        },
+        failureThreshold: {
+          ...baseProps.circuitBreaker.failureThreshold,
+          setValue: setCircuitBreakerFailureThreshold,
+        },
+        openDuration: {
+          ...baseProps.circuitBreaker.openDuration,
+          setValue: setCircuitBreakerOpenDurationMinutes,
+        },
+      },
+      blurOnEnter,
+    };
 
-    // Navigation
-    fireEvent.click(screen.getByRole("button", { name: "打开控制台" }));
-    expect(navigateMock).toHaveBeenCalledWith("/console");
-
-    // Toggle a few switches to execute handler paths.
-    const switches = screen.getAllByRole("switch");
-    expect(switches.length).toBeGreaterThan(5);
-    for (const el of switches) {
+    // Rectifier section
+    const { rerender } = renderTab(<GatewayPolicyGeneralTab section="rectifier" {...fullProps} />);
+    const rectifierSwitches = screen.getAllByRole("switch");
+    expect(rectifierSwitches.length).toBeGreaterThan(5);
+    for (const el of rectifierSwitches) {
       fireEvent.click(el);
     }
     expect(onPersistRectifier).toHaveBeenCalled();
-    expect(onPersistCircuitBreakerNotice).toHaveBeenCalled();
-    expect(onPersistSessionReuse).toHaveBeenCalledWith(false);
     expect(onPersistCodexSessionIdCompletion).toHaveBeenCalled();
-    expect(onPersistCacheAnomalyMonitor).toHaveBeenCalled();
     expect(
       screen.getByText(/仅为使用第三方 API Key.*官方 Anthropic 和 OAuth 请求会保留/)
     ).toBeInTheDocument();
@@ -364,70 +361,96 @@ describe("cli-manager/GeneralTab", () => {
       screen.getByText(/独立搜索（alpha\/search）不参与补全，其兼容处理始终生效/)
     ).toBeInTheDocument();
 
-    // Copy is sourced from central config.
+    // Session & notifications section
+    rerender(
+      <MemoryRouter>
+        <GatewayPolicyGeneralTab section="session" {...fullProps} />
+      </MemoryRouter>
+    );
+    fireEvent.click(screen.getByRole("button", { name: "打开控制台" }));
+    expect(navigateMock).toHaveBeenCalledWith("/console");
+    for (const el of screen.getAllByRole("switch")) {
+      fireEvent.click(el);
+    }
+    expect(onPersistSessionReuse).toHaveBeenCalledWith(false);
+    expect(onPersistCircuitBreakerNotice).toHaveBeenCalled();
+    expect(onPersistCacheAnomalyMonitor).toHaveBeenCalled();
     expect(screen.getByText(CACHE_ANOMALY_MONITOR_GUIDE_COPY.overview)).toBeInTheDocument();
     expect(screen.getByText(CACHE_ANOMALY_MONITOR_GUIDE_COPY.thresholds)).toBeInTheDocument();
 
-    // Inputs: change + blur should validate and persist (or toast on invalid)
-    fireEvent.click(screen.getByRole("button", { name: /熔断与重试/ }));
+    // Network & timeouts section
+    rerender(
+      <MemoryRouter>
+        <GatewayPolicyGeneralTab section="network" {...fullProps} />
+      </MemoryRouter>
+    );
     expect(
       screen.getByText(/Codex Responses SSE.*心跳和空状态事件不会延长等待/)
     ).toBeInTheDocument();
-    const inputs = screen.getAllByRole("spinbutton");
-    expect(inputs.length).toBeGreaterThan(6);
+    const timeoutInputs = screen.getAllByRole("spinbutton");
+    expect(timeoutInputs).toHaveLength(4);
 
-    fireEvent.keyDown(inputs[0], { key: "Enter" });
+    fireEvent.keyDown(timeoutInputs[0], { key: "Enter" });
     expect(blurOnEnter).toHaveBeenCalled();
 
-    fireEvent.change(inputs[0], { target: { value: "5" } });
-    fireEvent.blur(inputs[0], { target: { value: "5" } });
+    fireEvent.change(timeoutInputs[0], { target: { value: "5" } });
+    fireEvent.blur(timeoutInputs[0], { target: { value: "5" } });
     expect(setUpstreamFirstByteTimeoutSeconds).toHaveBeenCalled();
     expect(onPersistCommonSettings).toHaveBeenCalledWith({
       upstream_first_byte_timeout_seconds: 5,
     });
 
-    fireEvent.change(inputs[1], { target: { value: "750" } });
-    fireEvent.blur(inputs[1], { target: { value: "750" } });
+    fireEvent.change(timeoutInputs[1], { target: { value: "750" } });
+    fireEvent.blur(timeoutInputs[1], { target: { value: "750" } });
     expect(setStreamInternalErrorGuardMs).toHaveBeenCalledWith(750);
     expect(onPersistCommonSettings).toHaveBeenCalledWith({
       stream_internal_error_guard_ms: 750,
     });
-    fireEvent.change(inputs[1], { target: { value: "5001" } });
-    fireEvent.blur(inputs[1], { target: { value: "5001" } });
+    fireEvent.change(timeoutInputs[1], { target: { value: "5001" } });
+    fireEvent.blur(timeoutInputs[1], { target: { value: "5001" } });
     expect(toast).toHaveBeenCalledWith("流内部错误观察窗口必须为 0-5000 毫秒");
     expect(setStreamInternalErrorGuardMs).toHaveBeenCalledWith(500);
 
-    fireEvent.change(inputs[2], { target: { value: "-1" } });
-    fireEvent.blur(inputs[2], { target: { value: "-1" } });
+    fireEvent.change(timeoutInputs[2], { target: { value: "-1" } });
+    fireEvent.blur(timeoutInputs[2], { target: { value: "-1" } });
     expect(toast).toHaveBeenCalledWith("上游流式空闲超时必须为 0（禁用）或 60-3600 秒");
     expect(setUpstreamStreamIdleTimeoutSeconds).toHaveBeenCalled();
 
-    fireEvent.change(inputs[3], { target: { value: "10" } });
-    fireEvent.blur(inputs[3], { target: { value: "10" } });
+    fireEvent.change(timeoutInputs[3], { target: { value: "10" } });
+    fireEvent.blur(timeoutInputs[3], { target: { value: "10" } });
     expect(setUpstreamRequestTimeoutNonStreamingSeconds).toHaveBeenCalled();
     expect(onPersistCommonSettings).toHaveBeenCalledWith({
       upstream_request_timeout_non_streaming_seconds: 10,
     });
 
-    fireEvent.change(inputs[4], { target: { value: "12" } });
-    fireEvent.blur(inputs[4], { target: { value: "12" } });
+    // Retry & circuit breaker section
+    rerender(
+      <MemoryRouter>
+        <GatewayPolicyGeneralTab section="retry" {...fullProps} />
+      </MemoryRouter>
+    );
+    const cbInputs = screen.getAllByRole("spinbutton");
+    expect(cbInputs.length).toBeGreaterThanOrEqual(4);
+
+    fireEvent.change(cbInputs[0], { target: { value: "12" } });
+    fireEvent.blur(cbInputs[0], { target: { value: "12" } });
     expect(setProviderCooldownSeconds).toHaveBeenCalled();
     expect(onPersistCommonSettings).toHaveBeenCalledWith({ provider_cooldown_seconds: 12 });
 
-    fireEvent.change(inputs[5], { target: { value: "120" } });
-    fireEvent.blur(inputs[5], { target: { value: "120" } });
+    fireEvent.change(cbInputs[1], { target: { value: "120" } });
+    fireEvent.blur(cbInputs[1], { target: { value: "120" } });
     expect(setProviderBaseUrlPingCacheTtlSeconds).toHaveBeenCalled();
 
-    fireEvent.change(inputs[6], { target: { value: "6" } });
-    fireEvent.blur(inputs[6], { target: { value: "6" } });
+    fireEvent.change(cbInputs[2], { target: { value: "6" } });
+    fireEvent.blur(cbInputs[2], { target: { value: "6" } });
     expect(setCircuitBreakerFailureThreshold).toHaveBeenCalled();
 
-    fireEvent.change(inputs[7], { target: { value: "31" } });
-    fireEvent.blur(inputs[7], { target: { value: "31" } });
+    fireEvent.change(cbInputs[3], { target: { value: "31" } });
+    fireEvent.blur(cbInputs[3], { target: { value: "31" } });
     expect(setCircuitBreakerOpenDurationMinutes).toHaveBeenCalled();
   });
 
-  it("keeps retry policy details collapsed until opened and persists the global policy", async () => {
+  it("renders retry policy directly in dedicated retry section and persists the global policy", async () => {
     const upstreamRetryPolicy = {
       ...DEFAULT_UPSTREAM_RETRY_POLICY,
       max_retries: 2,
@@ -440,6 +463,7 @@ describe("cli-manager/GeneralTab", () => {
 
     renderTab(
       <GatewayPolicyGeneralTab
+        section="retry"
         {...createDefaultTabProps({
           appSettings: createTestAppSettings({ upstream_retry_policy: upstreamRetryPolicy }),
           onPersistCommonSettings,
@@ -453,9 +477,6 @@ describe("cli-manager/GeneralTab", () => {
       />
     );
 
-    expect(screen.queryByText("HTTP 规则")).not.toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole("button", { name: /熔断与重试/ }));
     expect(screen.getByText("HTTP 规则")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "保存重试策略" }));
@@ -469,8 +490,9 @@ describe("cli-manager/GeneralTab", () => {
   });
 
   it("shows readonly banner and disables settings controls", () => {
-    renderTab(
+    const { rerender } = renderTab(
       <GatewayPolicyGeneralTab
+        section="rectifier"
         {...createDefaultTabProps({ appSettings: createTestAppSettings() })}
         settingsReadErrorMessage="设置文件读取失败"
         settingsWriteBlocked
@@ -479,12 +501,25 @@ describe("cli-manager/GeneralTab", () => {
 
     expect(screen.getByText("设置文件读取失败")).toBeInTheDocument();
     expect(screen.getAllByRole("switch")[0]).toBeDisabled();
+
+    rerender(
+      <MemoryRouter>
+        <GatewayPolicyGeneralTab
+          section="network"
+          {...createDefaultTabProps({ appSettings: createTestAppSettings() })}
+          settingsReadErrorMessage="设置文件读取失败"
+          settingsWriteBlocked
+        />
+      </MemoryRouter>
+    );
     expect(screen.getAllByRole("spinbutton")[0]).toBeDisabled();
   });
 
   it("routes users from the outbound proxy hint row to the proxy management tab", () => {
     const onOpenProxyTab = vi.fn();
-    renderTab(<GatewayPolicyGeneralTab {...createDefaultTabProps({ onOpenProxyTab })} />);
+    renderTab(
+      <GatewayPolicyGeneralTab section="network" {...createDefaultTabProps({ onOpenProxyTab })} />
+    );
 
     expect(screen.getByText("出站代理")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "前往代理管理" }));

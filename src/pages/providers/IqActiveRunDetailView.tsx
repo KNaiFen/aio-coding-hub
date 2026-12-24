@@ -1,17 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
-import { IQ_JUDGE_MODE_LABELS, IQ_VERDICT_LABELS } from "../../constants/iqTest";
 import type { IqRunProgressState } from "../../hooks/useIqRunProgress";
 import type { ActiveIqRunSnapshot } from "../../services/providers/iqTest";
-import { cn } from "../../utils/cn";
-import { IqCaseFingerprintDetail } from "./IqCaseFingerprintDetail";
 import { IqLiveProgressBanner } from "./IqLiveProgressBanner";
-import { CaseObservationMeta } from "./IqRunDetailView";
+import { IqCaseResultRow } from "./IqRunDetailView";
 import {
   IQ_TRIGGER_LABELS,
   formatIqActiveStepCounter,
   formatIqRunTime,
-  verdictBadgeClass,
-  verdictTextClass,
 } from "./iqPresentation";
 
 const ACTIVE_DETAIL_TICK_MS = 100;
@@ -81,9 +76,9 @@ export function IqActiveRunDetailView({
     <section
       aria-label="进行中的智商测试详情"
       data-testid="iq-active-run-detail"
-      className="space-y-4"
+      className="space-y-3"
     >
-      <div className="space-y-2 border-b border-line-subtle pb-3">
+      <div className="space-y-1.5 border-b border-line-subtle pb-3">
         <div className="flex flex-wrap items-center gap-2">
           <span
             aria-hidden="true"
@@ -93,11 +88,11 @@ export function IqActiveRunDetailView({
             测试中
           </span>
           {sourceLabel ? (
-            <span className="max-w-full truncate rounded border border-line-subtle bg-surface-inset px-1.5 py-0.5 text-[11px] font-medium text-foreground">
+            <span className="max-w-full truncate rounded bg-surface-inset px-1.5 py-0.5 text-[11px] font-medium text-foreground">
               {sourceLabel}
             </span>
           ) : null}
-          <span className="whitespace-nowrap text-xs text-muted-foreground">
+          <span className="whitespace-nowrap text-[11.5px] text-muted-foreground">
             {IQ_TRIGGER_LABELS[run.triggerSource]}
           </span>
           {stepCounter ? (
@@ -107,18 +102,25 @@ export function IqActiveRunDetailView({
           ) : null}
         </div>
 
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 font-mono text-[11px] tabular-nums text-muted-foreground">
+        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 font-mono text-[11px] tabular-nums text-muted-foreground">
           <span>
             {safeStartedAtMs > 0 ? `开始于 ${formatIqRunTime(safeStartedAtMs)}` : "开始时间待同步"}
           </span>
-          {run.testedModel ? <span>模型：{run.testedModel}</span> : null}
+          {run.testedModel ? (
+            <>
+              <span aria-hidden="true" className="text-line-strong">
+                ·
+              </span>
+              <span>模型 {run.testedModel}</span>
+            </>
+          ) : null}
         </div>
       </div>
 
       <IqLiveProgressBanner progress={liveProgressState} />
 
       {completedCases.length > 0 ? (
-        <div className="space-y-3">
+        <div className="space-y-1">
           <div className="flex items-center justify-between gap-2 border-b border-line-subtle pb-2">
             <h3 className="text-xs font-semibold text-foreground">已完成的阶段题目</h3>
             <span className="whitespace-nowrap font-mono text-[11px] tabular-nums text-muted-foreground">
@@ -127,71 +129,15 @@ export function IqActiveRunDetailView({
           </div>
 
           <div className="divide-y divide-line-subtle">
-            {completedCases.map((caseResult, index) => {
-              const prompt = casePromptByUuid?.get(caseResult.caseUuid);
-              const badgeClass = verdictBadgeClass(caseResult.verdict);
-              return (
-                <article
-                  key={`${caseResult.caseUuid}-${index}`}
-                  className="space-y-2.5 py-3.5 first:pt-0"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-[13px] font-semibold text-foreground">
-                      {caseResult.caseName}
-                    </span>
-                    <span className="flex flex-wrap items-center gap-2 font-mono text-[11px] tabular-nums">
-                      <span className="whitespace-nowrap rounded border border-line-subtle bg-surface-inset px-1.5 py-0.5 text-muted-foreground">
-                        {IQ_JUDGE_MODE_LABELS[caseResult.judgeMode]}
-                      </span>
-                      <span
-                        className={cn(
-                          "whitespace-nowrap font-medium",
-                          badgeClass ?? verdictTextClass(caseResult.verdict)
-                        )}
-                      >
-                        {IQ_VERDICT_LABELS[caseResult.verdict]}
-                      </span>
-                      {caseResult.score != null ? (
-                        <span className="whitespace-nowrap text-foreground">
-                          {caseResult.score} 分
-                        </span>
-                      ) : null}
-                    </span>
-                  </div>
-
-                  <CaseObservationMeta
-                    caseResult={caseResult}
-                    requestedModel={run.testedModel}
-                  />
-
-                  {caseResult.fingerprint ? (
-                    <IqCaseFingerprintDetail fingerprint={caseResult.fingerprint} />
-                  ) : null}
-
-                  {caseResult.reason ? (
-                    <div className="text-xs text-muted-foreground">
-                      判定说明：{caseResult.reason}
-                    </div>
-                  ) : null}
-
-                  {prompt ? (
-                    <div className="space-y-1">
-                      <div className="text-[11px] font-medium text-muted-foreground">题目 Prompt</div>
-                      <div className="whitespace-pre-wrap break-words rounded-md border border-line-subtle bg-surface-inset/60 px-2.5 py-2 text-xs text-foreground/90">
-                        {prompt}
-                      </div>
-                    </div>
-                  ) : null}
-
-                  <div className="space-y-1">
-                    <div className="text-[11px] font-medium text-muted-foreground">模型原始回答</div>
-                    <pre className="whitespace-pre-wrap break-words rounded-md border border-line-subtle bg-surface-inset p-2.5 font-mono text-[11.5px] leading-relaxed text-foreground">
-                      {caseResult.responseText || "（空响应）"}
-                    </pre>
-                  </div>
-                </article>
-              );
-            })}
+            {completedCases.map((caseResult, index) => (
+              <IqCaseResultRow
+                key={`${caseResult.caseUuid}-${index}`}
+                index={index}
+                caseResult={caseResult}
+                requestedModel={run.testedModel}
+                prompt={casePromptByUuid?.get(caseResult.caseUuid)}
+              />
+            ))}
           </div>
         </div>
       ) : (

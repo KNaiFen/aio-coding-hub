@@ -215,7 +215,7 @@ export function CliManagerCx2ccTab({
               }}
               placeholder="gpt-5.4"
               mono
-              className="h-7 w-[240px] max-w-full text-xs"
+              className="h-8 w-[240px] max-w-full text-xs"
               disabled={controlsDisabled}
             />
           </SettingItem>
@@ -236,7 +236,7 @@ export function CliManagerCx2ccTab({
               }}
               placeholder="gpt-5.4"
               mono
-              className="h-7 w-[240px] max-w-full text-xs"
+              className="h-8 w-[240px] max-w-full text-xs"
               disabled={controlsDisabled}
             />
           </SettingItem>
@@ -254,7 +254,7 @@ export function CliManagerCx2ccTab({
               }}
               placeholder="gpt-5.4"
               mono
-              className="h-7 w-[240px] max-w-full text-xs"
+              className="h-8 w-[240px] max-w-full text-xs"
               disabled={controlsDisabled}
             />
           </SettingItem>
@@ -272,7 +272,7 @@ export function CliManagerCx2ccTab({
               }}
               placeholder="gpt-5.4"
               mono
-              className="h-7 w-[240px] max-w-full text-xs"
+              className="h-8 w-[240px] max-w-full text-xs"
               disabled={controlsDisabled}
             />
           </SettingItem>
@@ -324,7 +324,7 @@ export function CliManagerCx2ccTab({
               }}
               placeholder="例如: fast"
               mono
-              className="h-7 w-[240px] max-w-full text-xs"
+              className="h-8 w-[240px] max-w-full text-xs"
               disabled={controlsDisabled}
             />
           </SettingItem>

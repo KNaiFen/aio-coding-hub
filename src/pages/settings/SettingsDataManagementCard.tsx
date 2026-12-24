@@ -36,11 +36,11 @@ export function SettingsDataManagementCard({
   exportingConfig: boolean;
 }) {
   return (
-    <section className="py-5">
-      <div className="flex items-center justify-between gap-2 pb-2.5">
-        <div className="text-[12.5px] font-semibold tracking-[-0.015em] text-foreground">
+    <section className="px-5 py-3.5">
+      <div className="flex items-center justify-between gap-2 pb-1.5">
+        <h2 className="text-[13.5px] font-semibold tracking-[-0.015em] text-foreground">
           数据管理
-        </div>
+        </h2>
         <Button
           onClick={() => void openAppDataDir()}
           variant="secondary"
@@ -51,7 +51,7 @@ export function SettingsDataManagementCard({
           打开数据/日志目录
         </Button>
       </div>
-      <div className="divide-y divide-line-subtle border-t border-line-subtle">
+      <div className="divide-y divide-line-subtle/65">
         <SettingsRow label="数据磁盘占用">
           <span className="font-mono text-xs tabular-nums text-foreground">
             {dbDiskUsageAvailable === "checking"
@@ -110,13 +110,13 @@ export function SettingsDataManagementCard({
             清理
           </Button>
         </SettingsRow>
-        <div className="flex flex-col gap-2 py-2.5 sm:flex-row sm:items-start sm:justify-between sm:gap-6">
+        <div className="flex flex-col gap-1.5 py-2 sm:flex-row sm:items-start sm:justify-between sm:gap-5">
           <div className="min-w-0 sm:flex-1 sm:pr-2">
-            <div className="text-[13px] font-medium leading-snug text-foreground">导出配置</div>
-            <div className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
+            <div className="text-[12.5px] font-medium leading-snug text-foreground">导出配置</div>
+            <div className="mt-0.5 text-[11.5px] leading-relaxed text-muted-foreground">
               导出供应商、网关策略和路由等配置
             </div>
-            <div className="mt-1.5 text-[11px] text-amber-700 dark:text-amber-400">
+            <div className="mt-1 text-[11px] text-amber-700 dark:text-amber-400">
               包含 API Key 等敏感信息，请妥善保管
             </div>
           </div>

@@ -30,7 +30,7 @@ export function LimitCard({
   currentWindow,
 }: LimitCardProps) {
   return (
-    <div className="min-w-0 border-b border-line-subtle/70 pb-3">
+    <div className="min-w-0">
       <div className="flex min-h-6 items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-1.5">
           {icon ? (

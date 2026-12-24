@@ -45,11 +45,11 @@ export function SettingsDataSyncCard({
   syncModelPrices: (force: boolean) => Promise<void>;
 }) {
   return (
-    <section className="py-5">
-      <div className="pb-2.5 text-[12.5px] font-semibold tracking-[-0.015em] text-foreground">
+    <section className="px-5 py-3.5">
+      <h2 className="pb-1.5 text-[13.5px] font-semibold tracking-[-0.015em] text-foreground">
         数据与同步
-      </div>
-      <div className="divide-y divide-line-subtle border-t border-line-subtle">
+      </h2>
+      <div className="divide-y divide-line-subtle/65">
         <SettingsRow label="模型定价">
           <span className="font-mono text-xs tabular-nums text-foreground">
             {modelPricesAvailable === "checking"

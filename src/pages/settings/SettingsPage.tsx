@@ -20,7 +20,7 @@ export function SettingsPage() {
     <div className="flex h-full flex-col overflow-hidden">
       <PageHeader title="设置" />
       <div className="min-h-0 flex-1 overflow-y-auto scrollbar-overlay">
-        <div className="mx-auto w-full max-w-[880px] divide-y divide-line-subtle px-6 py-5">
+        <div className="grid min-h-full w-full grid-cols-1 divide-y divide-line-subtle xl:grid-cols-2 xl:divide-x xl:divide-y-0">
           <SettingsMainColumn
             gateway={gateway}
             gatewayAvailable={gatewayAvailable}

@@ -77,11 +77,12 @@ export function IqVisualCaptureHost() {
       tabIndex={-1}
       style={{
         position: "fixed",
-        left: "-9999px",
-        top: "-9999px",
+        left: 0,
+        top: 0,
         width: `${CAPTURE_WIDTH}px`,
         height: `${CAPTURE_HEIGHT}px`,
-        opacity: 0,
+        opacity: 0.001,
+        zIndex: -1,
         pointerEvents: "none",
         border: 0,
       }}

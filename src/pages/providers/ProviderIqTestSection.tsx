@@ -437,7 +437,7 @@ export function ProviderIqTestSection({
                 <div className="space-y-3.5 border-t border-line-subtle/70 pt-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="space-y-0.5">
-                      <span className="text-[13px] font-medium text-foreground">客户端模拟模式</span>
+                      <span className="text-[13px] font-semibold text-foreground">客户端模拟模式</span>
                       <p className="text-[11.5px] text-muted-foreground">
                         仅补充非认证客户端特征，不覆写 OAuth 鉴权头。
                       </p>
@@ -587,8 +587,8 @@ export function ProviderIqTestSection({
                 <div className="space-y-2.5 border-t border-line-subtle/70 pt-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
-                      <span className="text-[13px] font-medium text-foreground">测试题组</span>
-                      <span className="text-xs tabular-nums text-muted-foreground">
+                      <span className="text-[13px] font-semibold text-foreground">测试题组</span>
+                      <span className="font-mono text-xs tabular-nums text-muted-foreground">
                         已选 {draft.caseUuids.length} 题
                       </span>
                     </div>
@@ -609,7 +609,7 @@ export function ProviderIqTestSection({
                   </div>
 
                   {casesQuery.isLoading ? (
-                    <div className="flex items-center gap-2 border-y border-line-subtle py-3 text-xs text-muted-foreground">
+                    <div className="flex items-center gap-2 py-2.5 text-xs text-muted-foreground">
                       <Spinner size="sm" />
                       <span>正在加载题库…</span>
                     </div>
@@ -617,7 +617,7 @@ export function ProviderIqTestSection({
                     <div
                       id={casesErrorId}
                       role="alert"
-                      className="flex flex-wrap items-center justify-between gap-2 border-y border-rose-500/30 py-2.5 text-xs text-rose-700 dark:text-rose-300"
+                      className="flex flex-wrap items-center justify-between gap-2 rounded bg-rose-500/[0.06] px-2.5 py-2 text-xs text-rose-700 dark:text-rose-300"
                     >
                       <span>题库读取失败：{formatUnknownError(casesQuery.error)}</span>
                       <Button
@@ -630,14 +630,14 @@ export function ProviderIqTestSection({
                       </Button>
                     </div>
                   ) : enabledCases.length === 0 ? (
-                    <div className="border-y border-dashed border-line-subtle py-3 text-xs text-muted-foreground">
+                    <div className="rounded border border-dashed border-line-subtle px-3 py-2.5 text-xs text-muted-foreground">
                       题库暂无已启用题目，可在题库管理中启用内置或自定义题目。
                     </div>
                   ) : (
                     <div
                       role="group"
                       aria-label="智商测试题勾选列表"
-                      className="divide-y divide-line-subtle/60 border-y border-line-subtle"
+                      className="divide-y divide-line-subtle/60"
                     >
                       {enabledCases.map((item) => {
                         const checked = selectedCaseSet.has(item.caseUuid);
@@ -645,10 +645,10 @@ export function ProviderIqTestSection({
                           <label
                             key={item.caseUuid}
                             className={cn(
-                              "flex items-center justify-between gap-3 px-2 py-2 transition-colors",
+                              "flex items-center justify-between gap-3 rounded px-1.5 py-1.5 transition-colors",
                               disabled
                                 ? "cursor-not-allowed opacity-55"
-                                : "cursor-pointer hover:bg-state-hover/55"
+                                : "cursor-pointer hover:bg-state-hover/65"
                             )}
                           >
                             <span className="flex min-w-0 items-center gap-2.5">
@@ -662,16 +662,16 @@ export function ProviderIqTestSection({
                                 }
                                 className="h-3.5 w-3.5 shrink-0 rounded border-line accent-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/35"
                               />
-                              <span className="truncate text-[13px] font-medium text-foreground">
+                              <span className="truncate text-[12.5px] font-medium text-foreground">
                                 {item.name}
                               </span>
                             </span>
                             <span className="flex shrink-0 items-center gap-1.5">
-                              <span className="whitespace-nowrap rounded border border-line-subtle bg-surface-inset px-1.5 py-0.5 text-[11px] text-muted-foreground">
+                              <span className="whitespace-nowrap rounded bg-surface-inset px-1.5 py-0.5 text-[10.5px] text-muted-foreground">
                                 {CASE_KIND_TAGS[item.caseKind]}
                               </span>
                               {item.caseKind === "fingerprint" && item.evalMode === "fingerprint" ? null : (
-                                <span className="whitespace-nowrap rounded border border-line-subtle bg-surface-inset px-1.5 py-0.5 text-[11px] text-muted-foreground">
+                                <span className="whitespace-nowrap rounded bg-surface-inset px-1.5 py-0.5 text-[10.5px] text-muted-foreground">
                                   {EVAL_MODE_TAGS[item.evalMode]}
                                 </span>
                               )}
@@ -716,7 +716,7 @@ export function ProviderIqTestSection({
                     className="space-y-3 border-t border-line-subtle/70 pt-4 animate-in fade-in-0 duration-150 motion-reduce:animate-none"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-[13px] font-medium text-foreground">
+                      <span className="text-[13px] font-semibold text-foreground">
                         模型指纹校验目标
                       </span>
                       {bankStatusQuery.isSuccess && bankStatus !== null && !bankStatus.ready ? (
@@ -753,7 +753,7 @@ export function ProviderIqTestSection({
                       ) : null}
                     </div>
 
-                    <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_148px]">
+                    <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)_156px]">
                       <FormField label="预期底层家族 / 模型">
                         {(id) => (
                           <Select
@@ -815,12 +815,11 @@ export function ProviderIqTestSection({
                         )}
                       </FormField>
 
-                      <FormField label="最低置信度门槛（%）" hint="50–99">
-                        {(id, hintId) => (
-                          <div className="flex items-center gap-1.5">
+                      <FormField label="最低置信度门槛">
+                        {(id) => (
+                          <div className="relative">
                             <Input
                               id={id}
-                              aria-describedby={hintId}
                               aria-label="指纹最低置信度门槛"
                               aria-invalid={fingerprintConfidenceInvalid}
                               type="number"
@@ -829,12 +828,12 @@ export function ProviderIqTestSection({
                               step={1}
                               value={draft.fingerprintMinConfidence}
                               disabled={disabled}
-                              className="w-24 tabular-nums"
+                              className="pr-8 font-mono tabular-nums"
                               onChange={(event) =>
                                 iq.setFingerprintMinConfidence(event.currentTarget.value)
                               }
                             />
-                            <span className="shrink-0 font-mono text-xs text-muted-foreground">
+                            <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 font-mono text-xs text-muted-foreground">
                               %
                             </span>
                           </div>
@@ -843,7 +842,7 @@ export function ProviderIqTestSection({
                     </div>
 
                     <p className="text-[11.5px] text-muted-foreground">
-                      低于门槛或未配预期时仅标待复核，不触发熔断。
+                      置信度范围 50–99%；低于门槛或未配预期时仅标待复核，不触发熔断。
                     </p>
 
                     {fingerprintTargetInvalid ? (
@@ -862,7 +861,7 @@ export function ProviderIqTestSection({
                 {/* 可信裁判模型 */}
                 <div className="space-y-3 border-t border-line-subtle/70 pt-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-[13px] font-medium text-foreground">可信裁判模型</span>
+                    <span className="text-[13px] font-semibold text-foreground">可信裁判模型</span>
                     <RadioButtonGroup<IqJudgeModeChoice>
                       ariaLabel="可信裁判来源"
                       size="compact"
@@ -880,9 +879,9 @@ export function ProviderIqTestSection({
                   </div>
 
                   {draft.judgeMode === "inherit" ? (
-                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line-subtle/60 pb-2 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded bg-surface-inset px-3 py-2 text-xs">
                       <span className="text-muted-foreground">当前全局默认裁判</span>
-                      <span className="font-medium text-foreground">{globalJudgeDisplay}</span>
+                      <span className="font-mono font-medium text-foreground">{globalJudgeDisplay}</span>
                     </div>
                   ) : (
                     <div className="space-y-2.5">
@@ -974,7 +973,7 @@ export function ProviderIqTestSection({
                 {/* 降智自动熔断联动 */}
                 <div className="space-y-3 border-t border-line-subtle/70 pt-4">
                   <div className="flex flex-wrap items-center justify-between gap-3">
-                    <span className="text-[13px] font-medium text-foreground">降智自动熔断</span>
+                    <span className="text-[13px] font-semibold text-foreground">降智自动熔断</span>
                     <Switch
                       checked={draft.quarantineEnabled}
                       onCheckedChange={(quarantineEnabled) =>
