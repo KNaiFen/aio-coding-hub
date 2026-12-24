@@ -20,7 +20,10 @@ fn ensure_column(
     Ok(false)
 }
 
-fn ensure_columns(tx: &Transaction<'_>, force_seed_reference: bool) -> crate::shared::error::AppResult<()> {
+fn ensure_columns(
+    tx: &Transaction<'_>,
+    force_seed_reference: bool,
+) -> crate::shared::error::AppResult<()> {
     ensure_column(
         tx,
         "iq_global_settings",

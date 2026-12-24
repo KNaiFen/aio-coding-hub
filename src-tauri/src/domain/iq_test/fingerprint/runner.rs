@@ -242,8 +242,7 @@ async fn run_inner(
         );
     }
 
-    let samples: Vec<ProviderIqFingerprintSample> =
-        ordered_samples.into_iter().flatten().collect();
+    let samples: Vec<ProviderIqFingerprintSample> = ordered_samples.into_iter().flatten().collect();
     let bank_version = reference.built_at.clone();
     let bank_sha256 = reference.detector_sha256.clone();
     let all_failed = samples.iter().all(|sample| sample.error.is_some());

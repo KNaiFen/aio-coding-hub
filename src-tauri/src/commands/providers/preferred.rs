@@ -320,10 +320,9 @@ pub(crate) async fn providers_preferred_overview_get(
         for chunk in
             all_provider_ids.chunks(crate::domain::provider_oauth_limits::MAX_DISPLAY_PROVIDER_IDS)
         {
-            for snapshot in crate::domain::provider_oauth_limits::list_display_snapshots(
-                &db, chunk, now_unix,
-            )
-            .unwrap_or_default()
+            for snapshot in
+                crate::domain::provider_oauth_limits::list_display_snapshots(&db, chunk, now_unix)
+                    .unwrap_or_default()
             {
                 if snapshot.limited {
                     oauth_limited.insert(snapshot.provider_id);

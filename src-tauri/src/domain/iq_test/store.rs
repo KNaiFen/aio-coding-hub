@@ -66,7 +66,8 @@ fn decode_case(row: &rusqlite::Row<'_>) -> rusqlite::Result<IqTestCase> {
     let case_uuid: String = row.get("case_uuid")?;
     let case_kind: String = row.get("case_kind")?;
     let eval_mode: String = row.get("eval_mode")?;
-    let reference_artifact_html: Option<String> = row.get("reference_artifact_html").unwrap_or(None);
+    let reference_artifact_html: Option<String> =
+        row.get("reference_artifact_html").unwrap_or(None);
     let reference_score: Option<u8> = row
         .get::<_, Option<i64>>("reference_score")
         .unwrap_or(None)

@@ -428,7 +428,8 @@ fn build_primary_visual_bundle(
 ) -> (Vec<InlinePngImage>, Vec<String>, Option<u8>) {
     let mut bundle = Vec::with_capacity(reference_images.len() + candidate_frames.len());
     let mut manifest = Vec::with_capacity(reference_images.len() + candidate_frames.len());
-    let effective_ref_score = (!reference_images.is_empty()).then_some(reference_score.unwrap_or(95));
+    let effective_ref_score =
+        (!reference_images.is_empty()).then_some(reference_score.unwrap_or(95));
     for (idx, image) in reference_images.into_iter().enumerate() {
         let score_label = effective_ref_score
             .map(|score| format!("（约 {score} 分质量标尺）"))
@@ -515,7 +516,8 @@ pub(crate) async fn judge(
         let (primary_images, primary_manifest, active_ref_score) =
             build_primary_visual_bundle(reference_images, reference_score, images);
         let primary_system = visual_judge_system_prompt(criteria.as_deref(), active_ref_score);
-        let primary_prompt = visual_user_prompt(question, &audit, runtime_errors, &primary_manifest);
+        let primary_prompt =
+            visual_user_prompt(question, &audit, runtime_errors, &primary_manifest);
         match request_judge(
             app,
             db.clone(),
