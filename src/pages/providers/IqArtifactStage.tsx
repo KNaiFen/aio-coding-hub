@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   BookmarkCheck,
   Code2,
+  Copy,
   Eye,
   Film,
   Lock,
@@ -10,7 +11,9 @@ import {
   RotateCcw,
   ShieldAlert,
 } from "lucide-react";
+import { toast } from "sonner";
 import { IQ_JUDGE_MODE_LABELS, IQ_VERDICT_LABELS } from "../../constants/iqTest";
+import { copyText } from "../../services/clipboard";
 import {
   providerIqArtifactPreviewUrlGet,
   type ProviderIqArtifactView,
@@ -66,6 +69,7 @@ export type IqArtifactStageProps = {
   onReplayStage?: () => void;
   onViewModeChange?: (mode: IqArtifactStageViewMode) => void;
   stageHeightClassName?: string;
+  embedded?: boolean;
 };
 
 export function IqArtifactStage({
@@ -84,6 +88,7 @@ export function IqArtifactStage({
   onReplayStage,
   onViewModeChange,
   stageHeightClassName = "h-[320px] sm:h-[380px]",
+  embedded = false,
 }: IqArtifactStageProps) {
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const [previewState, setPreviewState] = useState<PreviewUrlState>({ status: "idle" });
@@ -167,145 +172,246 @@ export function IqArtifactStage({
   );
 
   return (
-    <div className="flex min-w-0 flex-col border-b border-line-subtle pb-3 lg:border-b-0 lg:pb-0">
-      <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs">
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <span
-            aria-hidden="true"
-            className={cn("h-2 w-2 shrink-0 rounded-full", verdictDotClass(artifact.judgeVerdict))}
-          />
-          <span className="truncate font-medium text-foreground">
-            {label ? `${label} · ` : ""}
-            {artifact.caseName}
-          </span>
-          {providerBadge ? (
-            <span className="max-w-full truncate rounded border border-line-subtle bg-surface-inset px-1.5 py-0.5 text-[10.5px] font-medium text-foreground">
-              {providerBadge}
-            </span>
-          ) : null}
-          <span className="whitespace-nowrap rounded border border-line-subtle bg-surface-inset px-1.5 py-0.5 text-[10.5px] text-muted-foreground">
-            {IQ_JUDGE_MODE_LABELS[artifact.judgeMode]}
-          </span>
-          {artifact.isProtected ? (
-            <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded border border-amber-500/35 bg-amber-500/10 px-1.5 py-0.5 text-[10.5px] font-medium text-amber-700 dark:text-amber-300">
-              <Lock className="h-2.5 w-2.5" aria-hidden="true" />
-              已保护
-            </span>
-          ) : null}
-        </div>
-        <div className="flex shrink-0 flex-wrap items-center gap-2 font-mono text-[11px] tabular-nums text-muted-foreground">
-          {showStageControls ? (
-            <span className="inline-flex items-center gap-1 font-sans">
-              {onReplayStage ? (
-                <Button
+    <div
+      className={cn(
+        "flex min-w-0 flex-col",
+        !embedded && "border-b border-line-subtle pb-3 lg:border-b-0 lg:pb-0"
+      )}
+    >
+      {embedded ? (
+        <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+          <div className="flex flex-wrap items-center gap-1">
+            {onViewModeChange ? (
+              <>
+                <button
                   type="button"
-                  variant="ghost"
-                  size="sm"
-                  aria-label={label ? `重播 ${label}` : `重播 ${artifact.caseName}`}
-                  disabled={viewMode !== "render"}
-                  onClick={onReplayStage}
-                  className="h-6 whitespace-nowrap px-1.5 text-[11px]"
+                  aria-pressed={viewMode === "render"}
+                  onClick={() => onViewModeChange("render")}
+                  className={cn(
+                    "inline-flex h-6 items-center gap-1 rounded px-2 text-[11.5px] transition-colors",
+                    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/35",
+                    viewMode === "render"
+                      ? "bg-state-selected font-medium text-state-selected-foreground"
+                      : "text-muted-foreground hover:bg-state-hover hover:text-foreground"
+                  )}
                 >
-                  <RotateCcw className="h-3 w-3" aria-hidden="true" />
-                  重播
-                </Button>
-              ) : null}
-              {onViewModeChange ? (
-                <>
-                  {sheetUrl ? (
-                    <Button
-                      type="button"
-                      variant={viewMode === "sheet" ? "secondary" : "ghost"}
-                      size="sm"
-                      aria-label={
-                        label ? `查看 ${label} 裁判切片` : `查看 ${artifact.caseName} 裁判切片`
-                      }
-                      onClick={() =>
-                        onViewModeChange(viewMode === "sheet" ? "render" : "sheet")
-                      }
-                      className="h-6 whitespace-nowrap px-1.5 text-[11px]"
-                    >
-                      <Film className="h-3 w-3" aria-hidden="true" />
-                      切片
-                    </Button>
-                  ) : null}
+                  <Eye className="h-3 w-3" aria-hidden="true" />
+                  渲染预览
+                </button>
+                {sheetUrl ? (
+                  <button
+                    type="button"
+                    aria-pressed={viewMode === "sheet"}
+                    onClick={() => onViewModeChange("sheet")}
+                    className={cn(
+                      "inline-flex h-6 items-center gap-1 rounded px-2 text-[11.5px] transition-colors",
+                      "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/35",
+                      viewMode === "sheet"
+                        ? "bg-state-selected font-medium text-state-selected-foreground"
+                        : "text-muted-foreground hover:bg-state-hover hover:text-foreground"
+                    )}
+                  >
+                    <Film className="h-3 w-3" aria-hidden="true" />
+                    裁判切片
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  aria-pressed={viewMode === "source"}
+                  onClick={() => onViewModeChange("source")}
+                  className={cn(
+                    "inline-flex h-6 items-center gap-1 rounded px-2 text-[11.5px] transition-colors",
+                    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/35",
+                    viewMode === "source"
+                      ? "bg-state-selected font-medium text-state-selected-foreground"
+                      : "text-muted-foreground hover:bg-state-hover hover:text-foreground"
+                  )}
+                >
+                  <Code2 className="h-3 w-3" aria-hidden="true" />
+                  原始源码
+                </button>
+              </>
+            ) : null}
+          </div>
+
+          <div className="flex shrink-0 items-center gap-1 text-muted-foreground">
+            {onReplayStage ? (
+              <button
+                type="button"
+                aria-label={`重播 ${artifact.caseName}`}
+                disabled={viewMode !== "render"}
+                onClick={onReplayStage}
+                className={cn(
+                  "inline-flex h-6 items-center gap-1 rounded px-1.5 text-[11px] transition-colors",
+                  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/35",
+                  "hover:bg-state-hover hover:text-foreground disabled:cursor-not-allowed disabled:opacity-45"
+                )}
+              >
+                <RotateCcw className="h-3 w-3" aria-hidden="true" />
+                重播
+              </button>
+            ) : null}
+            {artifact.contentText ? (
+              <button
+                type="button"
+                aria-label={`复制 ${artifact.caseName} 源码`}
+                onClick={() => {
+                  void copyText(artifact.contentText).then(
+                    () => toast("画作源码已复制"),
+                    () => toast("复制源码失败")
+                  );
+                }}
+                className="inline-flex h-6 items-center gap-1 rounded px-1.5 text-[11px] transition-colors hover:bg-state-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/35"
+              >
+                <Copy className="h-3 w-3" aria-hidden="true" />
+                复制源码
+              </button>
+            ) : null}
+          </div>
+        </div>
+      ) : (
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <span
+              aria-hidden="true"
+              className={cn(
+                "h-2 w-2 shrink-0 rounded-full",
+                verdictDotClass(artifact.judgeVerdict)
+              )}
+            />
+            <span className="truncate font-medium text-foreground">
+              {label ? `${label} · ` : ""}
+              {artifact.caseName}
+            </span>
+            {providerBadge ? (
+              <span className="max-w-full truncate rounded border border-line-subtle bg-surface-inset px-1.5 py-0.5 text-[10.5px] font-medium text-foreground">
+                {providerBadge}
+              </span>
+            ) : null}
+            <span className="whitespace-nowrap rounded border border-line-subtle bg-surface-inset px-1.5 py-0.5 text-[10.5px] text-muted-foreground">
+              {IQ_JUDGE_MODE_LABELS[artifact.judgeMode]}
+            </span>
+            {artifact.isProtected ? (
+              <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded border border-amber-500/35 bg-amber-500/10 px-1.5 py-0.5 text-[10.5px] font-medium text-amber-700 dark:text-amber-300">
+                <Lock className="h-2.5 w-2.5" aria-hidden="true" />
+                已保护
+              </span>
+            ) : null}
+          </div>
+          <div className="flex shrink-0 flex-wrap items-center gap-2 font-mono text-[11px] tabular-nums text-muted-foreground">
+            {showStageControls ? (
+              <span className="inline-flex items-center gap-1 font-sans">
+                {onReplayStage ? (
                   <Button
                     type="button"
                     variant="ghost"
                     size="sm"
-                    aria-label={
-                      viewMode === "render"
-                        ? label
-                          ? `查看 ${label} 源码`
-                          : `查看 ${artifact.caseName} 源码`
-                        : label
-                          ? `渲染预览 ${label}`
-                          : `渲染预览 ${artifact.caseName}`
-                    }
-                    onClick={() => onViewModeChange(viewMode === "render" ? "source" : "render")}
+                    aria-label={label ? `重播 ${label}` : `重播 ${artifact.caseName}`}
+                    disabled={viewMode !== "render"}
+                    onClick={onReplayStage}
                     className="h-6 whitespace-nowrap px-1.5 text-[11px]"
                   >
-                    {viewMode === "render" ? (
-                      <>
-                        <Code2 className="h-3 w-3" aria-hidden="true" />
-                        源码
-                      </>
-                    ) : (
-                      <>
-                        <Eye className="h-3 w-3" aria-hidden="true" />
-                        预览
-                      </>
-                    )}
+                    <RotateCcw className="h-3 w-3" aria-hidden="true" />
+                    重播
                   </Button>
-                </>
-              ) : null}
-            </span>
-          ) : null}
-          {showSetReferenceAction && onSetAsReference ? (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              aria-label={`将 ${label ?? artifact.caseName} 设为参考答案`}
-              disabled={setReferencePending}
-              onClick={() => onSetAsReference(artifact)}
-              className="h-6 whitespace-nowrap px-1.5 font-sans text-[11px]"
-            >
-              <BookmarkCheck className="h-3 w-3" aria-hidden="true" />
-              <span>设为参考</span>
-            </Button>
-          ) : null}
-          {showProtectAction && onToggleProtected ? (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              aria-label={
-                artifact.isProtected
-                  ? `取消保护 ${label ?? artifact.caseName}`
-                  : `保护锁定 ${label ?? artifact.caseName}`
-              }
-              aria-pressed={artifact.isProtected}
-              disabled={protectPending}
-              onClick={() => onToggleProtected(artifact)}
-              className="h-6 whitespace-nowrap px-1.5 font-sans text-[11px]"
-            >
-              {artifact.isProtected ? (
-                <Lock className="h-3 w-3 text-amber-600 dark:text-amber-400" aria-hidden="true" />
-              ) : (
-                <LockOpen className="h-3 w-3" aria-hidden="true" />
-              )}
-              <span>{artifact.isProtected ? "取消保护" : "保护"}</span>
-            </Button>
-          ) : null}
-          <span>{formatIqRunTime(artifact.createdAtMs)}</span>
-          {artifact.judgeScore != null ? (
-            <span className={cn("font-semibold", verdictTextClass(artifact.judgeVerdict))}>
-              {artifact.judgeScore} 分
-            </span>
-          ) : null}
+                ) : null}
+                {onViewModeChange ? (
+                  <>
+                    {sheetUrl ? (
+                      <Button
+                        type="button"
+                        variant={viewMode === "sheet" ? "secondary" : "ghost"}
+                        size="sm"
+                        aria-label={
+                          label ? `查看 ${label} 裁判切片` : `查看 ${artifact.caseName} 裁判切片`
+                        }
+                        onClick={() =>
+                          onViewModeChange(viewMode === "sheet" ? "render" : "sheet")
+                        }
+                        className="h-6 whitespace-nowrap px-1.5 text-[11px]"
+                      >
+                        <Film className="h-3 w-3" aria-hidden="true" />
+                        切片
+                      </Button>
+                    ) : null}
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      aria-label={
+                        viewMode === "render"
+                          ? label
+                            ? `查看 ${label} 源码`
+                            : `查看 ${artifact.caseName} 源码`
+                          : label
+                            ? `渲染预览 ${label}`
+                            : `渲染预览 ${artifact.caseName}`
+                      }
+                      onClick={() => onViewModeChange(viewMode === "render" ? "source" : "render")}
+                      className="h-6 whitespace-nowrap px-1.5 text-[11px]"
+                    >
+                      {viewMode === "render" ? (
+                        <>
+                          <Code2 className="h-3 w-3" aria-hidden="true" />
+                          源码
+                        </>
+                      ) : (
+                        <>
+                          <Eye className="h-3 w-3" aria-hidden="true" />
+                          预览
+                        </>
+                      )}
+                    </Button>
+                  </>
+                ) : null}
+              </span>
+            ) : null}
+            {showSetReferenceAction && onSetAsReference ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                aria-label={`将 ${label ?? artifact.caseName} 设为参考答案`}
+                disabled={setReferencePending}
+                onClick={() => onSetAsReference(artifact)}
+                className="h-6 whitespace-nowrap px-1.5 font-sans text-[11px]"
+              >
+                <BookmarkCheck className="h-3 w-3" aria-hidden="true" />
+                <span>设为参考</span>
+              </Button>
+            ) : null}
+            {showProtectAction && onToggleProtected ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                aria-label={
+                  artifact.isProtected
+                    ? `取消保护 ${label ?? artifact.caseName}`
+                    : `保护锁定 ${label ?? artifact.caseName}`
+                }
+                aria-pressed={artifact.isProtected}
+                disabled={protectPending}
+                onClick={() => onToggleProtected(artifact)}
+                className="h-6 whitespace-nowrap px-1.5 font-sans text-[11px]"
+              >
+                {artifact.isProtected ? (
+                  <Lock className="h-3 w-3 text-amber-600 dark:text-amber-400" aria-hidden="true" />
+                ) : (
+                  <LockOpen className="h-3 w-3" aria-hidden="true" />
+                )}
+                <span>{artifact.isProtected ? "取消保护" : "保护"}</span>
+              </Button>
+            ) : null}
+            <span>{formatIqRunTime(artifact.createdAtMs)}</span>
+            {artifact.judgeScore != null ? (
+              <span className={cn("font-semibold", verdictTextClass(artifact.judgeVerdict))}>
+                {artifact.judgeScore} 分
+              </span>
+            ) : null}
+          </div>
         </div>
-      </div>
+      )}
 
       <div
         className={cn(
@@ -315,7 +421,7 @@ export function IqArtifactStage({
       >
         {viewMode === "source" ? (
           <pre className="h-full w-full overflow-auto p-3 font-mono text-[11.5px] leading-relaxed text-foreground scrollbar-overlay">
-            <code>{artifact.contentText}</code>
+            <code>{artifact.contentText || "（空源码）"}</code>
           </pre>
         ) : viewMode === "sheet" ? (
           sheetUrl ? (
@@ -400,14 +506,16 @@ export function IqArtifactStage({
         </details>
       ) : null}
 
-      <div className="mt-2 flex flex-wrap items-start justify-between gap-2 text-xs">
-        <span className={cn("shrink-0 font-medium", verdictTextClass(artifact.judgeVerdict))}>
-          {IQ_VERDICT_LABELS[artifact.judgeVerdict]}
-        </span>
-        <span className="min-w-0 flex-1 text-right text-muted-foreground">
-          {artifact.judgeReason || "无评语"}
-        </span>
-      </div>
+      {!embedded ? (
+        <div className="mt-2 flex flex-wrap items-start justify-between gap-2 text-xs">
+          <span className={cn("shrink-0 font-medium", verdictTextClass(artifact.judgeVerdict))}>
+            {IQ_VERDICT_LABELS[artifact.judgeVerdict]}
+          </span>
+          <span className="min-w-0 flex-1 text-right text-muted-foreground">
+            {artifact.judgeReason || "无评语"}
+          </span>
+        </div>
+      ) : null}
     </div>
   );
 }
