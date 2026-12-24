@@ -54,8 +54,9 @@ function collectProviderConfiguredModels(provider: ProviderSummary | null): Mode
   if (!provider) return [];
   const options: ModelOption[] = [];
   const seen = new Set<string>();
-  const push = (raw: string | null | undefined, tag: string) => {
-    const modelId = raw?.trim();
+  const push = (raw: unknown, tag: string) => {
+    if (typeof raw !== "string") return;
+    const modelId = raw.trim();
     if (!modelId || seen.has(modelId)) return;
     seen.add(modelId);
     options.push({ modelId, tag });
@@ -72,9 +73,12 @@ function collectProviderConfiguredModels(provider: ProviderSummary | null): Mode
   }
   const mapping = provider.model_mapping;
   if (mapping) {
-    for (const [alias, target] of Object.entries(mapping)) {
-      push(target, "映射目标");
-      push(alias, "映射别名");
+    push(mapping.default_model, "映射默认");
+    if (mapping.exact && typeof mapping.exact === "object") {
+      for (const [alias, target] of Object.entries(mapping.exact)) {
+        push(target, "映射目标");
+        push(alias, "映射别名");
+      }
     }
   }
   return options;

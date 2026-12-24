@@ -224,7 +224,7 @@ fn append_capture_harness(
     }
 }
 
-const CAPTURE_HARNESS: &str = r#"(token, maxFrames, interval) => {
+const CAPTURE_HARNESS: &str = r##"(token, maxFrames, interval) => {
     const TARGET_W = 800;
     const TARGET_H = 500;
     const FRAME_MAX_B64 = 384 * 1024;
@@ -492,7 +492,7 @@ const CAPTURE_HARNESS: &str = r#"(token, maxFrames, interval) => {
         }
     }
     run();
-}"#;
+}"##;
 
 #[cfg(test)]
 mod tests {
