@@ -16,6 +16,7 @@ import {
   iqGlobalSettingsSet,
   iqRunsListAll,
   iqTestCaseDelete,
+  iqTestCaseSetReference,
   iqTestCaseUpsert,
   iqTestCasesList,
   listenIqTestUpdated,
@@ -43,7 +44,7 @@ import {
   type ProviderIqConfigInput,
   type ProviderIqFingerprintRunInput,
 } from "../services/providers/iqTest";
-import { iqTestKeys } from "./keys";
+import { iqTestKeys, providersKeys } from "./keys";
 
 export type {
   ActiveIqRunSnapshot,
@@ -206,6 +207,7 @@ function invalidateProviderRunData(client: QueryClient, providerId: number) {
     client.invalidateQueries({ queryKey: iqTestKeys.activeRuns() }),
     client.invalidateQueries({ queryKey: iqTestKeys.providerConfig(providerId) }),
     client.invalidateQueries({ queryKey: iqTestKeys.usageSummary(providerId) }),
+    client.invalidateQueries({ queryKey: providersKeys.preferredOverview() }),
   ]);
 }
 
@@ -213,6 +215,23 @@ export function useIqTestCaseUpsertMutation() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: (input: IqTestCaseUpsertInput) => iqTestCaseUpsert(input),
+    onSuccess: () => client.invalidateQueries({ queryKey: iqTestKeys.cases() }),
+  });
+}
+
+export function useIqTestCaseSetReferenceMutation() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (input: {
+      caseUuid: string;
+      referenceArtifactHtml: string | null;
+      referenceScore: number | null;
+    }) =>
+      iqTestCaseSetReference(
+        input.caseUuid,
+        input.referenceArtifactHtml,
+        input.referenceScore
+      ),
     onSuccess: () => client.invalidateQueries({ queryKey: iqTestKeys.cases() }),
   });
 }
@@ -271,7 +290,12 @@ export function useProviderIqQuarantineClearMutation() {
   return useMutation({
     mutationFn: (providerId: number) => providerIqQuarantineClear(providerId),
     onSuccess: (cleared, providerId) => {
-      if (cleared) return invalidateProviderTimelines(client, providerId);
+      if (cleared) {
+        return Promise.all([
+          invalidateProviderTimelines(client, providerId),
+          client.invalidateQueries({ queryKey: providersKeys.preferredOverview() }),
+        ]);
+      }
     },
   });
 }

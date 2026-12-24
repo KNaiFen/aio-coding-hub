@@ -12,6 +12,7 @@ import {
   useIqGlobalSettingsQuery,
   useIqGlobalSettingsSetMutation,
   useIqTestCaseDeleteMutation,
+  useIqTestCaseSetReferenceMutation,
   useIqTestCaseUpsertMutation,
   useIqTestCasesQuery,
   useIqTestEventsInvalidation,
@@ -53,6 +54,7 @@ vi.mock("../../query/iqTest", () => ({
   useIqTestCasesQuery: vi.fn(),
   useIqTestCaseUpsertMutation: vi.fn(),
   useIqTestCaseDeleteMutation: vi.fn(),
+  useIqTestCaseSetReferenceMutation: vi.fn(),
   useIqGlobalSettingsQuery: vi.fn(),
   useIqGlobalSettingsSetMutation: vi.fn(),
   useIqFingerprintBankStatusQuery: vi.fn(),
@@ -278,6 +280,10 @@ const BUILTIN_FP_CASE: IqTestCase = {
   isBuiltin: true,
   enabled: true,
   sortOrder: 6,
+  referenceArtifactHtml: null,
+  referenceScore: null,
+  captureFrameCount: 6,
+  hasDefaultReference: false,
   createdAt: 1,
   updatedAt: 1,
 };
@@ -316,6 +322,7 @@ const GLOBAL_SETTINGS: IqGlobalSettings = {
   maxArtifactsPerProvider: 40,
   fingerprintAutoSyncEnabled: true,
   fingerprintLastSyncCheckAt: 1766545200,
+  fingerprintConcurrency: 3,
   updatedAt: 10,
 };
 
@@ -409,6 +416,10 @@ beforeEach(() => {
     isPending: false,
     mutateAsync: vi.fn().mockResolvedValue(true),
   } as unknown as ReturnType<typeof useIqTestCaseDeleteMutation>);
+  vi.mocked(useIqTestCaseSetReferenceMutation).mockReturnValue({
+    isPending: false,
+    mutateAsync: vi.fn(),
+  } as unknown as ReturnType<typeof useIqTestCaseSetReferenceMutation>);
   vi.mocked(useProviderIqRunRetestMutation).mockReturnValue({
     isPending: false,
     mutateAsync: vi.fn().mockResolvedValue(RUN_DETAIL_101),
@@ -669,6 +680,7 @@ describe("pages/IqTestsPage", () => {
         retentionDays: 14,
         maxArtifactsPerProvider: 40,
         fingerprintAutoSyncEnabled: false,
+        fingerprintConcurrency: 3,
       })
     );
 

@@ -103,8 +103,8 @@ mac-notification-sys = { path = "patches/mac-notification-sys" }
 auto-launch = { path = "patches/auto-launch" }
 
 [profile.release]
-lto = true
-strip = true
+lto = "thin"
+strip = "symbols"
 opt-level = "s"
 
 [profile.dev]

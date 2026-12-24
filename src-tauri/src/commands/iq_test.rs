@@ -76,6 +76,35 @@ pub(crate) async fn iq_test_case_delete(
 
 #[tauri::command]
 #[specta::specta]
+pub(crate) async fn iq_test_case_set_reference(
+    app: tauri::AppHandle,
+    db_state: tauri::State<'_, DbInitState>,
+    case_uuid: String,
+    reference_artifact_html: Option<String>,
+    reference_score: Option<u8>,
+) -> Result<IqTestCase, String> {
+    let db = ensure_db_ready(app.clone(), db_state.inner())
+        .await
+        .map_err(String::from)?;
+    let runtime = app.state::<IqTestRuntimeState>();
+    let _writes = runtime.lock_writes().await;
+    let case = blocking::run("iq_test_case_set_reference", move || {
+        let mut conn = db.open_connection()?;
+        store::set_case_reference(
+            &mut conn,
+            &case_uuid,
+            reference_artifact_html.as_deref(),
+            reference_score,
+        )
+    })
+    .await
+    .map_err(String::from)?;
+    runtime.config_changed(None).await;
+    Ok(case)
+}
+
+#[tauri::command]
+#[specta::specta]
 pub(crate) async fn iq_global_settings_get(
     app: tauri::AppHandle,
     db_state: tauri::State<'_, DbInitState>,

@@ -73,6 +73,9 @@ pub(crate) struct IqFingerprintBankModelOption {
 pub(crate) struct ProviderIqFingerprintRunInput {
     pub provider_id: i64,
     pub model_override: Option<String>,
+    #[serde(default)]
+    #[specta(optional)]
+    pub concurrency_override: Option<u8>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]

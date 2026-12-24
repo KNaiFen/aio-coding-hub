@@ -375,6 +375,9 @@ pub fn setup_tray(_app: &tauri::AppHandle) -> crate::shared::error::AppResult<()
 }
 
 #[cfg(not(desktop))]
+pub(crate) fn remove_tray_for_exit(_app: &tauri::AppHandle) {}
+
+#[cfg(not(desktop))]
 pub fn show_main_window(_app: &tauri::AppHandle) {}
 
 #[cfg(not(desktop))]
@@ -747,6 +750,14 @@ pub fn setup_tray(app: &tauri::AppHandle) -> crate::shared::error::AppResult<()>
         .map_err(|e| format!("failed to build tray icon: {e}"))?;
 
     Ok(())
+}
+
+#[cfg(desktop)]
+pub(crate) fn remove_tray_for_exit(app: &tauri::AppHandle) {
+    hide_tray_provider_mini(app);
+    if let Some(tray) = app.remove_tray_by_id(TRAY_ID) {
+        let _ = tray.set_visible(false);
+    }
 }
 
 #[cfg(desktop)]

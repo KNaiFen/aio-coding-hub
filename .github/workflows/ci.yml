@@ -565,6 +565,36 @@ jobs:
           ditto -c -k --sequesterRsrc --keepParent "$app_path" \
             "stable-assets/${{ matrix.portable_asset_name }}"
 
+      - name: Verify Windows MSI bundle type marker
+        if: startsWith(matrix.updater_platform, 'windows-')
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $msiPath = (Get-ChildItem -Path "stable-assets" -Filter "*.msi" | Select-Object -First 1).FullName
+          if (-not $msiPath) {
+            throw "Cannot find built MSI in stable-assets"
+          }
+          $extractDir = Join-Path $env:RUNNER_TEMP "msi-bundle-verify"
+          if (Test-Path $extractDir) { Remove-Item -Recurse -Force $extractDir }
+          New-Item -ItemType Directory -Path $extractDir -Force | Out-Null
+          $proc = Start-Process -FilePath "msiexec.exe" -ArgumentList @("/a", $msiPath, "/qn", "TARGETDIR=$extractDir") -Wait -PassThru
+          if ($proc.ExitCode -ne 0) {
+            throw "msiexec administrative extract failed with exit code $($proc.ExitCode)"
+          }
+          $exe = Get-ChildItem -Path $extractDir -Recurse -File -Filter "*.exe" | Where-Object { $_.Name -ieq "aio-coding-hub.exe" -or $_.Name -ieq "AIO Coding Hub.exe" } | Select-Object -First 1
+          if (-not $exe) {
+            throw "Cannot find application executable inside extracted MSI"
+          }
+          $bytes = [System.IO.File]::ReadAllBytes($exe.FullName)
+          $ascii = [System.Text.Encoding]::ASCII.GetString($bytes)
+          if (-not $ascii.Contains("__TAURI_BUNDLE_TYPE_VAR_MSI")) {
+            throw "MSI executable is missing __TAURI_BUNDLE_TYPE_VAR_MSI marker (tauri binary patching failed)"
+          }
+          if ($ascii.Contains("__TAURI_BUNDLE_TYPE_VAR_UNK")) {
+            throw "MSI executable still contains unpatched __TAURI_BUNDLE_TYPE_VAR_UNK marker"
+          }
+          Remove-Item -Recurse -Force $extractDir
+
       - name: Build Windows portable ZIP
         if: startsWith(matrix.updater_platform, 'windows-')
         shell: pwsh
@@ -581,6 +611,7 @@ jobs:
           $portableDir = "portable-build/AIO Coding Hub"
           New-Item -ItemType Directory -Path $portableDir -Force | Out-Null
           Copy-Item $exePath $portableDir
+          Set-Content -Path (Join-Path $portableDir "portable.ini") -Value "; Portable mode marker for AIO Coding Hub. Do not remove." -Encoding ASCII
           $resourceDir = Join-Path $targetDir "resources"
           if (Test-Path $resourceDir) {
             Copy-Item -Recurse $resourceDir (Join-Path $portableDir "resources")

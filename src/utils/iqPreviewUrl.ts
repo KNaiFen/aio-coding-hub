@@ -33,20 +33,44 @@ export function parseIqPreviewDiagnosticMessage(
   return { kind, message };
 }
 
+const MAX_CAPTURE_FRAMES = 8;
+const MAX_CAPTURE_IMAGE_BASE64_LENGTH = 512 * 1024;
+
+function parseCaptureImage(value: unknown): IqVisualCaptureResult["frames"][number] | null {
+  if (!isRecord(value)) return null;
+  const { mimeType, dataBase64 } = value;
+  if (mimeType !== "image/png" && mimeType !== "image/jpeg") return null;
+  if (
+    typeof dataBase64 !== "string" ||
+    dataBase64.length === 0 ||
+    dataBase64.length > MAX_CAPTURE_IMAGE_BASE64_LENGTH ||
+    dataBase64.length % 4 !== 0 ||
+    !BASE64.test(dataBase64)
+  ) {
+    return null;
+  }
+  return { mimeType, base64: dataBase64 };
+}
+
 export function parseIqCaptureMessage(
   data: unknown,
   expectedToken: string
 ): IqVisualCaptureResult | null {
   if (!isRecord(data)) return null;
-  const { type, token, ok, frames, reason, runtimeErrors } = data;
+  const { type, token, ok, frames, contactSheet, avgMotionPercent, reason, runtimeErrors } = data;
   if (
     type !== "aio-iq-capture" ||
     token !== expectedToken ||
     typeof ok !== "boolean" ||
     !Array.isArray(frames) ||
-    frames.length > 2 ||
+    frames.length > MAX_CAPTURE_FRAMES ||
     ok !== (frames.length > 0) ||
     (reason != null && (typeof reason !== "string" || reason.length > 512)) ||
+    (avgMotionPercent != null &&
+      (typeof avgMotionPercent !== "number" ||
+        !Number.isFinite(avgMotionPercent) ||
+        avgMotionPercent < 0 ||
+        avgMotionPercent > 100)) ||
     (runtimeErrors != null &&
       (!Array.isArray(runtimeErrors) ||
         runtimeErrors.length > 5 ||
@@ -59,19 +83,24 @@ export function parseIqCaptureMessage(
 
   const images: IqVisualCaptureResult["frames"] = [];
   for (const frame of frames) {
-    if (!isRecord(frame) || frame.mimeType !== "image/png") return null;
-    const { dataBase64 } = frame;
-    if (
-      typeof dataBase64 !== "string" ||
-      dataBase64.length === 0 ||
-      dataBase64.length > 360_000 ||
-      dataBase64.length % 4 !== 0 ||
-      !BASE64.test(dataBase64)
-    ) {
-      return null;
-    }
-    images.push({ base64: dataBase64 });
+    const parsed = parseCaptureImage(frame);
+    if (!parsed) return null;
+    images.push(parsed);
   }
 
-  return { ok, frames: images, reason: reason ?? null, runtimeErrors: runtimeErrors ?? [] };
+  let parsedContactSheet: IqVisualCaptureResult["contactSheet"] = null;
+  if (contactSheet != null) {
+    const parsed = parseCaptureImage(contactSheet);
+    if (!parsed) return null;
+    parsedContactSheet = parsed;
+  }
+
+  return {
+    ok,
+    frames: images,
+    contactSheet: parsedContactSheet,
+    avgMotionPercent: avgMotionPercent ?? null,
+    reason: reason ?? null,
+    runtimeErrors: runtimeErrors ?? [],
+  };
 }

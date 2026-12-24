@@ -5,6 +5,9 @@ import {
   type ModelMapping as GeneratedModelMapping,
   type ModelRoutingPolicy,
   type ModelRoutingRule,
+  type PreferredProviderCliEntry,
+  type PreferredProviderState,
+  type ProvidersPreferredOverview,
   type ProviderAuthMode as GeneratedProviderAuthMode,
   type ProviderAccountUsageResult,
   type ProviderAccountUsageCustomScriptDraft,
@@ -58,6 +61,9 @@ export type {
   GeneratedProviderOAuthDeviceCodeCancelResult as ProviderOAuthDeviceCodeCancelResult,
   ModelRoutingPolicy,
   ModelRoutingRule,
+  PreferredProviderCliEntry,
+  PreferredProviderState,
+  ProvidersPreferredOverview,
   ProviderOAuthDisconnectResult,
   ProviderOAuthLimitsResult,
   ProviderOAuthRefreshResult,
@@ -375,6 +381,18 @@ export async function providersList(cliKey: CliKey) {
       mapGeneratedCommandResponse(await commands.providersList(normalizedCliKey), (rows) =>
         rows.map(toProviderSummary)
       ),
+  });
+}
+
+export async function providersPreferredOverviewGet(): Promise<ProvidersPreferredOverview | null> {
+  if (!("__TAURI_INTERNALS__" in globalThis)) return null;
+  return invokeGeneratedIpc<ProvidersPreferredOverview>({
+    title: "读取当前首选供应商失败",
+    cmd: "providers_preferred_overview_get",
+    invoke: () =>
+      commands.providersPreferredOverviewGet() as Promise<
+        GeneratedCommandResult<ProvidersPreferredOverview>
+      >,
   });
 }
 

@@ -29,7 +29,7 @@ fn iq_test_schema_is_present_and_provider_deletion_cascades() {
     assert_eq!(
         conn.pragma_query_value(None, "user_version", |row| row.get::<_, i64>(0))
             .unwrap(),
-        61
+        62
     );
     let has_redundant_column: bool = conn.query_row(
         "SELECT EXISTS(SELECT 1 FROM pragma_table_info('provider_iq_runs') WHERE name = 'has_visual_artifact')",

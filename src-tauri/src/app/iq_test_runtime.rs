@@ -98,6 +98,14 @@ struct CaseRunContext<'a> {
     trace_id: String,
     fingerprint_expected_target: Option<String>,
     fingerprint_min_confidence: u8,
+    fingerprint_concurrency: u8,
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CachedReferencePreview {
+    html_sha256: String,
+    images: Vec<InlinePngImage>,
 }
 
 struct ActiveRunGuard<'a> {
@@ -405,31 +413,44 @@ impl IqTestRuntimeState {
     }
 
     pub(crate) fn submit_capture(&self, job_id: String, result: IqVisualCaptureResult) -> bool {
-        use base64::Engine;
         if job_id.trim().is_empty()
             || job_id.len() > 128
             || result
                 .reason
                 .as_ref()
                 .is_some_and(|reason| reason.chars().count() > 512)
-            || result.frames.len() > 2
+            || result.frames.len() > 8
             || (result.ok && result.frames.is_empty())
-            || result.frames.iter().any(|frame| {
-                frame.base64.len() > 256 * 1024
-                    || base64::engine::general_purpose::STANDARD
-                        .decode(&frame.base64)
-                        .map(|bytes| !bytes.starts_with(b"\x89PNG\r\n\x1a\n"))
-                        .unwrap_or(true)
-            })
         {
             return false;
         }
         let IqVisualCaptureResult {
             ok,
             frames,
+            contact_sheet,
+            avg_motion_percent,
             reason,
             runtime_errors,
         } = result;
+        let mut normalized_frames = Vec::with_capacity(frames.len());
+        for frame in frames {
+            let Some(valid) = normalize_capture_image(frame) else {
+                return false;
+            };
+            normalized_frames.push(valid);
+        }
+        let normalized_sheet = match contact_sheet {
+            Some(sheet) => {
+                let Some(valid) = normalize_capture_image(sheet) else {
+                    return false;
+                };
+                Some(valid)
+            }
+            None => None,
+        };
+        let normalized_motion = avg_motion_percent
+            .filter(|value| value.is_finite())
+            .map(|value| value.clamp(0.0, 100.0));
         let runtime_errors = runtime_errors
             .unwrap_or_default()
             .into_iter()
@@ -446,7 +467,9 @@ impl IqTestRuntimeState {
             .collect();
         let result = IqVisualCaptureResult {
             ok,
-            frames,
+            frames: normalized_frames,
+            contact_sheet: normalized_sheet,
+            avg_motion_percent: normalized_motion,
             reason,
             runtime_errors: Some(runtime_errors),
         };
@@ -895,6 +918,7 @@ impl IqTestRuntimeState {
                                     .unwrap_or(config.fingerprint_min_confidence)
                             },
                         ),
+                        fingerprint_concurrency: global.fingerprint_concurrency.clamp(1, 3),
                     },
                     &case,
                 )
@@ -1222,6 +1246,8 @@ impl IqTestRuntimeState {
         let truncated =
             iq_test::evaluator::is_truncated(response.finish_reason.as_deref(), complete_answer);
         let mut frames = Vec::new();
+        let mut contact_sheet: Option<InlinePngImage> = None;
+        let mut avg_motion_percent: Option<f64> = None;
         let mut runtime_errors = Vec::new();
         let mut judge_mode = IqJudgeMode::None;
         let mut score = None;
@@ -1266,15 +1292,35 @@ impl IqTestRuntimeState {
                         );
                     }
                     let response = if let Some(html) = artifact_html.as_deref() {
-                        let captured = self.capture_visual(app, preview, html).await;
+                        let captured = self
+                            .capture_visual(app, preview, html, case.capture_frame_count)
+                            .await;
                         if captured.ok {
                             frames = captured.frames;
+                            contact_sheet = captured.contact_sheet;
+                            avg_motion_percent = captured.avg_motion_percent;
                         }
                         runtime_errors = captured.runtime_errors.unwrap_or_default();
                         html
                     } else {
                         &answer
                     };
+                    let reference_images = if is_visual && !frames.is_empty() {
+                        self.load_or_capture_reference_images(app, db, preview, case)
+                            .await
+                    } else {
+                        Vec::new()
+                    };
+                    let mut fallback_images = Vec::new();
+                    if let Some(ref_primary) = reference_images.first() {
+                        fallback_images.push(ref_primary.clone());
+                    }
+                    if let Some(candidate_primary) = frames.first() {
+                        fallback_images.push(candidate_primary.clone());
+                    }
+                    if let Some(sheet) = contact_sheet.as_ref() {
+                        fallback_images.push(sheet.clone());
+                    }
                     let judge_trace_id = crate::shared::uuid::new_uuid_v4();
                     self.emit_run_progress(
                         app,
@@ -1304,6 +1350,10 @@ impl IqTestRuntimeState {
                             timeout_secs: case.timeout_secs,
                             visual_case: is_visual,
                             images: frames.clone(),
+                            reference_images,
+                            reference_score: case.reference_score,
+                            fallback_images,
+                            avg_motion_percent,
                             runtime_errors: &runtime_errors,
                             preassigned_trace_id: Some(judge_trace_id),
                         },
@@ -1341,6 +1391,7 @@ impl IqTestRuntimeState {
                 },
                 content_text: content_text.clone(),
                 preview_frame_png_base64: frames.first().map(|frame| frame.base64.clone()),
+                preview_sheet_base64: contact_sheet.map(|sheet| sheet.base64),
                 judge_mode,
                 judge_verdict: verdict,
                 judge_score: score,
@@ -1388,6 +1439,7 @@ impl IqTestRuntimeState {
             completed_tokens,
             fingerprint_expected_target,
             fingerprint_min_confidence,
+            fingerprint_concurrency,
             trace_id,
             ..
         } = context;
@@ -1442,6 +1494,7 @@ impl IqTestRuntimeState {
         }
         let challenges = crate::domain::iq_test::fingerprint::generate_case_challenges();
         let counts = challenges.each_ref().map(|challenge| challenge.1);
+        let concurrency = usize::from(fingerprint_concurrency.clamp(1, 3));
         let mut texts = [String::new(), String::new(), String::new()];
         let mut sample_errors = 0_u8;
         let mut valid_samples = 0_u8;
@@ -1450,53 +1503,78 @@ impl IqTestRuntimeState {
         let mut finish_reason = None;
         let mut usage = IqTokenUsage::default();
         let mut tokens = completed_tokens;
+        self.emit_run_progress(
+            app,
+            trigger,
+            IqRunProgressEvent {
+                provider_id,
+                kind: "fingerprint".into(),
+                phase: "sampling_fingerprint".into(),
+                step_index: 0,
+                step_total: 3,
+                step_label: format!(
+                    "第 {step_index}/{step_total} 题 · 已完成 0/3（并发 {concurrency}）· 模型指纹"
+                ),
+                started_at_ms: progress_started_at_ms,
+                active_trace_id: Some(trace_id.clone()),
+                completed_tokens: tokens,
+                done: false,
+                trigger_source: None,
+            },
+        );
+        let semaphore = Arc::new(Semaphore::new(concurrency));
+        let mut join_set = tokio::task::JoinSet::new();
         for (index, (prompt, expected_count)) in challenges.into_iter().enumerate() {
-            let trace_id = if index == 0 {
+            let sample_trace_id = if index == 0 {
                 trace_id.clone()
             } else {
                 crate::shared::uuid::new_uuid_v4()
             };
-            self.emit_run_progress(
-                app,
-                trigger,
-                IqRunProgressEvent {
-                    provider_id,
-                    kind: "fingerprint".into(),
-                    phase: "sampling_fingerprint".into(),
-                    step_index: index as u16 + 1,
-                    step_total: 3,
-                    step_label: format!(
-                        "第 {step_index}/{step_total} 题 · 采样 {}/3 · 模型指纹",
-                        index + 1
-                    ),
-                    started_at_ms: progress_started_at_ms,
-                    active_trace_id: Some(trace_id.clone()),
-                    completed_tokens: tokens,
-                    done: false,
-                    trigger_source: None,
-                },
-            );
-            match transport::send(
-                app,
-                db.clone(),
-                &IqTransportRequest {
-                    provider_id,
-                    source: crate::gateway::GatewayInternalSource::IqFingerprint,
-                    preassigned_trace_id: Some(trace_id),
-                    model: model.to_owned(),
-                    prompt,
-                    system_prompt: None,
-                    max_tokens: case.max_tokens,
-                    timeout_secs: case.timeout_secs,
-                    temperature: case.temperature,
-                    images: Vec::new(),
-                    reasoning_effort: reasoning_effort.map(str::to_owned),
-                    client_simulation_mode,
-                },
-            )
-            .await
-            {
-                Ok(response) => {
+            let task_semaphore = Arc::clone(&semaphore);
+            let task_app = app.clone();
+            let task_db = db.clone();
+            let task_model = model.to_owned();
+            let task_effort = reasoning_effort.map(str::to_owned);
+            let max_tokens = case.max_tokens;
+            let timeout_secs = case.timeout_secs;
+            let temperature = case.temperature;
+            join_set.spawn(async move {
+                let Ok(_permit) = task_semaphore.acquire_owned().await else {
+                    return (
+                        index,
+                        expected_count,
+                        Err(IqTransportError {
+                            message: "并发采样信号量已关闭".into(),
+                        }),
+                    );
+                };
+                let response = transport::send(
+                    &task_app,
+                    task_db,
+                    &IqTransportRequest {
+                        provider_id,
+                        source: crate::gateway::GatewayInternalSource::IqFingerprint,
+                        preassigned_trace_id: Some(sample_trace_id),
+                        model: task_model,
+                        prompt,
+                        system_prompt: None,
+                        max_tokens,
+                        timeout_secs,
+                        temperature,
+                        images: Vec::new(),
+                        reasoning_effort: task_effort,
+                        client_simulation_mode,
+                    },
+                )
+                .await;
+                (index, expected_count, response)
+            });
+        }
+        let mut completed_samples = 0_u16;
+        while let Some(joined) = join_set.join_next().await {
+            completed_samples = completed_samples.saturating_add(1);
+            match joined {
+                Ok((index, expected_count, Ok(response))) => {
                     if crate::domain::iq_test::fingerprint::is_valid_case_sample(
                         &response.text,
                         expected_count,
@@ -1530,13 +1608,17 @@ impl IqTestRuntimeState {
                     }
                     texts[index] = response.text;
                 }
-                Err(error) => {
+                Ok((_, _, Err(error))) => {
                     sample_errors += 1;
                     tracing::warn!(
                         provider_id,
                         "IQ fingerprint sample failed: {}",
                         error.message
                     );
+                }
+                Err(error) => {
+                    sample_errors += 1;
+                    tracing::warn!(provider_id, "IQ fingerprint sample join failed: {error}");
                 }
             }
             self.emit_run_progress(
@@ -1546,11 +1628,10 @@ impl IqTestRuntimeState {
                     provider_id,
                     kind: "fingerprint".into(),
                     phase: "sampling_fingerprint".into(),
-                    step_index: index as u16 + 1,
+                    step_index: completed_samples,
                     step_total: 3,
                     step_label: format!(
-                        "第 {step_index}/{step_total} 题 · 采样 {}/3 · 模型指纹",
-                        index + 1
+                        "第 {step_index}/{step_total} 题 · 已完成 {completed_samples}/3（并发 {concurrency}）· 模型指纹"
                     ),
                     started_at_ms: progress_started_at_ms,
                     active_trace_id: None,
@@ -1614,11 +1695,71 @@ impl IqTestRuntimeState {
         (result, None)
     }
 
+    async fn load_or_capture_reference_images(
+        &self,
+        app: &tauri::AppHandle,
+        db: &db::Db,
+        preview: &crate::app::iq_preview_server::IqPreviewServer,
+        case: &IqTestCase,
+    ) -> Vec<InlinePngImage> {
+        let Some(ref_html) = case
+            .reference_artifact_html
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+        else {
+            return Vec::new();
+        };
+        let expected_hash = sha256_hex(ref_html);
+        let cache_db = db.clone();
+        let case_uuid = case.case_uuid.clone();
+        if let Ok(Some(raw_json)) = blocking::run("iq_test_ref_preview_load", move || {
+            let conn = cache_db.open_connection()?;
+            store::get_case_reference_preview_frames(&conn, &case_uuid)
+        })
+        .await
+        {
+            if let Ok(cached) = serde_json::from_str::<CachedReferencePreview>(&raw_json) {
+                if cached.html_sha256 == expected_hash && !cached.images.is_empty() {
+                    return cached.images;
+                }
+            }
+        }
+        let captured = self.capture_visual(app, preview, ref_html, 6).await;
+        if !captured.ok || captured.frames.is_empty() {
+            return Vec::new();
+        }
+        let mut images = Vec::with_capacity(2);
+        if let Some(primary) = captured.frames.into_iter().next() {
+            images.push(primary);
+        }
+        if let Some(sheet) = captured.contact_sheet {
+            images.push(sheet);
+        }
+        if let Ok(serialized) = serde_json::to_string(&CachedReferencePreview {
+            html_sha256: expected_hash,
+            images: images.clone(),
+        }) {
+            let save_db = db.clone();
+            let save_case_uuid = case.case_uuid.clone();
+            if let Err(error) = blocking::run("iq_test_ref_preview_save", move || {
+                let conn = save_db.open_connection()?;
+                store::set_case_reference_preview_frames(&conn, &save_case_uuid, Some(&serialized))
+            })
+            .await
+            {
+                tracing::warn!("failed to persist IQ reference preview cache: {error}");
+            }
+        }
+        images
+    }
+
     async fn capture_visual(
         &self,
         app: &tauri::AppHandle,
         preview: &crate::app::iq_preview_server::IqPreviewServer,
         html: &str,
+        max_frames: u8,
     ) -> IqVisualCaptureResult {
         let Some(window) = app.get_webview_window("main") else {
             return failed_capture("主窗口不可用");
@@ -1630,9 +1771,16 @@ impl IqTestRuntimeState {
             tracing::warn!("IQ capture preview unavailable: {error}");
             return failed_capture("截帧沙箱不可用");
         }
+        let frame_count = max_frames.clamp(1, 8);
+        let frame_interval_ms: u16 = 320;
         let job_id = crate::shared::uuid::new_uuid_v4();
         let capture_token = crate::shared::uuid::new_uuid_v4();
-        let render_url = match preview.register_capture(html, &capture_token, 2, 700) {
+        let render_url = match preview.register_capture(
+            html,
+            &capture_token,
+            frame_count,
+            u32::from(frame_interval_ms),
+        ) {
             Ok(url) => url,
             Err(_) => return failed_capture("截帧沙箱不可用"),
         };
@@ -1645,15 +1793,15 @@ impl IqTestRuntimeState {
             job_id: job_id.clone(),
             render_url,
             capture_token,
-            max_frames: 2,
-            frame_interval_ms: 700,
+            max_frames: frame_count,
+            frame_interval_ms,
         };
         if let Err(error) = app.emit_to("main", iq_test::IQ_TEST_CAPTURE_REQUEST_EVENT, event) {
             tracing::warn!("failed to emit IQ capture request: {error}");
             self.shared.captures.lock_or_recover().remove(&job_id);
             return failed_capture("截帧请求发送失败");
         }
-        match tokio::time::timeout(Duration::from_secs(8), receiver).await {
+        match tokio::time::timeout(Duration::from_secs(14), receiver).await {
             Ok(Ok(result)) => result,
             _ => {
                 self.shared.captures.lock_or_recover().remove(&job_id);
@@ -1826,10 +1974,44 @@ fn load_provider_schedule_state(
     Ok((abnormal, consecutive))
 }
 
+fn sha256_hex(input: &str) -> String {
+    use sha2::{Digest, Sha256};
+    use std::fmt::Write;
+    let digest = Sha256::digest(input.as_bytes());
+    let mut output = String::with_capacity(digest.len() * 2);
+    for byte in digest {
+        let _ = write!(&mut output, "{byte:02x}");
+    }
+    output
+}
+
+fn normalize_capture_image(image: InlinePngImage) -> Option<InlinePngImage> {
+    use base64::Engine;
+    if image.base64.is_empty() || image.base64.len() > 512 * 1024 {
+        return None;
+    }
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(&image.base64)
+        .ok()?;
+    let mime_type = if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        "image/png"
+    } else if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        "image/jpeg"
+    } else {
+        return None;
+    };
+    Some(InlinePngImage {
+        mime_type: mime_type.to_owned(),
+        base64: image.base64,
+    })
+}
+
 fn failed_capture(reason: &str) -> IqVisualCaptureResult {
     IqVisualCaptureResult {
         ok: false,
         frames: Vec::new(),
+        contact_sheet: None,
+        avg_motion_percent: None,
         reason: Some(reason.to_string()),
         runtime_errors: None,
     }
@@ -2083,5 +2265,37 @@ mod tests {
             assert_eq!(transition.consecutive_abnormal, 3);
             assert!(!transition.should_quarantine);
         }
+    }
+
+    #[test]
+    fn normalize_capture_image_accepts_png_and_jpeg_and_rejects_garbage() {
+        use base64::Engine;
+        let png = base64::engine::general_purpose::STANDARD.encode(b"\x89PNG\r\n\x1a\nfake");
+        let jpeg = base64::engine::general_purpose::STANDARD.encode([0xFF, 0xD8, 0xFF, 0xE0, 0x00]);
+        let garbage = base64::engine::general_purpose::STANDARD.encode(b"GIF89a");
+
+        assert_eq!(
+            normalize_capture_image(InlinePngImage {
+                mime_type: "image/jpeg".into(),
+                base64: png,
+            })
+            .unwrap()
+            .mime_type,
+            "image/png"
+        );
+        assert_eq!(
+            normalize_capture_image(InlinePngImage {
+                mime_type: "image/png".into(),
+                base64: jpeg,
+            })
+            .unwrap()
+            .mime_type,
+            "image/jpeg"
+        );
+        assert!(normalize_capture_image(InlinePngImage {
+            mime_type: "image/png".into(),
+            base64: garbage,
+        })
+        .is_none());
     }
 }

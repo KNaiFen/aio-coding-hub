@@ -5,8 +5,6 @@ import { AIO_RELEASES_URL, AIO_REPO_URL } from "../../constants/urls";
 import type { GatewayMeta } from "../../hooks/useGatewayMeta";
 import { TitleBarActiveProviderChip } from "../../components/app/TitleBarActiveProviderChip";
 import { providerAccountUsageKeys } from "../../query/keys";
-import type { ActiveRequest } from "../../services/gateway/activeRequests";
-import type { GatewayActiveSession } from "../../services/gateway/gateway";
 import type {
   OAuthLimitsResult,
   ProviderAccountUsageResult,
@@ -426,8 +424,37 @@ describe("ui/TitleBar active provider chip", () => {
   it("hides the chip cleanly when no providers are enabled across Claude, Codex, and Gemini", async () => {
     tauriInvoke.mockImplementation(async (command) => {
       if (command === "providers_list") return [];
-      if (command === "active_request_logs_snapshot") return [];
-      if (command === "gateway_sessions_list") return [];
+      if (command === "providers_preferred_overview_get") {
+        return {
+          primaryCliKey: null,
+          entries: [
+            {
+              cliKey: "claude",
+              routeName: "默认",
+              state: "none",
+              providerId: null,
+              providerName: null,
+              limitedReason: null,
+            },
+            {
+              cliKey: "codex",
+              routeName: "默认",
+              state: "none",
+              providerId: null,
+              providerName: null,
+              limitedReason: null,
+            },
+            {
+              cliKey: "gemini",
+              routeName: "默认",
+              state: "none",
+              providerId: null,
+              providerName: null,
+              limitedReason: null,
+            },
+          ],
+        };
+      }
       return null;
     });
 
@@ -441,13 +468,13 @@ describe("ui/TitleBar active provider chip", () => {
     );
 
     await waitFor(() => {
-      expect(tauriInvoke).toHaveBeenCalledWith("providers_list", { cliKey: "claude" });
+      expect(tauriInvoke).toHaveBeenCalledWith("providers_preferred_overview_get");
     });
     expect(screen.queryByTestId("titlebar-active-provider")).not.toBeInTheDocument();
     expect(tauriInvoke).not.toHaveBeenCalledWith("provider_account_usage_fetch", expect.anything());
   });
 
-  it("prioritizes non-internal active requests, reads local caches only, and opens popover navigation", async () => {
+  it("renders backend preferred overview, reads local caches only, and opens popover navigation", async () => {
     const claudeApi = createProviderFixture({ id: 101, cli_key: "claude", name: "Claude Relay" });
     const codexOAuth = createProviderFixture({
       id: 202,
@@ -457,112 +484,6 @@ describe("ui/TitleBar active provider chip", () => {
     });
     const geminiApi = createProviderFixture({ id: 303, cli_key: "gemini", name: "Gemini Main" });
 
-    const activeRequests: ActiveRequest[] = [
-      {
-        trace_id: "probe-trace",
-        cli_key: "gemini",
-        session_id: null,
-        method: "POST",
-        path: "/v1beta/models:generateContent",
-        query: null,
-        requested_model: "gemini-pro",
-        special_settings_json: null,
-        internal_source: "availability_probe",
-        created_at_ms: 1000,
-        last_activity_ms: 1000,
-        current_attempt: {
-          trace_id: "probe-trace",
-          cli_key: "gemini",
-          session_id: null,
-          method: "POST",
-          path: "/v1beta/models:generateContent",
-          query: null,
-          requested_model: "gemini-pro",
-          requested_upstream_model: null,
-          special_settings_json: null,
-          attempt_index: 1,
-          provider_id: 303,
-          session_reuse: false,
-          provider_name: "Gemini Main",
-          base_url: "https://example.test/v1",
-          outcome: "started",
-          status: null,
-          attempt_started_ms: 1000,
-          attempt_duration_ms: 0,
-          circuit_state_before: null,
-          circuit_state_after: null,
-          circuit_failure_count: null,
-          circuit_failure_threshold: null,
-          claude_model_mapping: null,
-        },
-        live_phase: null,
-        upload_sent_bytes: null,
-        upload_total_bytes: null,
-        stream_chunks: null,
-        stream_received_bytes: null,
-        live_output_tokens: null,
-      },
-      {
-        trace_id: "live-codex",
-        cli_key: "codex",
-        session_id: "sess-codex",
-        method: "POST",
-        path: "/v1/responses",
-        query: null,
-        requested_model: "gpt-5",
-        special_settings_json: null,
-        internal_source: null,
-        created_at_ms: 2000,
-        last_activity_ms: 2000,
-        current_attempt: {
-          trace_id: "live-codex",
-          cli_key: "codex",
-          session_id: "sess-codex",
-          method: "POST",
-          path: "/v1/responses",
-          query: null,
-          requested_model: "gpt-5",
-          requested_upstream_model: null,
-          special_settings_json: null,
-          attempt_index: 1,
-          provider_id: 202,
-          session_reuse: false,
-          provider_name: "Codex Team",
-          base_url: "https://example.test/v1",
-          outcome: "started",
-          status: null,
-          attempt_started_ms: 2000,
-          attempt_duration_ms: 0,
-          circuit_state_before: null,
-          circuit_state_after: null,
-          circuit_failure_count: null,
-          circuit_failure_threshold: null,
-          claude_model_mapping: null,
-        },
-        live_phase: null,
-        upload_sent_bytes: null,
-        upload_total_bytes: null,
-        stream_chunks: null,
-        stream_received_bytes: null,
-        live_output_tokens: null,
-      },
-    ];
-    const sessions: GatewayActiveSession[] = [
-      {
-        cli_key: "claude",
-        session_id: "sess-claude",
-        session_suffix: "claude",
-        provider_id: 101,
-        provider_name: "Claude Relay",
-        expires_at: 2_000_000_000,
-        request_count: 1,
-        total_input_tokens: 10,
-        total_output_tokens: 20,
-        total_cost_usd: 0.01,
-        total_duration_ms: 100,
-      },
-    ];
-
     tauriInvoke.mockImplementation(async (command, payload) => {
       if (command === "providers_list") {
         const cliKey = payload?.cliKey;
@@ -571,8 +492,37 @@ describe("ui/TitleBar active provider chip", () => {
         if (cliKey === "gemini") return [geminiApi];
         return [];
       }
-      if (command === "active_request_logs_snapshot") return activeRequests;
-      if (command === "gateway_sessions_list") return sessions;
+      if (command === "providers_preferred_overview_get") {
+        return {
+          primaryCliKey: "codex",
+          entries: [
+            {
+              cliKey: "claude",
+              routeName: "高速路由",
+              state: "preferred",
+              providerId: 101,
+              providerName: "Claude Relay",
+              limitedReason: null,
+            },
+            {
+              cliKey: "codex",
+              routeName: "默认",
+              state: "active",
+              providerId: 202,
+              providerName: "Codex Team",
+              limitedReason: null,
+            },
+            {
+              cliKey: "gemini",
+              routeName: "默认",
+              state: "all_limited",
+              providerId: null,
+              providerName: null,
+              limitedReason: "熔断中",
+            },
+          ],
+        };
+      }
       if (command === "provider_oauth_get_cached_limits") {
         return createOAuthLimitsFixture({ limit_5h_remaining_percent: 82 });
       }
@@ -605,18 +555,20 @@ describe("ui/TitleBar active provider chip", () => {
     });
 
     fireEvent.click(within(chipContainer).getByRole("button"));
-    const popoverGroup = await screen.findByRole("group", { name: "活跃供应商概览" });
+    const popoverGroup = await screen.findByRole("group", { name: "当前首选供应商概览" });
     expect(within(popoverGroup).getByText("Claude Relay")).toBeInTheDocument();
+    expect(within(popoverGroup).getByText("高速路由")).toBeInTheDocument();
     expect(within(popoverGroup).getByText("$12.40")).toBeInTheDocument();
+    expect(within(popoverGroup).getByText("首选")).toBeInTheDocument();
     expect(within(popoverGroup).getByText("Codex Team")).toBeInTheDocument();
     expect(within(popoverGroup).getByText("5h 82%")).toBeInTheDocument();
-    expect(within(popoverGroup).getByText("Gemini Main")).toBeInTheDocument();
-    expect(within(popoverGroup).getByText("未缓存")).toBeInTheDocument();
-    expect(await within(popoverGroup).findAllByText("活跃")).toHaveLength(2);
+    expect(within(popoverGroup).getByText("活跃")).toBeInTheDocument();
+    expect(within(popoverGroup).getByText("全部受限")).toBeInTheDocument();
+    expect(within(popoverGroup).getByText("全部受限 · 熔断中")).toBeInTheDocument();
 
     fireEvent.click(within(popoverGroup).getByRole("button", { name: /Claude/ }));
     expect(onNavigateProvider).toHaveBeenCalledWith("claude", 101);
-    expect(screen.queryByRole("group", { name: "活跃供应商概览" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "当前首选供应商概览" })).not.toBeInTheDocument();
 
     // Strictly zero proactive remote fetches for account usage or OAuth limits.
     expect(tauriInvoke).not.toHaveBeenCalledWith(

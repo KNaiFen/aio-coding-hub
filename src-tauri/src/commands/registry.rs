@@ -77,6 +77,7 @@ macro_rules! generated_command_registry {
             proxy_preset_detect_exit_ip => crate::commands::proxy_presets::proxy_preset_detect_exit_ip,
             // ── providers ──
             providers_list => crate::commands::providers::providers_list,
+            providers_preferred_overview_get => crate::commands::providers::providers_preferred_overview_get,
             provider_upsert => crate::commands::providers::provider_upsert,
             provider_duplicate => crate::commands::providers::provider_duplicate,
             provider_set_enabled => crate::commands::providers::provider_set_enabled,
@@ -98,6 +99,7 @@ macro_rules! generated_command_registry {
             iq_test_cases_list => crate::commands::iq_test::iq_test_cases_list,
             iq_test_case_upsert => crate::commands::iq_test::iq_test_case_upsert,
             iq_test_case_delete => crate::commands::iq_test::iq_test_case_delete,
+            iq_test_case_set_reference => crate::commands::iq_test::iq_test_case_set_reference,
             iq_global_settings_get => crate::commands::iq_test::iq_global_settings_get,
             iq_global_settings_set => crate::commands::iq_test::iq_global_settings_set,
             provider_iq_config_get => crate::commands::iq_test::provider_iq_config_get,
@@ -352,6 +354,7 @@ mod tests {
             "iq_test_cases_list",
             "iq_test_case_upsert",
             "iq_test_case_delete",
+            "iq_test_case_set_reference",
             "iq_global_settings_get",
             "iq_global_settings_set",
             "provider_iq_config_get",

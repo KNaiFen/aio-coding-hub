@@ -95,6 +95,7 @@ export function GlobalFingerprintBankTab() {
         retentionDays: globalSettings.retentionDays,
         maxArtifactsPerProvider: globalSettings.maxArtifactsPerProvider,
         fingerprintAutoSyncEnabled: checked,
+        fingerprintConcurrency: globalSettings.fingerprintConcurrency,
       });
       toast(checked ? "已开启每 24 小时自动更新参考库" : "已关闭自动更新参考库");
     } catch (error) {

@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
-import { Code2, Columns2, Eye, Lock, LockOpen, RotateCcw } from "lucide-react";
+import { BookmarkCheck, Code2, Columns2, Eye, Film, Lock, LockOpen, RotateCcw } from "lucide-react";
 import { toast } from "sonner";
 import { IQ_JUDGE_MODE_LABELS, IQ_VERDICT_LABELS } from "../../constants/iqTest";
 import {
+  useIqTestCaseSetReferenceMutation,
   useProviderIqArtifactsQuery,
   useProviderIqArtifactSetProtectedMutation,
 } from "../../query/iqTest";
@@ -13,7 +14,11 @@ import { Select } from "../../ui/Select";
 import { Spinner } from "../../ui/Spinner";
 import { cn } from "../../utils/cn";
 import { formatUnknownError } from "../../utils/errors";
-import { IqArtifactStage, safeThumbnailDataUrl } from "./IqArtifactStage";
+import {
+  IqArtifactStage,
+  safeThumbnailDataUrl,
+  type IqArtifactStageViewMode,
+} from "./IqArtifactStage";
 import { formatIqRunTime, verdictDotClass, verdictTextClass } from "./iqPresentation";
 
 export function IqArtifactGalleryPane({
@@ -25,14 +30,16 @@ export function IqArtifactGalleryPane({
 }) {
   const artifactsQuery = useProviderIqArtifactsQuery(providerId, 50);
   const protectMutation = useProviderIqArtifactSetProtectedMutation();
+  const setReferenceMutation = useIqTestCaseSetReferenceMutation();
   const artifacts = useMemo(() => artifactsQuery.data ?? [], [artifactsQuery.data]);
 
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [compareId, setCompareId] = useState<number | null>(null);
   const [compareEnabled, setCompareEnabled] = useState(false);
-  const [viewMode, setViewMode] = useState<"render" | "source">("render");
+  const [viewMode, setViewMode] = useState<IqArtifactStageViewMode>("render");
   const [replayVersion, setReplayVersion] = useState(0);
   const [pendingProtectId, setPendingProtectId] = useState<number | null>(null);
+  const [pendingReferenceId, setPendingReferenceId] = useState<number | null>(null);
 
   useEffect(() => {
     if (artifacts.length === 0) {
@@ -128,7 +135,26 @@ export function IqArtifactGalleryPane({
     }
   };
 
+  const handleSetAsReference = async (artifact: ProviderIqArtifactView) => {
+    if (setReferenceMutation.isPending) return;
+    const referenceScore = artifact.judgeScore ?? 95;
+    setPendingReferenceId(artifact.id);
+    try {
+      await setReferenceMutation.mutateAsync({
+        caseUuid: artifact.caseUuid,
+        referenceArtifactHtml: artifact.contentText,
+        referenceScore,
+      });
+      toast(`已设为「${artifact.caseName}」的参考答案（标杆分 ${referenceScore}）`);
+    } catch (error) {
+      toast(`设为参考答案失败：${formatUnknownError(error)}`);
+    } finally {
+      setPendingReferenceId(null);
+    }
+  };
+
   const canCompare = artifacts.length >= 2;
+  const hasSelectedSheet = Boolean(selectedArtifact.previewSheetBase64);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto lg:grid lg:grid-cols-[232px_minmax(0,1fr)] lg:overflow-hidden">
@@ -235,6 +261,22 @@ export function IqArtifactGalleryPane({
             </Button>
             <Button
               type="button"
+              variant={viewMode === "sheet" ? "primary" : "secondary"}
+              size="sm"
+              className="whitespace-nowrap"
+              disabled={!hasSelectedSheet && viewMode !== "sheet"}
+              title={
+                hasSelectedSheet
+                  ? "查看裁判实际看到的连续多帧切片"
+                  : "该历史作品未保存裁判实拍多帧切片"
+              }
+              onClick={() => setViewMode("sheet")}
+            >
+              <Film className="h-3.5 w-3.5" aria-hidden="true" />
+              裁判切片
+            </Button>
+            <Button
+              type="button"
               variant={viewMode === "source" ? "primary" : "secondary"}
               size="sm"
               className="whitespace-nowrap"
@@ -246,6 +288,19 @@ export function IqArtifactGalleryPane({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              className="whitespace-nowrap"
+              disabled={
+                setReferenceMutation.isPending && pendingReferenceId === selectedArtifact.id
+              }
+              onClick={() => void handleSetAsReference(selectedArtifact)}
+            >
+              <BookmarkCheck className="h-3.5 w-3.5" aria-hidden="true" />
+              设为参考答案
+            </Button>
             <Button
               type="button"
               variant="secondary"

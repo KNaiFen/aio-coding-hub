@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { ProviderModelCombobox } from "../../components/providers/ProviderModelCombobox";
 import { FormField } from "../../ui/FormField";
 import { Input } from "../../ui/Input";
 import { Button } from "../../ui/Button";
@@ -12,6 +13,8 @@ import type { UseProviderEditorFormReturn } from "./useProviderEditorForm";
 export function ApiKeySection(props: { form: UseProviderEditorFormReturn }) {
   const {
     mode,
+    editProvider,
+    codexProviders,
     register,
     saving,
     copyingApiKey,
@@ -178,11 +181,13 @@ export function ApiKeySection(props: { form: UseProviderEditorFormReturn }) {
           hint="仅用于供应商可用性测试。留空时会使用 Codex 页里的全局测试模型。"
         >
           {(id, hintId) => (
-            <Input
+            <ProviderModelCombobox
               id={id}
-              aria-describedby={hintId}
+              ariaDescribedBy={hintId}
+              provider={editProvider}
+              allProviders={codexProviders}
               value={testModel}
-              onChange={(e) => setTestModel(e.currentTarget.value)}
+              onChange={setTestModel}
               placeholder="例如：gpt-5.4-mini"
               disabled={saving}
             />

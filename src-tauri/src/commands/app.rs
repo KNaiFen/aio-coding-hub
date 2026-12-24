@@ -110,17 +110,24 @@ pub(crate) struct FrontendErrorReportInput {
 
 pub(crate) use crate::app::startup_state::AppStartupStatus;
 
-#[tauri::command]
-#[specta::specta]
-pub(crate) fn app_about_get() -> AppAboutInfo {
-    let bundle_type = tauri::utils::platform::bundle_type();
-    let run_mode = match bundle_type {
+const PORTABLE_MARKER_FILE: &str = "portable.ini";
+
+fn has_portable_marker() -> bool {
+    std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(|dir| dir.join(PORTABLE_MARKER_FILE)))
+        .is_some_and(|path| path.is_file())
+}
+
+fn resolve_run_mode(bundle_type: Option<BundleType>, portable_marker: bool) -> &'static str {
+    if portable_marker {
+        return "portable";
+    }
+    match bundle_type {
         Some(BundleType::Nsis | BundleType::Msi | BundleType::Deb | BundleType::Rpm) => "installer",
         Some(BundleType::AppImage) => "portable",
         Some(BundleType::App | BundleType::Dmg) => "unknown",
         None => {
-            // On Windows, BundleType::None means the exe is NOT running from an
-            // MSI or NSIS install, so it must be a portable (ZIP) deployment.
             #[cfg(windows)]
             {
                 "portable"
@@ -131,7 +138,13 @@ pub(crate) fn app_about_get() -> AppAboutInfo {
             }
         }
     }
-    .to_string();
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) fn app_about_get() -> AppAboutInfo {
+    let bundle_type = tauri::utils::platform::bundle_type();
+    let run_mode = resolve_run_mode(bundle_type, has_portable_marker()).to_string();
 
     AppAboutInfo {
         os: std::env::consts::OS.to_string(),
@@ -324,5 +337,20 @@ mod tests {
         assert!(diagnostics.contains("[REDACTED]"));
         assert_eq!(source, "unknown");
         assert_eq!(href, "https://example.test/path");
+    }
+
+    #[test]
+    fn resolve_run_mode_prioritizes_portable_marker_and_recognizes_msi() {
+        assert_eq!(resolve_run_mode(Some(BundleType::Msi), true), "portable");
+        assert_eq!(resolve_run_mode(Some(BundleType::Msi), false), "installer");
+        assert_eq!(resolve_run_mode(Some(BundleType::Nsis), false), "installer");
+        assert_eq!(
+            resolve_run_mode(Some(BundleType::AppImage), false),
+            "portable"
+        );
+        #[cfg(windows)]
+        assert_eq!(resolve_run_mode(None, false), "portable");
+        #[cfg(not(windows))]
+        assert_eq!(resolve_run_mode(None, false), "unknown");
     }
 }

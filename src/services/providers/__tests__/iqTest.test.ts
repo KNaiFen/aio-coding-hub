@@ -8,6 +8,7 @@ import {
   iqFingerprintBankSync,
   iqGlobalSettingsSet,
   iqRunsListAll,
+  iqTestCaseSetReference,
   iqTestCaptureSubmit,
   listenIqTestUpdated,
   listenIqVisualCaptureRequest,
@@ -59,6 +60,19 @@ describe("IQ test IPC", () => {
 
     await expect(providerIqConfigSet(input)).resolves.toEqual(saved);
     expect(tauriInvoke).toHaveBeenCalledWith("provider_iq_config_set", { input: normalized });
+  });
+
+  it("forwards reference artifact updates with trimmed optional html", async () => {
+    const updatedCase = { caseUuid: "builtin-pelican-bicycle", referenceScore: 95 };
+    tauriInvoke.mockResolvedValueOnce(updatedCase);
+    await expect(
+      iqTestCaseSetReference("builtin-pelican-bicycle", "  <svg></svg>  ", 95)
+    ).resolves.toEqual(updatedCase);
+    expect(tauriInvoke).toHaveBeenCalledWith("iq_test_case_set_reference", {
+      caseUuid: "builtin-pelican-bicycle",
+      referenceArtifactHtml: "<svg></svg>",
+      referenceScore: 95,
+    });
   });
 
   it("applies the same normalization to global judge settings", async () => {

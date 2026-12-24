@@ -641,6 +641,10 @@ pub(crate) async fn desktop_updater_check(
     let mut builder = app
         .updater_builder()
         .configure_client(move |builder| configure_updater_client(builder, &route));
+    #[cfg(target_os = "windows")]
+    {
+        builder = builder.installer_arg("REBOOT=ReallySuppress");
+    }
     if let Some(timeout) = to_duration(timeout) {
         builder = builder.timeout(timeout);
     }
@@ -758,8 +762,8 @@ pub(crate) async fn desktop_updater_download_and_install(
     update.timeout = to_duration(timeout);
 
     let mut first_chunk = true;
-    update
-        .download_and_install(
+    let bytes = update
+        .download(
             |chunk_length, content_length| {
                 if first_chunk {
                     first_chunk = false;
@@ -772,9 +776,30 @@ pub(crate) async fn desktop_updater_download_and_install(
             },
         )
         .await
-        .map_err(|error| format!("failed to download and install update: {error}"))?;
+        .map_err(|error| format!("failed to download update: {error}"))?;
 
-    let _ = app.resources_table().close(rid);
+    #[cfg(target_os = "windows")]
+    {
+        app.state::<crate::app::resident::ResidentState>()
+            .begin_exit();
+        crate::app::cleanup::cleanup_before_exit(&app).await;
+        crate::app::resident::remove_tray_for_exit(&app);
+        tauri_plugin_single_instance::destroy(&app);
+        let _ = app.resources_table().close(rid);
+        tokio::time::sleep(Duration::from_millis(150)).await;
+        update
+            .install(bytes)
+            .map_err(|error| format!("failed to install update: {error}"))?;
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    {
+        update
+            .install(bytes)
+            .map_err(|error| format!("failed to install update: {error}"))?;
+        let _ = app.resources_table().close(rid);
+    }
+
     Ok(true)
 }
 

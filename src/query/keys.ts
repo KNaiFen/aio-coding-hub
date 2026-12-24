@@ -80,6 +80,7 @@ export const providersKeys = {
   lists: () => [...providersAllKey, "list"] as const,
   list: (cliKey: CliKey) => [...providersAllKey, "list", cliKey] as const,
   defaultRoute: (cliKey: CliKey) => [...providersAllKey, "defaultRoute", cliKey] as const,
+  preferredOverview: () => [...providersAllKey, "preferredOverview"] as const,
   oauthStatus: (providerId: number | null) =>
     [...providersAllKey, "oauthStatus", providerId] as const,
 };
