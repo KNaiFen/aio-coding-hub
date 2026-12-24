@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.60.77](https://github.com/KNaiFen/aio-coding-hub/releases/tag/aio-coding-hub-v0.60.77) (2026-12-24)
+
+### Windows 免 UAC 自动更新、真实首选供应商指示与全站模型选择框
+
+* 修复 Windows MSI 安装包被误判为便携版的问题并升级一键自动重启更新：升级 `@tauri-apps/cli` 至 `2.13.1` 对齐 Tauri 2.12 二进制打包标记机制，改用 per-user WiX 安装模板（`InstallScope="perUser"`、`REBOOT=ReallySuppress`、`util:CloseApplication`、`AUTOLAUNCHAPP` 自动拉起新版）；应用内安装更新前自动停止网关与观测、刷盘 SQLite WAL、移除托盘图标并释放单实例锁，避免文件锁回滚与重启误判；Windows 便携包改为通过同目录 `portable.ini` 显式识别，CI 增加 MSI 解包校验 `__TAURI_BUNDLE_TYPE_VAR_MSI` 硬门禁。
+* 标题栏改为展示网关口径下的真实“当前首选供应商”：新增只读后端命令 `providers_preferred_overview_get`，与当前激活排序模式（`sort_modes`）及熔断/冷却/智商熔断/消费限额/OAuth 限额门禁完全一致，区分「活跃」「首选」「全部受限」与当前路由名，严守零主动远端拉取。
+* 全站 7 处模型输入统一接入可搜索供应商模型组合选择框（`ProviderModelCombobox`）：覆盖供应商可用性探测模型、定时智商目标模型、自定义裁判模型、连通性探测模型、立即测试临时覆盖模型、模型指纹被测模型与全局默认裁判模型，支持从供应商模型目录（兼容 CX2CC 源供应商）一键选择、刷新目录或自由手输。
+
+### 画图裁判引擎重构、模型指纹多并发与内置题便捷开关
+
+* 重构画图测试截帧器与多模态裁判链路（SQLite 升级至 `v62`）：修复 `<defs>`/`<pattern>`/`<symbol>` 样式污染导致的 SVG 黑块 Bug 与 256 KiB 超限静默退化问题，覆写 `prefers-reduced-motion` 并默认截取 6 张带时间戳角标的 800×500 高清 JPEG（可配 4/6/8 帧，附 3×2 总览切片与像素动态率实测）；停用 4 KB 截断源码摘要，改为 Rust 全文静态审计（闭合性、全文外链扫描、脚本与动态率、JS 报错）配合 5 维可复现逐项评分卡（`temperature=0.0`，后端按分项求和校准总分与结论）及 8 图对比/3 图自动降级。
+* 所有画图题（`visual_html`）支持通用参考答案 HTML、参考分与缓存参考图对比：内置 `6.2Sol` 鹈鹕作品作为默认参考标杆（参考分 `95` 分，支持自定义替换与一键恢复默认），画图画廊新增查看裁判实拍切片与一键「设为本题参考答案」。
+* 模型指纹支持多并发采样（默认并发 `3`，可配置 `1–3`）：独立指纹页与题库指纹题均通过 `Semaphore` + `JoinSet` 并发执行 3 次采样并按原索引确定性回填，支持界面快捷切换并发数。
+* 优化系统内置测试管理体验：题库列表每行支持一键即时切换开启/关闭开关及「隐藏已停用」过滤，供应商智商测试勾选列表默认不再展示已停用题目并对历史绑定提供一键清理提示。
+
 ## [0.60.76](https://github.com/KNaiFen/aio-coding-hub/releases/tag/aio-coding-hub-v0.60.76) (2026-12-24)
 
 ### 统一本机网关测试通道、实时流式观测与日志同步
