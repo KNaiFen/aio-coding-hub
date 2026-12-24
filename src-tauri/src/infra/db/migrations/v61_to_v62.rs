@@ -1,6 +1,8 @@
 //! Usage: SQLite migration v61->v62 - fingerprint concurrency and visual reference artifacts.
 
-use crate::domain::iq_test::presets::seed_builtin_pelican_reference_if_empty;
+use crate::domain::iq_test::presets::{
+    seed_builtin_pelican_reference_if_empty, upgrade_builtin_legacy_max_tokens,
+};
 use rusqlite::{Connection, Transaction};
 
 fn ensure_column(
@@ -61,10 +63,11 @@ fn ensure_columns(
         "ALTER TABLE provider_iq_artifacts ADD COLUMN preview_sheet_base64 TEXT;",
     )?;
 
-    if (added_reference_html || force_seed_reference)
-        && super::ensure::table_exists(tx, "iq_test_cases")?
-    {
-        seed_builtin_pelican_reference_if_empty(tx)?;
+    if super::ensure::table_exists(tx, "iq_test_cases")? {
+        if added_reference_html || force_seed_reference {
+            seed_builtin_pelican_reference_if_empty(tx)?;
+        }
+        upgrade_builtin_legacy_max_tokens(tx)?;
     }
 
     Ok(())

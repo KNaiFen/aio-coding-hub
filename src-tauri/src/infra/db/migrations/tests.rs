@@ -384,6 +384,91 @@ fn v61_to_v62_adds_fingerprint_concurrency_and_pelican_reference_without_clobber
 }
 
 #[test]
+fn builtin_iq_cases_default_to_unlimited_and_upgrade_legacy_caps() {
+    let mut conn = Connection::open_in_memory().unwrap();
+    conn.pragma_update(None, "foreign_keys", true).unwrap();
+    apply_migrations(&mut conn).unwrap();
+
+    for (case_uuid, expected_max_tokens) in [
+        ("builtin-candy-logic", 0_i64),
+        ("builtin-letter-count", 0_i64),
+        ("builtin-code-bug", 0_i64),
+        ("builtin-pelican-bicycle", 0_i64),
+        ("builtin-candy-shape-choice", 16384_i64),
+        ("builtin-model-fingerprint", 16384_i64),
+    ] {
+        let actual: i64 = conn
+            .query_row(
+                "SELECT max_tokens FROM iq_test_cases WHERE case_uuid = ?1",
+                [case_uuid],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(actual, expected_max_tokens, "fresh case {case_uuid}");
+    }
+
+    for (case_uuid, legacy_max_tokens) in [
+        ("builtin-candy-logic", 1024_i64),
+        ("builtin-letter-count", 128_i64),
+        ("builtin-code-bug", 1024_i64),
+        ("builtin-pelican-bicycle", 4096_i64),
+    ] {
+        conn.execute(
+            "UPDATE iq_test_cases SET max_tokens = ?1 WHERE case_uuid = ?2",
+            rusqlite::params![legacy_max_tokens, case_uuid],
+        )
+        .unwrap();
+    }
+    conn.execute(
+        "INSERT INTO iq_test_cases(case_uuid, name, case_kind, prompt, eval_mode, max_tokens, is_builtin, created_at, updated_at) VALUES('custom-pelican', 'custom', 'visual_html', 'p', 'llm_judge', 4096, 0, 1, 1)",
+        [],
+    )
+    .unwrap();
+
+    ensure::apply_ensure_patches(&mut conn).unwrap();
+
+    for case_uuid in [
+        "builtin-candy-logic",
+        "builtin-letter-count",
+        "builtin-code-bug",
+        "builtin-pelican-bicycle",
+    ] {
+        let actual: i64 = conn
+            .query_row(
+                "SELECT max_tokens FROM iq_test_cases WHERE case_uuid = ?1",
+                [case_uuid],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(actual, 0, "upgraded legacy builtin {case_uuid}");
+    }
+
+    let custom_max_tokens: i64 = conn
+        .query_row(
+            "SELECT max_tokens FROM iq_test_cases WHERE case_uuid = 'custom-pelican'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(custom_max_tokens, 4096);
+
+    conn.execute(
+        "UPDATE iq_test_cases SET max_tokens = 8192 WHERE case_uuid = 'builtin-pelican-bicycle'",
+        [],
+    )
+    .unwrap();
+    ensure::apply_ensure_patches(&mut conn).unwrap();
+    let manual_override: i64 = conn
+        .query_row(
+            "SELECT max_tokens FROM iq_test_cases WHERE case_uuid = 'builtin-pelican-bicycle'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(manual_override, 8192);
+}
+
+#[test]
 fn provider_custom_headers_ensure_keeps_latest_and_existing_values() {
     let mut conn = Connection::open_in_memory().unwrap();
     apply_migrations(&mut conn).unwrap();
