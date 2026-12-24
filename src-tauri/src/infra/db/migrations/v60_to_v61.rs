@@ -1,7 +1,7 @@
 //! Usage: SQLite migration v60->v61 - model-fingerprint configuration and request source.
 
 use crate::domain::iq_test::presets::{seed_builtin_cases, BuiltinCaseSchema};
-use rusqlite::{Connection, Transaction};
+use rusqlite::{Connection, OptionalExtension, Transaction};
 
 const CASE_SCHEMA: &str = r#"
 CREATE TABLE iq_test_cases_v61_new (
@@ -49,6 +49,9 @@ fn ensure_column(
     name: &str,
     ddl: &str,
 ) -> crate::shared::error::AppResult<()> {
+    if !super::ensure::table_exists(tx, table)? {
+        return Ok(());
+    }
     if !super::ensure::column_exists(tx, table, name)? {
         tx.execute_batch(ddl)
             .map_err(|error| format!("failed to add {table}.{name}: {error}"))?;
@@ -86,21 +89,28 @@ fn ensure_columns_and_seed(tx: &Transaction<'_>) -> crate::shared::error::AppRes
     ] {
         ensure_column(tx, table, name, ddl)?;
     }
-    seed_builtin_cases(tx, BuiltinCaseSchema::V61)
+    if super::ensure::table_exists(tx, "iq_test_cases")? {
+        seed_builtin_cases(tx, BuiltinCaseSchema::V61)?;
+    }
+    Ok(())
 }
 
 pub(super) fn ensure_v61_columns(conn: &mut Connection) -> crate::shared::error::AppResult<()> {
     let tx = conn
         .transaction()
         .map_err(|error| format!("failed to start v61 ensure transaction: {error}"))?;
-    let case_schema: String = tx
+    let case_schema: Option<String> = tx
         .query_row(
             "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'iq_test_cases'",
             [],
             |row| row.get(0),
         )
+        .optional()
         .map_err(|error| format!("failed to read IQ-test cases schema: {error}"))?;
-    if !case_schema.contains("'fingerprint'") {
+    if case_schema
+        .as_deref()
+        .is_some_and(|sql| !sql.contains("'fingerprint'"))
+    {
         rebuild_cases(&tx)?;
     }
     ensure_columns_and_seed(&tx)?;

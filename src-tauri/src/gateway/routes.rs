@@ -2175,7 +2175,13 @@ WHERE mode_id = ?1 AND cli_key = ?2 AND provider_id = ?3
         conn.execute(
             "INSERT INTO provider_oauth_limit_snapshots (
                 provider_id, limit_5h_text, limit_5h_remaining_percent, limit_5h_reset_at, checked_at, updated_at
-            ) VALUES (?1, '10%', 10.0, ?2, ?3, ?3)",
+            ) VALUES (?1, '10%', 10.0, ?2, ?3, ?3)
+            ON CONFLICT(provider_id) DO UPDATE SET
+                limit_5h_text = excluded.limit_5h_text,
+                limit_5h_remaining_percent = excluded.limit_5h_remaining_percent,
+                limit_5h_reset_at = excluded.limit_5h_reset_at,
+                checked_at = excluded.checked_at,
+                updated_at = excluded.updated_at",
             rusqlite::params![oauth, now + 3600, now],
         )
         .unwrap();

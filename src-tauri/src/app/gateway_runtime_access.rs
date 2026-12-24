@@ -26,7 +26,10 @@ pub(super) fn install_mock_internal_gateway<'a>(
         assert!(app.manage(MockGatewayState::default()));
     }
     let slot = app.state::<MockGatewayState>();
-    let (log_tx, _) = tokio::sync::mpsc::channel(8);
+    let (log_tx, mut log_rx) = tokio::sync::mpsc::channel(64);
+    tauri::async_runtime::spawn(async move {
+        while log_rx.recv().await.is_some() {}
+    });
     let state = gateway::mock_gateway_app_state(app.clone(), db.clone(), log_tx);
     assert!(slot.lock().unwrap().replace(state).is_none());
     Reset(slot)

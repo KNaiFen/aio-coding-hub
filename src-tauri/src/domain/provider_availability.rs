@@ -968,6 +968,7 @@ pub(crate) fn record_request_observations_best_effort(
 ) {
     let observations = items
         .iter()
+        .filter(|item| item.internal_source.is_none())
         .flat_map(|item| {
             let observed_at_ms = if item.created_at_ms > 0 {
                 item.created_at_ms
@@ -1371,6 +1372,95 @@ mod tests {
             &attempts.to_string(),
         )
         .is_empty());
+    }
+
+    #[test]
+    fn request_observations_ignore_internal_gateway_sources() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let db = crate::db::init_for_tests(&temp.path().join("internal-observations.sqlite3"))
+            .expect("init db");
+        let provider = upsert(&db, default_provider_params("internal-neutral-provider"))
+            .expect("insert provider");
+        let attempts_json = serde_json::json!([
+            {"provider_id": provider.id, "outcome": "success", "upstream_sent": true}
+        ])
+        .to_string();
+        fn make_item(
+            trace_id: &str,
+            internal_source: Option<&str>,
+            attempts_json: &str,
+        ) -> crate::request_logs::RequestLogInsert {
+            crate::request_logs::RequestLogInsert {
+                oauth_cost_source_provider_id: None,
+                trace_id: trace_id.to_string(),
+                cli_key: "codex".to_string(),
+                session_id: None,
+                method: "POST".to_string(),
+                path: "/v1/responses".to_string(),
+                query: None,
+                excluded_from_stats: false,
+                internal_source: internal_source.map(str::to_string),
+                special_settings_json: None,
+                status: Some(200),
+                error_code: None,
+                duration_ms: 10,
+                ttfb_ms: Some(5),
+                visible_ttfb_ms: Some(5),
+                upstream_stream_duration_ms: Some(5),
+                upstream_stream_timing_version: 1,
+                request_telemetry_json: None,
+                final_upstream_attempt_duration_ms: Some(10),
+                final_upstream_attempt_timing_version: 1,
+                estimated_final_upstream_attempt_duration_ms: None,
+                attempts_json: attempts_json.to_string(),
+                input_tokens: Some(1),
+                output_tokens: Some(1),
+                total_tokens: Some(2),
+                cache_read_input_tokens: None,
+                cache_creation_input_tokens: None,
+                cache_creation_5m_input_tokens: None,
+                cache_creation_1h_input_tokens: None,
+                usage_json: None,
+                requested_model: Some("gpt-5".to_string()),
+                provider_chain_json: None,
+                error_details_json: None,
+                created_at_ms: 1_000,
+                last_activity_ms: Some(1_010),
+                activity_details_json: None,
+                created_at: 1,
+            }
+        }
+        let items = [
+            make_item(
+                "trace-internal-probe",
+                Some("availability_probe"),
+                &attempts_json,
+            ),
+            make_item("trace-internal-iq", Some("iq_test"), &attempts_json),
+            make_item("trace-internal-judge", Some("iq_judge"), &attempts_json),
+            make_item(
+                "trace-internal-fingerprint",
+                Some("iq_fingerprint"),
+                &attempts_json,
+            ),
+            make_item("trace-external-user", None, &attempts_json),
+        ];
+
+        let mut conn = db.open_connection().expect("open db");
+        let tx = conn.transaction().expect("start transaction");
+        record_request_observations_best_effort(&tx, &items);
+        tx.commit().expect("commit transaction");
+
+        let traces: Vec<String> = conn
+            .prepare(
+                "SELECT trace_id FROM provider_availability_observations WHERE provider_id = ?1 ORDER BY trace_id",
+            )
+            .expect("prepare observation query")
+            .query_map([provider.id], |row| row.get(0))
+            .expect("query observations")
+            .collect::<Result<Vec<_>, _>>()
+            .expect("collect traces");
+        assert_eq!(traces, vec!["trace-external-user".to_string()]);
     }
 
     #[test]

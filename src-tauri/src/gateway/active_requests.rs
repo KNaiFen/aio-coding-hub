@@ -451,6 +451,13 @@ mod tests {
         assert_eq!(reset.live_output_tokens, None);
         assert_eq!(reset.last_activity_ms, 1_300);
 
+        registry.update_phase(trace, 2, WaitingFirstByte, None, None, 1_100);
+        registry.update_phase(trace, 2, Uploading, Some(32), Some(64), 1_400);
+        let waiting = &registry.snapshot()[0];
+        assert_eq!(waiting.live_phase, Some(WaitingFirstByte));
+        assert_eq!(waiting.upload_sent_bytes, None);
+        assert_eq!(waiting.last_activity_ms, 1_300);
+
         registry.update_stream_progress(trace, 2, 1, 42, Some(2), 1_350);
         registry.update_stream_progress(trace, 1, 4, 180, Some(9), 1_400);
         let streamed = &registry.snapshot()[0];
@@ -458,13 +465,7 @@ mod tests {
         assert_eq!(streamed.stream_chunks, Some(1));
         assert_eq!(streamed.stream_received_bytes, Some(42));
         assert_eq!(streamed.live_output_tokens, Some(2));
-
-        registry.update_phase(trace, 2, WaitingFirstByte, None, None, 1_100);
-        registry.update_phase(trace, 2, Uploading, Some(32), Some(64), 1_400);
-        let waiting = &registry.snapshot()[0];
-        assert_eq!(waiting.live_phase, Some(WaitingFirstByte));
-        assert_eq!(waiting.upload_sent_bytes, None);
-        assert_eq!(waiting.last_activity_ms, 1_300);
+        assert_eq!(streamed.last_activity_ms, 1_350);
     }
 
     #[test]
