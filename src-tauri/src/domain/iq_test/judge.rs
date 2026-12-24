@@ -107,9 +107,7 @@ struct JudgeJson {
 fn is_allowed_xml_namespace(url: &str) -> bool {
     let lower = url.to_ascii_lowercase();
     let trimmed = lower.trim_end_matches('/');
-    ALLOWED_XML_NS_PREFIXES
-        .iter()
-        .any(|prefix| trimmed == *prefix)
+    ALLOWED_XML_NS_PREFIXES.contains(&trimmed)
         || trimmed == "https://www.w3.org/1999/xhtml"
         || trimmed == "http://www.w3.org/2000/xmlns"
         || trimmed == "https://www.w3.org/2000/xmlns"

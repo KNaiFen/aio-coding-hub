@@ -385,10 +385,11 @@ export async function providersList(cliKey: CliKey) {
 }
 
 export async function providersPreferredOverviewGet(): Promise<ProvidersPreferredOverview | null> {
-  if (!("__TAURI_INTERNALS__" in globalThis)) return null;
-  return invokeGeneratedIpc<ProvidersPreferredOverview>({
+  return invokeGeneratedIpc<ProvidersPreferredOverview, null>({
     title: "读取当前首选供应商失败",
     cmd: "providers_preferred_overview_get",
+    fallback: null,
+    nullResultBehavior: "return_fallback",
     invoke: () =>
       commands.providersPreferredOverviewGet() as Promise<
         GeneratedCommandResult<ProvidersPreferredOverview>
