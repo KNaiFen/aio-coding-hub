@@ -1127,7 +1127,7 @@ WHERE p.id = ?1 AND p.cli_key = ?2 AND p.enabled = 1
     let Some(mut provider) = provider else {
         return Ok(None);
     };
-    let mut extensions = list_extension_values_for_providers(&conn, [provider.id])?;
+    let mut extensions = list_extension_values_for_providers(&conn, [provider.id].into_iter())?;
     provider.extension_values = extensions.remove(&provider.id).unwrap_or_default();
     Ok(Some(provider))
 }
@@ -1557,20 +1557,6 @@ impl EffectiveCredential {
             account_id,
         }
     }
-}
-
-/// Resolve the effective API credential for a provider.
-/// For `api_key` mode, returns the plaintext key.
-/// For `oauth` mode, checks token freshness and refreshes inline if needed.
-pub(crate) async fn resolve_effective_transport_credential(
-    db: &db::Db,
-    client: &reqwest::Client,
-    cli_key: &str,
-    transport: &ProviderTransportContext,
-) -> crate::shared::error::AppResult<String> {
-    resolve_effective_transport_credential_inner(db, client, cli_key, transport, None, None)
-        .await
-        .map(|credential| credential.access_token)
 }
 
 pub(crate) async fn resolve_effective_transport_credential_for_probe(

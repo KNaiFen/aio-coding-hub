@@ -61,23 +61,30 @@ impl ProviderResolutionMiddleware {
             let created_at = ctx.created_at;
             if let Some(internal) = ctx.internal_context.as_ref() {
                 let provider_id = internal.pinned_provider_id;
-                crate::blocking::run("gateway_internal_provider_selection", move || {
-                    let provider = if state.provider_enable_gate.allows(provider_id) {
-                        crate::providers::get_enabled_for_gateway(&state.db, &cli_key, provider_id)?
-                    } else {
-                        None
-                    };
-                    Ok(ProviderSelection {
-                        route_generation: state.session.capture_route_generation(&cli_key),
-                        effective_sort_mode_id: None,
-                        effective_sort_mode_uuid: None,
-                        providers: provider.into_iter().collect(),
-                        sort_mode_members: Vec::new(),
-                        bound_provider_order: None,
-                        active_sort_mode_id: None,
-                        session_bound_sort_mode_id: None,
-                    })
-                })
+                crate::blocking::run(
+                    "gateway_internal_provider_selection",
+                    move || -> crate::shared::error::AppResult<ProviderSelection> {
+                        let provider = if state.provider_enable_gate.allows(provider_id) {
+                            crate::providers::get_enabled_for_gateway(
+                                &state.db,
+                                &cli_key,
+                                provider_id,
+                            )?
+                        } else {
+                            None
+                        };
+                        Ok(ProviderSelection {
+                            route_generation: state.session.capture_route_generation(&cli_key),
+                            effective_sort_mode_id: None,
+                            effective_sort_mode_uuid: None,
+                            providers: provider.into_iter().collect(),
+                            sort_mode_members: Vec::new(),
+                            bound_provider_order: None,
+                            active_sort_mode_id: None,
+                            session_bound_sort_mode_id: None,
+                        })
+                    },
+                )
                 .await
             } else {
                 crate::blocking::run("gateway_provider_selection", move || {

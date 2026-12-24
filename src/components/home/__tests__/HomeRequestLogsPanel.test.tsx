@@ -2615,7 +2615,7 @@ describe("components/home/HomeRequestLogsPanel", () => {
 
       fireEvent.click(toggle);
       expect(toggle).not.toBeChecked();
-      expect(screen.getByText(/normal-model/)).toBeInTheDocument();
+      expect(screen.getByText("normal-model")).toBeInTheDocument();
       expect(screen.getByText(/active-normal-model/)).toBeInTheDocument();
       expect(screen.queryByText(/probe-model/)).not.toBeInTheDocument();
       expect(screen.queryByText(/iq-model/)).not.toBeInTheDocument();

@@ -743,15 +743,21 @@ pub(crate) fn list_all_runs(
     let mut statement = conn.prepare(
         "SELECT p.name, p.cli_key, r.id, r.provider_id, r.trace_id, r.trigger_source, r.started_at_ms, r.finished_at_ms, r.tested_model, r.overall_verdict, r.overall_score, r.summary, EXISTS(SELECT 1 FROM provider_iq_artifacts a WHERE a.run_id = r.id), r.input_tokens, r.output_tokens, r.reasoning_tokens, r.cache_read_tokens, r.total_tokens, r.is_protected FROM provider_iq_runs r JOIN providers p ON p.id = r.provider_id WHERE (?1 IS NULL OR p.cli_key = ?1) AND (?2 IS NULL OR r.provider_id = ?2) AND (?3 IS NULL OR r.overall_verdict = ?3) ORDER BY r.finished_at_ms DESC, r.id DESC LIMIT ?4",
     ).map_err(|error| db_err!("failed to prepare global IQ-test run list: {error}"))?;
-    statement.query_map(params![cli_key, provider_id, verdict_filter, limit.clamp(1, 200)], |row| {
-        Ok(GlobalIqRunSummary {
-            provider_name: row.get(0)?,
-            cli_key: row.get(1)?,
-            summary: decode_run_summary_offset(row, 2)?,
-        })
-    }).map_err(|error| db_err!("failed to query global IQ-test runs: {error}"))?
+    let runs = statement
+        .query_map(
+            params![cli_key, provider_id, verdict_filter, limit.clamp(1, 200)],
+            |row| {
+                Ok(GlobalIqRunSummary {
+                    provider_name: row.get(0)?,
+                    cli_key: row.get(1)?,
+                    summary: decode_run_summary_offset(row, 2)?,
+                })
+            },
+        )
+        .map_err(|error| db_err!("failed to query global IQ-test runs: {error}"))?
         .collect::<Result<Vec<_>, _>>()
-        .map_err(|error| db_err!("failed to decode global IQ-test runs: {error}"))
+        .map_err(|error| db_err!("failed to decode global IQ-test runs: {error}"))?;
+    Ok(runs)
 }
 
 fn decode_run_summary_offset(row: &rusqlite::Row<'_>, offset: usize) -> rusqlite::Result<ProviderIqRunSummary> {
@@ -794,15 +800,18 @@ pub(crate) fn list_all_artifacts(
     let mut statement = conn.prepare(
         "SELECT a.id, a.run_id, a.provider_id, a.case_uuid, a.case_name, a.created_at_ms, a.artifact_kind, a.content_text, a.preview_frame_png_base64, a.judge_mode, a.judge_verdict, a.judge_score, a.judge_reason, a.runtime_errors_json, a.is_protected, p.name, p.cli_key FROM provider_iq_artifacts a JOIN providers p ON p.id = a.provider_id WHERE (?1 IS NULL OR p.cli_key = ?1) AND (?2 IS NULL OR a.provider_id = ?2) ORDER BY a.created_at_ms DESC, a.id DESC LIMIT ?3",
     ).map_err(|error| db_err!("failed to prepare global IQ-test artifact list: {error}"))?;
-    statement.query_map(params![cli_key, provider_id, limit.clamp(1, 200)], |row| {
-        Ok(GlobalIqArtifactView {
-            provider_name: row.get(15)?,
-            cli_key: row.get(16)?,
-            artifact: decode_artifact(row)?,
+    let artifacts = statement
+        .query_map(params![cli_key, provider_id, limit.clamp(1, 200)], |row| {
+            Ok(GlobalIqArtifactView {
+                provider_name: row.get(15)?,
+                cli_key: row.get(16)?,
+                artifact: decode_artifact(row)?,
+            })
         })
-    }).map_err(|error| db_err!("failed to query global IQ-test artifacts: {error}"))?
+        .map_err(|error| db_err!("failed to query global IQ-test artifacts: {error}"))?
         .collect::<Result<Vec<_>, _>>()
-        .map_err(|error| db_err!("failed to decode global IQ-test artifacts: {error}"))
+        .map_err(|error| db_err!("failed to decode global IQ-test artifacts: {error}"))?;
+    Ok(artifacts)
 }
 
 fn decode_run_summary(row: &rusqlite::Row<'_>) -> rusqlite::Result<ProviderIqRunSummary> {
