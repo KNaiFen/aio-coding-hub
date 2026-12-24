@@ -763,13 +763,9 @@ mod tests {
         assert!(document.contains("getAnimations"));
         assert!(document.contains("setCurrentTime"));
         assert!(
-            document.find("__aioIqRuntimeErrors").unwrap()
-                < document.find("__aioIqClock").unwrap()
+            document.find("__aioIqRuntimeErrors").unwrap() < document.find("__aioIqClock").unwrap()
         );
-        assert!(
-            document.find("__aioIqClock").unwrap()
-                < document.find("aio-iq-capture").unwrap()
-        );
+        assert!(document.find("__aioIqClock").unwrap() < document.find("aio-iq-capture").unwrap());
     }
 
     #[test]

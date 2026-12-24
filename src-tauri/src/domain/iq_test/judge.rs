@@ -689,7 +689,11 @@ mod tests {
         let degraded = r#"{"breakdown":{"subject":15,"structure":16,"animation":10,"composition":12,"stability":9},"verdict":"pass","score":80,"reason":"车轮漂移且脚掌倒挂乱甩"}"#;
         assert_eq!(
             parse_judge_json(degraded).unwrap(),
-            (IqVerdict::Degraded, Some(62), "车轮漂移且脚掌倒挂乱甩".into())
+            (
+                IqVerdict::Degraded,
+                Some(62),
+                "车轮漂移且脚掌倒挂乱甩".into()
+            )
         );
         let fail = r#"{"breakdown":{"subject":4,"structure":6,"animation":0,"composition":6,"stability":5},"reason":"几乎静止且结构缺失"}"#;
         assert_eq!(
