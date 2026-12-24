@@ -55,7 +55,11 @@ pub(crate) async fn app_dispatch_internal_gateway_request<R: tauri::Runtime>(
             .and_then(|slot| slot.lock().unwrap().clone());
         if let Some(state) = mock {
             return Ok(gateway::dispatch_internal_gateway_request(
-                state, cli_key, forwarded_path, req, internal_ctx,
+                state,
+                cli_key,
+                forwarded_path,
+                req,
+                internal_ctx,
             )
             .await);
         }

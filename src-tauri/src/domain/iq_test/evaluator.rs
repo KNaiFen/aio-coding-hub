@@ -1,5 +1,5 @@
-use super::types::{IqCaseFingerprintResult, IqTriggerSource, IqVerdict};
 use super::fingerprint::{ProviderIqFingerprintCandidate, ProviderIqFingerprintDecision};
+use super::types::{IqCaseFingerprintResult, IqTriggerSource, IqVerdict};
 use regex::Regex;
 use serde::Deserialize;
 use serde_json::Value;
@@ -351,25 +351,52 @@ pub(crate) fn evaluate_fingerprint_case(
     let top_k = top_k.iter().take(3).cloned().collect::<Vec<_>>();
     let top = top_k.first();
     let confidence = top.and_then(|candidate| candidate.probability);
-    let expected = expected_target.map(str::trim).filter(|value| !value.is_empty()).map(str::to_owned);
+    let expected = expected_target
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_owned);
     let result = |matched_expected: Option<bool>| IqCaseFingerprintResult {
-        decision, expected_target: expected.clone(), min_confidence, matched_expected,
+        decision,
+        expected_target: expected.clone(),
+        min_confidence,
+        matched_expected,
         predicted_model_id: top.map(|candidate| candidate.model_id.clone()),
         predicted_model_name: top.map(|candidate| candidate.model_name.clone()),
         predicted_family_id: top.map(|candidate| candidate.family_id.clone()),
         predicted_family_name: top.map(|candidate| candidate.family_name.clone()),
-        confidence, valid_samples, total_samples: 3, bank_version: bank_version.clone(), top_k: top_k.clone(),
+        confidence,
+        valid_samples,
+        total_samples: 3,
+        bank_version: bank_version.clone(),
+        top_k: top_k.clone(),
     };
-    if matches!(trigger, IqTriggerSource::Scheduled | IqTriggerSource::AbnormalRetry)
-        && bank_version.is_none()
+    if matches!(
+        trigger,
+        IqTriggerSource::Scheduled | IqTriggerSource::AbnormalRetry
+    ) && bank_version.is_none()
     {
-        return (IqVerdict::Review, None, "指纹参考库尚未同步，定时任务跳过下载".into(), result(None));
+        return (
+            IqVerdict::Review,
+            None,
+            "指纹参考库尚未同步，定时任务跳过下载".into(),
+            result(None),
+        );
     }
     if transport_failed {
-        return (IqVerdict::TransportError, None, "三次指纹采样全部传输失败".into(), result(None));
+        return (
+            IqVerdict::TransportError,
+            None,
+            "三次指纹采样全部传输失败".into(),
+            result(None),
+        );
     }
     if valid_samples < 3 && truncated {
-        return (IqVerdict::Truncated, None, "指纹采样因输出上限截断".into(), result(None));
+        return (
+            IqVerdict::Truncated,
+            None,
+            "指纹采样因输出上限截断".into(),
+            result(None),
+        );
     }
     let (ProviderIqFingerprintDecision::Scored, Some(expected), Some(top), Some(confidence)) = (
         decision,
@@ -377,27 +404,62 @@ pub(crate) fn evaluate_fingerprint_case(
         top,
         confidence.filter(|value| *value >= f64::from(min_confidence) / 100.0),
     ) else {
-        return (IqVerdict::Review, None, "指纹结果无法可靠判定，转人工复核".into(), result(None));
+        return (
+            IqVerdict::Review,
+            None,
+            "指纹结果无法可靠判定，转人工复核".into(),
+            result(None),
+        );
     };
     let (scope, value) = expected.split_once(':').unwrap_or(("", expected));
     let value = value.trim().to_lowercase();
-    let matches = |candidate: &ProviderIqFingerprintCandidate| match scope.to_ascii_lowercase().as_str() {
-        "family" => [candidate.family_id.as_str(), candidate.family_name.as_str()].iter().any(|v| v.trim().to_lowercase() == value),
-        "model" => [candidate.model_id.as_str(), candidate.model_name.as_str()].iter().any(|v| v.trim().to_lowercase() == value),
-        _ => [candidate.model_id.as_str(), candidate.model_name.as_str(), candidate.family_id.as_str(), candidate.family_name.as_str()].iter().any(|v| v.trim().to_lowercase() == value),
-    };
+    let matches =
+        |candidate: &ProviderIqFingerprintCandidate| match scope.to_ascii_lowercase().as_str() {
+            "family" => [candidate.family_id.as_str(), candidate.family_name.as_str()]
+                .iter()
+                .any(|v| v.trim().to_lowercase() == value),
+            "model" => [candidate.model_id.as_str(), candidate.model_name.as_str()]
+                .iter()
+                .any(|v| v.trim().to_lowercase() == value),
+            _ => [
+                candidate.model_id.as_str(),
+                candidate.model_name.as_str(),
+                candidate.family_id.as_str(),
+                candidate.family_name.as_str(),
+            ]
+            .iter()
+            .any(|v| v.trim().to_lowercase() == value),
+        };
     let matched = matches(top);
     if matched {
-        (IqVerdict::Pass, Some(100), "指纹与预期模型匹配".into(), result(Some(true)))
+        (
+            IqVerdict::Pass,
+            Some(100),
+            "指纹与预期模型匹配".into(),
+            result(Some(true)),
+        )
     } else {
         let actual = format!("{} / {}", top.model_id, top.family_id);
-        (IqVerdict::Fail, Some(0), format!("预期目标 {}，实际判定为 {}，置信度 {:.1}%", expected, actual, confidence * 100.0), result(Some(false)))
+        (
+            IqVerdict::Fail,
+            Some(0),
+            format!(
+                "预期目标 {}，实际判定为 {}，置信度 {:.1}%",
+                expected,
+                actual,
+                confidence * 100.0
+            ),
+            result(Some(false)),
+        )
     }
 }
 
 pub(crate) fn fingerprint_finish_reason_truncated(finish_reason: Option<&str>) -> bool {
     finish_reason.is_some_and(|reason| {
-        matches!(reason.to_ascii_lowercase().as_str(), "max_tokens" | "length" | "max_output_tokens")
+        matches!(
+            reason.to_ascii_lowercase().as_str(),
+            "max_tokens" | "length" | "max_output_tokens"
+        )
     })
 }
 
@@ -420,15 +482,23 @@ mod tests {
 
     fn candidate() -> ProviderIqFingerprintCandidate {
         ProviderIqFingerprintCandidate {
-            model_id: "Model-X".into(), model_name: "Model X Name".into(),
-            family_id: "Family-X".into(), family_name: "Family X Name".into(),
-            score: 4.0, probability: Some(0.91),
+            model_id: "Model-X".into(),
+            model_name: "Model X Name".into(),
+            family_id: "Family-X".into(),
+            family_name: "Family X Name".into(),
+            score: 4.0,
+            probability: Some(0.91),
         }
     }
 
     fn fingerprint(
-        decision: ProviderIqFingerprintDecision, expected: Option<&str>, confidence: Option<f64>,
-        trigger: IqTriggerSource, cache: bool, valid: u8, (failed, truncated): (bool, bool),
+        decision: ProviderIqFingerprintDecision,
+        expected: Option<&str>,
+        confidence: Option<f64>,
+        trigger: IqTriggerSource,
+        cache: bool,
+        valid: u8,
+        (failed, truncated): (bool, bool),
     ) -> (IqVerdict, Option<u8>, String, IqCaseFingerprintResult) {
         let mut top = candidate();
         top.probability = confidence;
@@ -447,7 +517,15 @@ mod tests {
 
     #[test]
     fn fingerprint_scheduled_without_cache_reviews_without_downloading() {
-        let (verdict, score, reason, result) = fingerprint(ProviderIqFingerprintDecision::Scored, Some("model-x"), Some(0.99), IqTriggerSource::Scheduled, false, 0, (false, false));
+        let (verdict, score, reason, result) = fingerprint(
+            ProviderIqFingerprintDecision::Scored,
+            Some("model-x"),
+            Some(0.99),
+            IqTriggerSource::Scheduled,
+            false,
+            0,
+            (false, false),
+        );
         assert_eq!(verdict, IqVerdict::Review);
         assert_eq!(score, None);
         assert!(reason.contains("定时任务跳过下载"));
@@ -456,11 +534,27 @@ mod tests {
 
     #[test]
     fn fingerprint_transport_and_truncation_precede_scoring() {
-        let (verdict, score, _, _) = fingerprint(ProviderIqFingerprintDecision::Error, Some("model-x"), None, IqTriggerSource::Manual, true, 0, (true, true));
+        let (verdict, score, _, _) = fingerprint(
+            ProviderIqFingerprintDecision::Error,
+            Some("model-x"),
+            None,
+            IqTriggerSource::Manual,
+            true,
+            0,
+            (true, true),
+        );
         assert_eq!((verdict, score), (IqVerdict::TransportError, None));
         for finish in ["MAX_TOKENS", "Length", "max_output_tokens"] {
             assert!(fingerprint_finish_reason_truncated(Some(finish)));
-            let (verdict, score, _, _) = fingerprint(ProviderIqFingerprintDecision::Partial, Some("model-x"), None, IqTriggerSource::Manual, true, 2, (false, true));
+            let (verdict, score, _, _) = fingerprint(
+                ProviderIqFingerprintDecision::Partial,
+                Some("model-x"),
+                None,
+                IqTriggerSource::Manual,
+                true,
+                2,
+                (false, true),
+            );
             assert_eq!((verdict, score), (IqVerdict::Truncated, None));
         }
         assert!(!fingerprint_finish_reason_truncated(Some("stop")));
@@ -468,20 +562,84 @@ mod tests {
 
     #[test]
     fn fingerprint_unscorable_or_uncertain_results_are_review() {
-        for decision in [ProviderIqFingerprintDecision::Partial, ProviderIqFingerprintDecision::Unscorable, ProviderIqFingerprintDecision::NotModel, ProviderIqFingerprintDecision::Error] {
-            let (verdict, score, _, result) = fingerprint(decision, Some("model-x"), Some(0.99), IqTriggerSource::Manual, true, 3, (false, false));
+        for decision in [
+            ProviderIqFingerprintDecision::Partial,
+            ProviderIqFingerprintDecision::Unscorable,
+            ProviderIqFingerprintDecision::NotModel,
+            ProviderIqFingerprintDecision::Error,
+        ] {
+            let (verdict, score, _, result) = fingerprint(
+                decision,
+                Some("model-x"),
+                Some(0.99),
+                IqTriggerSource::Manual,
+                true,
+                3,
+                (false, false),
+            );
             assert_eq!((verdict, score), (IqVerdict::Review, None));
             assert_eq!(result.matched_expected, None);
         }
-        assert_eq!(fingerprint(ProviderIqFingerprintDecision::Scored, None, Some(0.99), IqTriggerSource::Manual, true, 3, (false, false)).0, IqVerdict::Review);
-        assert_eq!(fingerprint(ProviderIqFingerprintDecision::Scored, Some("model-x"), Some(0.84), IqTriggerSource::Manual, true, 3, (false, false)).0, IqVerdict::Review);
-        assert_eq!(fingerprint(ProviderIqFingerprintDecision::Error, Some("model-x"), None, IqTriggerSource::Manual, false, 0, (false, false)).0, IqVerdict::Review);
+        assert_eq!(
+            fingerprint(
+                ProviderIqFingerprintDecision::Scored,
+                None,
+                Some(0.99),
+                IqTriggerSource::Manual,
+                true,
+                3,
+                (false, false)
+            )
+            .0,
+            IqVerdict::Review
+        );
+        assert_eq!(
+            fingerprint(
+                ProviderIqFingerprintDecision::Scored,
+                Some("model-x"),
+                Some(0.84),
+                IqTriggerSource::Manual,
+                true,
+                3,
+                (false, false)
+            )
+            .0,
+            IqVerdict::Review
+        );
+        assert_eq!(
+            fingerprint(
+                ProviderIqFingerprintDecision::Error,
+                Some("model-x"),
+                None,
+                IqTriggerSource::Manual,
+                false,
+                0,
+                (false, false)
+            )
+            .0,
+            IqVerdict::Review
+        );
     }
 
     #[test]
     fn fingerprint_scored_matches_family_model_and_bare_targets_case_insensitively() {
-        for expected in ["FAMILY:family-x", "family: FAMILY X NAME", "MODEL:model-x", "model: MODEL X NAME", "MODEL-X", "Family X Name"] {
-            let (verdict, score, _, result) = fingerprint(ProviderIqFingerprintDecision::Scored, Some(expected), Some(0.85), IqTriggerSource::Manual, true, 3, (false, false));
+        for expected in [
+            "FAMILY:family-x",
+            "family: FAMILY X NAME",
+            "MODEL:model-x",
+            "model: MODEL X NAME",
+            "MODEL-X",
+            "Family X Name",
+        ] {
+            let (verdict, score, _, result) = fingerprint(
+                ProviderIqFingerprintDecision::Scored,
+                Some(expected),
+                Some(0.85),
+                IqTriggerSource::Manual,
+                true,
+                3,
+                (false, false),
+            );
             assert_eq!((verdict, score), (IqVerdict::Pass, Some(100)), "{expected}");
             assert_eq!(result.matched_expected, Some(true));
         }
@@ -489,9 +647,21 @@ mod tests {
 
     #[test]
     fn fingerprint_scored_mismatch_fails_with_target_actual_and_confidence() {
-        let (verdict, score, reason, result) = fingerprint(ProviderIqFingerprintDecision::Scored, Some("model:other"), Some(0.93), IqTriggerSource::Manual, true, 3, (false, false));
+        let (verdict, score, reason, result) = fingerprint(
+            ProviderIqFingerprintDecision::Scored,
+            Some("model:other"),
+            Some(0.93),
+            IqTriggerSource::Manual,
+            true,
+            3,
+            (false, false),
+        );
         assert_eq!((verdict, score), (IqVerdict::Fail, Some(0)));
-        assert!(reason.contains("model:other") && reason.contains("Model-X / Family-X") && reason.contains("93.0%"));
+        assert!(
+            reason.contains("model:other")
+                && reason.contains("Model-X / Family-X")
+                && reason.contains("93.0%")
+        );
         assert_eq!(result.matched_expected, Some(false));
     }
 
@@ -511,7 +681,19 @@ mod tests {
         });
         assert_eq!((verdict, score), (IqVerdict::Pass, Some(100)));
         assert_eq!(result.top_k.len(), 3);
-        assert_eq!(fingerprint(ProviderIqFingerprintDecision::Scored, Some("model-x"), None, IqTriggerSource::Manual, true, 3, (false, false)).0, IqVerdict::Review);
+        assert_eq!(
+            fingerprint(
+                ProviderIqFingerprintDecision::Scored,
+                Some("model-x"),
+                None,
+                IqTriggerSource::Manual,
+                true,
+                3,
+                (false, false)
+            )
+            .0,
+            IqVerdict::Review
+        );
     }
 
     #[test]

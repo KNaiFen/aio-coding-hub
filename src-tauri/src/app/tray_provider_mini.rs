@@ -160,8 +160,8 @@ pub(crate) fn build_snapshot<R: tauri::Runtime>(
             request.created_at_ms,
         )
     }));
-    let recent =
-        request_logs::list_recent_all(db, RECENT_REQUEST_SCAN_LIMIT, false).unwrap_or_else(|error| {
+    let recent = request_logs::list_recent_all(db, RECENT_REQUEST_SCAN_LIMIT, false)
+        .unwrap_or_else(|error| {
             tracing::warn!(
                 error = %error.code(),
                 "tray provider mini could not read recent requests"

@@ -1,14 +1,14 @@
 use super::types::{
     IqTokenUsage, IqTransportError, IqTransportProtocol, IqTransportRequest, IqTransportResponse,
 };
-use crate::shared::provider_headers::ProviderCustomHeader;
 use crate::db;
+use crate::shared::provider_headers::ProviderCustomHeader;
 use axum::{body::Body, http::Request, response::Response};
 use futures_core::Stream;
 use reqwest::header::HeaderValue;
 use serde_json::{json, Value};
-use std::sync::LazyLock;
 use std::future::poll_fn;
+use std::sync::LazyLock;
 
 const RESPONSE_LIMIT: usize = 256 * 1024;
 const SSE_WIRE_LIMIT: usize = 2 * 1024 * 1024;
@@ -128,7 +128,8 @@ fn build_request_body(request: &IqTransportRequest, protocol: IqTransportProtoco
                 .map(|image| json!({"inlineData":{"mimeType":"image/png","data":image.base64}}))
                 .collect::<Vec<_>>();
             parts.push(json!({"text":request.prompt}));
-            let mut body = json!({"contents":[{"role":"user","parts":parts}],"generationConfig":{}});
+            let mut body =
+                json!({"contents":[{"role":"user","parts":parts}],"generationConfig":{}});
             if request.max_tokens > 0 {
                 body["generationConfig"]["maxOutputTokens"] = json!(request.max_tokens);
             }
@@ -726,7 +727,12 @@ fn parse_response(
     if is_sse {
         let mut consumed = 0;
         while let Some(size) = crate::gateway::next_frame_end(&bytes[consumed..]) {
-            append_sse_frame(&mut output, &bytes[consumed..consumed + size], protocol, false)?;
+            append_sse_frame(
+                &mut output,
+                &bytes[consumed..consumed + size],
+                protocol,
+                false,
+            )?;
             consumed += size;
         }
         if consumed < bytes.len() {
@@ -742,7 +748,9 @@ fn parse_response(
         output.response_model = model_from(&value, protocol, false);
     }
     if output.text.trim().is_empty() && output.finish_reason.is_none() {
-        return Err(transport_error("upstream response contained no answer text"));
+        return Err(transport_error(
+            "upstream response contained no answer text",
+        ));
     }
     Ok(output)
 }
@@ -819,7 +827,12 @@ pub(crate) async fn send<R: tauri::Runtime>(
     if matches!(protocol, IqTransportProtocol::AnthropicMessages) {
         headers.insert("anthropic-version", HeaderValue::from_static("2023-06-01"));
     }
-    super::client_sim::apply(protocol, request.client_simulation_mode, &mut headers, &mut body);
+    super::client_sim::apply(
+        protocol,
+        request.client_simulation_mode,
+        &mut headers,
+        &mut body,
+    );
     let query = match protocol {
         IqTransportProtocol::AnthropicMessages
             if request.client_simulation_mode == super::types::IqClientSimulationMode::MatchCli =>
@@ -829,7 +842,10 @@ pub(crate) async fn send<R: tauri::Runtime>(
         IqTransportProtocol::GeminiGenerateContent => Some("alt=sse"),
         _ => None,
     };
-    let uri = query.map_or_else(|| forwarded_path.clone(), |query| format!("{forwarded_path}?{query}"));
+    let uri = query.map_or_else(
+        || forwarded_path.clone(),
+        |query| format!("{forwarded_path}?{query}"),
+    );
     let request_body = serde_json::to_vec(&body)
         .map_err(|_| transport_error("IQ-test request encoding failed"))?;
     let gateway_request = Request::builder()
@@ -861,27 +877,26 @@ pub(crate) async fn send<R: tauri::Runtime>(
     )
     .await
     .map_err(|error| transport_error(&error))?;
-    let (status, content_type, bytes, truncated) =
-        collect_body(response, SSE_WIRE_LIMIT).await?;
+    let (status, content_type, bytes, truncated) = collect_body(response, SSE_WIRE_LIMIT).await?;
     if !(200..300).contains(&status) {
         let preview = truncate_utf8(&redact_runtime_text(&String::from_utf8_lossy(&bytes)), 512);
         return Err(transport_error(&format!(
             "upstream returned HTTP {status}{}",
-            if preview.is_empty() { String::new() } else { format!(": {preview}") }
+            if preview.is_empty() {
+                String::new()
+            } else {
+                format!(": {preview}")
+            }
         )));
     }
     if truncated {
         return Err(transport_error("upstream response exceeded its size limit"));
     }
     let result = parse_response(&content_type, &bytes, protocol)?;
-    let reasoning_preview = (!result.reasoning.is_empty()).then(|| {
-        truncate_utf8(&redact_runtime_text(&result.reasoning), 4 * 1024)
-    });
+    let reasoning_preview = (!result.reasoning.is_empty())
+        .then(|| truncate_utf8(&redact_runtime_text(&result.reasoning), 4 * 1024));
     Ok(IqTransportResponse {
-        text: truncate_utf8(
-            &redact_runtime_text(&result.text),
-            RESPONSE_LIMIT,
-        ),
+        text: truncate_utf8(&redact_runtime_text(&result.text), RESPONSE_LIMIT),
         reasoning_chars: result.reasoning.chars().count() as u32,
         reasoning_preview,
         finish_reason: result.finish_reason,
@@ -899,9 +914,18 @@ mod tests {
 
     #[test]
     fn cli_protocol_builds_streaming_gateway_payloads() {
-        assert_eq!(protocol_for_cli("claude"), IqTransportProtocol::AnthropicMessages);
-        assert_eq!(protocol_for_cli("codex"), IqTransportProtocol::OpenAiResponses);
-        assert_eq!(protocol_for_cli("gemini"), IqTransportProtocol::GeminiGenerateContent);
+        assert_eq!(
+            protocol_for_cli("claude"),
+            IqTransportProtocol::AnthropicMessages
+        );
+        assert_eq!(
+            protocol_for_cli("codex"),
+            IqTransportProtocol::OpenAiResponses
+        );
+        assert_eq!(
+            protocol_for_cli("gemini"),
+            IqTransportProtocol::GeminiGenerateContent
+        );
         let request = IqTransportRequest {
             provider_id: 1,
             source: crate::gateway::GatewayInternalSource::IqTest,
@@ -916,11 +940,19 @@ mod tests {
             reasoning_effort: None,
             client_simulation_mode: IqClientSimulationMode::Standard,
         };
-        assert_eq!(build_request_body(&request, IqTransportProtocol::AnthropicMessages)["stream"], true);
-        assert_eq!(build_request_body(&request, IqTransportProtocol::OpenAiResponses)["store"], false);
-        assert!(build_request_body(&request, IqTransportProtocol::GeminiGenerateContent)
-            .get("stream")
-            .is_none());
+        assert_eq!(
+            build_request_body(&request, IqTransportProtocol::AnthropicMessages)["stream"],
+            true
+        );
+        assert_eq!(
+            build_request_body(&request, IqTransportProtocol::OpenAiResponses)["store"],
+            false
+        );
+        assert!(
+            build_request_body(&request, IqTransportProtocol::GeminiGenerateContent)
+                .get("stream")
+                .is_none()
+        );
     }
 
     #[test]
@@ -962,21 +994,45 @@ mod tests {
             r#"data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"hello "}}"#,
             r#"data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"world"}}"#,
         ] {
-            append_sse_frame(&mut anthropic, frame.as_bytes(), IqTransportProtocol::AnthropicMessages, false).unwrap();
+            append_sse_frame(
+                &mut anthropic,
+                frame.as_bytes(),
+                IqTransportProtocol::AnthropicMessages,
+                false,
+            )
+            .unwrap();
         }
         assert_eq!(anthropic.text, "hello world");
 
         let mut responses = TransportAccumulator::default();
         for text in ["hello ", "world"] {
-            let frame = format!("data: {}", json!({"type":"response.output_text.delta","delta":text}));
-            append_sse_frame(&mut responses, frame.as_bytes(), IqTransportProtocol::OpenAiResponses, false).unwrap();
+            let frame = format!(
+                "data: {}",
+                json!({"type":"response.output_text.delta","delta":text})
+            );
+            append_sse_frame(
+                &mut responses,
+                frame.as_bytes(),
+                IqTransportProtocol::OpenAiResponses,
+                false,
+            )
+            .unwrap();
         }
         assert_eq!(responses.text, "hello world");
 
         let mut gemini = TransportAccumulator::default();
         for text in ["hello ", "world"] {
-            let frame = format!("data: {}", json!({"candidates":[{"content":{"parts":[{"text":text}]}}]}));
-            append_sse_frame(&mut gemini, frame.as_bytes(), IqTransportProtocol::GeminiGenerateContent, false).unwrap();
+            let frame = format!(
+                "data: {}",
+                json!({"candidates":[{"content":{"parts":[{"text":text}]}}]})
+            );
+            append_sse_frame(
+                &mut gemini,
+                frame.as_bytes(),
+                IqTransportProtocol::GeminiGenerateContent,
+                false,
+            )
+            .unwrap();
         }
         assert_eq!(gemini.text, "hello world");
     }
@@ -1006,8 +1062,11 @@ mod tests {
 
         let chunks_read = Arc::new(AtomicUsize::new(0));
         let stream = TestChunks(Arc::clone(&chunks_read));
-        let response = Response::builder().status(200).header("content-type", "text/event-stream")
-            .body(Body::from_stream(stream)).unwrap();
+        let response = Response::builder()
+            .status(200)
+            .header("content-type", "text/event-stream")
+            .body(Body::from_stream(stream))
+            .unwrap();
         let (status, _, bytes, truncated) = collect_body(response, 2 * 1024 * 1024).await.unwrap();
         assert_eq!(status, 200);
         assert_eq!(bytes.len(), 2 * 1024 * 1024);
@@ -1018,9 +1077,16 @@ mod tests {
     #[tokio::test]
     async fn internal_iq_dispatch_reports_gateway_not_running() {
         let app = tauri::test::mock_app();
-        let request = Request::builder().method("POST").uri("/v1/messages").body(Body::empty()).unwrap();
+        let request = Request::builder()
+            .method("POST")
+            .uri("/v1/messages")
+            .body(Body::empty())
+            .unwrap();
         let result = crate::app::gateway_runtime_access::app_dispatch_internal_gateway_request(
-            app.handle(), "claude".into(), "/v1/messages".into(), request,
+            app.handle(),
+            "claude".into(),
+            "/v1/messages".into(),
+            request,
             crate::gateway::InternalGatewayRequestContext {
                 source: crate::gateway::GatewayInternalSource::IqTest,
                 pinned_provider_id: 1,
@@ -1030,8 +1096,12 @@ mod tests {
                 timeout_override_secs: Some(30),
                 probe_budget: None,
             },
-        ).await;
-        let error = match result { Err(error) => error, Ok(_) => panic!("gateway unexpectedly running") };
+        )
+        .await;
+        let error = match result {
+            Err(error) => error,
+            Ok(_) => panic!("gateway unexpectedly running"),
+        };
         assert!(error.contains("GW_NOT_RUNNING"));
     }
 

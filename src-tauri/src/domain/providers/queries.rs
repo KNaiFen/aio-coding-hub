@@ -1524,11 +1524,9 @@ WHERE id = ?1
 "#;
 
     let mut provider = conn
-        .query_row(
-            sql,
-            params![source_provider_id],
-            |row| map_gateway_provider_row(row, &cli_key_owned, 0),
-        )
+        .query_row(sql, params![source_provider_id], |row| {
+            map_gateway_provider_row(row, &cli_key_owned, 0)
+        })
         .optional()
         .map_err(|e| db_err!("failed to query source provider: {e}"))?
         .ok_or_else(|| {

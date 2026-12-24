@@ -17,7 +17,15 @@ pub(crate) async fn run(
     input: ProviderIqFingerprintRunInput,
 ) -> AppResult<ProviderIqFingerprintRunDetail> {
     let started_at_ms = crate::shared::time::now_unix_millis();
-    emit_progress(&app, input.provider_id, "preparing", 0, None, 0, started_at_ms);
+    emit_progress(
+        &app,
+        input.provider_id,
+        "preparing",
+        0,
+        None,
+        0,
+        started_at_ms,
+    );
     let provider_id = input.provider_id;
     let mut completed_tokens = 0;
     let result = run_inner(&app, db, input, started_at_ms, &mut completed_tokens).await;
@@ -118,8 +126,13 @@ async fn run_inner(
     for (index, (challenge, output)) in challenges.into_iter().zip(&mut outputs).enumerate() {
         let trace_id = crate::shared::uuid::new_uuid_v4();
         emit_progress(
-            app, provider_id, "sampling_fingerprint", index as u16 + 1,
-            Some(trace_id.clone()), *completed_tokens, started_at_ms,
+            app,
+            provider_id,
+            "sampling_fingerprint",
+            index as u16 + 1,
+            Some(trace_id.clone()),
+            *completed_tokens,
+            started_at_ms,
         );
         let response = transport::send(
             app,
@@ -142,8 +155,12 @@ async fn run_inner(
         .await;
         match response {
             Ok(response) => {
-                *completed_tokens = completed_tokens
-                    .saturating_add(response.usage.as_ref().map_or(0, |usage| usage.total_tokens));
+                *completed_tokens = completed_tokens.saturating_add(
+                    response
+                        .usage
+                        .as_ref()
+                        .map_or(0, |usage| usage.total_tokens),
+                );
                 let numbers = super::features::parse_numbers(&response.text);
                 let accepted = numbers.len() as u64
                     >= super::features::minimum_numbers(challenge.expected_count);
@@ -175,8 +192,13 @@ async fn run_inner(
             }
         }
         emit_progress(
-            app, provider_id, "sampling_fingerprint", index as u16 + 1,
-            None, *completed_tokens, started_at_ms,
+            app,
+            provider_id,
+            "sampling_fingerprint",
+            index as u16 + 1,
+            None,
+            *completed_tokens,
+            started_at_ms,
         );
     }
     let bank_version = reference.built_at.clone();

@@ -73,7 +73,9 @@ pub(super) async fn run_gates<R: tauri::Runtime>(
     let quarantine = if bypass_circuit_gates {
         None
     } else {
-        ctx.state.iq_quarantine_gate.check(identity.provider_id, now_unix)
+        ctx.state
+            .iq_quarantine_gate
+            .check(identity.provider_id, now_unix)
     };
     if let Some(entry) = quarantine {
         counters.skipped_iq_quarantined += 1;
@@ -106,19 +108,25 @@ pub(super) async fn run_gates<R: tauri::Runtime>(
     let mut deny_snapshot = None;
     let gate_allow = if bypass_circuit_gates {
         Some(provider_gate::ProviderGateAllow {
-            circuit_after: ctx.state.circuit.peek_allow(identity.provider_id, now_unix).after,
+            circuit_after: ctx
+                .state
+                .circuit
+                .peek_allow(identity.provider_id, now_unix)
+                .after,
             oauth_version: None,
         })
-    } else { provider_gate::gate_provider(provider_gate::ProviderGateInput {
-        ctx,
-        provider_id: identity.provider_id,
-        provider_name_base: identity.provider_name_base,
-        provider_base_url_display: identity.provider_base_url_display,
-        earliest_available_unix: &mut counters.earliest_available_unix,
-        skipped_open: &mut counters.skipped_open,
-        skipped_cooldown: &mut counters.skipped_cooldown,
-        deny_snapshot: &mut deny_snapshot,
-    }) };
+    } else {
+        provider_gate::gate_provider(provider_gate::ProviderGateInput {
+            ctx,
+            provider_id: identity.provider_id,
+            provider_name_base: identity.provider_name_base,
+            provider_base_url_display: identity.provider_base_url_display,
+            earliest_available_unix: &mut counters.earliest_available_unix,
+            skipped_open: &mut counters.skipped_open,
+            skipped_cooldown: &mut counters.skipped_cooldown,
+            deny_snapshot: &mut deny_snapshot,
+        })
+    };
     if gate_allow.is_none() {
         let (reason_code, reason_label) = if counters.skipped_open > skipped_open_before {
             (Some(dc::REASON_CIRCUIT_OPEN), "open")

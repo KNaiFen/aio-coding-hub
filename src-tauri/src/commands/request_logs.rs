@@ -189,7 +189,12 @@ pub(crate) async fn request_logs_list_after_id_all(
     let db = ensure_db_ready(app, db_state.inner()).await?;
     let limit = request_logs_limit(limit);
     blocking::run("request_logs_list_after_id_all", move || {
-        request_logs::list_after_id_all(&db, after_id, limit, exclude_internal_probes.unwrap_or(false))
+        request_logs::list_after_id_all(
+            &db,
+            after_id,
+            limit,
+            exclude_internal_probes.unwrap_or(false),
+        )
     })
     .await
     .map_err(Into::into)

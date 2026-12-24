@@ -307,13 +307,8 @@ impl ProviderAvailabilityProbeRuntimeState {
         db: db::Db,
         provider_id: i64,
     ) -> AppResult<ProviderAvailabilityResult> {
-        self.probe_manual_with_trace_id(
-            app,
-            db,
-            provider_id,
-            manual_trace_id(provider_id),
-        )
-        .await
+        self.probe_manual_with_trace_id(app, db, provider_id, manual_trace_id(provider_id))
+            .await
     }
 
     pub(crate) async fn probe_manual_with_trace_id<R: tauri::Runtime>(
@@ -326,10 +321,17 @@ impl ProviderAvailabilityProbeRuntimeState {
         if provider_id <= 0 {
             return Err(AppError::from("SEC_INVALID_INPUT: invalid provider_id"));
         }
-        self.probe(app, db, provider_id, None, ProbeSource::Manual, Some(trace_id))
-            .await
-            .ok_or_else(|| AppError::new("SYSTEM_ERROR", "provider probe became stale"))?
-            .result
+        self.probe(
+            app,
+            db,
+            provider_id,
+            None,
+            ProbeSource::Manual,
+            Some(trace_id),
+        )
+        .await
+        .ok_or_else(|| AppError::new("SYSTEM_ERROR", "provider probe became stale"))?
+        .result
     }
 
     async fn probe<R: tauri::Runtime>(
@@ -2245,7 +2247,8 @@ INSERT INTO providers(
         ] {
             let db = crate::db::init_for_tests(&temp.path().join(format!("{stage}.db"))).unwrap();
             let _gateway = super::super::gateway_runtime_access::install_mock_internal_gateway(
-                app.handle(), &db,
+                app.handle(),
+                &db,
             );
             let conn = db.open_connection().unwrap();
             conn.execute("INSERT INTO providers(provider_uuid, cli_key, name, base_url, api_key_plaintext, created_at, updated_at) VALUES (?1, 'claude', 'synthetic probe', ?2, 'synthetic-key', 1, 1)", params![crate::shared::uuid::new_uuid_v4(), url]).unwrap();
@@ -2637,9 +2640,8 @@ INSERT INTO providers(
             axum::serve(listener, router).await.unwrap();
         });
         let db = crate::db::init_for_tests(&temp.path().join("completion-queue.db")).unwrap();
-        let _gateway = super::super::gateway_runtime_access::install_mock_internal_gateway(
-            app.handle(), &db,
-        );
+        let _gateway =
+            super::super::gateway_runtime_access::install_mock_internal_gateway(app.handle(), &db);
         let conn = db.open_connection().unwrap();
         for name in ["blocked completion", "independent provider"] {
             conn.execute("INSERT INTO providers(provider_uuid, cli_key, name, base_url, api_key_plaintext, created_at, updated_at) VALUES (?1, 'claude', ?2, ?3, 'synthetic-key', 1, 1)", params![crate::shared::uuid::new_uuid_v4(), name, url]).unwrap();
@@ -2877,7 +2879,8 @@ INSERT INTO providers(
                 )
                 .unwrap();
                 let _gateway = super::super::gateway_runtime_access::install_mock_internal_gateway(
-                    app.handle(), &db,
+                    app.handle(),
+                    &db,
                 );
                 let conn = db.open_connection().unwrap();
                 conn.execute("INSERT INTO providers(provider_uuid, cli_key, name, base_url, api_key_plaintext, created_at, updated_at) VALUES (?1, 'claude', 'synthetic oauth', ?2, '', 1, 1)", params![crate::shared::uuid::new_uuid_v4(), url]).unwrap();
@@ -3070,7 +3073,8 @@ INSERT INTO providers(
             )
             .unwrap();
             let _gateway = super::super::gateway_runtime_access::install_mock_internal_gateway(
-                app.handle(), &db,
+                app.handle(),
+                &db,
             );
             let conn = db.open_connection().unwrap();
             assert_eq!(

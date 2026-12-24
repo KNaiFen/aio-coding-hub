@@ -4,7 +4,7 @@
 use super::codec;
 use super::types::{Error, IqFingerprintBankModelOption, IqFingerprintBankStatus};
 use crate::shared::error::{AppError, AppResult};
-use crate::{db, blocking};
+use crate::{blocking, db};
 use serde::Deserialize;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -327,14 +327,19 @@ fn status(data: Option<&ReferenceData>) -> IqFingerprintBankStatus {
             built_at: Some(data.built_at.clone()),
             sha256: Some(data.detector_sha256.clone()),
             models: {
-                let mut models = data.models.iter().map(|model| IqFingerprintBankModelOption {
-                    id: model.id.clone(),
-                    display_name: model.display_name.clone(),
-                    family: model.family.clone(),
-                    family_name: model.family_name.clone(),
-                }).collect::<Vec<_>>();
+                let mut models = data
+                    .models
+                    .iter()
+                    .map(|model| IqFingerprintBankModelOption {
+                        id: model.id.clone(),
+                        display_name: model.display_name.clone(),
+                        family: model.family.clone(),
+                        family_name: model.family_name.clone(),
+                    })
+                    .collect::<Vec<_>>();
                 models.sort_by(|left, right| {
-                    left.family_name.cmp(&right.family_name)
+                    left.family_name
+                        .cmp(&right.family_name)
                         .then_with(|| left.display_name.cmp(&right.display_name))
                         .then_with(|| left.id.cmp(&right.id))
                 });
@@ -468,8 +473,10 @@ pub(crate) async fn auto_sync_if_changed(app: &tauri::AppHandle, db: &db::Db) ->
             })
             .await?;
             let write_path = path.clone();
-            blocking::run("iq_fingerprint_bank_write", move || write_cache(&write_path, &bundle, &detector))
-                .await?;
+            blocking::run("iq_fingerprint_bank_write", move || {
+                write_cache(&write_path, &bundle, &detector)
+            })
+            .await?;
             let db = db.clone();
             blocking::run("iq_fingerprint_sync_check_touch", move || {
                 let conn = db.open_connection()?;
@@ -766,14 +773,42 @@ mod tests {
     #[test]
     fn bank_status_models_are_sorted_by_family_display_name_and_id() {
         let (bundle, detector) = synthetic_detector();
-        let mut data = decode_cache(&pack_cache(&serde_json::to_vec(&bundle).unwrap(), &detector)).unwrap();
+        let mut data = decode_cache(&pack_cache(
+            &serde_json::to_vec(&bundle).unwrap(),
+            &detector,
+        ))
+        .unwrap();
         data.models = vec![
-            Model { id: "z".into(), display_name: "B".into(), family: "f".into(), family_name: "Family".into() },
-            Model { id: "b".into(), display_name: "A".into(), family: "f".into(), family_name: "Family".into() },
-            Model { id: "a".into(), display_name: "A".into(), family: "f".into(), family_name: "Family".into() },
-            Model { id: "x".into(), display_name: "A".into(), family: "a".into(), family_name: "Alpha".into() },
+            Model {
+                id: "z".into(),
+                display_name: "B".into(),
+                family: "f".into(),
+                family_name: "Family".into(),
+            },
+            Model {
+                id: "b".into(),
+                display_name: "A".into(),
+                family: "f".into(),
+                family_name: "Family".into(),
+            },
+            Model {
+                id: "a".into(),
+                display_name: "A".into(),
+                family: "f".into(),
+                family_name: "Family".into(),
+            },
+            Model {
+                id: "x".into(),
+                display_name: "A".into(),
+                family: "a".into(),
+                family_name: "Alpha".into(),
+            },
         ];
-        let ids = status(Some(&data)).models.into_iter().map(|model| model.id).collect::<Vec<_>>();
+        let ids = status(Some(&data))
+            .models
+            .into_iter()
+            .map(|model| model.id)
+            .collect::<Vec<_>>();
         assert_eq!(ids, ["x", "a", "b", "z"]);
     }
 

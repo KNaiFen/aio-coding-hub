@@ -113,7 +113,8 @@ pub(crate) fn list_cases(conn: &Connection) -> AppResult<Vec<IqTestCase>> {
 }
 
 fn validate_case_input(input: &IqTestCaseUpsertInput) -> AppResult<()> {
-    if (input.case_kind == IqCaseKind::Fingerprint) != (input.eval_mode == IqEvalMode::Fingerprint) {
+    if (input.case_kind == IqCaseKind::Fingerprint) != (input.eval_mode == IqEvalMode::Fingerprint)
+    {
         return Err(invalid("模型指纹题目类型与评估模式必须成对使用"));
     }
     if input
@@ -438,7 +439,10 @@ pub(crate) fn set_provider_config(
         || input.round_robin_cursor < 0
         || input.daily_max_runs > 288
         || !(50..=99).contains(&input.fingerprint_min_confidence)
-        || input.fingerprint_expected_target.as_deref().is_some_and(|value| value.trim().len() > 256 || value.chars().any(char::is_control))
+        || input
+            .fingerprint_expected_target
+            .as_deref()
+            .is_some_and(|value| value.trim().len() > 256 || value.chars().any(char::is_control))
         || input.quiet_hours_start.is_some() != input.quiet_hours_end.is_some()
         || input
             .quiet_hours_start
@@ -463,8 +467,11 @@ pub(crate) fn set_provider_config(
     {
         return Err(invalid("供应商智商测试配置超出允许范围"));
     }
-    let fingerprint_expected_target = input.fingerprint_expected_target.as_deref()
-        .map(str::trim).filter(|value| !value.is_empty());
+    let fingerprint_expected_target = input
+        .fingerprint_expected_target
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty());
     for value in [
         &input.test_model,
         &input.judge_provider_uuid,
@@ -760,7 +767,10 @@ pub(crate) fn list_all_runs(
     Ok(runs)
 }
 
-fn decode_run_summary_offset(row: &rusqlite::Row<'_>, offset: usize) -> rusqlite::Result<ProviderIqRunSummary> {
+fn decode_run_summary_offset(
+    row: &rusqlite::Row<'_>,
+    offset: usize,
+) -> rusqlite::Result<ProviderIqRunSummary> {
     let trigger: String = row.get(offset + 3)?;
     let verdict: String = row.get(offset + 7)?;
     let usage = usage_from_row(row, offset + 11)?;
@@ -778,7 +788,11 @@ fn decode_run_summary_offset(row: &rusqlite::Row<'_>, offset: usize) -> rusqlite
         finished_at_ms: row.get(offset + 5)?,
         tested_model: row.get(offset + 6)?,
         overall_verdict: parse_verdict(&verdict).ok_or(rusqlite::Error::InvalidQuery)?,
-        overall_score: row.get::<_, Option<i64>>(offset + 8)?.map(u8::try_from).transpose().map_err(|_| rusqlite::Error::InvalidQuery)?,
+        overall_score: row
+            .get::<_, Option<i64>>(offset + 8)?
+            .map(u8::try_from)
+            .transpose()
+            .map_err(|_| rusqlite::Error::InvalidQuery)?,
         summary: row.get(offset + 9)?,
         has_visual_artifact: row.get(offset + 10)?,
         input_tokens: usage.input_tokens,
@@ -1389,7 +1403,10 @@ mod tests {
         let (saved, cleared) = set_provider_config(&mut conn, &input).unwrap();
         assert_eq!(saved.round_robin_cursor, 9);
         assert_eq!(saved.daily_max_runs, 24);
-        assert_eq!(saved.fingerprint_expected_target.as_deref(), Some("model-a"));
+        assert_eq!(
+            saved.fingerprint_expected_target.as_deref(),
+            Some("model-a")
+        );
         assert_eq!(saved.fingerprint_min_confidence, 92);
         assert!(!cleared);
 
@@ -1429,16 +1446,35 @@ mod tests {
             client_simulation_mode: IqClientSimulationMode::Standard,
         };
         assert!(set_provider_config(&mut conn, &input).is_err());
-        assert!(set_provider_config(&mut conn, &ProviderIqConfigInput {
-            daily_max_runs: 24, fingerprint_min_confidence: 49, ..input.clone()
-        }).is_err());
-        assert!(set_provider_config(&mut conn, &ProviderIqConfigInput {
-            daily_max_runs: 24, fingerprint_min_confidence: 100, ..input.clone()
-        }).is_err());
+        assert!(set_provider_config(
+            &mut conn,
+            &ProviderIqConfigInput {
+                daily_max_runs: 24,
+                fingerprint_min_confidence: 49,
+                ..input.clone()
+            }
+        )
+        .is_err());
+        assert!(set_provider_config(
+            &mut conn,
+            &ProviderIqConfigInput {
+                daily_max_runs: 24,
+                fingerprint_min_confidence: 100,
+                ..input.clone()
+            }
+        )
+        .is_err());
         for confidence in [50, 99] {
-            let saved = set_provider_config(&mut conn, &ProviderIqConfigInput {
-                daily_max_runs: 24, fingerprint_min_confidence: confidence, ..input.clone()
-            }).unwrap().0;
+            let saved = set_provider_config(
+                &mut conn,
+                &ProviderIqConfigInput {
+                    daily_max_runs: 24,
+                    fingerprint_min_confidence: confidence,
+                    ..input.clone()
+                },
+            )
+            .unwrap()
+            .0;
             assert_eq!(saved.fingerprint_min_confidence, confidence);
         }
         let invalid_window = ProviderIqConfigInput {
@@ -1627,13 +1663,37 @@ mod tests {
             INSERT INTO provider_iq_runs VALUES (1,1,'t1','manual',1,100,'m','pass',100,'first',2,3,0,0,5,0),(2,2,'t2','scheduled',2,200,'m','fail',0,'second',4,1,0,0,5,0),(3,3,'t3','manual',3,300,'m','review',NULL,'third',0,0,0,0,0,0);
             INSERT INTO provider_iq_artifacts VALUES (1,1,1,'a','one',100,'html','<html/>',NULL,'source','pass',100,'ok','[]',0),(2,2,2,'b','two',200,'svg','<svg/>',NULL,'visual','fail',0,'bad','[]',0),(3,3,3,'c','three',300,'html','<html/>',NULL,'none','review',NULL,'review','[]',0);").unwrap();
         let claude_runs = list_all_runs(&conn, Some("claude"), None, None, 20).unwrap();
-        assert_eq!(claude_runs.iter().map(|run| run.summary.id).collect::<Vec<_>>(), vec![3, 1]);
+        assert_eq!(
+            claude_runs
+                .iter()
+                .map(|run| run.summary.id)
+                .collect::<Vec<_>>(),
+            vec![3, 1]
+        );
         let codex_runs = list_all_runs(&conn, None, Some(2), None, 20).unwrap();
-        assert_eq!(codex_runs.iter().map(|run| run.summary.id).collect::<Vec<_>>(), vec![2]);
+        assert_eq!(
+            codex_runs
+                .iter()
+                .map(|run| run.summary.id)
+                .collect::<Vec<_>>(),
+            vec![2]
+        );
         let claude_artifacts = list_all_artifacts(&conn, Some("claude"), None, 20).unwrap();
-        assert_eq!(claude_artifacts.iter().map(|item| item.artifact.id).collect::<Vec<_>>(), vec![3, 1]);
+        assert_eq!(
+            claude_artifacts
+                .iter()
+                .map(|item| item.artifact.id)
+                .collect::<Vec<_>>(),
+            vec![3, 1]
+        );
         let provider_artifacts = list_all_artifacts(&conn, None, Some(2), 20).unwrap();
-        assert_eq!(provider_artifacts.iter().map(|item| item.artifact.id).collect::<Vec<_>>(), vec![2]);
+        assert_eq!(
+            provider_artifacts
+                .iter()
+                .map(|item| item.artifact.id)
+                .collect::<Vec<_>>(),
+            vec![2]
+        );
     }
 
     #[test]

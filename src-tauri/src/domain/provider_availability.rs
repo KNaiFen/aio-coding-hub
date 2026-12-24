@@ -139,10 +139,7 @@ impl ProbeBudget {
     }
 
     pub(crate) fn set_preassigned_trace_id(&self, trace_id: String) {
-        *self
-            .preassigned_trace_id
-            .lock()
-            .expect("probe trace id") = Some(trace_id);
+        *self.preassigned_trace_id.lock().expect("probe trace id") = Some(trace_id);
     }
 
     fn preassigned_trace_id(&self) -> Option<String> {
@@ -296,10 +293,7 @@ async fn read_probe_response_body_with_limit(
         truncated |= append_probe_response_chunk(&mut bytes, &chunk, limit);
     }
 
-    Ok(ProbeResponseBody {
-        bytes,
-        truncated,
-    })
+    Ok(ProbeResponseBody { bytes, truncated })
 }
 
 async fn load_provider_for_test(
@@ -504,12 +498,7 @@ async fn execute_probe_with_dispatch<R, F, Fut>(
 ) -> AppResult<ProviderAvailabilityResult>
 where
     R: tauri::Runtime,
-    F: FnOnce(
-        String,
-        String,
-        Request<Body>,
-        crate::gateway::InternalGatewayRequestContext,
-    ) -> Fut,
+    F: FnOnce(String, String, Request<Body>, crate::gateway::InternalGatewayRequestContext) -> Fut,
     Fut: Future<Output = Result<Response, String>>,
 {
     let provider = load_provider_for_test(db.clone(), provider_id, budget.clone()).await?;
@@ -597,20 +586,15 @@ async fn execute_probe_request_with_dispatch<F, Fut>(
     dispatch: F,
 ) -> Result<(u16, Option<String>), (String, Option<u16>)>
 where
-    F: FnOnce(
-        String,
-        String,
-        Request<Body>,
-        crate::gateway::InternalGatewayRequestContext,
-    ) -> Fut,
+    F: FnOnce(String, String, Request<Body>, crate::gateway::InternalGatewayRequestContext) -> Fut,
     Fut: Future<Output = Result<Response, String>>,
 {
     if provider.cli_key == "gemini"
         && (model == "."
             || model.contains("..")
-            || !model.bytes().all(|byte| {
-                byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.')
-            }))
+            || !model
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.')))
     {
         return Err(("PROBE_PREPARATION".into(), None));
     }
@@ -660,7 +644,8 @@ where
         ),
         _ => return Err(("PROBE_PREPARATION".into(), None)),
     };
-    let request_body = serde_json::to_vec(&body).map_err(|_| ("PROBE_STRUCTURE".to_owned(), None))?;
+    let request_body =
+        serde_json::to_vec(&body).map_err(|_| ("PROBE_STRUCTURE".to_owned(), None))?;
     let mut request = Request::builder()
         .method("POST")
         .uri(path.as_str())
@@ -672,7 +657,9 @@ where
     let request = request
         .body(Body::from(request_body))
         .map_err(|_| ("PROBE_STRUCTURE".to_owned(), None))?;
-    let remaining = budget.deadline.saturating_duration_since(tokio::time::Instant::now());
+    let remaining = budget
+        .deadline
+        .saturating_duration_since(tokio::time::Instant::now());
     let timeout_secs = probe_timeout_override_secs(remaining);
     let response = tokio::time::timeout_at(
         budget.deadline,
@@ -752,15 +739,15 @@ where
         };
         return Ok((status, Some(preview)));
     }
-    let value: serde_json::Value =
-        serde_json::from_slice(&response_body.bytes)
-            .map_err(|_| ("PROBE_STRUCTURE".to_owned(), Some(status)))?;
+    let value: serde_json::Value = serde_json::from_slice(&response_body.bytes)
+        .map_err(|_| ("PROBE_STRUCTURE".to_owned(), Some(status)))?;
     crate::gateway::validate_probe_json(protocol, &value)
         .map_err(|error| (error.to_string(), Some(status)))?;
     let answer = probe_json_answer(&value, protocol);
-    Ok((status, (!answer.is_empty()).then(|| {
-        answer.chars().take(PROBE_RESPONSE_PREVIEW_LIMIT).collect()
-    })))
+    Ok((
+        status,
+        (!answer.is_empty()).then(|| answer.chars().take(PROBE_RESPONSE_PREVIEW_LIMIT).collect()),
+    ))
 }
 
 fn probe_timeout_override_secs(remaining: Duration) -> u32 {
@@ -795,7 +782,9 @@ fn validate_probe_sse(
                 if let Ok(value) = serde_json::from_str::<serde_json::Value>(data.trim()) {
                     let extracted = probe_stream_answer(&value, protocol);
                     if protocol == crate::gateway::ProbeProtocol::Responses
-                        && value.get("response").is_some_and(serde_json::Value::is_object)
+                        && value
+                            .get("response")
+                            .is_some_and(serde_json::Value::is_object)
                     {
                         if !extracted.is_empty() {
                             answer = extracted;
@@ -846,14 +835,22 @@ fn probe_json_answer(value: &serde_json::Value, protocol: crate::gateway::ProbeP
             .as_array()
             .into_iter()
             .flatten()
-            .flat_map(|candidate| candidate["content"]["parts"].as_array().into_iter().flatten())
+            .flat_map(|candidate| {
+                candidate["content"]["parts"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+            })
             .filter(|part| part["thought"] != true)
             .filter_map(|part| part["text"].as_str())
             .collect(),
     }
 }
 
-fn probe_stream_answer(value: &serde_json::Value, protocol: crate::gateway::ProbeProtocol) -> String {
+fn probe_stream_answer(
+    value: &serde_json::Value,
+    protocol: crate::gateway::ProbeProtocol,
+) -> String {
     match protocol {
         crate::gateway::ProbeProtocol::Responses => value["delta"]
             .as_str()
@@ -879,7 +876,12 @@ fn probe_stream_answer(value: &serde_json::Value, protocol: crate::gateway::Prob
             .as_array()
             .into_iter()
             .flatten()
-            .flat_map(|candidate| candidate["content"]["parts"].as_array().into_iter().flatten())
+            .flat_map(|candidate| {
+                candidate["content"]["parts"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+            })
             .filter(|part| part["thought"] != true)
             .filter_map(|part| part["text"].as_str())
             .collect(),
@@ -1769,7 +1771,10 @@ mod tests {
                 serde_json::json!({"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"text":"OK"}]}}]}),
             ),
         ] {
-            assert_eq!(crate::gateway::validate_probe_json(protocol, &response), Ok(()));
+            assert_eq!(
+                crate::gateway::validate_probe_json(protocol, &response),
+                Ok(())
+            );
             assert_eq!(probe_json_answer(&response, protocol), "OK");
         }
         let response = serde_json::json!({
@@ -1777,7 +1782,10 @@ mod tests {
             "output":[{"type":"reasoning","summary":[{"text":"thinking"}]}]
         });
         assert_eq!(
-            crate::gateway::validate_probe_json(crate::gateway::ProbeProtocol::Responses, &response),
+            crate::gateway::validate_probe_json(
+                crate::gateway::ProbeProtocol::Responses,
+                &response
+            ),
             Err("PROBE_NO_TEXT")
         );
         assert!(probe_failure(&AppError::from("PROBE_NO_TEXT"))
@@ -1832,10 +1840,7 @@ mod tests {
     fn availability_probe_timeout_override_ceil_clamps_to_remaining_budget() {
         assert_eq!(probe_timeout_override_secs(Duration::from_nanos(1)), 1);
         assert_eq!(probe_timeout_override_secs(Duration::from_secs(1)), 1);
-        assert_eq!(
-            probe_timeout_override_secs(Duration::from_millis(1_001)),
-            2
-        );
+        assert_eq!(probe_timeout_override_secs(Duration::from_millis(1_001)), 2);
         assert_eq!(probe_timeout_override_secs(Duration::from_secs(90)), 60);
     }
 
@@ -1857,13 +1862,13 @@ mod tests {
                     let read = socket.read(&mut chunk).await.expect("read request");
                     assert_ne!(read, 0, "request ended before headers");
                     bytes.extend_from_slice(&chunk[..read]);
-                    let Some(header_end) = bytes
-                        .windows(4)
-                        .position(|window| window == b"\r\n\r\n")
+                    let Some(header_end) =
+                        bytes.windows(4).position(|window| window == b"\r\n\r\n")
                     else {
                         continue;
                     };
-                    let headers = String::from_utf8_lossy(&bytes[..header_end]).to_ascii_lowercase();
+                    let headers =
+                        String::from_utf8_lossy(&bytes[..header_end]).to_ascii_lowercase();
                     let expected_len = headers
                         .lines()
                         .find_map(|line| line.strip_prefix("content-length:"))
@@ -1881,14 +1886,19 @@ mod tests {
                     }
                 }
                 let request = String::from_utf8_lossy(&bytes).to_string();
-                let (status, content_type, response_body) = if request.contains("auth-failure-400") {
+                let (status, content_type, response_body) = if request.contains("auth-failure-400")
+                {
                     (
                         400,
                         "application/json",
                         r#"{"error":{"code":"invalid_api_key","message":"sk-sensitive-token"}}"#,
                     )
                 } else if request.contains("auth-failure") {
-                    let status = if request.contains("auth-failure-403") { 403 } else { 401 };
+                    let status = if request.contains("auth-failure-403") {
+                        403
+                    } else {
+                        401
+                    };
                     (
                         status,
                         "application/json",
@@ -1918,7 +1928,10 @@ mod tests {
                     response_body.len(),
                     response_body
                 );
-                socket.write_all(response.as_bytes()).await.expect("write SSE");
+                socket
+                    .write_all(response.as_bytes())
+                    .await
+                    .expect("write SSE");
                 let _ = socket.shutdown().await;
                 requests.push(request);
             }
@@ -1969,7 +1982,10 @@ mod tests {
                 GrokApiBackend::Responses,
                 &budget,
                 move |cli, _, mut request, context| {
-                    assert_eq!(context.source, crate::gateway::GatewayInternalSource::AvailabilityProbe);
+                    assert_eq!(
+                        context.source,
+                        crate::gateway::GatewayInternalSource::AvailabilityProbe
+                    );
                     assert_eq!(context.pinned_provider_id, provider_id);
                     assert!(context.bypass_circuit_gates);
                     assert!(context.provider_health_neutral);
@@ -2092,8 +2108,9 @@ mod tests {
         tauri::async_runtime::block_on(async {
             let app = tauri::test::mock_app();
             let db = crate::db::init(app.handle()).expect("initialize gateway test db");
-            let (router, log_writer, _) = crate::gateway::request_telemetry_test_router(app.handle())
-                .expect("build production gateway router");
+            let (router, log_writer, _) =
+                crate::gateway::request_telemetry_test_router(app.handle())
+                    .expect("build production gateway router");
             let (base_url, upstream_task) = spawn_probe_mock_upstream(1).await;
             let mut params = default_provider_params("HTTP 400 authentication failure");
             params.base_urls = vec![base_url];
@@ -2114,7 +2131,10 @@ mod tests {
                     request.extensions_mut().insert(context);
                     let mut response = router.oneshot(request).await.unwrap();
                     // Assert the gateway marker and exercise body classification without it.
-                    assert!(response.extensions_mut().remove::<ProbeAuthFailure>().is_some());
+                    assert!(response
+                        .extensions_mut()
+                        .remove::<ProbeAuthFailure>()
+                        .is_some());
                     Ok(response)
                 },
             )
@@ -2189,7 +2209,9 @@ mod tests {
                         assert_eq!(cli, "grok");
                         assert_eq!(path, "/v1/chat/completions");
                         assert_eq!(request.uri().path(), path);
-                        let bytes = axum::body::to_bytes(request.into_body(), 4096).await.unwrap();
+                        let bytes = axum::body::to_bytes(request.into_body(), 4096)
+                            .await
+                            .unwrap();
                         let json: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
                         assert_eq!(json["model"], DEFAULT_GROK_MODEL);
                         assert_eq!(json["stream"], true);
@@ -2214,8 +2236,8 @@ mod tests {
         let temp = tempfile::tempdir().expect("tempdir");
         let db = crate::db::init_for_tests(&temp.path().join("gateway-not-running.sqlite3"))
             .expect("init db");
-        let provider = upsert(&db, default_provider_params("gateway stopped"))
-            .expect("insert provider");
+        let provider =
+            upsert(&db, default_provider_params("gateway stopped")).expect("insert provider");
         let app = tauri::test::mock_app();
         app.manage(crate::app::gateway_state::GatewayState::default());
         let result = test_provider_availability(app.handle(), db, provider.id)

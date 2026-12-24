@@ -65,7 +65,8 @@ pub(crate) struct InternalGatewayRequestContext {
     pub(crate) provider_health_neutral: bool,
     pub(crate) preassigned_trace_id: Option<String>,
     pub(crate) timeout_override_secs: Option<u32>,
-    pub(crate) probe_budget: Option<std::sync::Arc<crate::domain::provider_availability::ProbeBudget>>,
+    pub(crate) probe_budget:
+        Option<std::sync::Arc<crate::domain::provider_availability::ProbeBudget>>,
 }
 
 pub(crate) async fn dispatch_internal_gateway_request<R>(

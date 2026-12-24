@@ -65,20 +65,23 @@ pub(super) async fn prepare<R: tauri::Runtime>(
         }
     };
 
-    let effective_credential =
-        match resolve_effective_credential(
-            &args.input.state, &source_cli_key, &source, args.input.internal_context.as_ref(),
-        )
-        .await {
-            Ok(credential) => credential.access_token,
-            Err(err) => {
-                return BridgePreparationOutcome::Terminal(SkipReason {
-                    error_category: "auth",
-                    error_code: GatewayErrorCode::BridgeUnsupportedFeature.as_str(),
-                    reason: format!("bridge source provider credential failed: {err}"),
-                });
-            }
-        };
+    let effective_credential = match resolve_effective_credential(
+        &args.input.state,
+        &source_cli_key,
+        &source,
+        args.input.internal_context.as_ref(),
+    )
+    .await
+    {
+        Ok(credential) => credential.access_token,
+        Err(err) => {
+            return BridgePreparationOutcome::Terminal(SkipReason {
+                error_category: "auth",
+                error_code: GatewayErrorCode::BridgeUnsupportedFeature.as_str(),
+                reason: format!("bridge source provider credential failed: {err}"),
+            });
+        }
+    };
 
     let provider_base_url_base = match select_provider_base_url_for_request(
         &args.input.state,

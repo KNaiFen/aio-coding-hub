@@ -314,7 +314,11 @@ fn v60_to_v61_preserves_cases_adds_fingerprint_settings_and_is_idempotent() {
             "INSERT INTO iq_test_cases(case_uuid, name, case_kind, prompt, eval_mode, created_at, updated_at) VALUES(?1, 'constraint', ?2, 'p', ?3, 1, 1)",
             rusqlite::params![format!("constraint-{case_kind}-{eval_mode}"), case_kind, eval_mode],
         );
-        assert_eq!(result.is_ok(), valid, "case_kind={case_kind}, eval_mode={eval_mode}");
+        assert_eq!(
+            result.is_ok(),
+            valid,
+            "case_kind={case_kind}, eval_mode={eval_mode}"
+        );
     }
     assert_eq!(
         conn.query_row(

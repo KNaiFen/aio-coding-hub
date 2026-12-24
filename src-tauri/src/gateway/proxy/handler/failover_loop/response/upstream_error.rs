@@ -629,7 +629,9 @@ pub(super) async fn handle_non_success_response<R: tauri::Runtime>(
                     }
                 }
                 // CX2CC: log upstream error body to console for debugging.
-                if cx2cc_active && retry_index == 1 && persist_error_body_preview
+                if cx2cc_active
+                    && retry_index == 1
+                    && persist_error_body_preview
                     && !probe_auth_failure
                 {
                     let preview = String::from_utf8_lossy(&body_for_scan);

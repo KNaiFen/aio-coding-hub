@@ -182,8 +182,8 @@ impl<R: tauri::Runtime> ProxyContext<R> {
                     self.is_compact_request,
                 )
             }),
-            upstream_stream_idle_timeout_secs:
-                timeout_override_secs.unwrap_or(rs.upstream_stream_idle_timeout_secs),
+            upstream_stream_idle_timeout_secs: timeout_override_secs
+                .unwrap_or(rs.upstream_stream_idle_timeout_secs),
             stream_internal_error_guard_ms: rs.stream_internal_error_guard_ms,
             upstream_request_timeout_non_streaming_secs: timeout_override_secs
                 .unwrap_or(rs.upstream_request_timeout_non_streaming_secs),

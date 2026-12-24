@@ -1398,8 +1398,13 @@ INSERT INTO request_logs (
         }
 
         for (id, source) in rows {
-            assert_eq!(get_by_id(&db, id).unwrap().internal_source.as_deref(), source);
-            let detail = get_by_trace_id(&db, &format!("trace-{id}")).unwrap().unwrap();
+            assert_eq!(
+                get_by_id(&db, id).unwrap().internal_source.as_deref(),
+                source
+            );
+            let detail = get_by_trace_id(&db, &format!("trace-{id}"))
+                .unwrap()
+                .unwrap();
             assert_eq!(detail.internal_source.as_deref(), source);
         }
     }

@@ -11,8 +11,8 @@ use crate::gateway::proxy::handler::early_error::{
     respond_provider_selection_failed_with_spawn, EarlyErrorKind,
 };
 use crate::gateway::proxy::handler::provider_selection::{
-    resolve_session_bound_provider_id, resolve_session_routing_decision, ProviderSelection,
-    SessionRoutingDecision, select_providers_with_session_binding,
+    resolve_session_bound_provider_id, resolve_session_routing_decision,
+    select_providers_with_session_binding, ProviderSelection, SessionRoutingDecision,
 };
 use crate::gateway::response_fixer;
 

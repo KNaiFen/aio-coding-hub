@@ -17,10 +17,19 @@ pub(crate) fn generate_case_challenges() -> [(String, u64); 3] {
 }
 
 pub(crate) fn analyze_case_samples(
-    texts: [&str; 3], counts: [u64; 3], data: &bank::ReferenceData,
-) -> Result<(ProviderIqFingerprintDecision, Vec<ProviderIqFingerprintCandidate>), String> {
+    texts: [&str; 3],
+    counts: [u64; 3],
+    data: &bank::ReferenceData,
+) -> Result<
+    (
+        ProviderIqFingerprintDecision,
+        Vec<ProviderIqFingerprintCandidate>,
+    ),
+    String,
+> {
     let outputs = std::array::from_fn(|index| types::Output {
-        numbers: features::parse_numbers(texts[index]), expected_count: counts[index],
+        numbers: features::parse_numbers(texts[index]),
+        expected_count: counts[index],
     });
     analysis::analyze_outputs(&outputs, data)
         .map(|analysis| (analysis.decision, analysis.top_k))
@@ -32,7 +41,6 @@ pub(crate) fn is_valid_case_sample(text: &str, count: u64) -> bool {
 }
 
 pub(crate) use types::{
-    IqFingerprintBankStatus, ProviderIqFingerprintCandidate,
-    ProviderIqFingerprintDecision, ProviderIqFingerprintRunDetail, ProviderIqFingerprintRunInput,
-    ProviderIqFingerprintSample,
+    IqFingerprintBankStatus, ProviderIqFingerprintCandidate, ProviderIqFingerprintDecision,
+    ProviderIqFingerprintRunDetail, ProviderIqFingerprintRunInput, ProviderIqFingerprintSample,
 };

@@ -1,7 +1,7 @@
 //! Usage: SQLite migration v58->v59 - isolated provider IQ-test storage.
 
-use rusqlite::Connection;
 use crate::domain::iq_test::presets::{seed_builtin_cases, BuiltinCaseSchema};
+use rusqlite::Connection;
 
 pub(super) fn create_iq_test_schema(conn: &Connection) -> crate::shared::error::AppResult<()> {
     conn.execute_batch(

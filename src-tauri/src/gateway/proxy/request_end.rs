@@ -1040,7 +1040,9 @@ fn prepare_request_end<R: tauri::Runtime>(
     );
     log_args.request_telemetry_json = args.request_telemetry_json;
     log_args.oauth_cost_source_provider_id = args.oauth_cost_source_provider_id;
-    log_args.internal_source = args.internal_source.map(|source| source.as_str().to_owned());
+    log_args.internal_source = args
+        .internal_source
+        .map(|source| source.as_str().to_owned());
     if log_args.internal_source.is_some() {
         log_args.excluded_from_stats = false;
     }

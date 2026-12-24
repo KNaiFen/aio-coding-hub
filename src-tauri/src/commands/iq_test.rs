@@ -267,11 +267,21 @@ pub(crate) async fn iq_runs_list_all(
     verdict_filter: Option<String>,
     limit: Option<u32>,
 ) -> Result<Vec<GlobalIqRunSummary>, String> {
-    let db = ensure_db_ready(app, db_state.inner()).await.map_err(String::from)?;
+    let db = ensure_db_ready(app, db_state.inner())
+        .await
+        .map_err(String::from)?;
     blocking::run("iq_runs_list_all", move || {
         let conn = db.open_connection()?;
-        store::list_all_runs(&conn, cli_key.as_deref(), provider_id, verdict_filter.as_deref(), limit.unwrap_or(50))
-    }).await.map_err(String::from)
+        store::list_all_runs(
+            &conn,
+            cli_key.as_deref(),
+            provider_id,
+            verdict_filter.as_deref(),
+            limit.unwrap_or(50),
+        )
+    })
+    .await
+    .map_err(String::from)
 }
 
 #[tauri::command]
@@ -283,11 +293,15 @@ pub(crate) async fn iq_artifacts_list_all(
     provider_id: Option<i64>,
     limit: Option<u32>,
 ) -> Result<Vec<GlobalIqArtifactView>, String> {
-    let db = ensure_db_ready(app, db_state.inner()).await.map_err(String::from)?;
+    let db = ensure_db_ready(app, db_state.inner())
+        .await
+        .map_err(String::from)?;
     blocking::run("iq_artifacts_list_all", move || {
         let conn = db.open_connection()?;
         store::list_all_artifacts(&conn, cli_key.as_deref(), provider_id, limit.unwrap_or(50))
-    }).await.map_err(String::from)
+    })
+    .await
+    .map_err(String::from)
 }
 
 #[tauri::command]

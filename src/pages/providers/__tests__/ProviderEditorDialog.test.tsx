@@ -445,10 +445,14 @@ describe("pages/providers/ProviderEditorDialog", () => {
       .mockImplementation(async (providerId) => makeIqConfig({ providerId }));
     vi.mocked(providerIqConfigSet)
       .mockReset()
-      .mockImplementation(async (input) => ({ ...input, updatedAt: 2 }));
+      .mockImplementation(async (input) => ({
+        ...input,
+        fingerprintMinConfidence: input.fingerprintMinConfidence ?? 70,
+        updatedAt: 2,
+      }));
     vi.mocked(iqTestCasesList).mockReset().mockResolvedValue([]);
     vi.mocked(iqFingerprintBankStatusGet).mockReset().mockResolvedValue(null);
-    vi.mocked(iqFingerprintBankSync).mockReset().mockResolvedValue(null);
+    vi.mocked(iqFingerprintBankSync).mockReset();
     vi.mocked(iqGlobalSettingsGet).mockReset().mockResolvedValue({
       defaultJudgeProviderUuid: null,
       defaultJudgeModel: null,
@@ -4403,7 +4407,12 @@ describe("pages/providers/ProviderEditorDialog", () => {
       providerId === 12 ? { ...storedIqConfig } : makeIqConfig({ providerId })
     );
     vi.mocked(providerIqConfigSet).mockImplementation(async (input) => {
-      storedIqConfig = { ...input, updatedAt: storedIqConfig.updatedAt + 1 };
+      storedIqConfig = {
+        ...input,
+        fingerprintMinConfidence:
+          input.fingerprintMinConfidence ?? storedIqConfig.fingerprintMinConfidence,
+        updatedAt: storedIqConfig.updatedAt + 1,
+      };
       return { ...storedIqConfig };
     });
     vi.mocked(iqTestCasesList).mockResolvedValue([

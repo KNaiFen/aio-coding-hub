@@ -1907,7 +1907,8 @@ WHERE mode_id = ?1 AND cli_key = ?2 AND provider_id = ?3
         );
 
         let path = "/v1/responses";
-        let (log_tx, writer) = request_logs::start_buffered_writer(app.handle().clone(), db.clone());
+        let (log_tx, writer) =
+            request_logs::start_buffered_writer(app.handle().clone(), db.clone());
         let state = gateway_state(app.handle().clone(), db.clone(), log_tx);
         let cases = [
             (None, "internal-pinned-before-priority"),
@@ -1919,7 +1920,10 @@ WHERE mode_id = ?1 AND cli_key = ?2 AND provider_id = ?3
                 state.clone(),
                 "grok".into(),
                 path.into(),
-                json_request(path, r#"{"model":"grok-source","input":"hello","stream":false}"#),
+                json_request(
+                    path,
+                    r#"{"model":"grok-source","input":"hello","stream":false}"#,
+                ),
                 internal_context(target, trace),
             )
             .await;
@@ -1933,7 +1937,10 @@ WHERE mode_id = ?1 AND cli_key = ?2 AND provider_id = ?3
         assert_eq!(other_calls.load(Ordering::SeqCst), 0);
 
         drop(state);
-        tokio::time::timeout(Duration::from_secs(2), writer).await.unwrap().unwrap();
+        tokio::time::timeout(Duration::from_secs(2), writer)
+            .await
+            .unwrap()
+            .unwrap();
         for (_, trace) in cases {
             let detail = request_logs::get_by_trace_id(&db, trace).unwrap().unwrap();
             assert_eq!(detail.trace_id, trace);
@@ -1973,7 +1980,8 @@ WHERE mode_id = ?1 AND cli_key = ?2 AND provider_id = ?3
             (StatusCode::OK, "internal-open-success"),
             (StatusCode::INTERNAL_SERVER_ERROR, "internal-open-failure"),
         ] {
-            let (url, calls, upstream) = spawn_counting_status_upstream(status, r#"{"id":"upstream"}"#).await;
+            let (url, calls, upstream) =
+                spawn_counting_status_upstream(status, r#"{"id":"upstream"}"#).await;
             let id = insert_codex_provider_with_priority(&db, trace, url, 0);
             let now = crate::shared::time::now_unix_seconds();
             circuit.record_failure(id, now, None);
@@ -1981,14 +1989,19 @@ WHERE mode_id = ?1 AND cli_key = ?2 AND provider_id = ?3
             assert_eq!(before.state, circuit_breaker::CircuitState::Open);
             assert_eq!(before.failure_count, 1);
             assert_eq!(before.cooldown_until, Some(now + 120));
-            state.iq_quarantine_gate.set_quarantined(id, Some(now + 120));
+            state
+                .iq_quarantine_gate
+                .set_quarantined(id, Some(now + 120));
 
             let path = "/v1/chat/completions";
             let response = dispatch_internal_gateway_request(
                 state.clone(),
                 "codex".into(),
                 path.into(),
-                json_request(path, r#"{"model":"gpt-5","messages":[{"role":"user","content":"hello"}]}"#),
+                json_request(
+                    path,
+                    r#"{"model":"gpt-5","messages":[{"role":"user","content":"hello"}]}"#,
+                ),
                 internal_context(id, trace),
             )
             .await;
@@ -2006,12 +2019,17 @@ WHERE mode_id = ?1 AND cli_key = ?2 AND provider_id = ?3
             };
             assert_eq!(attempt["provider_id"], id);
             assert_eq!(calls.load(Ordering::SeqCst), 1);
-            let after = circuit.peek_allow(id, crate::shared::time::now_unix_seconds()).after;
+            let after = circuit
+                .peek_allow(id, crate::shared::time::now_unix_seconds())
+                .after;
             assert_eq!(after.state, before.state);
             assert_eq!(after.failure_count, before.failure_count);
             assert_eq!(after.open_until, before.open_until);
             assert_eq!(after.cooldown_until, before.cooldown_until);
-            assert_eq!(after.last_trigger_error_code, before.last_trigger_error_code);
+            assert_eq!(
+                after.last_trigger_error_code,
+                before.last_trigger_error_code
+            );
             assert_eq!(state.recent_errors.lock().unwrap().clear(), 0);
             upstream.abort();
         }
@@ -2073,7 +2091,8 @@ WHERE mode_id = ?1 AND cli_key = ?2 AND provider_id = ?3
         let app = tauri::test::mock_app();
         let db = internal_route_db(app.handle(), home.path());
         let (url, capture, upstream) =
-            spawn_capturing_raw_upstream(r#"{"id":"upstream","object":"response","output":[]}"#).await;
+            spawn_capturing_raw_upstream(r#"{"id":"upstream","object":"response","output":[]}"#)
+                .await;
         let provider = insert_codex_provider(&db, url);
         let (log_tx, mut log_rx) = tokio::sync::mpsc::channel(8);
         let state = gateway_state(app.handle().clone(), db, log_tx);
@@ -2083,9 +2102,16 @@ WHERE mode_id = ?1 AND cli_key = ?2 AND provider_id = ?3
             "codex", None, "POST", path,
         );
         let now = crate::shared::time::now_unix_seconds();
-        state.recent_errors.lock().unwrap().insert_unavailable_for_tests(now, key, &debug, 120);
+        state
+            .recent_errors
+            .lock()
+            .unwrap()
+            .insert_unavailable_for_tests(now, key, &debug, 120);
 
-        let external = build_router(state.clone()).oneshot(json_request(path, body)).await.unwrap();
+        let external = build_router(state.clone())
+            .oneshot(json_request(path, body))
+            .await
+            .unwrap();
         assert_eq!(external.status(), StatusCode::SERVICE_UNAVAILABLE);
         assert_eq!(external.headers()["x-trace-id"], "trace-test");
 
@@ -2101,13 +2127,23 @@ WHERE mode_id = ?1 AND cli_key = ?2 AND provider_id = ?3
         assert_eq!(response.status(), StatusCode::OK);
         assert_eq!(response.headers()["x-trace-id"], trace);
         let _ = to_bytes(response.into_body(), 4096).await.unwrap();
-        let captured = tokio::time::timeout(Duration::from_secs(2), capture).await.unwrap().unwrap();
+        let captured = tokio::time::timeout(Duration::from_secs(2), capture)
+            .await
+            .unwrap()
+            .unwrap();
         assert!(!captured.has_header_line("session_id:"));
         assert!(!captured.has_header_line("x-session-id:"));
         let payload: Value = serde_json::from_slice(&captured.body).unwrap();
         assert!(payload.get("prompt_cache_key").is_none());
-        assert!(recv_terminal_request_log(&mut log_rx).await.session_id.is_none());
-        assert!(state.recent_errors.lock().unwrap().has_active_error_for_tests(now, key, &debug));
+        assert!(recv_terminal_request_log(&mut log_rx)
+            .await
+            .session_id
+            .is_none());
+        assert!(state
+            .recent_errors
+            .lock()
+            .unwrap()
+            .has_active_error_for_tests(now, key, &debug));
         upstream.abort();
     }
 
@@ -2121,12 +2157,21 @@ WHERE mode_id = ?1 AND cli_key = ?2 AND provider_id = ?3
         let (url, calls, upstream) = spawn_counting_status_upstream(StatusCode::OK, "{}").await;
         let usd = insert_codex_provider_with_priority(&db, "USD limited", url.clone(), 0);
         env.set_var("AIO_CODING_HUB_TEST_CODEX_OAUTH_BASE_URL", url.clone());
-        let oauth = insert_codex_oauth_provider_with_base_urls(&db, "OAuth limited", vec![url.clone()], 1);
+        let oauth =
+            insert_codex_oauth_provider_with_base_urls(&db, "OAuth limited", vec![url.clone()], 1);
         insert_codex_provider_with_priority(&db, "Eligible fallback", url, 2);
         let now = crate::shared::time::now_unix_seconds();
         let conn = db.open_connection().unwrap();
-        conn.execute("UPDATE providers SET limit_total_usd = 0.0 WHERE id = ?1", [usd]).unwrap();
-        conn.execute("UPDATE providers SET oauth_min_remaining_percent = 20.0 WHERE id = ?1", [oauth]).unwrap();
+        conn.execute(
+            "UPDATE providers SET limit_total_usd = 0.0 WHERE id = ?1",
+            [usd],
+        )
+        .unwrap();
+        conn.execute(
+            "UPDATE providers SET oauth_min_remaining_percent = 20.0 WHERE id = ?1",
+            [oauth],
+        )
+        .unwrap();
         conn.execute(
             "INSERT INTO provider_oauth_limit_snapshots (
                 provider_id, limit_5h_text, limit_5h_remaining_percent, limit_5h_reset_at, checked_at, updated_at
@@ -2136,11 +2181,16 @@ WHERE mode_id = ?1 AND cli_key = ?2 AND provider_id = ?3
         .unwrap();
         drop(conn);
 
-        let (log_tx, writer) = request_logs::start_buffered_writer(app.handle().clone(), db.clone());
+        let (log_tx, writer) =
+            request_logs::start_buffered_writer(app.handle().clone(), db.clone());
         let state = gateway_state(app.handle().clone(), db.clone(), log_tx);
         let cases = [
             (usd, "internal-usd-limited", GatewayInternalSource::IqTest),
-            (oauth, "internal-oauth-limited", GatewayInternalSource::AvailabilityProbe),
+            (
+                oauth,
+                "internal-oauth-limited",
+                GatewayInternalSource::AvailabilityProbe,
+            ),
         ];
         let path = "/v1/responses";
         for (id, trace, source) in cases {
@@ -2149,7 +2199,10 @@ WHERE mode_id = ?1 AND cli_key = ?2 AND provider_id = ?3
                 "codex".into(),
                 path.into(),
                 json_request(path, r#"{"model":"gpt-5","input":"hello"}"#),
-                InternalGatewayRequestContext { source, ..internal_context(id, trace) },
+                InternalGatewayRequestContext {
+                    source,
+                    ..internal_context(id, trace)
+                },
             )
             .await;
             assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
@@ -2160,7 +2213,10 @@ WHERE mode_id = ?1 AND cli_key = ?2 AND provider_id = ?3
         }
         assert_eq!(calls.load(Ordering::SeqCst), 0);
         drop(state);
-        tokio::time::timeout(Duration::from_secs(2), writer).await.unwrap().unwrap();
+        tokio::time::timeout(Duration::from_secs(2), writer)
+            .await
+            .unwrap()
+            .unwrap();
         for (_, trace, source) in cases {
             let detail = request_logs::get_by_trace_id(&db, trace).unwrap().unwrap();
             assert_eq!(detail.status, Some(503));
@@ -2186,16 +2242,21 @@ WHERE mode_id = ?1 AND cli_key = ?2 AND provider_id = ?3
             "event: response.completed\n",
             "data: {\"type\":\"response.completed\",\"response\":{\"id\":\"drain\",\"status\":\"completed\",\"output\":[],\"usage\":{\"input_tokens\":1,\"output_tokens\":6,\"total_tokens\":7}}}\n\n"
         );
-        let (url, reached, release, upstream) = spawn_gated_chunked_sse_upstream(delta, completed).await;
+        let (url, reached, release, upstream) =
+            spawn_gated_chunked_sse_upstream(delta, completed).await;
         let provider = insert_provider_with_priority(&db, "grok", "Drain stub", url, 0);
-        let (log_tx, writer) = request_logs::start_buffered_writer(app.handle().clone(), db.clone());
+        let (log_tx, writer) =
+            request_logs::start_buffered_writer(app.handle().clone(), db.clone());
         let trace = "internal-drain-eof";
         let path = "/v1/responses";
         let dispatch = dispatch_internal_gateway_request(
             gateway_state(app.handle().clone(), db.clone(), log_tx),
             "grok".into(),
             path.into(),
-            json_request(path, r#"{"model":"grok-test","input":"hello","stream":true}"#),
+            json_request(
+                path,
+                r#"{"model":"grok-test","input":"hello","stream":true}"#,
+            ),
             internal_context(provider, trace),
         );
         let (response, ()) = tokio::time::timeout(Duration::from_secs(5), async {
@@ -2216,8 +2277,14 @@ WHERE mode_id = ?1 AND cli_key = ?2 AND provider_id = ?3
         assert_eq!(status, 200);
         assert!(truncated);
         assert_eq!(bytes.as_slice(), &delta.as_bytes()[..16]);
-        tokio::time::timeout(Duration::from_secs(2), upstream).await.unwrap().unwrap();
-        tokio::time::timeout(Duration::from_secs(2), writer).await.unwrap().unwrap();
+        tokio::time::timeout(Duration::from_secs(2), upstream)
+            .await
+            .unwrap()
+            .unwrap();
+        tokio::time::timeout(Duration::from_secs(2), writer)
+            .await
+            .unwrap()
+            .unwrap();
         let detail = request_logs::get_by_trace_id(&db, trace).unwrap().unwrap();
         assert_eq!(detail.status, Some(200));
         assert_eq!(detail.error_code, None);

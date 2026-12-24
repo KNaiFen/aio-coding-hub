@@ -163,9 +163,13 @@ pub(super) async fn prepare_provider<R: tauri::Runtime>(
         crate::providers::EffectiveCredential::default()
     } else {
         match resolve_effective_credential(
-            &input.state, &input.cli_key, provider, input.internal_context.as_ref(),
+            &input.state,
+            &input.cli_key,
+            provider,
+            input.internal_context.as_ref(),
         )
-        .await {
+        .await
+        {
             Ok(value) => value,
             Err(err) => {
                 provider_checks::skip_with_reason(

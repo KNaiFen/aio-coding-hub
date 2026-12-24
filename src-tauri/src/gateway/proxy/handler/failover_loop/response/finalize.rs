@@ -149,11 +149,9 @@ pub(super) async fn all_providers_unavailable<R: tauri::Runtime>(
     )
     .await;
 
-    if let Some(retry_after_seconds) =
-        retry_after_seconds.filter(|v| {
-            *v > 0 && skipped_iq_quarantined == 0 && abort_guard.internal_source().is_none()
-        })
-    {
+    if let Some(retry_after_seconds) = retry_after_seconds.filter(|v| {
+        *v > 0 && skipped_iq_quarantined == 0 && abort_guard.internal_source().is_none()
+    }) {
         let mut cache = state.recent_errors.lock_or_recover();
         cache.insert_error(
             now_unix,

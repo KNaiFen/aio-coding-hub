@@ -1,7 +1,7 @@
 //! Usage: SQLite migration v59->v60 - IQ-test limits, observability and protected history.
 
-use rusqlite::Connection;
 use crate::domain::iq_test::presets::{seed_builtin_cases, BuiltinCaseSchema};
+use rusqlite::Connection;
 
 const CASE_SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS iq_test_cases (
