@@ -52,7 +52,7 @@ fn build_request_body(request: &IqTransportRequest, protocol: IqTransportProtoco
         IqTransportProtocol::AnthropicMessages => {
             let mut content = Vec::with_capacity(images.len() + 1);
             content.extend(images.iter().map(|image| json!({
-                "type":"image", "source":{"type":"base64","media_type":"image/png","data":image.base64}
+                "type":"image", "source":{"type":"base64","media_type":image.normalized_mime_type(),"data":image.base64}
             })));
             content.push(json!({"type":"text","text":request.prompt}));
             let max_tokens = if request.max_tokens == 0 {
@@ -78,7 +78,7 @@ fn build_request_body(request: &IqTransportRequest, protocol: IqTransportProtoco
             body
         }
         IqTransportProtocol::OpenAiResponses => {
-            let mut content = images.iter().map(|image| json!({"type":"input_image","image_url":format!("data:image/png;base64,{}", image.base64)})).collect::<Vec<_>>();
+            let mut content = images.iter().map(|image| json!({"type":"input_image","image_url":format!("data:{};base64,{}", image.normalized_mime_type(), image.base64)})).collect::<Vec<_>>();
             content.push(json!({"type":"input_text","text":request.prompt}));
             let mut body = json!({"model":request.model,"input":[{"role":"user","content":content}],"store":false,"stream":true});
             if request.max_tokens > 0 {
@@ -103,7 +103,7 @@ fn build_request_body(request: &IqTransportRequest, protocol: IqTransportProtoco
             if let Some(system) = request.system_prompt.as_deref() {
                 messages.push(json!({"role":"system","content":system}));
             }
-            let mut content = images.iter().map(|image| json!({"type":"image_url","image_url":{"url":format!("data:image/png;base64,{}", image.base64)}})).collect::<Vec<_>>();
+            let mut content = images.iter().map(|image| json!({"type":"image_url","image_url":{"url":format!("data:{};base64,{}", image.normalized_mime_type(), image.base64)}})).collect::<Vec<_>>();
             content.push(json!({"type":"text","text":request.prompt}));
             messages.push(json!({"role":"user","content":content}));
             let mut body = json!({"model":request.model,"messages":messages,"stream":true});
@@ -125,7 +125,7 @@ fn build_request_body(request: &IqTransportRequest, protocol: IqTransportProtoco
         IqTransportProtocol::GeminiGenerateContent => {
             let mut parts = images
                 .iter()
-                .map(|image| json!({"inlineData":{"mimeType":"image/png","data":image.base64}}))
+                .map(|image| json!({"inlineData":{"mimeType":image.normalized_mime_type(),"data":image.base64}}))
                 .collect::<Vec<_>>();
             parts.push(json!({"text":request.prompt}));
             let mut body =
@@ -773,10 +773,11 @@ pub(crate) async fn send<R: tauri::Runtime>(
             !value.trim().is_empty()
                 && !matches!(value, "none" | "low" | "medium" | "high" | "xhigh")
         })
+        || request.images.len() > 10
         || request
             .images
             .iter()
-            .any(|image| image.base64.len() > 256 * 1024)
+            .any(|image| image.base64.len() > 512 * 1024)
     {
         return Err(transport_error("IQ-test transport request is out of range"));
     }
@@ -1343,6 +1344,71 @@ mod tests {
             build_request_body(&request, IqTransportProtocol::OpenAiResponses)
                 .get("reasoning")
                 .is_none()
+        );
+    }
+
+    #[test]
+    fn image_payloads_preserve_jpeg_and_png_mime_types_across_all_protocols() {
+        use crate::domain::iq_test::types::InlinePngImage;
+
+        let request = IqTransportRequest {
+            provider_id: 1,
+            source: crate::gateway::GatewayInternalSource::IqJudge,
+            preassigned_trace_id: None,
+            model: "m".into(),
+            prompt: "judge".into(),
+            system_prompt: None,
+            max_tokens: 1024,
+            timeout_secs: 60,
+            temperature: Some(0.0),
+            images: vec![
+                InlinePngImage {
+                    mime_type: "image/jpeg".into(),
+                    base64: "abc".into(),
+                },
+                InlinePngImage {
+                    mime_type: "image/png".into(),
+                    base64: "def".into(),
+                },
+            ],
+            reasoning_effort: None,
+            client_simulation_mode: IqClientSimulationMode::Standard,
+        };
+        let anthropic = build_request_body(&request, IqTransportProtocol::AnthropicMessages);
+        assert_eq!(
+            anthropic["messages"][0]["content"][0]["source"]["media_type"],
+            "image/jpeg"
+        );
+        assert_eq!(
+            anthropic["messages"][0]["content"][1]["source"]["media_type"],
+            "image/png"
+        );
+        let responses = build_request_body(&request, IqTransportProtocol::OpenAiResponses);
+        assert_eq!(
+            responses["input"][0]["content"][0]["image_url"],
+            "data:image/jpeg;base64,abc"
+        );
+        assert_eq!(
+            responses["input"][0]["content"][1]["image_url"],
+            "data:image/png;base64,def"
+        );
+        let chat = build_request_body(&request, IqTransportProtocol::OpenAiChatCompletions);
+        assert_eq!(
+            chat["messages"][0]["content"][0]["image_url"]["url"],
+            "data:image/jpeg;base64,abc"
+        );
+        assert_eq!(
+            chat["messages"][0]["content"][1]["image_url"]["url"],
+            "data:image/png;base64,def"
+        );
+        let gemini = build_request_body(&request, IqTransportProtocol::GeminiGenerateContent);
+        assert_eq!(
+            gemini["contents"][0]["parts"][0]["inlineData"]["mimeType"],
+            "image/jpeg"
+        );
+        assert_eq!(
+            gemini["contents"][0]["parts"][1]["inlineData"]["mimeType"],
+            "image/png"
         );
     }
 }

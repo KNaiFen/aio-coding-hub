@@ -101,6 +101,23 @@ export function iqTestCaseDelete(caseUuid: string) {
   });
 }
 
+export function iqTestCaseSetReference(
+  caseUuid: string,
+  referenceArtifactHtml: string | null,
+  referenceScore: number | null
+) {
+  return invokeGeneratedIpc<IqTestCase>({
+    title: "更新画图参考答案失败",
+    cmd: "iq_test_case_set_reference",
+    invoke: () =>
+      commands.iqTestCaseSetReference(
+        caseUuid,
+        normalizeOptionalText(referenceArtifactHtml),
+        referenceScore
+      ),
+  });
+}
+
 export function iqGlobalSettingsGet() {
   return invokeGeneratedIpc<IqGlobalSettings>({
     title: "读取智商测试全局设置失败",

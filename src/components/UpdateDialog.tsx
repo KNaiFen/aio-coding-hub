@@ -24,6 +24,7 @@ export function UpdateDialog() {
   const updateCandidate = meta.updateCandidate;
   const about = meta.about;
   const isPortable = about?.run_mode === "portable";
+  const isWindows = about?.os === "windows";
 
   async function openReleases() {
     try {
@@ -71,11 +72,16 @@ export function UpdateDialog() {
 
     updateDialogSetOpen(false);
 
+    if (isWindows) {
+      toast.loading("更新程序已启动，安装完成后将自动重启…");
+      return;
+    }
+
     const totalSeconds = 3;
     let remaining = totalSeconds;
     const toastId = toast.loading(`准备重启（${remaining}s）`);
 
-    const timer = window.setInterval(() => {
+    const timer = globalThis.setInterval(() => {
       remaining -= 1;
 
       if (remaining > 0) {
@@ -83,7 +89,7 @@ export function UpdateDialog() {
         return;
       }
 
-      window.clearInterval(timer);
+      globalThis.clearInterval(timer);
       toast.loading("正在重启…", { id: toastId });
 
       appRestart()
@@ -104,7 +110,13 @@ export function UpdateDialog() {
       open={meta.dialogOpen}
       onOpenChange={(open) => updateDialogSetOpen(open)}
       title="发现新版本"
-      description="下载并安装需要确认；安装完成后将自动重启生效。"
+      description={
+        isPortable
+          ? "当前为便携版模式，请前往 Releases 手动下载新版本。"
+          : isWindows
+            ? "点击后将自动下载、关闭当前进程并运行 MSI 安装器，完成后自动重启。"
+            : "点击后将自动下载并安装更新，完成后将自动重启生效。"
+      }
       className="max-w-xl"
     >
       <div className="space-y-4">
@@ -190,7 +202,7 @@ export function UpdateDialog() {
               onClick={installUpdate}
               disabled={!updateCandidate || meta.installingUpdate}
             >
-              {meta.installingUpdate ? "安装中…" : "下载并安装"}
+              {meta.installingUpdate ? "更新并安装中…" : "立即更新并重启"}
             </Button>
           )}
         </div>

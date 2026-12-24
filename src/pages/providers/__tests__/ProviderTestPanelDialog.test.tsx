@@ -6,6 +6,8 @@ import {
   useActiveIqRunsQuery,
   useIqFingerprintBankStatusQuery,
   useIqFingerprintBankSyncMutation,
+  useIqGlobalSettingsQuery,
+  useIqTestCaseSetReferenceMutation,
   useIqTestCasesQuery,
   useProviderIqArtifactsQuery,
   useProviderIqArtifactSetProtectedMutation,
@@ -44,6 +46,8 @@ vi.mock("../../../query/iqTest", () => ({
   useActiveIqRunsQuery: vi.fn(),
   useIqFingerprintBankStatusQuery: vi.fn(),
   useIqFingerprintBankSyncMutation: vi.fn(),
+  useIqGlobalSettingsQuery: vi.fn(),
+  useIqTestCaseSetReferenceMutation: vi.fn(),
   useIqTestCasesQuery: vi.fn(),
   useProviderIqConfigQuery: vi.fn(),
   useProviderIqFingerprintRunsQuery: vi.fn(),
@@ -250,6 +254,10 @@ beforeEach(() => {
         isBuiltin: true,
         enabled: true,
         sortOrder: 1,
+        referenceArtifactHtml: null,
+        referenceScore: null,
+        captureFrameCount: 6,
+        hasDefaultReference: true,
         createdAt: 1,
         updatedAt: 1,
       },
@@ -258,6 +266,26 @@ beforeEach(() => {
     isError: false,
     error: null,
     refetch: vi.fn(),
+  } as any);
+  vi.mocked(useIqGlobalSettingsQuery).mockReturnValue({
+    data: {
+      defaultJudgeProviderUuid: null,
+      defaultJudgeModel: null,
+      retentionDays: 7,
+      maxArtifactsPerProvider: 30,
+      fingerprintAutoSyncEnabled: true,
+      fingerprintLastSyncCheckAt: null,
+      fingerprintConcurrency: 3,
+      updatedAt: 1,
+    },
+    isLoading: false,
+    isError: false,
+    error: null,
+    refetch: vi.fn(),
+  } as any);
+  vi.mocked(useIqTestCaseSetReferenceMutation).mockReturnValue({
+    isPending: false,
+    mutateAsync: vi.fn(),
   } as any);
   vi.mocked(useProviderIqConfigQuery).mockReturnValue({
     data: {

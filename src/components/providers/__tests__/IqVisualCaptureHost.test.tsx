@@ -55,7 +55,7 @@ describe("IqVisualCaptureHost", () => {
     const frame = container.querySelector("iframe")!;
     expect(frame).toHaveAttribute("sandbox", "allow-scripts");
     expect(frame).not.toHaveStyle({ display: "none" });
-    expect(frame).toHaveStyle({ width: "640px", height: "480px" });
+    expect(frame).toHaveStyle({ width: "800px", height: "500px" });
 
     act(() => {
       window.dispatchEvent(new MessageEvent("message", { source: window, data: capture }));
@@ -76,7 +76,14 @@ describe("IqVisualCaptureHost", () => {
     });
     expect(tauriInvoke).toHaveBeenNthCalledWith(1, "iq_test_capture_submit", {
       jobId: job.jobId,
-      result: { ok: true, frames: [{ base64 }], reason: null, runtimeErrors: [] },
+      result: {
+        ok: true,
+        frames: [{ mimeType: "image/png", base64 }],
+        contactSheet: null,
+        avgMotionPercent: null,
+        reason: null,
+        runtimeErrors: [],
+      },
     });
     expect(frame).not.toBeInTheDocument();
     expect(container.querySelectorAll("iframe")).toHaveLength(1);
@@ -89,17 +96,24 @@ describe("IqVisualCaptureHost", () => {
     });
     expect(tauriInvoke).toHaveBeenNthCalledWith(2, "iq_test_capture_submit", {
       jobId: secondJob.jobId,
-      result: { ok: true, frames: [{ base64 }], reason: null, runtimeErrors: [] },
+      result: {
+        ok: true,
+        frames: [{ mimeType: "image/png", base64 }],
+        contactSheet: null,
+        avgMotionPercent: null,
+        reason: null,
+        runtimeErrors: [],
+      },
     });
     expect(container.querySelector("iframe")).toBeNull();
   });
 
-  it("reports timeout at six seconds and removes the frame", async () => {
+  it("reports timeout at eleven seconds and removes the frame", async () => {
     vi.useFakeTimers();
     const { container } = mountHost();
     tauriInvoke.mockResolvedValueOnce(true);
     act(() => emitTauriEvent(IQ_TEST_CAPTURE_REQUEST_EVENT, job));
-    act(() => { vi.advanceTimersByTime(5_999); });
+    act(() => { vi.advanceTimersByTime(10_999); });
     expect(container.querySelector("iframe")).not.toBeNull();
     expect(tauriInvoke).not.toHaveBeenCalled();
 

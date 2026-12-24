@@ -45,6 +45,10 @@ const BUILTIN_CASE: IqTestCase = {
   isBuiltin: true,
   enabled: true,
   sortOrder: 1,
+  referenceArtifactHtml: null,
+  referenceScore: null,
+  captureFrameCount: 6,
+  hasDefaultReference: false,
   createdAt: 1,
   updatedAt: 1,
 };
@@ -69,6 +73,10 @@ const CUSTOM_CASE: IqTestCase = {
   isBuiltin: false,
   enabled: true,
   sortOrder: 2,
+  referenceArtifactHtml: null,
+  referenceScore: null,
+  captureFrameCount: 6,
+  hasDefaultReference: false,
   createdAt: 1,
   updatedAt: 1,
 };
@@ -105,6 +113,7 @@ beforeEach(() => {
       maxArtifactsPerProvider: 30,
       fingerprintAutoSyncEnabled: false,
       fingerprintLastSyncCheckAt: 9,
+      fingerprintConcurrency: 3,
       updatedAt: 10,
     },
     isLoading: false,
@@ -152,6 +161,7 @@ describe("pages/providers/IqTestSuiteDialog", () => {
       maxArtifactsPerProvider: 50,
       fingerprintAutoSyncEnabled: false,
       fingerprintLastSyncCheckAt: 9,
+      fingerprintConcurrency: 3,
       updatedAt: 12,
     });
     vi.mocked(useIqGlobalSettingsSetMutation).mockReturnValue({
@@ -179,6 +189,7 @@ describe("pages/providers/IqTestSuiteDialog", () => {
         retentionDays: 14,
         maxArtifactsPerProvider: 50,
         fingerprintAutoSyncEnabled: false,
+        fingerprintConcurrency: 3,
       })
     );
   });
@@ -244,6 +255,10 @@ describe("pages/providers/IqTestSuiteDialog", () => {
       isBuiltin: true,
       enabled: true,
       sortOrder: 5,
+      referenceArtifactHtml: null,
+      referenceScore: null,
+      captureFrameCount: 6,
+      hasDefaultReference: false,
       createdAt: 1,
       updatedAt: 1,
     };
@@ -271,9 +286,8 @@ describe("pages/providers/IqTestSuiteDialog", () => {
     fireEvent.click(screen.getByRole("button", { name: /可选形状的糖果（原题 · 答案 21）/ }));
     expect(screen.getByText("内置预设（核心题目只读）")).toBeInTheDocument();
 
-    // Toggle builtin enabled status
+    // Toggle builtin enabled status saves immediately without a separate save button
     fireEvent.click(screen.getByRole("switch", { name: "启用该内置题目" }));
-    fireEvent.click(screen.getByRole("button", { name: "保存启用状态" }));
     await waitFor(() =>
       expect(upsertMutate).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -357,6 +371,7 @@ describe("pages/providers/IqTestSuiteDialog", () => {
       maxArtifactsPerProvider: 30,
       fingerprintAutoSyncEnabled: true,
       fingerprintLastSyncCheckAt: 9,
+      fingerprintConcurrency: 3,
       updatedAt: 20,
     });
     const upsertMutate = vi.fn().mockImplementation(async (input) => ({
@@ -386,6 +401,7 @@ describe("pages/providers/IqTestSuiteDialog", () => {
         retentionDays: 7,
         maxArtifactsPerProvider: 30,
         fingerprintAutoSyncEnabled: true,
+        fingerprintConcurrency: 3,
       })
     );
 

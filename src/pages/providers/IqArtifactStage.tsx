@@ -1,5 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, Code2, Eye, Lock, LockOpen, RotateCcw, ShieldAlert } from "lucide-react";
+import {
+  AlertTriangle,
+  BookmarkCheck,
+  Code2,
+  Eye,
+  Film,
+  Lock,
+  LockOpen,
+  RotateCcw,
+  ShieldAlert,
+} from "lucide-react";
 import { IQ_JUDGE_MODE_LABELS, IQ_VERDICT_LABELS } from "../../constants/iqTest";
 import {
   providerIqArtifactPreviewUrlGet,
@@ -25,9 +35,10 @@ function extractPreviewToken(url: string): string | null {
   return match ? match[1] : null;
 }
 
-export function safeThumbnailDataUrl(base64: string | null): string | null {
-  if (!base64 || base64.length > 360_000 || !SAFE_BASE64_RE.test(base64)) return null;
-  return `data:image/png;base64,${base64}`;
+export function safeThumbnailDataUrl(base64: string | null | undefined): string | null {
+  if (!base64 || base64.length > 520_000 || !SAFE_BASE64_RE.test(base64)) return null;
+  const mimeType = base64.startsWith("/9j/") ? "image/jpeg" : "image/png";
+  return `data:${mimeType};base64,${base64}`;
 }
 
 type PreviewUrlState =
@@ -37,18 +48,23 @@ type PreviewUrlState =
   | { status: "blocked"; url: string }
   | { status: "error"; message: string };
 
+export type IqArtifactStageViewMode = "render" | "source" | "sheet";
+
 export type IqArtifactStageProps = {
   artifact: ProviderIqArtifactView;
-  viewMode: "render" | "source";
+  viewMode: IqArtifactStageViewMode;
   replayVersion: number;
   label?: string;
   providerBadge?: string;
   showProtectAction?: boolean;
   protectPending?: boolean;
   onToggleProtected?: (artifact: ProviderIqArtifactView) => void;
+  showSetReferenceAction?: boolean;
+  setReferencePending?: boolean;
+  onSetAsReference?: (artifact: ProviderIqArtifactView) => void;
   showStageControls?: boolean;
   onReplayStage?: () => void;
-  onViewModeChange?: (mode: "render" | "source") => void;
+  onViewModeChange?: (mode: IqArtifactStageViewMode) => void;
   stageHeightClassName?: string;
 };
 
@@ -61,6 +77,9 @@ export function IqArtifactStage({
   showProtectAction = false,
   protectPending = false,
   onToggleProtected,
+  showSetReferenceAction = false,
+  setReferencePending = false,
+  onSetAsReference,
   showStageControls = false,
   onReplayStage,
   onViewModeChange,
@@ -142,6 +161,10 @@ export function IqArtifactStage({
 
   const hasLiveError = runtimeErrors.some((entry) => entry.source === "live");
   const hasPersistedError = runtimeErrors.some((entry) => entry.source === "persisted");
+  const sheetUrl = useMemo(
+    () => safeThumbnailDataUrl(artifact.previewSheetBase64),
+    [artifact.previewSheetBase64]
+  );
 
   return (
     <div className="flex min-w-0 flex-col border-b border-line-subtle pb-3 lg:border-b-0 lg:pb-0">
@@ -188,36 +211,69 @@ export function IqArtifactStage({
                 </Button>
               ) : null}
               {onViewModeChange ? (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  aria-label={
-                    viewMode === "render"
-                      ? label
-                        ? `查看 ${label} 源码`
-                        : `查看 ${artifact.caseName} 源码`
-                      : label
-                        ? `渲染预览 ${label}`
-                        : `渲染预览 ${artifact.caseName}`
-                  }
-                  onClick={() => onViewModeChange(viewMode === "render" ? "source" : "render")}
-                  className="h-6 whitespace-nowrap px-1.5 text-[11px]"
-                >
-                  {viewMode === "render" ? (
-                    <>
-                      <Code2 className="h-3 w-3" aria-hidden="true" />
-                      源码
-                    </>
-                  ) : (
-                    <>
-                      <Eye className="h-3 w-3" aria-hidden="true" />
-                      预览
-                    </>
-                  )}
-                </Button>
+                <>
+                  {sheetUrl ? (
+                    <Button
+                      type="button"
+                      variant={viewMode === "sheet" ? "secondary" : "ghost"}
+                      size="sm"
+                      aria-label={
+                        label ? `查看 ${label} 裁判切片` : `查看 ${artifact.caseName} 裁判切片`
+                      }
+                      onClick={() =>
+                        onViewModeChange(viewMode === "sheet" ? "render" : "sheet")
+                      }
+                      className="h-6 whitespace-nowrap px-1.5 text-[11px]"
+                    >
+                      <Film className="h-3 w-3" aria-hidden="true" />
+                      切片
+                    </Button>
+                  ) : null}
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    aria-label={
+                      viewMode === "render"
+                        ? label
+                          ? `查看 ${label} 源码`
+                          : `查看 ${artifact.caseName} 源码`
+                        : label
+                          ? `渲染预览 ${label}`
+                          : `渲染预览 ${artifact.caseName}`
+                    }
+                    onClick={() => onViewModeChange(viewMode === "render" ? "source" : "render")}
+                    className="h-6 whitespace-nowrap px-1.5 text-[11px]"
+                  >
+                    {viewMode === "render" ? (
+                      <>
+                        <Code2 className="h-3 w-3" aria-hidden="true" />
+                        源码
+                      </>
+                    ) : (
+                      <>
+                        <Eye className="h-3 w-3" aria-hidden="true" />
+                        预览
+                      </>
+                    )}
+                  </Button>
+                </>
               ) : null}
             </span>
+          ) : null}
+          {showSetReferenceAction && onSetAsReference ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              aria-label={`将 ${label ?? artifact.caseName} 设为参考答案`}
+              disabled={setReferencePending}
+              onClick={() => onSetAsReference(artifact)}
+              className="h-6 whitespace-nowrap px-1.5 font-sans text-[11px]"
+            >
+              <BookmarkCheck className="h-3 w-3" aria-hidden="true" />
+              <span>设为参考</span>
+            </Button>
           ) : null}
           {showProtectAction && onToggleProtected ? (
             <Button
@@ -261,6 +317,21 @@ export function IqArtifactStage({
           <pre className="h-full w-full overflow-auto p-3 font-mono text-[11.5px] leading-relaxed text-foreground scrollbar-overlay">
             <code>{artifact.contentText}</code>
           </pre>
+        ) : viewMode === "sheet" ? (
+          sheetUrl ? (
+            <div className="flex h-full w-full items-center justify-center bg-[#181d1c] p-2">
+              <img
+                src={sheetUrl}
+                alt={`${artifact.caseName} 裁判实拍多帧切片`}
+                className="max-h-full max-w-full rounded object-contain"
+              />
+            </div>
+          ) : (
+            <div className="flex h-full flex-col items-center justify-center gap-1.5 px-6 text-center text-xs text-muted-foreground">
+              <Film className="h-5 w-5 opacity-60" aria-hidden="true" />
+              <span>该历史作品未保存裁判实拍多帧切片</span>
+            </div>
+          )
         ) : previewState.status === "ready" ? (
           <iframe
             ref={iframeRef}

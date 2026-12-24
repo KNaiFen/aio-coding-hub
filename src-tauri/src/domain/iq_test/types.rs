@@ -10,6 +10,18 @@ pub(crate) fn default_fingerprint_auto_sync_enabled() -> bool {
     true
 }
 
+pub(crate) fn default_fingerprint_concurrency() -> u8 {
+    3
+}
+
+pub(crate) fn default_capture_frame_count() -> u8 {
+    super::presets::DEFAULT_VISUAL_CAPTURE_FRAME_COUNT
+}
+
+pub(crate) fn default_inline_image_mime_type() -> String {
+    "image/png".to_string()
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum IqCaseKind {
@@ -204,6 +216,14 @@ pub(crate) struct IqTestCase {
     pub is_builtin: bool,
     pub enabled: bool,
     pub sort_order: i64,
+    #[serde(default)]
+    pub reference_artifact_html: Option<String>,
+    #[serde(default)]
+    pub reference_score: Option<u8>,
+    #[serde(default = "default_capture_frame_count")]
+    pub capture_frame_count: u8,
+    #[serde(default)]
+    pub has_default_reference: bool,
     pub created_at: i64,
     pub updated_at: i64,
 }
@@ -223,6 +243,18 @@ pub(crate) struct IqTestCaseUpsertInput {
     pub temperature: Option<f64>,
     pub enabled: bool,
     pub sort_order: i64,
+    #[serde(default)]
+    #[specta(optional)]
+    pub reference_artifact_html: Option<String>,
+    #[serde(default)]
+    #[specta(optional)]
+    pub reference_score: Option<u8>,
+    #[serde(default = "default_capture_frame_count")]
+    #[specta(optional)]
+    pub capture_frame_count: u8,
+    #[serde(default)]
+    #[specta(optional)]
+    pub reset_reference_to_default: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
@@ -234,6 +266,8 @@ pub(crate) struct IqGlobalSettings {
     pub max_artifacts_per_provider: u16,
     pub fingerprint_auto_sync_enabled: bool,
     pub fingerprint_last_sync_check_at: Option<i64>,
+    #[serde(default = "default_fingerprint_concurrency")]
+    pub fingerprint_concurrency: u8,
     pub updated_at: i64,
 }
 
@@ -246,6 +280,9 @@ pub(crate) struct IqGlobalSettingsInput {
     pub max_artifacts_per_provider: u16,
     #[serde(default = "default_fingerprint_auto_sync_enabled")]
     pub fingerprint_auto_sync_enabled: bool,
+    #[serde(default = "default_fingerprint_concurrency")]
+    #[specta(optional)]
+    pub fingerprint_concurrency: u8,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
@@ -502,6 +539,9 @@ pub(crate) struct ProviderIqArtifactView {
     pub artifact_kind: IqArtifactKind,
     pub content_text: String,
     pub preview_frame_png_base64: Option<String>,
+    #[serde(default)]
+    #[specta(optional)]
+    pub preview_sheet_base64: Option<String>,
     pub judge_mode: IqJudgeMode,
     pub judge_verdict: IqVerdict,
     pub judge_score: Option<u8>,
@@ -540,7 +580,19 @@ pub(crate) struct ProviderIqTimeline {
 #[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct InlinePngImage {
+    #[serde(default = "default_inline_image_mime_type")]
+    #[specta(optional)]
+    pub mime_type: String,
     pub base64: String,
+}
+
+impl InlinePngImage {
+    pub(crate) fn normalized_mime_type(&self) -> &'static str {
+        match self.mime_type.trim().to_ascii_lowercase().as_str() {
+            "image/jpeg" | "image/jpg" => "image/jpeg",
+            _ => "image/png",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
@@ -548,6 +600,12 @@ pub(crate) struct InlinePngImage {
 pub(crate) struct IqVisualCaptureResult {
     pub ok: bool,
     pub frames: Vec<InlinePngImage>,
+    #[serde(default)]
+    #[specta(optional)]
+    pub contact_sheet: Option<InlinePngImage>,
+    #[serde(default)]
+    #[specta(optional)]
+    pub avg_motion_percent: Option<f64>,
     pub reason: Option<String>,
     #[serde(default)]
     #[specta(optional)]

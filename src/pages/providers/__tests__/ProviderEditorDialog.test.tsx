@@ -378,6 +378,10 @@ function makeIqCase(partial: Partial<IqTestCase> = {}): IqTestCase {
     isBuiltin: true,
     enabled: true,
     sortOrder: 0,
+    referenceArtifactHtml: null,
+    referenceScore: null,
+    captureFrameCount: 6,
+    hasDefaultReference: false,
     createdAt: 1,
     updatedAt: 1,
     ...partial,
@@ -460,6 +464,7 @@ describe("pages/providers/ProviderEditorDialog", () => {
       maxArtifactsPerProvider: 30,
       fingerprintAutoSyncEnabled: true,
       fingerprintLastSyncCheckAt: null,
+      fingerprintConcurrency: 3,
       updatedAt: 0,
     });
   });

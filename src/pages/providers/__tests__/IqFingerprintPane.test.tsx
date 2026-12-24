@@ -12,6 +12,7 @@ import { clearTauriRuntime, setTauriRuntime } from "../../../test/utils/tauriRun
 import {
   useIqFingerprintBankStatusQuery,
   useIqFingerprintBankSyncMutation,
+  useIqGlobalSettingsQuery,
   useProviderIqConfigQuery,
   useProviderIqFingerprintRunMutation,
   useProviderIqFingerprintRunsQuery,
@@ -30,6 +31,7 @@ vi.mock("sonner", () => ({ toast: vi.fn() }));
 vi.mock("../../../query/iqTest", () => ({
   useIqFingerprintBankStatusQuery: vi.fn(),
   useIqFingerprintBankSyncMutation: vi.fn(),
+  useIqGlobalSettingsQuery: vi.fn(),
   useProviderIqConfigQuery: vi.fn(),
   useProviderIqFingerprintRunsQuery: vi.fn(),
   useProviderIqFingerprintRunMutation: vi.fn(),
@@ -259,6 +261,22 @@ beforeEach(() => {
     isPending: false,
     mutateAsync: vi.fn().mockResolvedValue(READY_BANK),
   } as unknown as ReturnType<typeof useIqFingerprintBankSyncMutation>);
+  vi.mocked(useIqGlobalSettingsQuery).mockReturnValue({
+    data: {
+      defaultJudgeProviderUuid: null,
+      defaultJudgeModel: null,
+      retentionDays: 7,
+      maxArtifactsPerProvider: 30,
+      fingerprintAutoSyncEnabled: true,
+      fingerprintLastSyncCheckAt: null,
+      fingerprintConcurrency: 3,
+      updatedAt: 1,
+    },
+    isLoading: false,
+    isError: false,
+    error: null,
+    refetch: vi.fn(),
+  } as unknown as ReturnType<typeof useIqGlobalSettingsQuery>);
   vi.mocked(useProviderIqConfigQuery).mockReturnValue({
     data: DEFAULT_CONFIG,
     isLoading: false,
@@ -375,12 +393,13 @@ describe("pages/providers/IqFingerprintPane", () => {
     expect(screen.getByText("极高")).toBeInTheDocument();
     expect(screen.getByPlaceholderText("claude-sonnet-4.5")).toBeInTheDocument();
 
-    // Empty input submits null modelOverride
+    // Empty input submits null modelOverride and default concurrencyOverride=3
     fireEvent.click(screen.getByRole("button", { name: "开始 3 采样检测" }));
     await waitFor(() =>
       expect(runMutate).toHaveBeenCalledWith({
         providerId: 7,
         modelOverride: null,
+        concurrencyOverride: 3,
       })
     );
 
@@ -408,15 +427,19 @@ describe("pages/providers/IqFingerprintPane", () => {
     expect(sampleSection.getByText("chal-gamma")).toBeInTheDocument();
     expect(sampleSection.getByRole("alert")).toHaveTextContent("上游连接超时");
 
-    // Trimmed non-empty override is forwarded verbatim
+    // Trimmed non-empty override and custom concurrency are forwarded verbatim
     fireEvent.change(screen.getByLabelText("被测模型"), {
       target: { value: "  claude-opus-4  " },
+    });
+    fireEvent.change(screen.getByLabelText("指纹采样并发数"), {
+      target: { value: "2" },
     });
     fireEvent.click(screen.getByRole("button", { name: "开始 3 采样检测" }));
     await waitFor(() =>
       expect(runMutate).toHaveBeenLastCalledWith({
         providerId: 7,
         modelOverride: "claude-opus-4",
+        concurrencyOverride: 2,
       })
     );
   });

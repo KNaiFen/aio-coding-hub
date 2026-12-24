@@ -1,11 +1,11 @@
 use super::*;
 
 #[test]
-fn fresh_v61_has_unbound_defaults_and_complete_iq_schema_and_seeds() {
+fn fresh_v62_has_unbound_defaults_and_complete_iq_schema_and_seeds() {
     let mut conn = Connection::open_in_memory().unwrap();
     conn.pragma_update(None, "foreign_keys", true).unwrap();
     apply_migrations(&mut conn).unwrap();
-    assert_eq!(read_user_version(&conn).unwrap(), 61);
+    assert_eq!(read_user_version(&conn).unwrap(), 62);
     assert_eq!(
         conn.query_row(
             "SELECT COUNT(*) FROM iq_test_cases WHERE is_builtin = 1",
@@ -32,7 +32,13 @@ fn fresh_v61_has_unbound_defaults_and_complete_iq_schema_and_seeds() {
         ("provider_iq_runs", "run_conditions_json"),
         ("provider_iq_artifacts", "runtime_errors_json"),
         ("provider_iq_artifacts", "is_protected"),
+        ("provider_iq_artifacts", "preview_sheet_base64"),
         ("provider_iq_fingerprint_runs", "is_protected"),
+        ("iq_global_settings", "fingerprint_concurrency"),
+        ("iq_test_cases", "reference_artifact_html"),
+        ("iq_test_cases", "reference_score"),
+        ("iq_test_cases", "reference_preview_frames_json"),
+        ("iq_test_cases", "capture_frame_count"),
     ] {
         assert!(
             ensure::column_exists(&conn, table, column).unwrap(),
@@ -332,10 +338,56 @@ fn v60_to_v61_preserves_cases_adds_fingerprint_settings_and_is_idempotent() {
 }
 
 #[test]
-fn provider_custom_headers_ensure_keeps_61_and_existing_values() {
+fn v61_to_v62_adds_fingerprint_concurrency_and_pelican_reference_without_clobbering_edits() {
+    let mut conn = Connection::open_in_memory().unwrap();
+    conn.pragma_update(None, "foreign_keys", true).unwrap();
+    apply_migrations(&mut conn).unwrap();
+    assert_eq!(read_user_version(&conn).unwrap(), 62);
+
+    let concurrency: i64 = conn
+        .query_row(
+            "SELECT fingerprint_concurrency FROM iq_global_settings WHERE id = 1",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(concurrency, 3);
+
+    let (ref_html, ref_score, frame_count): (Option<String>, Option<i64>, i64) = conn
+        .query_row(
+            "SELECT reference_artifact_html, reference_score, capture_frame_count FROM iq_test_cases WHERE case_uuid = 'builtin-pelican-bicycle'",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .unwrap();
+    assert!(ref_html
+        .as_deref()
+        .is_some_and(|html| html.contains("<svg") && html.len() > 1_000));
+    assert_eq!(ref_score, Some(95));
+    assert_eq!(frame_count, 6);
+
+    // User clearing reference must stay cleared across repeated ensure passes.
+    conn.execute(
+        "UPDATE iq_test_cases SET reference_artifact_html = NULL, reference_score = NULL WHERE case_uuid = 'builtin-pelican-bicycle'",
+        [],
+    )
+    .unwrap();
+    v61_to_v62::ensure_v62_columns(&mut conn).unwrap();
+    let cleared: Option<String> = conn
+        .query_row(
+            "SELECT reference_artifact_html FROM iq_test_cases WHERE case_uuid = 'builtin-pelican-bicycle'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert!(cleared.is_none());
+}
+
+#[test]
+fn provider_custom_headers_ensure_keeps_latest_and_existing_values() {
     let mut conn = Connection::open_in_memory().unwrap();
     apply_migrations(&mut conn).unwrap();
-    assert_eq!(read_user_version(&conn).unwrap(), 61);
+    assert_eq!(read_user_version(&conn).unwrap(), LATEST_SCHEMA_VERSION);
     conn.execute(
         "INSERT INTO providers(provider_uuid, cli_key, name, base_url, api_key_plaintext, created_at, updated_at)
          VALUES (?1, 'claude', 'header fixture', 'https://example.invalid', 'test-key', 1, 1)",
@@ -354,7 +406,7 @@ fn provider_custom_headers_ensure_keeps_61_and_existing_values() {
         .unwrap();
     apply_migrations(&mut conn).unwrap();
     assert_eq!(headers(&conn), "[]");
-    assert_eq!(read_user_version(&conn).unwrap(), 61);
+    assert_eq!(read_user_version(&conn).unwrap(), LATEST_SCHEMA_VERSION);
 
     let saved = r#"[{"name":"x-tenant","value":"synthetic-tenant"}]"#;
     conn.execute("UPDATE providers SET custom_headers_json = ?1", [saved])
@@ -362,17 +414,17 @@ fn provider_custom_headers_ensure_keeps_61_and_existing_values() {
     for _ in 0..2 {
         ensure::apply_ensure_patches(&mut conn).unwrap();
         assert_eq!(headers(&conn), saved);
-        assert_eq!(read_user_version(&conn).unwrap(), 61);
+        assert_eq!(read_user_version(&conn).unwrap(), LATEST_SCHEMA_VERSION);
     }
 }
 
 #[test]
-fn fresh_61_schema_keeps_profiles_without_foreign_keys() {
+fn fresh_latest_schema_keeps_profiles_without_foreign_keys() {
     let mut conn = Connection::open_in_memory().unwrap();
     conn.pragma_update(None, "foreign_keys", true).unwrap();
     apply_migrations(&mut conn).unwrap();
 
-    assert_eq!(read_user_version(&conn).unwrap(), 61);
+    assert_eq!(read_user_version(&conn).unwrap(), LATEST_SCHEMA_VERSION);
     assert_eq!(
         conn.query_row(
             "SELECT COUNT(*) FROM pragma_foreign_key_list('codex_managed_profiles')",
@@ -991,7 +1043,7 @@ fn ensure_58_oauth_quota_columns_and_partial_index_are_idempotent() {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .unwrap();
-        assert_eq!(version, 61);
+        assert_eq!(version, 62);
         for (table, column) in [
             ("providers", "oauth_min_remaining_percent"),
             ("providers", "oauth_use_credits"),

@@ -14,7 +14,7 @@ use tokio::sync::Mutex as AsyncMutex;
 
 const MAX_ENTRIES: usize = 32;
 const PREVIEW_TTL: Duration = Duration::from_secs(5 * 60);
-const CAPTURE_TTL: Duration = Duration::from_secs(30);
+const CAPTURE_TTL: Duration = Duration::from_secs(60);
 const CSP: &str = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'self' http://tauri.localhost https://tauri.localhost tauri://localhost http://localhost:1420; frame-src 'none'; worker-src 'none'; object-src 'none'";
 
 #[derive(Clone, Default)]
@@ -84,7 +84,7 @@ impl IqPreviewServer {
         let document = append_capture_harness(
             &inject_diagnostics(&wrap_document(html), capture_token, false),
             capture_token,
-            max_frames.min(2),
+            max_frames.clamp(1, 8),
             frame_interval_ms,
         );
         self.register(token, document, CAPTURE_TTL)
@@ -120,8 +120,14 @@ impl IqPreviewServer {
 
 fn inject_diagnostics(document: &str, token: &str, preview: bool) -> String {
     let token = serde_json::to_string(token).expect("diagnostic token serializes as JSON string");
+    let motion_override = if preview {
+        ""
+    } else {
+        r#"if (typeof window.matchMedia === "function") { const origMatchMedia = window.matchMedia.bind(window); window.matchMedia = (q) => { const s = String(q || ""); if (s.includes("prefers-reduced-motion") && s.includes("reduce")) { return { matches: false, media: s, onchange: null, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {}, dispatchEvent() { return false; } }; } return origMatchMedia(q); }; }"#
+    };
     let script = format!(
         r#"<script>(() => {{
+{motion_override}
 window.__aioIqRuntimeErrors = [];
 const token = {token}, preview = {preview};
 const report = (kind, raw) => {{ if (window.__aioIqRuntimeErrors.length >= 5) return; const message = String(raw || kind).slice(0, 240); window.__aioIqRuntimeErrors.push(message); if (preview) parent.postMessage({{type:"aio-iq-preview-diag", token, kind:"error", message}}, "*"); }};
@@ -218,93 +224,275 @@ fn append_capture_harness(
     }
 }
 
-const CAPTURE_HARNESS: &str = r#"(token, maxFrames, interval) => {
-    const frames = [];
+const CAPTURE_HARNESS: &str = r##"(token, maxFrames, interval) => {
+    const TARGET_W = 800;
+    const TARGET_H = 500;
+    const FRAME_MAX_B64 = 384 * 1024;
+    const SHEET_MAX_B64 = 480 * 1024;
+    const SKIP_TAGS = new Set([
+        "defs", "symbol", "clippath", "mask", "pattern", "marker",
+        "lineargradient", "radialgradient", "filter", "style", "title", "desc",
+    ]);
     let sent = false;
-    function submit(ok, reason) {
+    function submit(ok, frames, contactSheet, avgMotionPercent, reason) {
         if (sent) return;
         sent = true;
         window.parent.postMessage({
             type: "aio-iq-capture",
-            token, ok, frames: ok ? frames : [], reason,
+            token,
+            ok,
+            frames: ok ? frames : [],
+            contactSheet: ok ? contactSheet : null,
+            avgMotionPercent: ok ? avgMotionPercent : null,
+            reason,
             runtimeErrors: window.__aioIqRuntimeErrors || [],
         }, "*");
     }
-    async function capture() {
+    function sleep(ms) {
+        return new Promise((resolve) => setTimeout(resolve, ms));
+    }
+    function resolvePageBackground() {
+        const candidates = [
+            document.body && getComputedStyle(document.body).backgroundColor,
+            document.documentElement && getComputedStyle(document.documentElement).backgroundColor,
+        ];
+        for (const bg of candidates) {
+            if (bg && bg !== "transparent" && bg !== "rgba(0, 0, 0, 0)") return bg;
+        }
+        return "#ffffff";
+    }
+    function collectDocumentStyles() {
+        let css = "";
+        for (const sheet of document.styleSheets) {
+            try {
+                for (const rule of sheet.cssRules) {
+                    if (
+                        typeof CSSMediaRule !== "undefined" &&
+                        rule instanceof CSSMediaRule &&
+                        String(rule.conditionText || "").includes("prefers-reduced-motion")
+                    ) {
+                        continue;
+                    }
+                    css += rule.cssText + "\n";
+                }
+            } catch {}
+        }
+        return css;
+    }
+    function fillRoundedRect(ctx, x, y, w, h, r) {
+        ctx.beginPath();
+        ctx.moveTo(x + r, y);
+        ctx.lineTo(x + w - r, y);
+        ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+        ctx.lineTo(x + w, y + h - r);
+        ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+        ctx.lineTo(x + r, y + h);
+        ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+        ctx.lineTo(x, y + r);
+        ctx.quadraticCurveTo(x, y, x + r, y);
+        ctx.closePath();
+        ctx.fill();
+    }
+    function encodeAdaptiveJpeg(canvas, qualities, maxLen) {
+        for (const quality of qualities) {
+            const dataUrl = canvas.toDataURL("image/jpeg", quality);
+            const base64 = dataUrl.split(",")[1] || "";
+            if (base64.length > 0 && base64.length <= maxLen) {
+                return { mimeType: "image/jpeg", dataBase64: base64 };
+            }
+        }
+        throw Error("截帧超过限额");
+    }
+    function syncAnimatedStyles(origEl, copyEl, rootSvg, injectedStyleEl) {
+        const tag = origEl.tagName ? origEl.tagName.toLowerCase() : "";
+        if (origEl !== rootSvg && SKIP_TAGS.has(tag)) return;
+        const cs = getComputedStyle(origEl);
+        if (tag !== "use" && cs.animationName && cs.animationName !== "none") {
+            const animatedProps = [
+                "transform", "transform-origin", "transform-box",
+                "opacity", "fill", "stroke", "stroke-dashoffset",
+            ];
+            for (const prop of animatedProps) {
+                const value = cs.getPropertyValue(prop);
+                if (value) copyEl.style?.setProperty(prop, value);
+            }
+            copyEl.style?.setProperty("animation", "none");
+        }
+        const origChildren = Array.from(origEl.children);
+        const copyChildren = Array.from(copyEl.children).filter((child) => child !== injectedStyleEl);
+        for (let i = 0; i < origChildren.length && i < copyChildren.length; i++) {
+            syncAnimatedStyles(origChildren[i], copyChildren[i], rootSvg, injectedStyleEl);
+        }
+    }
+    async function captureSingleFrame(label) {
         const svg = document.querySelector("svg");
-        const canvas = document.querySelector("canvas");
+        const canvasEl = document.querySelector("canvas");
         const foreign = document.querySelector("foreignObject");
-        const target = svg || canvas || foreign;
+        const target = svg || canvasEl || foreign;
         if (!target) throw Error("未找到可截帧元素");
         const rect = target.getBoundingClientRect();
-        const width = rect.width || (target === canvas ? canvas.width : 640);
-        const height = rect.height || (target === canvas ? canvas.height : 480);
-        const scale = Math.min(1, 640 / width, 480 / height);
-        const png = document.createElement("canvas");
-        png.width = Math.max(1, Math.round(width * scale));
-        png.height = Math.max(1, Math.round(height * scale));
-        const ctx = png.getContext("2d");
-        if (target === canvas) {
-            ctx.drawImage(target, 0, 0, png.width, png.height);
+        const rawW = rect.width || (target === canvasEl ? canvasEl.width : 640) || 640;
+        const rawH = rect.height || (target === canvasEl ? canvasEl.height : 480) || 480;
+        const scale = Math.min(TARGET_W / rawW, TARGET_H / rawH, 2);
+        const outCanvas = document.createElement("canvas");
+        outCanvas.width = Math.max(1, Math.min(TARGET_W, Math.round(rawW * scale)));
+        outCanvas.height = Math.max(1, Math.min(TARGET_H, Math.round(rawH * scale)));
+        const ctx = outCanvas.getContext("2d");
+        ctx.fillStyle = resolvePageBackground();
+        ctx.fillRect(0, 0, outCanvas.width, outCanvas.height);
+        if (target === canvasEl) {
+            ctx.drawImage(target, 0, 0, outCanvas.width, outCanvas.height);
         } else {
             const copy = target.cloneNode(true);
-            const originals = [target, ...target.querySelectorAll("*")];
-            const copies = [copy, ...copy.querySelectorAll("*")];
-            const properties = [
-                "fill", "fill-opacity", "stroke", "stroke-width", "stroke-opacity",
-                "opacity", "display", "visibility", "transform", "transform-origin",
-                "font-family", "font-size", "font-weight", "color",
-            ];
-            for (let i = 0; i < originals.length; i++) {
-                const style = getComputedStyle(originals[i]);
-                for (const property of properties) {
-                    copies[i].style?.setProperty(property, style.getPropertyValue(property));
-                }
-                copies[i].style?.setProperty("animation", "none");
-            }
             const root = svg ? copy : document.createElementNS("http://www.w3.org/2000/svg", "svg");
             if (!svg) root.append(copy);
-            root.setAttribute("width", width);
-            root.setAttribute("height", height);
+            const css = collectDocumentStyles();
+            let injectedStyleEl = null;
+            if (css.trim()) {
+                injectedStyleEl = document.createElementNS("http://www.w3.org/2000/svg", "style");
+                injectedStyleEl.textContent = css;
+                root.insertBefore(injectedStyleEl, root.firstChild);
+            }
+            if (svg) {
+                syncAnimatedStyles(svg, copy, svg, injectedStyleEl);
+            }
+            if (!root.getAttribute("xmlns")) {
+                root.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+            }
+            if (!root.getAttribute("xmlns:xlink")) {
+                root.setAttribute("xmlns:xlink", "http://www.w3.org/1999/xlink");
+            }
+            if (!root.getAttribute("viewBox") && rawW > 0 && rawH > 0) {
+                root.setAttribute("viewBox", `0 0 ${rawW} ${rawH}`);
+            }
+            root.setAttribute("width", String(outCanvas.width));
+            root.setAttribute("height", String(outCanvas.height));
             const image = new Image();
             const source = new XMLSerializer().serializeToString(root);
-            const url = URL.createObjectURL(new Blob([source], {type: "image/svg+xml"}));
+            const url = URL.createObjectURL(new Blob([source], { type: "image/svg+xml;charset=utf-8" }));
             try {
                 await new Promise((resolve, reject) => {
                     image.onload = resolve;
                     image.onerror = () => reject(Error("SVG 渲染失败"));
                     image.src = url;
                 });
-                ctx.drawImage(image, 0, 0, png.width, png.height);
+                ctx.drawImage(image, 0, 0, outCanvas.width, outCanvas.height);
             } finally {
                 URL.revokeObjectURL(url);
             }
         }
-        const pixels = ctx.getImageData(0, 0, png.width, png.height).data;
-        let visible = false;
-        for (let i = 0; i < pixels.length; i += 4) {
-            if (pixels[i + 3] && (pixels[i] !== 255 || pixels[i + 1] !== 255 || pixels[i + 2] !== 255)) {
-                visible = true;
-                break;
+        const pixels = ctx.getImageData(0, 0, outCanvas.width, outCanvas.height).data;
+        const bgR = pixels[0] || 0;
+        const bgG = pixels[1] || 0;
+        const bgB = pixels[2] || 0;
+        let varied = 0;
+        for (let i = 0; i < pixels.length; i += 16) {
+            if (
+                Math.abs(pixels[i] - bgR) +
+                Math.abs(pixels[i + 1] - bgG) +
+                Math.abs(pixels[i + 2] - bgB) > 12
+            ) {
+                varied += 1;
+                if (varied >= 16) break;
             }
         }
-        if (!visible) throw Error("截帧为空白");
-        const base64 = png.toDataURL("image/png").split(",")[1];
-        if (base64.length > 256 * 1024) throw Error("截帧超过 256 KiB");
-        return {mimeType: "image/png", dataBase64: base64};
+        if (varied < 16) throw Error("截帧为空白");
+        if (label) {
+            ctx.save();
+            ctx.font = "600 13px system-ui, -apple-system, sans-serif";
+            const padX = 8;
+            const boxH = 22;
+            const textW = ctx.measureText(label).width;
+            ctx.fillStyle = "rgba(18, 24, 23, 0.78)";
+            fillRoundedRect(ctx, 10, 10, textW + padX * 2, boxH, 5);
+            ctx.fillStyle = "#ffffff";
+            ctx.fillText(label, 10 + padX, 25);
+            ctx.restore();
+        }
+        const encoded = encodeAdaptiveJpeg(outCanvas, [0.88, 0.78, 0.68], FRAME_MAX_B64);
+        return { canvas: outCanvas, pixels, encoded };
     }
-    async function take(index) {
-        if (sent) return;
+    function buildContactSheet(captured) {
+        if (!captured.length) return null;
+        const count = captured.length;
+        const cols = count <= 4 ? 2 : count <= 6 ? 3 : 4;
+        const rows = Math.ceil(count / cols);
+        const sample = captured[0].canvas;
+        const cellW = Math.max(240, Math.round(1200 / cols));
+        const cellH = Math.max(150, Math.round((cellW * sample.height) / Math.max(1, sample.width)));
+        const gap = 8;
+        const sheet = document.createElement("canvas");
+        sheet.width = cols * cellW + (cols + 1) * gap;
+        sheet.height = rows * cellH + (rows + 1) * gap;
+        const sctx = sheet.getContext("2d");
+        sctx.fillStyle = "#181d1c";
+        sctx.fillRect(0, 0, sheet.width, sheet.height);
+        for (let i = 0; i < count; i++) {
+            const col = i % cols;
+            const row = Math.floor(i / cols);
+            sctx.drawImage(
+                captured[i].canvas,
+                gap + col * (cellW + gap),
+                gap + row * (cellH + gap),
+                cellW,
+                cellH
+            );
+        }
+        return encodeAdaptiveJpeg(sheet, [0.84, 0.74, 0.62], SHEET_MAX_B64);
+    }
+    function computeAverageMotion(captured) {
+        if (captured.length < 2) return null;
+        let ratioSum = 0;
+        let pairs = 0;
+        for (let i = 1; i < captured.length; i++) {
+            const a = captured[i - 1].pixels;
+            const b = captured[i].pixels;
+            const len = Math.min(a.length, b.length);
+            let diff = 0;
+            let sampled = 0;
+            for (let p = 0; p < len; p += 16) {
+                sampled += 1;
+                if (
+                    Math.abs(a[p] - b[p]) +
+                    Math.abs(a[p + 1] - b[p + 1]) +
+                    Math.abs(a[p + 2] - b[p + 2]) > 24
+                ) {
+                    diff += 1;
+                }
+            }
+            if (sampled > 0) {
+                ratioSum += diff / sampled;
+                pairs += 1;
+            }
+        }
+        if (pairs === 0) return null;
+        return Number(((ratioSum / pairs) * 100).toFixed(2));
+    }
+    async function run() {
+        const count = Math.max(1, Math.min(8, Number(maxFrames) || 6));
+        const stepMs = Math.max(80, Math.min(1500, Number(interval) || 320));
         try {
-            frames[index] = await capture();
-            if (frames.filter(Boolean).length === maxFrames) submit(true, null);
-        } catch {
-            submit(false, "截帧失败、为空白或超过限额");
+            await sleep(150);
+            const captured = [];
+            const t0 = performance.now();
+            for (let i = 0; i < count; i++) {
+                if (sent) return;
+                if (i > 0) await sleep(stepMs);
+                const dt = Math.max(0, performance.now() - t0);
+                const label = `Frame ${i + 1}/${count} · t=${(dt / 1000).toFixed(2)}s`;
+                captured.push(await captureSingleFrame(label));
+            }
+            const frames = captured.map((item) => item.encoded);
+            const contactSheet = buildContactSheet(captured);
+            const avgMotionPercent = computeAverageMotion(captured);
+            submit(true, frames, contactSheet, avgMotionPercent, null);
+        } catch (error) {
+            const detail = error && error.message ? String(error.message) : "截帧失败、为空白或超过限额";
+            submit(false, [], null, null, detail);
         }
     }
-    setTimeout(() => take(0), 150);
-    if (maxFrames === 2) setTimeout(() => take(1), 150 + interval);
-}"#;
+    run();
+}"##;
 
 #[cfg(test)]
 mod tests {
@@ -353,10 +541,13 @@ mod tests {
     fn capture_document_injects_the_supplied_token() {
         let document =
             inject_diagnostics("<html><body><svg></svg></body></html>", "job-token", false);
-        let document = append_capture_harness(&document, "job-token", 2, 700);
+        let document = append_capture_harness(&document, "job-token", 6, 320);
         assert!(document.contains("job-token"));
         assert!(document.contains("aio-iq-capture"));
-        assert!(document.contains("256 * 1024"));
+        assert!(document.contains("384 * 1024"));
+        assert!(document.contains("contactSheet"));
+        assert!(document.contains("avgMotionPercent"));
+        assert!(document.contains("prefers-reduced-motion"));
         assert!(
             document.find("__aioIqRuntimeErrors").unwrap()
                 < document.find("aio-iq-capture").unwrap()

@@ -1,19 +1,22 @@
-import { useContext, useEffect, useMemo, useState } from "react";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { QueryClientContext, useQueries, type QueryClient } from "@tanstack/react-query";
 import { ChevronDown } from "lucide-react";
 import { cliShortLabel } from "../../constants/clis";
-import { isInternalProbeSource } from "../../hooks/useShowInternalProbeLogs";
-import { useGatewaySessionsListQuery } from "../../query/gateway";
-import { providerAccountUsageKeys } from "../../query/keys";
+import { gatewayEventNames } from "../../constants/gatewayEvents";
+import { useAsyncListener } from "../../hooks/useAsyncListener";
+import { providerAccountUsageKeys, providersKeys } from "../../query/keys";
 import {
   oauthLimitsQueryOptions,
   readProviderAccountUsageCache,
   useProvidersListQuery,
+  useProvidersPreferredOverviewQuery,
 } from "../../query/providers";
-import { useActiveRequestLogsSnapshotQuery } from "../../query/requestLogs";
+import { listenDesktopEvent } from "../../services/desktop/event";
 import type {
   CliKey,
   OAuthLimitsResult,
+  PreferredProviderCliEntry,
+  PreferredProviderState,
   ProviderAccountUsageResult,
   ProviderSummary,
 } from "../../services/providers/providers";
@@ -33,8 +36,12 @@ type CompactQuotaDisplay = {
 
 type CliChipEntry = {
   cliKey: ChipCliKey;
+  routeName: string;
+  state: PreferredProviderState;
+  providerId: number | null;
+  providerName: string | null;
+  limitedReason: string | null;
   provider: ProviderSummary | null;
-  isLiveActive: boolean;
   quota: CompactQuotaDisplay | null;
 };
 
@@ -149,6 +156,45 @@ function quotaToneClass(tone: QuotaTone): string {
   }
 }
 
+function stateDotClass(state: PreferredProviderState): string {
+  switch (state) {
+    case "active":
+      return "bg-[#16875B] dark:bg-[#49B086]";
+    case "preferred":
+      return "bg-primary";
+    case "all_limited":
+      return "bg-amber-500";
+    default:
+      return "bg-muted-foreground/45";
+  }
+}
+
+function stateBadgeLabel(state: PreferredProviderState): string | null {
+  switch (state) {
+    case "active":
+      return "活跃";
+    case "preferred":
+      return "首选";
+    case "all_limited":
+      return "全部受限";
+    default:
+      return null;
+  }
+}
+
+function stateBadgeTextClass(state: PreferredProviderState): string {
+  switch (state) {
+    case "active":
+      return "text-[#16875B] dark:text-[#49B086]";
+    case "preferred":
+      return "text-primary";
+    case "all_limited":
+      return "text-amber-600 dark:text-amber-400";
+    default:
+      return "text-muted-foreground";
+  }
+}
+
 export type TitleBarActiveProviderChipProps = {
   onNavigateProvider?: (cliKey: CliKey, providerId: number | null) => void;
 };
@@ -159,12 +205,52 @@ function TitleBarActiveProviderChipContent({
 }: TitleBarActiveProviderChipProps & { queryClient: QueryClient }) {
   const [open, setOpen] = useState(false);
   const [usageCacheVersion, setUsageCacheVersion] = useState(0);
+  const invalidateTimerRef = useRef<ReturnType<typeof globalThis.setTimeout> | null>(null);
 
+  const overviewQuery = useProvidersPreferredOverviewQuery({ enabled: true });
   const claudeQuery = useProvidersListQuery("claude");
   const codexQuery = useProvidersListQuery("codex");
   const geminiQuery = useProvidersListQuery("gemini");
-  const activeRequestsQuery = useActiveRequestLogsSnapshotQuery({ enabled: true });
-  const sessionsQuery = useGatewaySessionsListQuery(50, { enabled: true });
+
+  const scheduleOverviewInvalidate = useCallback(() => {
+    if (invalidateTimerRef.current != null) return;
+    invalidateTimerRef.current = globalThis.setTimeout(() => {
+      invalidateTimerRef.current = null;
+      void queryClient.invalidateQueries({ queryKey: providersKeys.preferredOverview() });
+    }, 250);
+  }, [queryClient]);
+
+  useEffect(() => {
+    return () => {
+      if (invalidateTimerRef.current != null) {
+        globalThis.clearTimeout(invalidateTimerRef.current);
+        invalidateTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  const subscribeCircuitEvents = useCallback(async () => {
+    if (!("__TAURI_INTERNALS__" in globalThis)) return () => {};
+    const unlistenCircuit = await listenDesktopEvent(
+      gatewayEventNames.circuit,
+      scheduleOverviewInvalidate
+    );
+    const unlistenStart = await listenDesktopEvent(
+      gatewayEventNames.requestStart,
+      scheduleOverviewInvalidate
+    );
+    const unlistenLog = await listenDesktopEvent(
+      gatewayEventNames.log,
+      scheduleOverviewInvalidate
+    );
+    return () => {
+      unlistenCircuit();
+      unlistenStart();
+      unlistenLog();
+    };
+  }, [scheduleOverviewInvalidate]);
+
+  useAsyncListener(subscribeCircuitEvents, "titlebarPreferredOverview", "标题栏首选供应商监听失败");
 
   useEffect(() => {
     const cache = queryClient.getQueryCache();
@@ -176,97 +262,48 @@ function TitleBarActiveProviderChipContent({
     });
   }, [queryClient]);
 
-  const enabledByCli = useMemo<Record<ChipCliKey, ProviderSummary[]>>(
+  const providersByCliMap = useMemo<Record<ChipCliKey, Map<number, ProviderSummary>>>(
     () => ({
-      claude: (claudeQuery.data ?? []).filter((row) => row.enabled),
-      codex: (codexQuery.data ?? []).filter((row) => row.enabled),
-      gemini: (geminiQuery.data ?? []).filter((row) => row.enabled),
+      claude: new Map((claudeQuery.data ?? []).map((item) => [item.id, item])),
+      codex: new Map((codexQuery.data ?? []).map((item) => [item.id, item])),
+      gemini: new Map((geminiQuery.data ?? []).map((item) => [item.id, item])),
     }),
     [claudeQuery.data, codexQuery.data, geminiQuery.data]
   );
 
-  const resolvedSelection = useMemo(() => {
-    const enabledMaps: Record<ChipCliKey, Map<number, ProviderSummary>> = {
-      claude: new Map(enabledByCli.claude.map((item) => [item.id, item])),
-      codex: new Map(enabledByCli.codex.map((item) => [item.id, item])),
-      gemini: new Map(enabledByCli.gemini.map((item) => [item.id, item])),
-    };
-
-    const liveMatchByCli = new Map<ChipCliKey, ProviderSummary>();
-    let globalActive: { cliKey: ChipCliKey; provider: ProviderSummary; isLiveActive: boolean } | null =
-      null;
-
-    // Priority 1: in-flight non-internal active requests.
-    for (const request of activeRequestsQuery.data ?? []) {
-      if (isInternalProbeSource(request.internal_source)) continue;
-      if (!isChipCliKey(request.cli_key)) continue;
-      const providerId = request.current_attempt?.provider_id;
-      if (typeof providerId !== "number" || providerId <= 0) continue;
-      const provider = enabledMaps[request.cli_key].get(providerId);
-      if (!provider) continue;
-      if (!liveMatchByCli.has(request.cli_key)) {
-        liveMatchByCli.set(request.cli_key, provider);
-      }
-      if (!globalActive) {
-        globalActive = { cliKey: request.cli_key, provider, isLiveActive: true };
+  const overviewEntries = useMemo<PreferredProviderCliEntry[]>(() => {
+    const raw = overviewQuery.data?.entries ?? [];
+    const byCli = new Map<ChipCliKey, PreferredProviderCliEntry>();
+    for (const item of raw) {
+      if (isChipCliKey(item.cliKey)) {
+        byCli.set(item.cliKey, item);
       }
     }
-
-    // Priority 2: most recently active gateway session matching an enabled provider.
-    const sortedSessions = [...(sessionsQuery.data ?? [])].sort(
-      (left, right) => right.expires_at - left.expires_at
-    );
-    for (const session of sortedSessions) {
-      if (!isChipCliKey(session.cli_key)) continue;
-      const provider = enabledMaps[session.cli_key].get(session.provider_id);
-      if (!provider) continue;
-      if (!liveMatchByCli.has(session.cli_key)) {
-        liveMatchByCli.set(session.cli_key, provider);
-      }
-      if (!globalActive) {
-        globalActive = { cliKey: session.cli_key, provider, isLiveActive: true };
-      }
-    }
-
-    // Priority 3: first CLI with an enabled provider.
-    if (!globalActive) {
-      for (const cliKey of CHIP_CLI_KEYS) {
-        const firstEnabled = enabledByCli[cliKey][0] ?? null;
-        if (firstEnabled) {
-          globalActive = { cliKey, provider: firstEnabled, isLiveActive: false };
-          break;
+    return CHIP_CLI_KEYS.map(
+      (cliKey) =>
+        byCli.get(cliKey) ?? {
+          cliKey,
+          routeName: "默认",
+          state: "none" as const,
+          providerId: null,
+          providerName: null,
+          limitedReason: null,
         }
-      }
-    }
-
-    const candidates: Array<{
-      cliKey: ChipCliKey;
-      provider: ProviderSummary | null;
-      isLiveActive: boolean;
-    }> = CHIP_CLI_KEYS.map((cliKey) => {
-      const liveProvider = liveMatchByCli.get(cliKey) ?? null;
-      if (liveProvider) {
-        return { cliKey, provider: liveProvider, isLiveActive: true };
-      }
-      return {
-        cliKey,
-        provider: enabledByCli[cliKey][0] ?? null,
-        isLiveActive: false,
-      };
-    });
-
-    return { globalActive, candidates };
-  }, [activeRequestsQuery.data, enabledByCli, sessionsQuery.data]);
+    );
+  }, [overviewQuery.data?.entries]);
 
   const oauthProviderIds = useMemo(() => {
     const ids = new Set<number>();
-    for (const entry of resolvedSelection.candidates) {
-      if (entry.provider && isDirectOAuthProvider(entry.provider)) {
-        ids.add(entry.provider.id);
+    for (const entry of overviewEntries) {
+      if (!isChipCliKey(entry.cliKey) || entry.providerId == null) continue;
+      if (entry.state !== "active" && entry.state !== "preferred") continue;
+      const provider = providersByCliMap[entry.cliKey].get(entry.providerId);
+      if (provider && isDirectOAuthProvider(provider)) {
+        ids.add(provider.id);
       }
     }
     return [...ids].sort((left, right) => left - right);
-  }, [resolvedSelection.candidates]);
+  }, [overviewEntries, providersByCliMap]);
 
   const oauthQueries = useQueries({
     queries: oauthProviderIds.map((providerId) => ({
@@ -284,33 +321,55 @@ function TitleBarActiveProviderChipContent({
   }, [oauthProviderIds, oauthQueries]);
 
   const entries = useMemo<CliChipEntry[]>(() => {
-    // usageCacheVersion intentionally busts memoization when external account-usage queries update.
     void usageCacheVersion;
-    return resolvedSelection.candidates.map((candidate) => {
-      const provider = candidate.provider;
-      if (!provider) {
-        return { ...candidate, quota: null };
-      }
-      const quota = isDirectOAuthProvider(provider)
-        ? formatOAuthCachedQuota(
-            candidate.cliKey,
-            oauthLimitsByProviderId.get(provider.id) ?? null
-          )
-        : formatApiKeyCachedBalance(readProviderAccountUsageCache(queryClient, provider.id));
-      return { ...candidate, quota };
+    return overviewEntries.map((item) => {
+      const cliKey = item.cliKey as ChipCliKey;
+      const provider =
+        item.providerId != null ? (providersByCliMap[cliKey].get(item.providerId) ?? null) : null;
+      const showQuota =
+        provider != null && (item.state === "active" || item.state === "preferred");
+      const quota = !showQuota
+        ? null
+        : isDirectOAuthProvider(provider)
+          ? formatOAuthCachedQuota(cliKey, oauthLimitsByProviderId.get(provider.id) ?? null)
+          : formatApiKeyCachedBalance(readProviderAccountUsageCache(queryClient, provider.id));
+      return {
+        cliKey,
+        routeName: item.routeName || "默认",
+        state: item.state,
+        providerId: item.providerId,
+        providerName: item.providerName ?? provider?.name ?? null,
+        limitedReason: item.limitedReason,
+        provider,
+        quota,
+      };
     });
-  }, [oauthLimitsByProviderId, queryClient, resolvedSelection.candidates, usageCacheVersion]);
+  }, [oauthLimitsByProviderId, overviewEntries, providersByCliMap, queryClient, usageCacheVersion]);
 
-  const active = resolvedSelection.globalActive;
-  if (!active) return null;
+  const primaryCliKey = overviewQuery.data?.primaryCliKey;
+  const primaryEntry = useMemo(() => {
+    if (primaryCliKey && isChipCliKey(primaryCliKey)) {
+      const matched = entries.find((entry) => entry.cliKey === primaryCliKey);
+      if (matched && matched.state !== "none") return matched;
+    }
+    return entries.find((entry) => entry.state !== "none") ?? null;
+  }, [entries, primaryCliKey]);
 
-  const activeEntry = entries.find((item) => item.cliKey === active.cliKey) ?? null;
-  const activeQuota = activeEntry?.quota ?? null;
-  const activeCliLabel = cliShortLabel(active.cliKey);
+  if (!primaryEntry) return null;
+
+  const activeCliLabel = cliShortLabel(primaryEntry.cliKey);
+  const primaryDisplayName =
+    primaryEntry.state === "all_limited"
+      ? primaryEntry.limitedReason
+        ? `全部受限（${primaryEntry.limitedReason}）`
+        : "全部受限"
+      : (primaryEntry.providerName ?? "未启用");
+  const primaryStateLabel = stateBadgeLabel(primaryEntry.state);
   const chipTitle = [
-    `${activeCliLabel} · ${active.provider.name}`,
-    activeQuota ? activeQuota.text : null,
-    active.isLiveActive ? "活跃" : "默认启用",
+    `${activeCliLabel} · 路由：${primaryEntry.routeName}`,
+    primaryDisplayName,
+    primaryEntry.quota ? primaryEntry.quota.text : null,
+    primaryStateLabel,
   ]
     .filter(Boolean)
     .join(" · ");
@@ -336,28 +395,28 @@ function TitleBarActiveProviderChipContent({
           "hover:bg-state-hover active:scale-[0.98]",
           "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
         )}
-        contentClassName="w-[300px] origin-[var(--radix-popover-content-transform-origin)] border-line bg-popover/95 p-1.5 backdrop-blur-md shadow-panel"
+        contentClassName="w-[324px] origin-[var(--radix-popover-content-transform-origin)] border-line bg-popover/95 p-1.5 backdrop-blur-md shadow-panel"
         trigger={
           <>
             <span
               aria-hidden="true"
-              className={cn(
-                "h-1.5 w-1.5 shrink-0 rounded-full",
-                active.isLiveActive
-                  ? "bg-[#16875B] dark:bg-[#49B086]"
-                  : "bg-muted-foreground/50"
-              )}
+              className={cn("h-1.5 w-1.5 shrink-0 rounded-full", stateDotClass(primaryEntry.state))}
             />
             <span className="shrink-0 whitespace-nowrap rounded-[3px] border border-line-subtle bg-surface-inset px-1 py-px text-[10px] font-medium leading-3 text-muted-foreground">
               {activeCliLabel}
             </span>
             <span
-              className="max-w-[120px] truncate font-medium text-foreground/90 xl:max-w-[160px]"
+              className={cn(
+                "max-w-[128px] truncate font-medium xl:max-w-[168px]",
+                primaryEntry.state === "all_limited"
+                  ? "text-amber-600 dark:text-amber-400"
+                  : "text-foreground/90"
+              )}
               title={chipTitle}
             >
-              {active.provider.name}
+              {primaryDisplayName}
             </span>
-            {activeQuota ? (
+            {primaryEntry.quota ? (
               <span className="hidden items-center gap-1.5 xl:inline-flex">
                 <span aria-hidden="true" className="text-muted-foreground/45">
                   ·
@@ -365,10 +424,10 @@ function TitleBarActiveProviderChipContent({
                 <span
                   className={cn(
                     "whitespace-nowrap font-mono text-[11px] tabular-nums",
-                    quotaToneClass(activeQuota.tone)
+                    quotaToneClass(primaryEntry.quota.tone)
                   )}
                 >
-                  {activeQuota.text}
+                  {primaryEntry.quota.text}
                 </span>
               </span>
             ) : null}
@@ -381,16 +440,23 @@ function TitleBarActiveProviderChipContent({
       >
         <div
           role="group"
-          aria-label="活跃供应商概览"
+          aria-label="当前首选供应商概览"
           className="divide-y divide-line-subtle/70"
         >
           {entries.map((entry) => {
             const label = cliShortLabel(entry.cliKey);
+            const badge = stateBadgeLabel(entry.state);
+            const subtitle =
+              entry.state === "all_limited"
+                ? entry.limitedReason
+                  ? `全部受限 · ${entry.limitedReason}`
+                  : "全部受限"
+                : entry.providerName || "未启用";
             return (
               <button
                 key={entry.cliKey}
                 type="button"
-                onClick={() => handleSelectCli(entry.cliKey, entry.provider?.id ?? null)}
+                onClick={() => handleSelectCli(entry.cliKey, entry.providerId)}
                 className={cn(
                   "flex w-full items-center gap-2.5 rounded-[4px] px-2.5 py-2 text-left text-xs",
                   "transition-colors duration-150 ease-[cubic-bezier(0.23,1,0.32,1)]",
@@ -404,24 +470,36 @@ function TitleBarActiveProviderChipContent({
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-1.5">
                     <span className="whitespace-nowrap font-medium text-foreground">{label}</span>
-                    {entry.isLiveActive ? (
-                      <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-[10.5px] font-medium text-[#16875B] dark:text-[#49B086]">
+                    <span className="truncate rounded-[3px] border border-line-subtle bg-surface-inset px-1 py-px text-[10px] text-muted-foreground">
+                      {entry.routeName}
+                    </span>
+                    {badge ? (
+                      <span
+                        className={cn(
+                          "inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-[10.5px] font-medium",
+                          stateBadgeTextClass(entry.state)
+                        )}
+                      >
                         <span
                           aria-hidden="true"
-                          className="h-1.5 w-1.5 rounded-full bg-[#16875B] dark:bg-[#49B086]"
+                          className={cn("h-1.5 w-1.5 rounded-full", stateDotClass(entry.state))}
                         />
-                        活跃
+                        {badge}
                       </span>
                     ) : null}
                   </div>
                   <div
                     className={cn(
                       "truncate text-[11px]",
-                      entry.provider ? "text-muted-foreground" : "text-muted-foreground/65"
+                      entry.state === "all_limited"
+                        ? "text-amber-600 dark:text-amber-400"
+                        : entry.providerName
+                          ? "text-muted-foreground"
+                          : "text-muted-foreground/65"
                     )}
-                    title={entry.provider?.name}
+                    title={subtitle}
                   >
-                    {entry.provider ? entry.provider.name : "未启用"}
+                    {subtitle}
                   </div>
                 </div>
                 <div className="shrink-0 text-right font-mono text-[11px] tabular-nums">
@@ -431,7 +509,7 @@ function TitleBarActiveProviderChipContent({
                     </span>
                   ) : (
                     <span className="whitespace-nowrap font-sans text-[10.5px] text-muted-foreground/60">
-                      {entry.provider ? "未缓存" : "—"}
+                      {entry.state === "active" || entry.state === "preferred" ? "未缓存" : "—"}
                     </span>
                   )}
                 </div>

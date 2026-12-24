@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "AIO Coding Hub",
-  "version": "0.60.76",
+  "version": "0.60.77",
   "identifier": "io.aio.codinghub",
   "build": {
     "devUrl": "http://localhost:1420",
@@ -41,6 +41,7 @@
     ],
     "windows": {
       "wix": {
+        "template": "wix/per-user-main.wxs",
         "upgradeCode": "c1b4a027-411b-5de5-94b9-b6953c022c17",
         "fragmentPaths": ["wix/remove-stale-start-menu-shortcut.wxs"],
         "componentRefs": ["RemoveStaleStartMenuShortcut"]

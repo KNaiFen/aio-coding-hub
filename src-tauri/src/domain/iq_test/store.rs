@@ -11,6 +11,8 @@ const MAX_CASE_NAME_CHARS: usize = 96;
 const MAX_CASE_DESCRIPTION_CHARS: usize = 500;
 const MAX_CASE_PROMPT_BYTES: usize = 32 * 1024;
 const MAX_CASE_CONFIG_BYTES: usize = 8 * 1024;
+const MAX_REFERENCE_ARTIFACT_BYTES: usize = 128 * 1024;
+const MAX_PREVIEW_FRAME_BASE64_BYTES: usize = 512 * 1024;
 
 fn valid_hh_mm(value: &str) -> bool {
     let bytes = value.as_bytes();
@@ -61,10 +63,25 @@ fn has_disallowed_control(value: &str) -> bool {
 }
 
 fn decode_case(row: &rusqlite::Row<'_>) -> rusqlite::Result<IqTestCase> {
+    let case_uuid: String = row.get("case_uuid")?;
     let case_kind: String = row.get("case_kind")?;
     let eval_mode: String = row.get("eval_mode")?;
+    let reference_artifact_html: Option<String> =
+        row.get("reference_artifact_html").unwrap_or(None);
+    let reference_score: Option<u8> = row
+        .get::<_, Option<i64>>("reference_score")
+        .unwrap_or(None)
+        .map(u8::try_from)
+        .transpose()
+        .map_err(|_| rusqlite::Error::InvalidQuery)?;
+    let capture_frame_count: u8 = row
+        .get::<_, i64>("capture_frame_count")
+        .unwrap_or(i64::from(default_capture_frame_count()))
+        .try_into()
+        .map_err(|_| rusqlite::Error::InvalidQuery)?;
+    let has_default_reference = case_uuid == super::presets::BUILTIN_PELICAN_CASE_UUID;
     Ok(IqTestCase {
-        case_uuid: row.get("case_uuid")?,
+        case_uuid,
         name: row.get("name")?,
         description: row.get("description")?,
         case_kind: match case_kind.as_str() {
@@ -95,6 +112,10 @@ fn decode_case(row: &rusqlite::Row<'_>) -> rusqlite::Result<IqTestCase> {
         is_builtin: row.get::<_, i64>("is_builtin")? != 0,
         enabled: row.get::<_, i64>("enabled")? != 0,
         sort_order: row.get("sort_order")?,
+        reference_artifact_html,
+        reference_score,
+        capture_frame_count,
+        has_default_reference,
         created_at: row.get("created_at")?,
         updated_at: row.get("updated_at")?,
     })
@@ -141,6 +162,12 @@ fn validate_case_input(input: &IqTestCaseUpsertInput) -> AppResult<()> {
         || input
             .temperature
             .is_some_and(|value| !value.is_finite() || !(0.0..=2.0).contains(&value))
+        || !matches!(input.capture_frame_count, 4 | 6 | 8)
+        || input.reference_score.is_some_and(|score| score > 100)
+        || input
+            .reference_artifact_html
+            .as_deref()
+            .is_some_and(|html| html.len() > MAX_REFERENCE_ARTIFACT_BYTES)
     {
         return Err(invalid("智商测试题目参数超出允许范围"));
     }
@@ -162,6 +189,12 @@ fn validate_case_input(input: &IqTestCaseUpsertInput) -> AppResult<()> {
     Ok(())
 }
 
+fn normalize_reference_html(raw: Option<&str>) -> Option<String> {
+    raw.map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_owned)
+}
+
 pub(crate) fn upsert_case(
     conn: &mut Connection,
     input: &IqTestCaseUpsertInput,
@@ -175,21 +208,58 @@ pub(crate) fn upsert_case(
     let tx = conn
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(|error| db_err!("failed to start IQ-test case update: {error}"))?;
-    let builtin: Option<bool> = tx
+    let existing: Option<(bool, String, Option<String>)> = tx
         .query_row(
-            "SELECT is_builtin FROM iq_test_cases WHERE case_uuid = ?1",
+            "SELECT is_builtin, case_kind, reference_artifact_html FROM iq_test_cases WHERE case_uuid = ?1",
             [&case_uuid],
-            |row| row.get::<_, i64>(0).map(|value| value != 0),
+            |row| {
+                Ok((
+                    row.get::<_, i64>(0)? != 0,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, Option<String>>(2).unwrap_or(None),
+                ))
+            },
         )
         .optional()
         .map_err(|error| db_err!("failed to inspect IQ-test case: {error}"))?;
-    if builtin == Some(true) {
-        tx.execute(
-            "UPDATE iq_test_cases SET enabled = ?1, updated_at = ?2 WHERE case_uuid = ?3",
-            params![input.enabled, now, case_uuid],
+    let (next_ref_html, next_ref_score) = if input.reset_reference_to_default
+        && case_uuid == super::presets::BUILTIN_PELICAN_CASE_UUID
+    {
+        (
+            Some(super::presets::BUILTIN_PELICAN_REFERENCE_HTML.to_owned()),
+            Some(super::presets::BUILTIN_PELICAN_REFERENCE_SCORE),
         )
-        .map_err(|error| db_err!("failed to toggle builtin IQ-test case: {error}"))?;
     } else {
+        let html = normalize_reference_html(input.reference_artifact_html.as_deref());
+        let score = html.as_ref().and(input.reference_score);
+        (html, score)
+    };
+    if let Some((true, existing_kind, previous_ref_html)) = existing {
+        if existing_kind == "visual_html" {
+            let clear_cache = previous_ref_html != next_ref_html;
+            tx.execute(
+                "UPDATE iq_test_cases SET enabled = ?1, reference_artifact_html = ?2, reference_score = ?3, capture_frame_count = ?4, reference_preview_frames_json = CASE WHEN ?5 THEN NULL ELSE reference_preview_frames_json END, updated_at = ?6 WHERE case_uuid = ?7",
+                params![
+                    input.enabled,
+                    next_ref_html,
+                    next_ref_score.map(i64::from),
+                    i64::from(input.capture_frame_count),
+                    clear_cache,
+                    now,
+                    case_uuid
+                ],
+            )
+            .map_err(|error| db_err!("failed to update builtin visual IQ-test case: {error}"))?;
+        } else {
+            tx.execute(
+                "UPDATE iq_test_cases SET enabled = ?1, updated_at = ?2 WHERE case_uuid = ?3",
+                params![input.enabled, now, case_uuid],
+            )
+            .map_err(|error| db_err!("failed to toggle builtin IQ-test case: {error}"))?;
+        }
+    } else {
+        let previous_ref_html = existing.and_then(|(_, _, ref_html)| ref_html);
+        let clear_cache = previous_ref_html != next_ref_html;
         let created_at: i64 = tx
             .query_row(
                 "SELECT created_at FROM iq_test_cases WHERE case_uuid = ?1",
@@ -199,21 +269,49 @@ pub(crate) fn upsert_case(
             .optional()
             .map_err(|error| db_err!("failed to inspect IQ-test case creation time: {error}"))?
             .unwrap_or(now);
+        let (store_ref_html, store_ref_score) = if input.case_kind == IqCaseKind::VisualHtml {
+            (next_ref_html, next_ref_score)
+        } else {
+            (None, None)
+        };
         tx.execute(
             r#"INSERT INTO iq_test_cases(
                 case_uuid, name, description, case_kind, prompt, eval_mode,
                 eval_config_json, max_tokens, timeout_secs, temperature,
-                is_builtin, enabled, sort_order, created_at, updated_at
-            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 0, ?11, ?12, ?13, ?14)
+                is_builtin, enabled, sort_order, reference_artifact_html,
+                reference_score, capture_frame_count, created_at, updated_at
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 0, ?11, ?12, ?13, ?14, ?15, ?16, ?17)
             ON CONFLICT(case_uuid) DO UPDATE SET name=excluded.name,
                 description=excluded.description, case_kind=excluded.case_kind,
                 prompt=excluded.prompt, eval_mode=excluded.eval_mode,
                 eval_config_json=excluded.eval_config_json, max_tokens=excluded.max_tokens,
                 timeout_secs=excluded.timeout_secs, temperature=excluded.temperature,
-                enabled=excluded.enabled, sort_order=excluded.sort_order, updated_at=excluded.updated_at"#,
-            params![case_uuid, input.name.trim(), input.description, input.case_kind.as_str(), input.prompt,
-                input.eval_mode.as_str(), input.eval_config_json, input.max_tokens, input.timeout_secs,
-                input.temperature, input.enabled, input.sort_order, created_at, now],
+                enabled=excluded.enabled, sort_order=excluded.sort_order,
+                reference_artifact_html=excluded.reference_artifact_html,
+                reference_score=excluded.reference_score,
+                capture_frame_count=excluded.capture_frame_count,
+                reference_preview_frames_json=CASE WHEN ?18 THEN NULL ELSE iq_test_cases.reference_preview_frames_json END,
+                updated_at=excluded.updated_at"#,
+            params![
+                case_uuid,
+                input.name.trim(),
+                input.description,
+                input.case_kind.as_str(),
+                input.prompt,
+                input.eval_mode.as_str(),
+                input.eval_config_json,
+                input.max_tokens,
+                input.timeout_secs,
+                input.temperature,
+                input.enabled,
+                input.sort_order,
+                store_ref_html,
+                store_ref_score.map(i64::from),
+                i64::from(input.capture_frame_count),
+                created_at,
+                now,
+                clear_cache
+            ],
         )
         .map_err(|error| db_err!("failed to save IQ-test case: {error}"))?;
     }
@@ -227,6 +325,92 @@ pub(crate) fn upsert_case(
     tx.commit()
         .map_err(|error| db_err!("failed to commit IQ-test case update: {error}"))?;
     Ok(case)
+}
+
+pub(crate) fn set_case_reference(
+    conn: &mut Connection,
+    case_uuid: &str,
+    reference_artifact_html: Option<&str>,
+    reference_score: Option<u8>,
+) -> AppResult<IqTestCase> {
+    if case_uuid.trim().is_empty() || case_uuid.len() > 128 {
+        return Err(invalid("题目 ID 无效"));
+    }
+    if reference_score.is_some_and(|score| score > 100) {
+        return Err(invalid("参考分必须在 0 到 100 之间"));
+    }
+    let normalized_html = normalize_reference_html(reference_artifact_html);
+    if normalized_html
+        .as_deref()
+        .is_some_and(|html| html.len() > MAX_REFERENCE_ARTIFACT_BYTES)
+    {
+        return Err(invalid("参考答案不能超过 128 KiB"));
+    }
+    let normalized_score = normalized_html.as_ref().and(reference_score);
+    let tx = conn
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(|error| db_err!("failed to start IQ-test reference update: {error}"))?;
+    let kind: Option<String> = tx
+        .query_row(
+            "SELECT case_kind FROM iq_test_cases WHERE case_uuid = ?1",
+            [case_uuid],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(|error| db_err!("failed to inspect IQ-test case kind: {error}"))?;
+    let Some(kind) = kind else {
+        return Err(invalid("题目不存在"));
+    };
+    if kind != "visual_html" {
+        return Err(invalid("仅画图动效题支持设置视觉参考答案"));
+    }
+    tx.execute(
+        "UPDATE iq_test_cases SET reference_artifact_html = ?1, reference_score = ?2, reference_preview_frames_json = NULL, updated_at = ?3 WHERE case_uuid = ?4",
+        params![
+            normalized_html,
+            normalized_score.map(i64::from),
+            now_unix_seconds(),
+            case_uuid
+        ],
+    )
+    .map_err(|error| db_err!("failed to update IQ-test reference artifact: {error}"))?;
+    let case = tx
+        .query_row(
+            "SELECT * FROM iq_test_cases WHERE case_uuid = ?1",
+            [case_uuid],
+            decode_case,
+        )
+        .map_err(|error| db_err!("failed to read updated IQ-test case: {error}"))?;
+    tx.commit()
+        .map_err(|error| db_err!("failed to commit IQ-test reference update: {error}"))?;
+    Ok(case)
+}
+
+pub(crate) fn get_case_reference_preview_frames(
+    conn: &Connection,
+    case_uuid: &str,
+) -> AppResult<Option<String>> {
+    conn.query_row(
+        "SELECT reference_preview_frames_json FROM iq_test_cases WHERE case_uuid = ?1",
+        [case_uuid],
+        |row| row.get(0),
+    )
+    .optional()
+    .map(Option::flatten)
+    .map_err(|error| db_err!("failed to read reference preview cache: {error}"))
+}
+
+pub(crate) fn set_case_reference_preview_frames(
+    conn: &Connection,
+    case_uuid: &str,
+    frames_json: Option<&str>,
+) -> AppResult<()> {
+    conn.execute(
+        "UPDATE iq_test_cases SET reference_preview_frames_json = ?1 WHERE case_uuid = ?2",
+        params![frames_json, case_uuid],
+    )
+    .map(|_| ())
+    .map_err(|error| db_err!("failed to write reference preview cache: {error}"))
 }
 
 pub(crate) fn delete_case(conn: &mut Connection, case_uuid: &str) -> AppResult<bool> {
@@ -284,7 +468,7 @@ pub(crate) fn delete_case(conn: &mut Connection, case_uuid: &str) -> AppResult<b
 
 pub(crate) fn get_global_settings(conn: &Connection) -> AppResult<IqGlobalSettings> {
     conn.query_row(
-        "SELECT default_judge_provider_uuid, default_judge_model, retention_days, max_artifacts_per_provider, fingerprint_auto_sync_enabled, fingerprint_last_sync_check_at, updated_at FROM iq_global_settings WHERE id = 1",
+        "SELECT default_judge_provider_uuid, default_judge_model, retention_days, max_artifacts_per_provider, fingerprint_auto_sync_enabled, fingerprint_last_sync_check_at, fingerprint_concurrency, updated_at FROM iq_global_settings WHERE id = 1",
         [],
         |row| Ok(IqGlobalSettings {
             default_judge_provider_uuid: row.get(0)?, default_judge_model: row.get(1)?,
@@ -292,7 +476,8 @@ pub(crate) fn get_global_settings(conn: &Connection) -> AppResult<IqGlobalSettin
             max_artifacts_per_provider: row.get::<_, i64>(3)?.try_into().map_err(|_| rusqlite::Error::InvalidQuery)?,
             fingerprint_auto_sync_enabled: row.get::<_, i64>(4)? != 0,
             fingerprint_last_sync_check_at: row.get(5)?,
-            updated_at: row.get(6)?,
+            fingerprint_concurrency: row.get::<_, i64>(6)?.try_into().map_err(|_| rusqlite::Error::InvalidQuery)?,
+            updated_at: row.get(7)?,
         }),
     )
     .map_err(|error| db_err!("failed to read IQ-test global settings: {error}"))
@@ -304,8 +489,9 @@ pub(crate) fn set_global_settings(
 ) -> AppResult<IqGlobalSettings> {
     if !(1..=90).contains(&input.retention_days)
         || !(5..=200).contains(&input.max_artifacts_per_provider)
+        || !(1..=3).contains(&input.fingerprint_concurrency)
     {
-        return Err(invalid("智商测试保留策略超出允许范围"));
+        return Err(invalid("智商测试保留策略或指纹并发数超出允许范围"));
     }
     for value in [
         &input.default_judge_provider_uuid,
@@ -320,14 +506,23 @@ pub(crate) fn set_global_settings(
     }
     conn.execute(
         r#"INSERT INTO iq_global_settings(id, default_judge_provider_uuid, default_judge_model,
-            retention_days, max_artifacts_per_provider, fingerprint_auto_sync_enabled, updated_at)
-           VALUES (1, ?1, ?2, ?3, ?4, ?5, ?6)
+            retention_days, max_artifacts_per_provider, fingerprint_auto_sync_enabled,
+            fingerprint_concurrency, updated_at)
+           VALUES (1, ?1, ?2, ?3, ?4, ?5, ?6, ?7)
            ON CONFLICT(id) DO UPDATE SET default_judge_provider_uuid=excluded.default_judge_provider_uuid,
             default_judge_model=excluded.default_judge_model, retention_days=excluded.retention_days,
             max_artifacts_per_provider=excluded.max_artifacts_per_provider,
-            fingerprint_auto_sync_enabled=excluded.fingerprint_auto_sync_enabled, updated_at=excluded.updated_at"#,
-        params![input.default_judge_provider_uuid, input.default_judge_model, input.retention_days,
-            input.max_artifacts_per_provider, input.fingerprint_auto_sync_enabled, now_unix_seconds()],
+            fingerprint_auto_sync_enabled=excluded.fingerprint_auto_sync_enabled,
+            fingerprint_concurrency=excluded.fingerprint_concurrency, updated_at=excluded.updated_at"#,
+        params![
+            input.default_judge_provider_uuid,
+            input.default_judge_model,
+            input.retention_days,
+            input.max_artifacts_per_provider,
+            input.fingerprint_auto_sync_enabled,
+            i64::from(input.fingerprint_concurrency),
+            now_unix_seconds()
+        ],
     )
     .map_err(|error| db_err!("failed to update IQ-test global settings: {error}"))?;
     get_global_settings(conn)
@@ -614,7 +809,11 @@ pub(crate) fn insert_artifact(
         || artifact
             .preview_frame_png_base64
             .as_ref()
-            .is_some_and(|frame| frame.len() > 256 * 1024)
+            .is_some_and(|frame| frame.len() > MAX_PREVIEW_FRAME_BASE64_BYTES)
+        || artifact
+            .preview_sheet_base64
+            .as_ref()
+            .is_some_and(|sheet| sheet.len() > MAX_PREVIEW_FRAME_BASE64_BYTES)
         || artifact.judge_score.is_some_and(|score| score > 100)
     {
         return Err(invalid("智商测试画作记录无效"));
@@ -629,9 +828,9 @@ pub(crate) fn insert_artifact(
     }
     let runtime_errors_json = serde_json::to_string(&artifact.runtime_errors)
         .map_err(|error| db_err!("failed to encode IQ-test runtime errors: {error}"))?;
-    conn.execute("INSERT INTO provider_iq_artifacts(run_id, provider_id, case_uuid, case_name, created_at_ms, artifact_kind, content_text, preview_frame_png_base64, judge_mode, judge_verdict, judge_score, judge_reason, runtime_errors_json, is_protected) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
+    conn.execute("INSERT INTO provider_iq_artifacts(run_id, provider_id, case_uuid, case_name, created_at_ms, artifact_kind, content_text, preview_frame_png_base64, preview_sheet_base64, judge_mode, judge_verdict, judge_score, judge_reason, runtime_errors_json, is_protected) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
         params![artifact.run_id, artifact.provider_id, artifact.case_uuid, artifact.case_name, artifact.created_at_ms,
-            artifact.artifact_kind.as_str(), artifact.content_text, artifact.preview_frame_png_base64,
+            artifact.artifact_kind.as_str(), artifact.content_text, artifact.preview_frame_png_base64, artifact.preview_sheet_base64,
             match artifact.judge_mode { IqJudgeMode::Visual => "visual", IqJudgeMode::Source => "source", IqJudgeMode::SourceFallback => "source_fallback", IqJudgeMode::None => "none" },
             artifact.judge_verdict.as_str(), artifact.judge_score, artifact.judge_reason, runtime_errors_json, artifact.is_protected])
         .map_err(|error| db_err!("failed to insert provider IQ-test artifact: {error}"))?;
@@ -646,7 +845,7 @@ pub(crate) fn list_artifacts(
     if provider_id <= 0 {
         return Err(invalid("供应商 ID 无效"));
     }
-    let mut statement = conn.prepare("SELECT id, run_id, provider_id, case_uuid, case_name, created_at_ms, artifact_kind, content_text, preview_frame_png_base64, judge_mode, judge_verdict, judge_score, judge_reason, runtime_errors_json, is_protected FROM provider_iq_artifacts WHERE provider_id = ?1 ORDER BY created_at_ms DESC, id DESC LIMIT ?2")
+    let mut statement = conn.prepare("SELECT id, run_id, provider_id, case_uuid, case_name, created_at_ms, artifact_kind, content_text, preview_frame_png_base64, judge_mode, judge_verdict, judge_score, judge_reason, runtime_errors_json, is_protected, preview_sheet_base64 FROM provider_iq_artifacts WHERE provider_id = ?1 ORDER BY created_at_ms DESC, id DESC LIMIT ?2")
         .map_err(|error| db_err!("failed to prepare IQ-test artifact list: {error}"))?;
     let rows = statement
         .query_map(params![provider_id, limit.clamp(1, 500)], decode_artifact)
@@ -673,6 +872,7 @@ fn decode_artifact(row: &rusqlite::Row<'_>) -> rusqlite::Result<ProviderIqArtifa
         },
         content_text: row.get(7)?,
         preview_frame_png_base64: row.get(8)?,
+        preview_sheet_base64: row.get(15).unwrap_or(None),
         judge_mode: match mode.as_str() {
             "visual" => IqJudgeMode::Visual,
             "source" => IqJudgeMode::Source,
@@ -812,13 +1012,13 @@ pub(crate) fn list_all_artifacts(
 ) -> AppResult<Vec<GlobalIqArtifactView>> {
     validate_global_filters(cli_key, provider_id)?;
     let mut statement = conn.prepare(
-        "SELECT a.id, a.run_id, a.provider_id, a.case_uuid, a.case_name, a.created_at_ms, a.artifact_kind, a.content_text, a.preview_frame_png_base64, a.judge_mode, a.judge_verdict, a.judge_score, a.judge_reason, a.runtime_errors_json, a.is_protected, p.name, p.cli_key FROM provider_iq_artifacts a JOIN providers p ON p.id = a.provider_id WHERE (?1 IS NULL OR p.cli_key = ?1) AND (?2 IS NULL OR a.provider_id = ?2) ORDER BY a.created_at_ms DESC, a.id DESC LIMIT ?3",
+        "SELECT a.id, a.run_id, a.provider_id, a.case_uuid, a.case_name, a.created_at_ms, a.artifact_kind, a.content_text, a.preview_frame_png_base64, a.judge_mode, a.judge_verdict, a.judge_score, a.judge_reason, a.runtime_errors_json, a.is_protected, a.preview_sheet_base64, p.name, p.cli_key FROM provider_iq_artifacts a JOIN providers p ON p.id = a.provider_id WHERE (?1 IS NULL OR p.cli_key = ?1) AND (?2 IS NULL OR a.provider_id = ?2) ORDER BY a.created_at_ms DESC, a.id DESC LIMIT ?3",
     ).map_err(|error| db_err!("failed to prepare global IQ-test artifact list: {error}"))?;
     let artifacts = statement
         .query_map(params![cli_key, provider_id, limit.clamp(1, 200)], |row| {
             Ok(GlobalIqArtifactView {
-                provider_name: row.get(15)?,
-                cli_key: row.get(16)?,
+                provider_name: row.get(16)?,
+                cli_key: row.get(17)?,
                 artifact: decode_artifact(row)?,
             })
         })
@@ -877,7 +1077,7 @@ pub(crate) fn get_run_detail(conn: &Connection, run_id: i64) -> AppResult<Provid
         .map_err(|error| db_err!("failed to read IQ-test case results: {error}"))?;
     let case_results: Vec<IqCaseResult> = serde_json::from_str(&case_results)
         .map_err(|error| db_err!("invalid stored IQ-test results: {error}"))?;
-    let mut statement = conn.prepare("SELECT id, run_id, provider_id, case_uuid, case_name, created_at_ms, artifact_kind, content_text, preview_frame_png_base64, judge_mode, judge_verdict, judge_score, judge_reason, runtime_errors_json, is_protected FROM provider_iq_artifacts WHERE run_id = ?1 ORDER BY id")
+    let mut statement = conn.prepare("SELECT id, run_id, provider_id, case_uuid, case_name, created_at_ms, artifact_kind, content_text, preview_frame_png_base64, judge_mode, judge_verdict, judge_score, judge_reason, runtime_errors_json, is_protected, preview_sheet_base64 FROM provider_iq_artifacts WHERE run_id = ?1 ORDER BY id")
         .map_err(|error| db_err!("failed to prepare IQ-test run artifacts: {error}"))?;
     let artifacts = statement
         .query_map([run_id], decode_artifact)
@@ -1265,7 +1465,7 @@ mod tests {
     #[test]
     fn builtins_cannot_be_deleted_and_custom_delete_clears_config_references() {
         let mut conn = Connection::open_in_memory().unwrap();
-        conn.execute_batch("PRAGMA foreign_keys=ON; CREATE TABLE providers(id INTEGER PRIMARY KEY); CREATE TABLE iq_test_cases(case_uuid TEXT PRIMARY KEY, name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', case_kind TEXT NOT NULL, prompt TEXT NOT NULL, eval_mode TEXT NOT NULL, eval_config_json TEXT NOT NULL DEFAULT '{}', max_tokens INTEGER NOT NULL DEFAULT 1024, timeout_secs INTEGER NOT NULL DEFAULT 90, temperature REAL, is_builtin INTEGER NOT NULL, enabled INTEGER NOT NULL, sort_order INTEGER NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL); CREATE TABLE provider_iq_configs(provider_id INTEGER PRIMARY KEY, case_uuids_json TEXT NOT NULL);") .unwrap();
+        conn.execute_batch("PRAGMA foreign_keys=ON; CREATE TABLE providers(id INTEGER PRIMARY KEY); CREATE TABLE iq_test_cases(case_uuid TEXT PRIMARY KEY, name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', case_kind TEXT NOT NULL, prompt TEXT NOT NULL, eval_mode TEXT NOT NULL, eval_config_json TEXT NOT NULL DEFAULT '{}', max_tokens INTEGER NOT NULL DEFAULT 1024, timeout_secs INTEGER NOT NULL DEFAULT 90, temperature REAL, is_builtin INTEGER NOT NULL, enabled INTEGER NOT NULL, sort_order INTEGER NOT NULL, reference_artifact_html TEXT, reference_score INTEGER, reference_preview_frames_json TEXT, capture_frame_count INTEGER NOT NULL DEFAULT 6, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL); CREATE TABLE provider_iq_configs(provider_id INTEGER PRIMARY KEY, case_uuids_json TEXT NOT NULL);") .unwrap();
         conn.execute("INSERT INTO iq_test_cases(case_uuid,name,case_kind,prompt,eval_mode,is_builtin,enabled,sort_order,created_at,updated_at) VALUES ('builtin','b','text','p','exact',1,1,0,1,1),('custom','c','text','p','exact',0,1,0,1,1)", []).unwrap();
         conn.execute("INSERT INTO providers VALUES (1)", [])
             .unwrap();
@@ -1287,6 +1487,10 @@ mod tests {
             temperature: None,
             enabled: false,
             sort_order: 99,
+            reference_artifact_html: None,
+            reference_score: None,
+            capture_frame_count: 6,
+            reset_reference_to_default: false,
         };
         let protected = upsert_case(&mut conn, &builtin_edit).unwrap();
         assert_eq!(protected.prompt, "p");
@@ -1318,6 +1522,10 @@ mod tests {
             temperature: None,
             enabled: true,
             sort_order: 0,
+            reference_artifact_html: None,
+            reference_score: None,
+            capture_frame_count: 6,
+            reset_reference_to_default: false,
         };
         assert!(validate_case_input(&input).is_ok());
         assert!(validate_case_input(&IqTestCaseUpsertInput {
@@ -1340,13 +1548,13 @@ mod tests {
     #[test]
     fn cleanup_retention_cascades_runs_and_keeps_only_newest_provider_artifacts() {
         let mut conn = Connection::open_in_memory().unwrap();
-        conn.execute_batch("PRAGMA foreign_keys=ON; CREATE TABLE providers(id INTEGER PRIMARY KEY); CREATE TABLE iq_global_settings(id INTEGER PRIMARY KEY, default_judge_provider_uuid TEXT, default_judge_model TEXT, retention_days INTEGER NOT NULL, max_artifacts_per_provider INTEGER NOT NULL, fingerprint_auto_sync_enabled INTEGER NOT NULL DEFAULT 1, fingerprint_last_sync_check_at INTEGER, updated_at INTEGER NOT NULL); CREATE TABLE provider_iq_runs(id INTEGER PRIMARY KEY, provider_id INTEGER NOT NULL REFERENCES providers(id) ON DELETE CASCADE, finished_at_ms INTEGER NOT NULL, is_protected INTEGER NOT NULL DEFAULT 0); CREATE TABLE provider_iq_artifacts(id INTEGER PRIMARY KEY, run_id INTEGER NOT NULL REFERENCES provider_iq_runs(id) ON DELETE CASCADE, provider_id INTEGER NOT NULL REFERENCES providers(id) ON DELETE CASCADE, created_at_ms INTEGER NOT NULL, is_protected INTEGER NOT NULL DEFAULT 0);").unwrap();
+        conn.execute_batch("PRAGMA foreign_keys=ON; CREATE TABLE providers(id INTEGER PRIMARY KEY); CREATE TABLE iq_global_settings(id INTEGER PRIMARY KEY, default_judge_provider_uuid TEXT, default_judge_model TEXT, retention_days INTEGER NOT NULL, max_artifacts_per_provider INTEGER NOT NULL, fingerprint_auto_sync_enabled INTEGER NOT NULL DEFAULT 1, fingerprint_last_sync_check_at INTEGER, fingerprint_concurrency INTEGER NOT NULL DEFAULT 3, updated_at INTEGER NOT NULL); CREATE TABLE provider_iq_runs(id INTEGER PRIMARY KEY, provider_id INTEGER NOT NULL REFERENCES providers(id) ON DELETE CASCADE, finished_at_ms INTEGER NOT NULL, is_protected INTEGER NOT NULL DEFAULT 0); CREATE TABLE provider_iq_artifacts(id INTEGER PRIMARY KEY, run_id INTEGER NOT NULL REFERENCES provider_iq_runs(id) ON DELETE CASCADE, provider_id INTEGER NOT NULL REFERENCES providers(id) ON DELETE CASCADE, created_at_ms INTEGER NOT NULL, is_protected INTEGER NOT NULL DEFAULT 0);").unwrap();
         let now = now_unix_millis();
         conn.execute_batch(FINGERPRINT_RETENTION_TABLE).unwrap();
         conn.execute("INSERT INTO providers VALUES (1)", [])
             .unwrap();
         conn.execute(
-            "INSERT INTO iq_global_settings VALUES (1, NULL, NULL, 1, 5, 1, NULL, 1)",
+            "INSERT INTO iq_global_settings VALUES (1, NULL, NULL, 1, 5, 1, NULL, 3, 1)",
             [],
         )
         .unwrap();
@@ -1546,7 +1754,7 @@ mod tests {
     #[test]
     fn protected_runs_and_artifacts_survive_retention_and_run_conditions_round_trip() {
         let mut conn = Connection::open_in_memory().unwrap();
-        conn.execute_batch("PRAGMA foreign_keys=ON; CREATE TABLE providers(id INTEGER PRIMARY KEY); CREATE TABLE iq_global_settings(id INTEGER PRIMARY KEY, default_judge_provider_uuid TEXT, default_judge_model TEXT, retention_days INTEGER NOT NULL, max_artifacts_per_provider INTEGER NOT NULL, fingerprint_auto_sync_enabled INTEGER NOT NULL DEFAULT 1, fingerprint_last_sync_check_at INTEGER, updated_at INTEGER NOT NULL); CREATE TABLE provider_iq_runs(id INTEGER PRIMARY KEY, provider_id INTEGER NOT NULL REFERENCES providers(id) ON DELETE CASCADE, finished_at_ms INTEGER NOT NULL, is_protected INTEGER NOT NULL DEFAULT 0, run_conditions_json TEXT NOT NULL DEFAULT '{}'); CREATE TABLE provider_iq_artifacts(id INTEGER PRIMARY KEY, run_id INTEGER NOT NULL REFERENCES provider_iq_runs(id) ON DELETE CASCADE, provider_id INTEGER NOT NULL REFERENCES providers(id) ON DELETE CASCADE, created_at_ms INTEGER NOT NULL, is_protected INTEGER NOT NULL DEFAULT 0); CREATE TABLE provider_iq_quarantine(provider_id INTEGER PRIMARY KEY); INSERT INTO providers VALUES(1); INSERT INTO iq_global_settings VALUES(1, NULL, NULL, 1, 5, 1, NULL, 1);").unwrap();
+        conn.execute_batch("PRAGMA foreign_keys=ON; CREATE TABLE providers(id INTEGER PRIMARY KEY); CREATE TABLE iq_global_settings(id INTEGER PRIMARY KEY, default_judge_provider_uuid TEXT, default_judge_model TEXT, retention_days INTEGER NOT NULL, max_artifacts_per_provider INTEGER NOT NULL, fingerprint_auto_sync_enabled INTEGER NOT NULL DEFAULT 1, fingerprint_last_sync_check_at INTEGER, fingerprint_concurrency INTEGER NOT NULL DEFAULT 3, updated_at INTEGER NOT NULL); CREATE TABLE provider_iq_runs(id INTEGER PRIMARY KEY, provider_id INTEGER NOT NULL REFERENCES providers(id) ON DELETE CASCADE, finished_at_ms INTEGER NOT NULL, is_protected INTEGER NOT NULL DEFAULT 0, run_conditions_json TEXT NOT NULL DEFAULT '{}'); CREATE TABLE provider_iq_artifacts(id INTEGER PRIMARY KEY, run_id INTEGER NOT NULL REFERENCES provider_iq_runs(id) ON DELETE CASCADE, provider_id INTEGER NOT NULL REFERENCES providers(id) ON DELETE CASCADE, created_at_ms INTEGER NOT NULL, is_protected INTEGER NOT NULL DEFAULT 0); CREATE TABLE provider_iq_quarantine(provider_id INTEGER PRIMARY KEY); INSERT INTO providers VALUES(1); INSERT INTO iq_global_settings VALUES(1, NULL, NULL, 1, 5, 1, NULL, 3, 1);").unwrap();
         let expired = now_unix_millis() - 2 * 24 * 60 * 60 * 1000;
         conn.execute_batch(FINGERPRINT_RETENTION_TABLE).unwrap();
         let conditions = IqRunConditions {
@@ -1638,30 +1846,33 @@ mod tests {
     #[test]
     fn global_fingerprint_sync_settings_round_trip_and_touch_check_time() {
         let conn = Connection::open_in_memory().unwrap();
-        conn.execute_batch("CREATE TABLE iq_global_settings(id INTEGER PRIMARY KEY, default_judge_provider_uuid TEXT, default_judge_model TEXT, retention_days INTEGER NOT NULL, max_artifacts_per_provider INTEGER NOT NULL, fingerprint_auto_sync_enabled INTEGER NOT NULL DEFAULT 1, fingerprint_last_sync_check_at INTEGER, updated_at INTEGER NOT NULL);").unwrap();
+        conn.execute_batch("CREATE TABLE iq_global_settings(id INTEGER PRIMARY KEY, default_judge_provider_uuid TEXT, default_judge_model TEXT, retention_days INTEGER NOT NULL, max_artifacts_per_provider INTEGER NOT NULL, fingerprint_auto_sync_enabled INTEGER NOT NULL DEFAULT 1, fingerprint_last_sync_check_at INTEGER, fingerprint_concurrency INTEGER NOT NULL DEFAULT 3, updated_at INTEGER NOT NULL);").unwrap();
         let input = IqGlobalSettingsInput {
             default_judge_provider_uuid: None,
             default_judge_model: None,
             retention_days: 30,
             max_artifacts_per_provider: 20,
             fingerprint_auto_sync_enabled: false,
+            fingerprint_concurrency: 2,
         };
         let saved = set_global_settings(&conn, &input).unwrap();
         assert!(!saved.fingerprint_auto_sync_enabled);
+        assert_eq!(saved.fingerprint_concurrency, 2);
         assert_eq!(saved.fingerprint_last_sync_check_at, None);
         touch_fingerprint_sync_check_at(&conn, 123456).unwrap();
         let loaded = get_global_settings(&conn).unwrap();
         assert!(!loaded.fingerprint_auto_sync_enabled);
+        assert_eq!(loaded.fingerprint_concurrency, 2);
         assert_eq!(loaded.fingerprint_last_sync_check_at, Some(123456));
     }
 
     #[test]
     fn global_run_and_artifact_lists_filter_providers_and_sort_newest_first() {
         let conn = Connection::open_in_memory().unwrap();
-        conn.execute_batch("CREATE TABLE providers(id INTEGER PRIMARY KEY, name TEXT NOT NULL, cli_key TEXT NOT NULL); CREATE TABLE provider_iq_runs(id INTEGER PRIMARY KEY, provider_id INTEGER NOT NULL, trace_id TEXT NOT NULL, trigger_source TEXT NOT NULL, started_at_ms INTEGER NOT NULL, finished_at_ms INTEGER NOT NULL, tested_model TEXT, overall_verdict TEXT NOT NULL, overall_score INTEGER, summary TEXT NOT NULL, input_tokens INTEGER NOT NULL, output_tokens INTEGER NOT NULL, reasoning_tokens INTEGER NOT NULL, cache_read_tokens INTEGER NOT NULL, total_tokens INTEGER NOT NULL, is_protected INTEGER NOT NULL); CREATE TABLE provider_iq_artifacts(id INTEGER PRIMARY KEY, run_id INTEGER NOT NULL, provider_id INTEGER NOT NULL, case_uuid TEXT NOT NULL, case_name TEXT NOT NULL, created_at_ms INTEGER NOT NULL, artifact_kind TEXT NOT NULL, content_text TEXT NOT NULL, preview_frame_png_base64 TEXT, judge_mode TEXT NOT NULL, judge_verdict TEXT NOT NULL, judge_score INTEGER, judge_reason TEXT NOT NULL, runtime_errors_json TEXT NOT NULL, is_protected INTEGER NOT NULL);
+        conn.execute_batch("CREATE TABLE providers(id INTEGER PRIMARY KEY, name TEXT NOT NULL, cli_key TEXT NOT NULL); CREATE TABLE provider_iq_runs(id INTEGER PRIMARY KEY, provider_id INTEGER NOT NULL, trace_id TEXT NOT NULL, trigger_source TEXT NOT NULL, started_at_ms INTEGER NOT NULL, finished_at_ms INTEGER NOT NULL, tested_model TEXT, overall_verdict TEXT NOT NULL, overall_score INTEGER, summary TEXT NOT NULL, input_tokens INTEGER NOT NULL, output_tokens INTEGER NOT NULL, reasoning_tokens INTEGER NOT NULL, cache_read_tokens INTEGER NOT NULL, total_tokens INTEGER NOT NULL, is_protected INTEGER NOT NULL); CREATE TABLE provider_iq_artifacts(id INTEGER PRIMARY KEY, run_id INTEGER NOT NULL, provider_id INTEGER NOT NULL, case_uuid TEXT NOT NULL, case_name TEXT NOT NULL, created_at_ms INTEGER NOT NULL, artifact_kind TEXT NOT NULL, content_text TEXT NOT NULL, preview_frame_png_base64 TEXT, preview_sheet_base64 TEXT, judge_mode TEXT NOT NULL, judge_verdict TEXT NOT NULL, judge_score INTEGER, judge_reason TEXT NOT NULL, runtime_errors_json TEXT NOT NULL, is_protected INTEGER NOT NULL);
             INSERT INTO providers VALUES (1,'Claude A','claude'),(2,'Codex','codex'),(3,'Claude B','claude');
             INSERT INTO provider_iq_runs VALUES (1,1,'t1','manual',1,100,'m','pass',100,'first',2,3,0,0,5,0),(2,2,'t2','scheduled',2,200,'m','fail',0,'second',4,1,0,0,5,0),(3,3,'t3','manual',3,300,'m','review',NULL,'third',0,0,0,0,0,0);
-            INSERT INTO provider_iq_artifacts VALUES (1,1,1,'a','one',100,'html','<html/>',NULL,'source','pass',100,'ok','[]',0),(2,2,2,'b','two',200,'svg','<svg/>',NULL,'visual','fail',0,'bad','[]',0),(3,3,3,'c','three',300,'html','<html/>',NULL,'none','review',NULL,'review','[]',0);").unwrap();
+            INSERT INTO provider_iq_artifacts VALUES (1,1,1,'a','one',100,'html','<html/>',NULL,NULL,'source','pass',100,'ok','[]',0),(2,2,2,'b','two',200,'svg','<svg/>',NULL,NULL,'visual','fail',0,'bad','[]',0),(3,3,3,'c','three',300,'html','<html/>',NULL,NULL,'none','review',NULL,'review','[]',0);").unwrap();
         let claude_runs = list_all_runs(&conn, Some("claude"), None, None, 20).unwrap();
         assert_eq!(
             claude_runs
@@ -1707,8 +1918,8 @@ mod tests {
              INSERT INTO providers VALUES (7), (8);
              CREATE TABLE iq_global_settings(id INTEGER PRIMARY KEY, default_judge_provider_uuid TEXT,
                 default_judge_model TEXT, retention_days INTEGER NOT NULL,
-                max_artifacts_per_provider INTEGER NOT NULL, fingerprint_auto_sync_enabled INTEGER NOT NULL DEFAULT 1, fingerprint_last_sync_check_at INTEGER, updated_at INTEGER NOT NULL);
-             INSERT INTO iq_global_settings VALUES (1, NULL, NULL, 1, 5, 1, NULL, 1);
+                max_artifacts_per_provider INTEGER NOT NULL, fingerprint_auto_sync_enabled INTEGER NOT NULL DEFAULT 1, fingerprint_last_sync_check_at INTEGER, fingerprint_concurrency INTEGER NOT NULL DEFAULT 3, updated_at INTEGER NOT NULL);
+             INSERT INTO iq_global_settings VALUES (1, NULL, NULL, 1, 5, 1, NULL, 3, 1);
              CREATE TABLE provider_iq_runs(id INTEGER PRIMARY KEY, finished_at_ms INTEGER, is_protected INTEGER);
              CREATE TABLE provider_iq_artifacts(id INTEGER PRIMARY KEY, run_id INTEGER, provider_id INTEGER,
                 created_at_ms INTEGER, is_protected INTEGER);
@@ -1793,7 +2004,7 @@ mod tests {
     #[test]
     fn run_and_artifact_observations_round_trip() {
         let conn = Connection::open_in_memory().unwrap();
-        conn.execute_batch("CREATE TABLE provider_iq_runs(id INTEGER PRIMARY KEY AUTOINCREMENT, provider_id INTEGER NOT NULL, trace_id TEXT NOT NULL, trigger_source TEXT NOT NULL, started_at_ms INTEGER NOT NULL, finished_at_ms INTEGER NOT NULL, tested_model TEXT, overall_verdict TEXT NOT NULL, overall_score INTEGER, summary TEXT NOT NULL, case_results_json TEXT NOT NULL, input_tokens INTEGER NOT NULL, output_tokens INTEGER NOT NULL, reasoning_tokens INTEGER NOT NULL, cache_read_tokens INTEGER NOT NULL, total_tokens INTEGER NOT NULL, is_protected INTEGER NOT NULL DEFAULT 0, run_conditions_json TEXT NOT NULL); CREATE TABLE provider_iq_artifacts(id INTEGER PRIMARY KEY AUTOINCREMENT, run_id INTEGER NOT NULL, provider_id INTEGER NOT NULL, case_uuid TEXT NOT NULL, case_name TEXT NOT NULL, created_at_ms INTEGER NOT NULL, artifact_kind TEXT NOT NULL, content_text TEXT NOT NULL, preview_frame_png_base64 TEXT, judge_mode TEXT NOT NULL, judge_verdict TEXT NOT NULL, judge_score INTEGER, judge_reason TEXT NOT NULL, runtime_errors_json TEXT NOT NULL DEFAULT '[]', is_protected INTEGER NOT NULL DEFAULT 0);").unwrap();
+        conn.execute_batch("CREATE TABLE provider_iq_runs(id INTEGER PRIMARY KEY AUTOINCREMENT, provider_id INTEGER NOT NULL, trace_id TEXT NOT NULL, trigger_source TEXT NOT NULL, started_at_ms INTEGER NOT NULL, finished_at_ms INTEGER NOT NULL, tested_model TEXT, overall_verdict TEXT NOT NULL, overall_score INTEGER, summary TEXT NOT NULL, case_results_json TEXT NOT NULL, input_tokens INTEGER NOT NULL, output_tokens INTEGER NOT NULL, reasoning_tokens INTEGER NOT NULL, cache_read_tokens INTEGER NOT NULL, total_tokens INTEGER NOT NULL, is_protected INTEGER NOT NULL DEFAULT 0, run_conditions_json TEXT NOT NULL); CREATE TABLE provider_iq_artifacts(id INTEGER PRIMARY KEY AUTOINCREMENT, run_id INTEGER NOT NULL, provider_id INTEGER NOT NULL, case_uuid TEXT NOT NULL, case_name TEXT NOT NULL, created_at_ms INTEGER NOT NULL, artifact_kind TEXT NOT NULL, content_text TEXT NOT NULL, preview_frame_png_base64 TEXT, preview_sheet_base64 TEXT, judge_mode TEXT NOT NULL, judge_verdict TEXT NOT NULL, judge_score INTEGER, judge_reason TEXT NOT NULL, runtime_errors_json TEXT NOT NULL DEFAULT '[]', is_protected INTEGER NOT NULL DEFAULT 0);").unwrap();
         let case_results = [IqCaseResult {
             case_uuid: "case".into(),
             case_name: "case".into(),
@@ -1841,6 +2052,7 @@ mod tests {
                 artifact_kind: IqArtifactKind::Html,
                 content_text: "<html></html>".into(),
                 preview_frame_png_base64: None,
+                preview_sheet_base64: None,
                 judge_mode: IqJudgeMode::None,
                 judge_verdict: IqVerdict::Review,
                 judge_score: None,

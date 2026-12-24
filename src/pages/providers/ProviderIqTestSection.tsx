@@ -23,6 +23,7 @@ import type {
   IqSuiteMode,
 } from "../../services/providers/iqTest";
 import { providersList, type ProviderSummary } from "../../services/providers/providers";
+import { ProviderModelCombobox } from "../../components/providers/ProviderModelCombobox";
 import { Button } from "../../ui/Button";
 import { FormField } from "../../ui/FormField";
 import { Input } from "../../ui/Input";
@@ -114,6 +115,7 @@ export function ProviderIqTestSection({
   };
 
   const cases = useMemo(() => casesQuery.data ?? [], [casesQuery.data]);
+  const enabledCases = useMemo(() => cases.filter((item) => item.enabled), [cases]);
   const draft = iq.draft;
   const setFingerprintCaseUuids = iq.setFingerprintCaseUuids;
   useEffect(() => {
@@ -126,6 +128,18 @@ export function ProviderIqTestSection({
   }, [casesQuery.data, setFingerprintCaseUuids]);
 
   const selectedCaseSet = useMemo(() => new Set(draft?.caseUuids ?? []), [draft?.caseUuids]);
+  const disabledSelectedCases = useMemo(
+    () => cases.filter((item) => !item.enabled && selectedCaseSet.has(item.caseUuid)),
+    [cases, selectedCaseSet]
+  );
+  const removeDisabledSelectedCases = () => {
+    if (disabledSelectedCases.length === 0) return;
+    const disabledIds = new Set(disabledSelectedCases.map((item) => item.caseUuid));
+    iq.updateDraft((prev) => ({
+      ...prev,
+      caseUuids: prev.caseUuids.filter((uuid) => !disabledIds.has(uuid)),
+    }));
+  };
   const selectedCasesRequireJudge = cases.some(
     (item) => selectedCaseSet.has(item.caseUuid) && caseRequiresJudge(item.evalMode)
   );
@@ -402,12 +416,14 @@ export function ProviderIqTestSection({
 
                   <FormField label="目标测试模型" className="sm:col-span-2 lg:col-span-1">
                     {(id) => (
-                      <Input
+                      <ProviderModelCombobox
                         id={id}
-                        aria-label="智商测试目标模型"
+                        ariaLabel="智商测试目标模型"
+                        provider={provider}
+                        allProviders={allJudgeProviders}
+                        extraSuggestedModels={[provider?.availability_test_model]}
                         value={draft.testModel}
-                        onChange={(event) => {
-                          const value = event.currentTarget.value;
+                        onChange={(value) => {
                           iq.updateDraft((prev) => ({ ...prev, testModel: value }));
                         }}
                         placeholder="留空沿用默认测试模型"
@@ -613,9 +629,9 @@ export function ProviderIqTestSection({
                         重试
                       </Button>
                     </div>
-                  ) : cases.length === 0 ? (
+                  ) : enabledCases.length === 0 ? (
                     <div className="border-y border-dashed border-line-subtle py-3 text-xs text-muted-foreground">
-                      题库暂无题目。
+                      题库暂无已启用题目，可在题库管理中启用内置或自定义题目。
                     </div>
                   ) : (
                     <div
@@ -623,15 +639,14 @@ export function ProviderIqTestSection({
                       aria-label="智商测试题勾选列表"
                       className="divide-y divide-line-subtle/60 border-y border-line-subtle"
                     >
-                      {cases.map((item) => {
+                      {enabledCases.map((item) => {
                         const checked = selectedCaseSet.has(item.caseUuid);
-                        const rowDisabled = disabled || (!item.enabled && !checked);
                         return (
                           <label
                             key={item.caseUuid}
                             className={cn(
                               "flex items-center justify-between gap-3 px-2 py-2 transition-colors",
-                              rowDisabled
+                              disabled
                                 ? "cursor-not-allowed opacity-55"
                                 : "cursor-pointer hover:bg-state-hover/55"
                             )}
@@ -641,7 +656,7 @@ export function ProviderIqTestSection({
                                 type="checkbox"
                                 aria-label={item.name}
                                 checked={checked}
-                                disabled={rowDisabled}
+                                disabled={disabled}
                                 onChange={(event) =>
                                   toggleCase(item.caseUuid, event.currentTarget.checked)
                                 }
@@ -652,11 +667,6 @@ export function ProviderIqTestSection({
                               </span>
                             </span>
                             <span className="flex shrink-0 items-center gap-1.5">
-                              {!item.enabled ? (
-                                <span className="whitespace-nowrap rounded bg-surface-muted px-1.5 py-0.5 text-[11px] text-muted-foreground">
-                                  已停用
-                                </span>
-                              ) : null}
                               <span className="whitespace-nowrap rounded border border-line-subtle bg-surface-inset px-1.5 py-0.5 text-[11px] text-muted-foreground">
                                 {CASE_KIND_TAGS[item.caseKind]}
                               </span>
@@ -671,6 +681,26 @@ export function ProviderIqTestSection({
                       })}
                     </div>
                   )}
+
+                  {disabledSelectedCases.length > 0 ? (
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-500/30 bg-amber-50/60 px-2.5 py-1.5 text-xs text-amber-800 dark:bg-amber-950/20 dark:text-amber-300">
+                      <span className="min-w-0 flex-1">
+                        历史绑定中包含 {disabledSelectedCases.length} 道已停用题目（
+                        {disabledSelectedCases.map((item) => item.name).join("、")}
+                        ），运行时不会执行。
+                      </span>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="h-6 shrink-0 whitespace-nowrap px-2 text-[11px]"
+                        disabled={disabled}
+                        onClick={removeDisabledSelectedCases}
+                      >
+                        一键移除
+                      </Button>
+                    </div>
+                  ) : null}
 
                   {draft.caseUuids.length === 0 ? (
                     <p role="alert" className="text-xs text-rose-600 dark:text-rose-400">
@@ -891,12 +921,13 @@ export function ProviderIqTestSection({
 
                         <FormField label="裁判模型">
                           {(id) => (
-                            <Input
+                            <ProviderModelCombobox
                               id={id}
-                              aria-label="智商裁判模型"
+                              ariaLabel="智商裁判模型"
+                              provider={selectedCustomJudgeProvider}
+                              allProviders={allJudgeProviders}
                               value={draft.judgeModel}
-                              onChange={(event) => {
-                                const value = event.currentTarget.value;
+                              onChange={(value) => {
                                 iq.updateDraft((prev) => ({ ...prev, judgeModel: value }));
                               }}
                               placeholder="留空沿用该供应商默认模型"

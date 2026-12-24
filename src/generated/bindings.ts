@@ -471,6 +471,14 @@ export const commands = {
       else return { status: "error", error: e as any };
     }
   },
+  async providersPreferredOverviewGet(): Promise<Result<ProvidersPreferredOverview, string>> {
+    try {
+      return { status: "ok", data: await TAURI_INVOKE("providers_preferred_overview_get") };
+    } catch (e) {
+      if (e instanceof Error) throw e;
+      else return { status: "error", error: e as any };
+    }
+  },
   async providerUpsert(input: ProviderUpsertInput): Promise<Result<ProviderSummary, string>> {
     try {
       return { status: "ok", data: await TAURI_INVOKE("provider_upsert", { input }) };
@@ -739,6 +747,25 @@ export const commands = {
   async iqTestCaseDelete(caseUuid: string): Promise<Result<boolean, string>> {
     try {
       return { status: "ok", data: await TAURI_INVOKE("iq_test_case_delete", { caseUuid }) };
+    } catch (e) {
+      if (e instanceof Error) throw e;
+      else return { status: "error", error: e as any };
+    }
+  },
+  async iqTestCaseSetReference(
+    caseUuid: string,
+    referenceArtifactHtml: string | null,
+    referenceScore: number | null
+  ): Promise<Result<IqTestCase, string>> {
+    try {
+      return {
+        status: "ok",
+        data: await TAURI_INVOKE("iq_test_case_set_reference", {
+          caseUuid,
+          referenceArtifactHtml,
+          referenceScore,
+        }),
+      };
     } catch (e) {
       if (e instanceof Error) throw e;
       else return { status: "error", error: e as any };
@@ -2126,7 +2153,7 @@ export type GlobalIqRunSummary = {
   summary: ProviderIqRunSummary;
 };
 export type HomeUsagePeriod = "last7" | "last15" | "last30" | "month";
-export type InlinePngImage = { base64: string };
+export type InlinePngImage = { mimeType?: string; base64: string };
 export type IpcConfirm = {
   action: string;
   resource: string;
@@ -2198,6 +2225,7 @@ export type IqGlobalSettings = {
   maxArtifactsPerProvider: number;
   fingerprintAutoSyncEnabled: boolean;
   fingerprintLastSyncCheckAt: number | null;
+  fingerprintConcurrency?: number;
   updatedAt: number;
 };
 export type IqGlobalSettingsInput = {
@@ -2206,6 +2234,7 @@ export type IqGlobalSettingsInput = {
   retentionDays: number;
   maxArtifactsPerProvider: number;
   fingerprintAutoSyncEnabled?: boolean;
+  fingerprintConcurrency?: number;
 };
 export type IqJudgeMode = "visual" | "source" | "source_fallback" | "none";
 export type IqQuarantineTriggerLevel = "fail_only" | "degraded_or_fail";
@@ -2237,6 +2266,10 @@ export type IqTestCase = {
   isBuiltin: boolean;
   enabled: boolean;
   sortOrder: number;
+  referenceArtifactHtml?: string | null;
+  referenceScore?: number | null;
+  captureFrameCount?: number;
+  hasDefaultReference?: boolean;
   createdAt: number;
   updatedAt: number;
 };
@@ -2253,6 +2286,10 @@ export type IqTestCaseUpsertInput = {
   temperature: number | null;
   enabled: boolean;
   sortOrder: number;
+  referenceArtifactHtml?: string | null;
+  referenceScore?: number | null;
+  captureFrameCount?: number;
+  resetReferenceToDefault?: boolean;
 };
 export type IqTestUpdatedEvent = {
   providerId: number;
@@ -2286,6 +2323,8 @@ export type IqVisualCaptureRequestEvent = {
 export type IqVisualCaptureResult = {
   ok: boolean;
   frames: InlinePngImage[];
+  contactSheet?: InlinePngImage | null;
+  avgMotionPercent?: number | null;
   reason: string | null;
   runtimeErrors?: string[] | null;
 };
@@ -2379,6 +2418,15 @@ export type ObserverLanStatus = {
   addresses: string[];
   error: string | null;
 };
+export type PreferredProviderCliEntry = {
+  cliKey: string;
+  routeName: string;
+  state: PreferredProviderState;
+  providerId: number | null;
+  providerName: string | null;
+  limitedReason: string | null;
+};
+export type PreferredProviderState = "active" | "preferred" | "all_limited" | "none";
 export type ProviderAccountUsageAdapterKind = "sub2api" | "newapi" | "custom";
 export type ProviderAccountUsageCredentialsPatch = {
   newApiUserId: string | null;
@@ -2473,6 +2521,7 @@ export type ProviderIqArtifactView = {
   artifactKind: IqArtifactKind;
   contentText: string;
   previewFramePngBase64: string | null;
+  previewSheetBase64?: string | null;
   judgeMode: IqJudgeMode;
   judgeVerdict: IqVerdict;
   judgeScore: number | null;
@@ -2569,7 +2618,11 @@ export type ProviderIqFingerprintRunDetail = {
   totalTokens: number;
   isProtected: boolean;
 };
-export type ProviderIqFingerprintRunInput = { providerId: number; modelOverride: string | null };
+export type ProviderIqFingerprintRunInput = {
+  providerId: number;
+  modelOverride: string | null;
+  concurrencyOverride?: number | null;
+};
 export type ProviderIqFingerprintSample = {
   challengeId: string;
   expectedCount: number;
@@ -2907,6 +2960,10 @@ export type ProviderUpsertInput = {
   upstreamRetryPolicyOverrideSpecified?: boolean;
   modelRoutingPolicyOverride: ModelRoutingPolicy | null;
   modelRoutingPolicyOverrideSpecified?: boolean;
+};
+export type ProvidersPreferredOverview = {
+  primaryCliKey: string | null;
+  entries: PreferredProviderCliEntry[];
 };
 export type ProxyConfigView = {
   presets: ProxyPresetView[];

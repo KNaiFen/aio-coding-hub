@@ -59,7 +59,7 @@ describe("components/UpdateDialog", () => {
 
     expect(screen.getAllByText("—")).toHaveLength(2);
     expect(screen.getByText("未发现可安装更新。")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "下载并安装" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "立即更新并重启" })).toBeDisabled();
   });
 
   it("renders changelog body with markdown links", () => {
@@ -144,12 +144,12 @@ describe("components/UpdateDialog", () => {
     expect(screen.getByText(/1\.0 KB\s*\/\s*2\.0 KB/)).toBeInTheDocument();
     expect(screen.getByText("安装失败：磁盘空间不足")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "取消" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "安装中…" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "更新并安装中…" })).toBeDisabled();
   });
 
-  it("toasts when download/install is unavailable in non-portable mode", async () => {
+  it("delegates restart to the Windows MSI installer without running countdown", async () => {
     vi.mocked(useUpdateMeta).mockReturnValue({
-      about: { ...ABOUT, run_mode: "desktop" },
+      about: { ...ABOUT, os: "windows", run_mode: "installer" },
       updateCandidate: { version: "1.0.0", currentVersion: "0.0.0", rid: 1 },
       checkingUpdate: false,
       dialogOpen: true,
@@ -159,16 +159,18 @@ describe("components/UpdateDialog", () => {
       installDownloadedBytes: 0,
     });
 
-    vi.mocked(updateDownloadAndInstall).mockResolvedValue(null);
+    vi.mocked(updateDownloadAndInstall).mockResolvedValue(true);
 
     render(<UpdateDialog />);
 
-    fireEvent.click(screen.getByRole("button", { name: "下载并安装" }));
+    fireEvent.click(screen.getByRole("button", { name: "立即更新并重启" }));
 
     await waitFor(() => {
       expect(updateDownloadAndInstall).toHaveBeenCalled();
     });
     expect(updateDialogSetOpen).toHaveBeenCalledWith(false);
+    expect(toast.loading).toHaveBeenCalledWith("更新程序已启动，安装完成后将自动重启…");
+    expect(appRestart).not.toHaveBeenCalled();
   });
 
   it("does not close the dialog when installer explicitly returns false", async () => {
@@ -187,7 +189,7 @@ describe("components/UpdateDialog", () => {
 
     render(<UpdateDialog />);
 
-    fireEvent.click(screen.getByRole("button", { name: "下载并安装" }));
+    fireEvent.click(screen.getByRole("button", { name: "立即更新并重启" }));
 
     await waitFor(() => {
       expect(updateDownloadAndInstall).toHaveBeenCalled();
@@ -195,11 +197,11 @@ describe("components/UpdateDialog", () => {
     expect(updateDialogSetOpen).not.toHaveBeenCalled();
   });
 
-  it("logs and toasts when restart fails after install", async () => {
+  it("logs and toasts when restart fails after install on non-Windows", async () => {
     vi.useFakeTimers();
     try {
       vi.mocked(useUpdateMeta).mockReturnValue({
-        about: { ...ABOUT, run_mode: "desktop" },
+        about: { ...ABOUT, os: "macos", run_mode: "desktop" },
         updateCandidate: {
           version: "1.0.0",
           currentVersion: "0.0.0",
@@ -219,7 +221,7 @@ describe("components/UpdateDialog", () => {
 
       render(<UpdateDialog />);
 
-      fireEvent.click(screen.getByRole("button", { name: "下载并安装" }));
+      fireEvent.click(screen.getByRole("button", { name: "立即更新并重启" }));
 
       await Promise.resolve();
       await vi.advanceTimersByTimeAsync(3000);
@@ -238,11 +240,11 @@ describe("components/UpdateDialog", () => {
     }
   });
 
-  it("runs restart countdown after a successful install", async () => {
+  it("runs restart countdown after a successful install on non-Windows", async () => {
     vi.useFakeTimers();
     try {
       vi.mocked(useUpdateMeta).mockReturnValue({
-        about: { ...ABOUT, run_mode: "desktop" },
+        about: { ...ABOUT, os: "macos", run_mode: "desktop" },
         updateCandidate: { version: "1.0.0", currentVersion: "0.0.0", rid: 1 },
         checkingUpdate: false,
         dialogOpen: true,
@@ -257,7 +259,7 @@ describe("components/UpdateDialog", () => {
 
       render(<UpdateDialog />);
 
-      fireEvent.click(screen.getByRole("button", { name: "下载并安装" }));
+      fireEvent.click(screen.getByRole("button", { name: "立即更新并重启" }));
 
       // flush the awaited updateDownloadAndInstall promise
       await Promise.resolve();

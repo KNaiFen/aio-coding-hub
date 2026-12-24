@@ -37,10 +37,30 @@ describe("isTrustedLoopbackPreviewUrl", () => {
 });
 
 describe("parseIqCaptureMessage", () => {
-  it("converts up to two PNG message frames to IPC images", () => {
-    expect(parseIqCaptureMessage({ ...capture, frames: [frame, frame] }, token)).toEqual({
+  it("converts up to eight PNG/JPEG message frames with contact sheet and motion telemetry", () => {
+    const jpegFrame = { mimeType: "image/jpeg", dataBase64: "/9j/4AAQ" };
+    expect(
+      parseIqCaptureMessage(
+        {
+          ...capture,
+          frames: [frame, jpegFrame, frame, jpegFrame, frame, jpegFrame],
+          contactSheet: jpegFrame,
+          avgMotionPercent: 3.59,
+        },
+        token
+      )
+    ).toEqual({
       ok: true,
-      frames: Array.from({ length: 2 }, () => ({ base64: pngBase64 })),
+      frames: [
+        { mimeType: "image/png", base64: pngBase64 },
+        { mimeType: "image/jpeg", base64: "/9j/4AAQ" },
+        { mimeType: "image/png", base64: pngBase64 },
+        { mimeType: "image/jpeg", base64: "/9j/4AAQ" },
+        { mimeType: "image/png", base64: pngBase64 },
+        { mimeType: "image/jpeg", base64: "/9j/4AAQ" },
+      ],
+      contactSheet: { mimeType: "image/jpeg", base64: "/9j/4AAQ" },
+      avgMotionPercent: 3.59,
       reason: null,
       runtimeErrors: [],
     });
@@ -48,13 +68,22 @@ describe("parseIqCaptureMessage", () => {
 
   it("accepts a typed capture failure", () => {
     const failure = { ok: false, frames: [], reason: "截帧失败" };
-    expect(parseIqCaptureMessage({ ...capture, ...failure }, token)).toEqual({ ...failure, runtimeErrors: [] });
+    expect(parseIqCaptureMessage({ ...capture, ...failure }, token)).toEqual({
+      ...failure,
+      contactSheet: null,
+      avgMotionPercent: null,
+      runtimeErrors: [],
+    });
   });
 
   it("forwards at most five bounded runtime errors", () => {
     const runtimeErrors = ["one", "two", "three", "four", "five"];
-    expect(parseIqCaptureMessage({ ...capture, runtimeErrors }, token)?.runtimeErrors).toEqual(runtimeErrors);
-    expect(parseIqCaptureMessage({ ...capture, runtimeErrors: [...runtimeErrors, "six"] }, token)).toBeNull();
+    expect(parseIqCaptureMessage({ ...capture, runtimeErrors }, token)?.runtimeErrors).toEqual(
+      runtimeErrors
+    );
+    expect(
+      parseIqCaptureMessage({ ...capture, runtimeErrors: [...runtimeErrors, "six"] }, token)
+    ).toBeNull();
   });
 
   it.each([
@@ -63,13 +92,15 @@ describe("parseIqCaptureMessage", () => {
     ["wrong token", { ...capture, token: "wrong-token" }],
     ["nonboolean ok", { ...capture, ok: "true" }],
     ["empty success", { ...capture, frames: [] }],
-    ["too many frames", { ...capture, frames: [frame, frame, frame] }],
-    ["wrong mime", { ...capture, frames: [{ ...frame, mimeType: "image/jpeg" }] }],
+    ["too many frames", { ...capture, frames: Array.from({ length: 9 }, () => frame) }],
+    ["wrong mime", { ...capture, frames: [{ ...frame, mimeType: "image/gif" }] }],
     ["missing base64", { ...capture, frames: [{ mimeType: "image/png" }] }],
     ["empty base64", { ...capture, frames: [{ ...frame, dataBase64: "" }] }],
     ["invalid base64", { ...capture, frames: [{ ...frame, dataBase64: "A==!" }] }],
     ["invalid length", { ...capture, frames: [{ ...frame, dataBase64: "ABC" }] }],
-    ["oversize frame", { ...capture, frames: [{ ...frame, dataBase64: "AAAA".repeat(90_001) }] }],
+    ["oversize frame", { ...capture, frames: [{ ...frame, dataBase64: "AAAA".repeat(131_073) }] }],
+    ["invalid contact sheet", { ...capture, contactSheet: { mimeType: "image/gif", dataBase64: pngBase64 } }],
+    ["out of range motion", { ...capture, avgMotionPercent: 101 }],
   ])("ignores %s", (_case, message) => {
     expect(parseIqCaptureMessage(message, token)).toBeNull();
   });

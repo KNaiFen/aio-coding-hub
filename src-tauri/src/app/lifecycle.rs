@@ -24,6 +24,7 @@ pub(crate) fn handle_run_event(app_handle: &tauri::AppHandle, event: tauri::RunE
             let app_handle = app_handle.clone();
             tauri::async_runtime::spawn(async move {
                 crate::app::cleanup::cleanup_before_exit(&app_handle).await;
+                resident::remove_tray_for_exit(&app_handle);
                 tokio::time::sleep(std::time::Duration::from_millis(100)).await;
                 std::process::exit(0);
             });

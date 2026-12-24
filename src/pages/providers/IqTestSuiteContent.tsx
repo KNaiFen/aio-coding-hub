@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
 import { useQueries } from "@tanstack/react-query";
-import { Copy, Lock, Plus, Trash2 } from "lucide-react";
+import { Copy, EyeOff, Lock, Plus, RotateCcw, Trash2, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { CLI_KEYS, cliShortLabel } from "../../constants/clis";
 import {
@@ -18,6 +18,7 @@ import {
 import { providersKeys } from "../../query/keys";
 import type { IqCaseKind, IqEvalMode, IqTestCase } from "../../services/providers/iqTest";
 import { providersList } from "../../services/providers/providers";
+import { ProviderModelCombobox } from "../../components/providers/ProviderModelCombobox";
 import { Button } from "../../ui/Button";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { FormField } from "../../ui/FormField";
@@ -37,12 +38,15 @@ import {
   type EvalConfigDraft,
 } from "./iqEvalConfig";
 
+const MAX_REFERENCE_HTML_BYTES = 128 * 1024;
+
 type GlobalDraft = {
   defaultJudgeProviderUuid: string;
   defaultJudgeModel: string;
   retentionDays: string;
   maxArtifactsPerProvider: string;
   fingerprintAutoSyncEnabled: boolean;
+  fingerprintConcurrency: string;
 };
 
 type CaseDraft = {
@@ -58,6 +62,9 @@ type CaseDraft = {
   temperature: string;
   enabled: boolean;
   sortOrder: number;
+  referenceArtifactHtml: string;
+  referenceScore: string;
+  captureFrameCount: number;
 };
 
 function createNewCaseDraft(sortOrder: number): CaseDraft {
@@ -74,6 +81,9 @@ function createNewCaseDraft(sortOrder: number): CaseDraft {
     temperature: "",
     enabled: true,
     sortOrder,
+    referenceArtifactHtml: "",
+    referenceScore: "95",
+    captureFrameCount: 6,
   };
 }
 
@@ -93,6 +103,9 @@ function caseToDraft(item: IqTestCase): { draft: CaseDraft; parseError: string |
       temperature: item.temperature != null ? String(item.temperature) : "",
       enabled: item.enabled,
       sortOrder: item.sortOrder,
+      referenceArtifactHtml: item.referenceArtifactHtml ?? "",
+      referenceScore: item.referenceScore != null ? String(item.referenceScore) : "",
+      captureFrameCount: item.captureFrameCount ?? 6,
     },
     parseError: parsed.parseError,
   };
@@ -125,7 +138,28 @@ function globalSignature(draft: GlobalDraft): string {
     retentionDays: draft.retentionDays.trim(),
     maxArtifactsPerProvider: draft.maxArtifactsPerProvider.trim(),
     fingerprintAutoSyncEnabled: draft.fingerprintAutoSyncEnabled,
+    fingerprintConcurrency: draft.fingerprintConcurrency.trim(),
   });
+}
+
+function validateVisualReferenceFields(draft: CaseDraft): string | null {
+  if (draft.caseKind !== "visual_html") return null;
+  const html = draft.referenceArtifactHtml.trim();
+  if (html && new TextEncoder().encode(html).length > MAX_REFERENCE_HTML_BYTES) {
+    return "视觉参考答案不能超过 128 KiB";
+  }
+  const rawScore = draft.referenceScore.trim();
+  if (rawScore) {
+    const score = parseIntInRange(
+      rawScore,
+      IQ_TEST_LIMITS.referenceScore.min,
+      IQ_TEST_LIMITS.referenceScore.max
+    );
+    if (score == null) {
+      return `参考标杆分必须为 ${IQ_TEST_LIMITS.referenceScore.min}–${IQ_TEST_LIMITS.referenceScore.max} 的整数`;
+    }
+  }
+  return null;
 }
 
 export type IqTestSuiteContentProps = {
@@ -179,6 +213,7 @@ export function IqTestSuiteContent({ active = true, onBusyChange }: IqTestSuiteC
       retentionDays: String(globalQuery.data.retentionDays),
       maxArtifactsPerProvider: String(globalQuery.data.maxArtifactsPerProvider),
       fingerprintAutoSyncEnabled: globalQuery.data.fingerprintAutoSyncEnabled,
+      fingerprintConcurrency: String(globalQuery.data.fingerprintConcurrency ?? 3),
     };
     setGlobalDraft(next);
     setGlobalBaselineSig(globalSignature(next));
@@ -213,6 +248,18 @@ export function IqTestSuiteContent({ active = true, onBusyChange }: IqTestSuiteC
   const [caseDraft, setCaseDraft] = useState<CaseDraft | null>(null);
   const [evalParseError, setEvalParseError] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<IqTestCase | null>(null);
+  const [hideDisabled, setHideDisabled] = useState(false);
+  const [togglingCaseUuid, setTogglingCaseUuid] = useState<string | null>(null);
+  const referenceFileInputRef = useRef<HTMLInputElement>(null);
+
+  const disabledCount = useMemo(
+    () => cases.filter((item) => !item.enabled).length,
+    [cases]
+  );
+  const visibleCases = useMemo(() => {
+    if (!hideDisabled) return cases;
+    return cases.filter((item) => item.enabled || item.caseUuid === selectedCaseUuid);
+  }, [cases, hideDisabled, selectedCaseUuid]);
 
   useEffect(() => {
     if (!active) {
@@ -280,6 +327,11 @@ export function IqTestSuiteContent({ active = true, onBusyChange }: IqTestSuiteC
     setEvalParseError(converted.parseError);
   };
 
+  const builtinVisualValidationError = useMemo(() => {
+    if (!caseDraft || !isBuiltinSelected || caseDraft.caseKind !== "visual_html") return null;
+    return validateVisualReferenceFields(caseDraft);
+  }, [caseDraft, isBuiltinSelected]);
+
   const caseValidationError = useMemo(() => {
     if (!caseDraft || isBuiltinSelected) return null;
     if (!caseDraft.name.trim()) return "题目名称不能为空";
@@ -307,6 +359,8 @@ export function IqTestSuiteContent({ active = true, onBusyChange }: IqTestSuiteC
         return "温度必须为 0–2 之间的数字，或留空";
       }
     }
+    const refError = validateVisualReferenceFields(caseDraft);
+    if (refError) return refError;
     return validateEvalConfigDraft(caseDraft.evalMode, caseDraft.evalConfig);
   }, [caseDraft, isBuiltinSelected]);
 
@@ -324,6 +378,12 @@ export function IqTestSuiteContent({ active = true, onBusyChange }: IqTestSuiteC
       IQ_TEST_LIMITS.maxArtifactsPerProvider.min,
       IQ_TEST_LIMITS.maxArtifactsPerProvider.max
     );
+    const fingerprintConcurrency =
+      parseIntInRange(
+        globalDraft.fingerprintConcurrency,
+        IQ_TEST_LIMITS.fingerprintConcurrency.min,
+        IQ_TEST_LIMITS.fingerprintConcurrency.max
+      ) ?? 3;
     if (retentionDays == null || maxArtifactsPerProvider == null) return;
 
     try {
@@ -333,6 +393,7 @@ export function IqTestSuiteContent({ active = true, onBusyChange }: IqTestSuiteC
         retentionDays,
         maxArtifactsPerProvider,
         fingerprintAutoSyncEnabled: globalDraft.fingerprintAutoSyncEnabled,
+        fingerprintConcurrency,
       });
       const next: GlobalDraft = {
         defaultJudgeProviderUuid: saved.defaultJudgeProviderUuid ?? "",
@@ -340,6 +401,7 @@ export function IqTestSuiteContent({ active = true, onBusyChange }: IqTestSuiteC
         retentionDays: String(saved.retentionDays),
         maxArtifactsPerProvider: String(saved.maxArtifactsPerProvider),
         fingerprintAutoSyncEnabled: saved.fingerprintAutoSyncEnabled,
+        fingerprintConcurrency: String(saved.fingerprintConcurrency ?? 3),
       };
       setGlobalDraft(next);
       setGlobalBaselineSig(globalSignature(next));
@@ -350,8 +412,52 @@ export function IqTestSuiteContent({ active = true, onBusyChange }: IqTestSuiteC
     }
   };
 
-  const handleSaveBuiltinEnabled = async () => {
+  const handleQuickToggleEnabled = async (item: IqTestCase, enabled: boolean) => {
+    if (upsertCaseMutation.isPending) return;
+    setTogglingCaseUuid(item.caseUuid);
+    try {
+      const saved = await upsertCaseMutation.mutateAsync({
+        caseUuid: item.caseUuid,
+        name: item.name,
+        description: item.description,
+        caseKind: item.caseKind,
+        prompt: item.prompt,
+        evalMode: item.evalMode,
+        evalConfigJson: item.evalConfigJson,
+        maxTokens: item.maxTokens,
+        timeoutSecs: item.timeoutSecs,
+        temperature: item.temperature,
+        enabled,
+        sortOrder: item.sortOrder,
+        referenceArtifactHtml: item.referenceArtifactHtml,
+        referenceScore: item.referenceScore,
+        captureFrameCount: item.captureFrameCount,
+      });
+      if (!isCreating && selectedCaseUuid === saved.caseUuid) {
+        selectCase(saved);
+      }
+      toast(saved.enabled ? `已启用「${saved.name}」` : `已停用「${saved.name}」`);
+    } catch (error) {
+      toast(`切换启用状态失败：${formatUnknownError(error)}`);
+    } finally {
+      setTogglingCaseUuid(null);
+    }
+  };
+
+  const handleSaveBuiltinVisualSettings = async (resetToDefault = false) => {
     if (!selectedCase || !caseDraft || upsertCaseMutation.isPending) return;
+    if (!resetToDefault && builtinVisualValidationError) return;
+    const html = caseDraft.referenceArtifactHtml.trim();
+    const scoreRaw = caseDraft.referenceScore.trim();
+    const parsedScore = scoreRaw
+      ? parseIntInRange(
+          scoreRaw,
+          IQ_TEST_LIMITS.referenceScore.min,
+          IQ_TEST_LIMITS.referenceScore.max
+        )
+      : html
+        ? 95
+        : null;
     try {
       const saved = await upsertCaseMutation.mutateAsync({
         caseUuid: selectedCase.caseUuid,
@@ -366,11 +472,40 @@ export function IqTestSuiteContent({ active = true, onBusyChange }: IqTestSuiteC
         temperature: selectedCase.temperature,
         enabled: caseDraft.enabled,
         sortOrder: selectedCase.sortOrder,
+        referenceArtifactHtml: resetToDefault ? null : html || null,
+        referenceScore: resetToDefault ? null : parsedScore,
+        captureFrameCount: caseDraft.captureFrameCount,
+        resetReferenceToDefault: resetToDefault,
       });
       selectCase(saved);
-      toast(saved.enabled ? "已启用内置题目" : "已停用内置题目");
+      toast(resetToDefault ? "已恢复内置默认参考答案（6.2Sol · 95 分）" : "已保存画图参考与截帧设置");
     } catch (error) {
-      toast(`保存失败：${formatUnknownError(error)}`);
+      toast(`保存参考设置失败：${formatUnknownError(error)}`);
+    }
+  };
+
+  const handleImportReferenceFile = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.currentTarget.files?.[0];
+    event.currentTarget.value = "";
+    if (!file) return;
+    if (file.size > MAX_REFERENCE_HTML_BYTES) {
+      toast("参考文件不能超过 128 KiB");
+      return;
+    }
+    try {
+      const text = await file.text();
+      setCaseDraft((prev) =>
+        prev
+          ? {
+              ...prev,
+              referenceArtifactHtml: text,
+              referenceScore: prev.referenceScore.trim() || "95",
+            }
+          : prev
+      );
+      toast(`已载入参考文件：${file.name}`);
+    } catch (error) {
+      toast(`读取文件失败：${formatUnknownError(error)}`);
     }
   };
 
@@ -386,6 +521,21 @@ export function IqTestSuiteContent({ active = true, onBusyChange }: IqTestSuiteC
     );
     if (maxTokens == null || timeoutSecs == null) return;
     const temperature = caseDraft.temperature.trim() ? Number(caseDraft.temperature.trim()) : null;
+    const refHtml =
+      caseDraft.caseKind === "visual_html" ? caseDraft.referenceArtifactHtml.trim() || null : null;
+    const refScoreRaw = caseDraft.referenceScore.trim();
+    const refScore =
+      caseDraft.caseKind === "visual_html"
+        ? refScoreRaw
+          ? parseIntInRange(
+              refScoreRaw,
+              IQ_TEST_LIMITS.referenceScore.min,
+              IQ_TEST_LIMITS.referenceScore.max
+            )
+          : refHtml
+            ? 95
+            : null
+        : null;
 
     try {
       const saved = await upsertCaseMutation.mutateAsync({
@@ -401,6 +551,9 @@ export function IqTestSuiteContent({ active = true, onBusyChange }: IqTestSuiteC
         temperature,
         enabled: caseDraft.enabled,
         sortOrder: caseDraft.sortOrder,
+        referenceArtifactHtml: refHtml,
+        referenceScore: refScore,
+        captureFrameCount: caseDraft.caseKind === "visual_html" ? caseDraft.captureFrameCount : 6,
       });
       selectCase(saved);
       toast(caseDraft.caseUuid ? "已保存题目" : "已新建题目");
@@ -427,8 +580,21 @@ export function IqTestSuiteContent({ active = true, onBusyChange }: IqTestSuiteC
   };
 
   const selectedJudgeUuid = globalDraft?.defaultJudgeProviderUuid.trim() ?? "";
+  const selectedJudgeProvider = selectedJudgeUuid
+    ? (allProviders.find((item) => item.provider_uuid === selectedJudgeUuid) ?? null)
+    : null;
   const selectedJudgeExists =
     !selectedJudgeUuid || enabledProviders.some((item) => item.provider_uuid === selectedJudgeUuid);
+
+  const builtinVisualDirty = Boolean(
+    selectedCase &&
+      caseDraft &&
+      selectedCase.caseKind === "visual_html" &&
+      ((selectedCase.referenceArtifactHtml ?? "").trim() !==
+        caseDraft.referenceArtifactHtml.trim() ||
+        String(selectedCase.referenceScore ?? "") !== caseDraft.referenceScore.trim() ||
+        (selectedCase.captureFrameCount ?? 6) !== caseDraft.captureFrameCount)
+  );
 
   const updateEvalConfig = (updater: (prev: EvalConfigDraft) => EvalConfigDraft) => {
     setCaseDraft((prev) => (prev ? { ...prev, evalConfig: updater(prev.evalConfig) } : prev));
@@ -485,14 +651,15 @@ export function IqTestSuiteContent({ active = true, onBusyChange }: IqTestSuiteC
 
                 <FormField label="默认裁判模型">
                   {(id) => (
-                    <Input
+                    <ProviderModelCombobox
                       id={id}
-                      aria-label="默认裁判模型"
+                      ariaLabel="默认裁判模型"
+                      provider={selectedJudgeProvider}
+                      allProviders={allProviders}
                       value={globalDraft.defaultJudgeModel}
                       disabled={saveGlobalMutation.isPending}
                       placeholder="留空沿用供应商默认"
-                      onChange={(event) => {
-                        const value = event.currentTarget.value;
+                      onChange={(value) => {
                         setGlobalDraft((prev) =>
                           prev ? { ...prev, defaultJudgeModel: value } : prev
                         );
@@ -559,19 +726,47 @@ export function IqTestSuiteContent({ active = true, onBusyChange }: IqTestSuiteC
                 </Button>
               </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line-subtle/60 pt-2 text-xs">
-                <div className="flex items-center gap-2.5">
-                  <Switch
-                    checked={globalDraft.fingerprintAutoSyncEnabled}
-                    onCheckedChange={(checked) =>
-                      setGlobalDraft((prev) =>
-                        prev ? { ...prev, fingerprintAutoSyncEnabled: checked } : prev
-                      )
-                    }
-                    aria-label="指纹参考库自动更新"
-                    disabled={saveGlobalMutation.isPending}
-                  />
-                  <span className="font-medium text-foreground">指纹参考库自动更新（每 24 小时）</span>
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line-subtle/60 pt-2 text-xs">
+                <div className="flex flex-wrap items-center gap-4">
+                  <div className="flex items-center gap-2">
+                    <Switch
+                      checked={globalDraft.fingerprintAutoSyncEnabled}
+                      onCheckedChange={(checked) =>
+                        setGlobalDraft((prev) =>
+                          prev ? { ...prev, fingerprintAutoSyncEnabled: checked } : prev
+                        )
+                      }
+                      aria-label="指纹参考库自动更新"
+                      disabled={saveGlobalMutation.isPending}
+                    />
+                    <span className="font-medium text-foreground">指纹参考库自动更新（每 24 小时）</span>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <label
+                      htmlFor="iq-global-fingerprint-concurrency"
+                      className="whitespace-nowrap text-muted-foreground"
+                    >
+                      指纹默认并发
+                    </label>
+                    <Select
+                      id="iq-global-fingerprint-concurrency"
+                      aria-label="指纹默认并发数"
+                      value={globalDraft.fingerprintConcurrency}
+                      disabled={saveGlobalMutation.isPending}
+                      onChange={(event) => {
+                        const value = event.currentTarget.value;
+                        setGlobalDraft((prev) =>
+                          prev ? { ...prev, fingerprintConcurrency: value } : prev
+                        );
+                      }}
+                      className="h-7 w-auto min-w-[104px] text-xs"
+                    >
+                      <option value="1">1 并发（串行）</option>
+                      <option value="2">2 并发</option>
+                      <option value="3">3 并发（默认）</option>
+                    </Select>
+                  </div>
                 </div>
                 {globalQuery.data?.fingerprintLastSyncCheckAt != null ? (
                   <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
@@ -594,14 +789,29 @@ export function IqTestSuiteContent({ active = true, onBusyChange }: IqTestSuiteC
           {/* Left: Case List */}
           <aside className="flex shrink-0 flex-col border-b border-line-subtle bg-surface-inset/30 md:min-h-0 md:overflow-hidden md:border-b-0 md:border-r">
             <div className="flex shrink-0 items-center justify-between gap-2 border-b border-line-subtle px-3.5 py-2.5">
-              <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
-                题库 ({cases.length})
-              </span>
+              <div className="flex min-w-0 items-center gap-1.5">
+                <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
+                  题库 ({cases.length})
+                </span>
+                {disabledCount > 0 ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="h-6 whitespace-nowrap px-1.5 text-[10.5px] text-muted-foreground"
+                    aria-pressed={hideDisabled}
+                    onClick={() => setHideDisabled((prev) => !prev)}
+                  >
+                    <EyeOff className="h-3 w-3" aria-hidden="true" />
+                    {hideDisabled ? `显示已停用(${disabledCount})` : "隐藏已停用"}
+                  </Button>
+                ) : null}
+              </div>
               <Button
                 type="button"
                 variant="secondary"
                 size="sm"
-                className="h-7 whitespace-nowrap text-xs"
+                className="h-7 shrink-0 whitespace-nowrap text-xs"
                 onClick={startCreate}
               >
                 <Plus className="h-3.5 w-3.5" aria-hidden="true" />
@@ -630,24 +840,27 @@ export function IqTestSuiteContent({ active = true, onBusyChange }: IqTestSuiteC
                 </div>
               ) : (
                 <div className="divide-y divide-line-subtle/70">
-                  {cases.map((item) => {
+                  {visibleCases.map((item) => {
                     const activeItem = !isCreating && selectedCaseUuid === item.caseUuid;
+                    const rowToggling = togglingCaseUuid === item.caseUuid;
                     return (
-                      <button
+                      <div
                         key={item.caseUuid}
-                        type="button"
-                        aria-pressed={activeItem}
-                        onClick={() => selectCase(item)}
                         className={cn(
-                          "flex w-full flex-col gap-1 px-3.5 py-2.5 text-left transition-colors",
-                          "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/35",
+                          "flex items-center gap-2 px-3 py-2 transition-colors",
                           activeItem
                             ? "bg-state-selected text-state-selected-foreground"
-                            : "hover:bg-state-hover/70"
+                            : "hover:bg-state-hover/70",
+                          !item.enabled && "opacity-65"
                         )}
                       >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="flex min-w-0 items-center gap-1.5">
+                        <button
+                          type="button"
+                          aria-pressed={activeItem}
+                          onClick={() => selectCase(item)}
+                          className="flex min-w-0 flex-1 flex-col gap-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/35"
+                        >
+                          <div className="flex items-center gap-1.5">
                             <span
                               aria-hidden="true"
                               className={cn(
@@ -658,24 +871,33 @@ export function IqTestSuiteContent({ active = true, onBusyChange }: IqTestSuiteC
                             <span className="truncate text-xs font-medium text-foreground">
                               {item.name}
                             </span>
-                          </span>
-                          {item.isBuiltin ? (
-                            <span className="inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap rounded border border-line-subtle bg-surface-inset px-1 py-px text-[10px] text-muted-foreground">
-                              <Lock className="h-2.5 w-2.5" aria-hidden="true" />
-                              内置
-                            </span>
-                          ) : null}
-                        </div>
-                        <div className="flex items-center gap-1.5 pl-3 text-[10.5px] text-muted-foreground">
-                          <span>{IQ_CASE_KIND_LABELS[item.caseKind]}</span>
-                          {item.caseKind === "fingerprint" && item.evalMode === "fingerprint" ? null : (
-                            <>
-                              <span aria-hidden="true">·</span>
-                              <span>{IQ_EVAL_MODE_LABELS[item.evalMode]}</span>
-                            </>
-                          )}
-                        </div>
-                      </button>
+                            {item.isBuiltin ? (
+                              <span className="inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap rounded border border-line-subtle bg-surface-inset px-1 py-px text-[10px] text-muted-foreground">
+                                <Lock className="h-2.5 w-2.5" aria-hidden="true" />
+                                内置
+                              </span>
+                            ) : null}
+                          </div>
+                          <div className="flex items-center gap-1.5 pl-3 text-[10.5px] text-muted-foreground">
+                            <span>{IQ_CASE_KIND_LABELS[item.caseKind]}</span>
+                            {item.caseKind === "fingerprint" && item.evalMode === "fingerprint" ? null : (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span>{IQ_EVAL_MODE_LABELS[item.evalMode]}</span>
+                              </>
+                            )}
+                          </div>
+                        </button>
+                        <Switch
+                          size="sm"
+                          checked={item.enabled}
+                          disabled={upsertCaseMutation.isPending || rowToggling}
+                          aria-label={`启用 ${item.name}`}
+                          onCheckedChange={(checked) =>
+                            void handleQuickToggleEnabled(item, checked)
+                          }
+                        />
+                      </div>
                     );
                   })}
                 </div>
@@ -722,30 +944,176 @@ export function IqTestSuiteContent({ active = true, onBusyChange }: IqTestSuiteC
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line-subtle pb-3">
                   <div className="flex items-center gap-2.5 text-xs">
                     <Switch
-                      checked={caseDraft.enabled}
+                      checked={selectedCase.enabled}
                       onCheckedChange={(enabled) =>
-                        setCaseDraft((prev) => (prev ? { ...prev, enabled } : prev))
+                        void handleQuickToggleEnabled(selectedCase, enabled)
                       }
                       aria-label="启用该内置题目"
                       disabled={upsertCaseMutation.isPending}
                     />
                     <span className="font-medium text-foreground">
-                      {caseDraft.enabled ? "已启用" : "已停用"}
+                      {selectedCase.enabled ? "已启用（切换即刻生效）" : "已停用（不占供应商题组位置）"}
                     </span>
                   </div>
-                  <Button
-                    type="button"
-                    variant="primary"
-                    size="sm"
-                    className="whitespace-nowrap"
-                    disabled={
-                      caseDraft.enabled === selectedCase.enabled || upsertCaseMutation.isPending
-                    }
-                    onClick={() => void handleSaveBuiltinEnabled()}
-                  >
-                    {upsertCaseMutation.isPending ? "保存中…" : "保存启用状态"}
-                  </Button>
                 </div>
+
+                {selectedCase.caseKind === "visual_html" ? (
+                  <div className="space-y-3 rounded-md border border-line-subtle bg-surface-inset/35 p-3.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <div className="text-xs font-semibold text-foreground">
+                          视觉参考标杆与截帧设置
+                        </div>
+                        <p className="mt-0.5 text-[11px] text-muted-foreground">
+                          裁判会将候选作品的连续多帧实拍与参考标杆画面并排对比打分（仅校准质量水准，不因画风不同扣分）。
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          size="sm"
+                          className="h-7 whitespace-nowrap text-xs"
+                          disabled={upsertCaseMutation.isPending}
+                          onClick={() => referenceFileInputRef.current?.click()}
+                        >
+                          <Upload className="h-3 w-3" aria-hidden="true" />
+                          导入 HTML/SVG
+                        </Button>
+                        {selectedCase.hasDefaultReference ? (
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            size="sm"
+                            className="h-7 whitespace-nowrap text-xs"
+                            disabled={upsertCaseMutation.isPending}
+                            onClick={() => void handleSaveBuiltinVisualSettings(true)}
+                          >
+                            <RotateCcw className="h-3 w-3" aria-hidden="true" />
+                            恢复默认（6.2Sol · 95分）
+                          </Button>
+                        ) : null}
+                      </div>
+                    </div>
+
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <FormField label="截帧数量" hint="自动生成多帧切片供裁判评判动画">
+                        {(id, hintId) => (
+                          <Select
+                            id={id}
+                            aria-label="截帧数量"
+                            aria-describedby={hintId}
+                            value={String(caseDraft.captureFrameCount)}
+                            disabled={upsertCaseMutation.isPending}
+                            onChange={(event) => {
+                              const count = Number(event.currentTarget.value);
+                              setCaseDraft((prev) =>
+                                prev ? { ...prev, captureFrameCount: count } : prev
+                              );
+                            }}
+                          >
+                            {IQ_TEST_LIMITS.captureFrameCounts.map((count) => (
+                              <option key={count} value={count}>
+                                {count} 帧{count === 6 ? "（推荐）" : ""}
+                              </option>
+                            ))}
+                          </Select>
+                        )}
+                      </FormField>
+
+                      <FormField label="参考标杆分（0–100）" hint="锚定参考作品代表的分数基准">
+                        {(id, hintId) => (
+                          <Input
+                            id={id}
+                            aria-label="参考标杆分"
+                            aria-describedby={hintId}
+                            type="number"
+                            min={IQ_TEST_LIMITS.referenceScore.min}
+                            max={IQ_TEST_LIMITS.referenceScore.max}
+                            step={1}
+                            className="tabular-nums"
+                            placeholder="95"
+                            value={caseDraft.referenceScore}
+                            disabled={upsertCaseMutation.isPending}
+                            onChange={(event) => {
+                              const value = event.currentTarget.value;
+                              setCaseDraft((prev) =>
+                                prev ? { ...prev, referenceScore: value } : prev
+                              );
+                            }}
+                          />
+                        )}
+                      </FormField>
+                    </div>
+
+                    <FormField
+                      label="参考答案源码（HTML / SVG，可选，≤128 KiB）"
+                      hint={
+                        caseDraft.referenceArtifactHtml.trim()
+                          ? `已填写 ${(new TextEncoder().encode(caseDraft.referenceArtifactHtml.trim()).length / 1024).toFixed(1)} KiB`
+                          : "留空则不使用参考图对比"
+                      }
+                    >
+                      {(id, hintId) => (
+                        <Textarea
+                          id={id}
+                          aria-label="参考答案源码"
+                          aria-describedby={hintId}
+                          rows={5}
+                          className="font-mono text-[11px]"
+                          placeholder="粘贴完整自包含 HTML 或 SVG，或点击上方「导入 HTML/SVG」"
+                          value={caseDraft.referenceArtifactHtml}
+                          disabled={upsertCaseMutation.isPending}
+                          onChange={(event) => {
+                            const value = event.currentTarget.value;
+                            setCaseDraft((prev) =>
+                              prev ? { ...prev, referenceArtifactHtml: value } : prev
+                            );
+                          }}
+                        />
+                      )}
+                    </FormField>
+
+                    {builtinVisualValidationError ? (
+                      <p role="alert" className="text-xs text-rose-600 dark:text-rose-400">
+                        {builtinVisualValidationError}
+                      </p>
+                    ) : null}
+
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="h-7 whitespace-nowrap text-xs text-muted-foreground"
+                        disabled={
+                          upsertCaseMutation.isPending || !caseDraft.referenceArtifactHtml.trim()
+                        }
+                        onClick={() =>
+                          setCaseDraft((prev) =>
+                            prev ? { ...prev, referenceArtifactHtml: "", referenceScore: "" } : prev
+                          )
+                        }
+                      >
+                        清空参考答案
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="primary"
+                        size="sm"
+                        className="whitespace-nowrap"
+                        disabled={
+                          !builtinVisualDirty ||
+                          Boolean(builtinVisualValidationError) ||
+                          upsertCaseMutation.isPending
+                        }
+                        onClick={() => void handleSaveBuiltinVisualSettings(false)}
+                      >
+                        {upsertCaseMutation.isPending ? "保存中…" : "保存参考设置"}
+                      </Button>
+                    </div>
+                  </div>
+                ) : null}
 
                 <div className="grid grid-cols-2 gap-3 text-xs sm:grid-cols-4">
                   <div>
@@ -1231,6 +1599,115 @@ export function IqTestSuiteContent({ active = true, onBusyChange }: IqTestSuiteC
                       )}
                     </FormField>
                   ) : null}
+
+                  {caseDraft.caseKind === "visual_html" ? (
+                    <div className="space-y-3 rounded-md border border-line-subtle bg-surface-inset/35 p-3.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="text-xs font-semibold text-foreground">
+                          视觉参考标杆与截帧设置（可选）
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            size="sm"
+                            className="h-7 whitespace-nowrap text-xs"
+                            disabled={upsertCaseMutation.isPending}
+                            onClick={() => referenceFileInputRef.current?.click()}
+                          >
+                            <Upload className="h-3 w-3" aria-hidden="true" />
+                            导入 HTML/SVG
+                          </Button>
+                          {caseDraft.referenceArtifactHtml.trim() ? (
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              className="h-7 whitespace-nowrap text-xs text-muted-foreground"
+                              disabled={upsertCaseMutation.isPending}
+                              onClick={() =>
+                                setCaseDraft((prev) =>
+                                  prev
+                                    ? { ...prev, referenceArtifactHtml: "", referenceScore: "" }
+                                    : prev
+                                )
+                              }
+                            >
+                              清空
+                            </Button>
+                          ) : null}
+                        </div>
+                      </div>
+
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        <FormField label="截帧数量">
+                          {(id) => (
+                            <Select
+                              id={id}
+                              aria-label="截帧数量"
+                              value={String(caseDraft.captureFrameCount)}
+                              disabled={upsertCaseMutation.isPending}
+                              onChange={(event) => {
+                                const count = Number(event.currentTarget.value);
+                                setCaseDraft((prev) =>
+                                  prev ? { ...prev, captureFrameCount: count } : prev
+                                );
+                              }}
+                            >
+                              {IQ_TEST_LIMITS.captureFrameCounts.map((count) => (
+                                <option key={count} value={count}>
+                                  {count} 帧{count === 6 ? "（推荐）" : ""}
+                                </option>
+                              ))}
+                            </Select>
+                          )}
+                        </FormField>
+
+                        <FormField label="参考标杆分（0–100）">
+                          {(id) => (
+                            <Input
+                              id={id}
+                              aria-label="参考标杆分"
+                              type="number"
+                              min={IQ_TEST_LIMITS.referenceScore.min}
+                              max={IQ_TEST_LIMITS.referenceScore.max}
+                              step={1}
+                              className="tabular-nums"
+                              placeholder="95"
+                              value={caseDraft.referenceScore}
+                              disabled={upsertCaseMutation.isPending}
+                              onChange={(event) => {
+                                const value = event.currentTarget.value;
+                                setCaseDraft((prev) =>
+                                  prev ? { ...prev, referenceScore: value } : prev
+                                );
+                              }}
+                            />
+                          )}
+                        </FormField>
+                      </div>
+
+                      <FormField label="参考答案源码（HTML / SVG，可选，≤128 KiB）">
+                        {(id) => (
+                          <Textarea
+                            id={id}
+                            aria-label="参考答案源码"
+                            rows={4}
+                            className="font-mono text-[11px]"
+                            placeholder="粘贴优秀参考 HTML/SVG，或从画廊一键设为本题参考答案"
+                            value={caseDraft.referenceArtifactHtml}
+                            disabled={upsertCaseMutation.isPending}
+                            onChange={(event) => {
+                              const value = event.currentTarget.value;
+                              setCaseDraft((prev) =>
+                                prev ? { ...prev, referenceArtifactHtml: value } : prev
+                              );
+                            }}
+                          />
+                        )}
+                      </FormField>
+                    </div>
+                  ) : null}
                 </div>
 
                 {caseValidationError ? (
@@ -1270,6 +1747,16 @@ export function IqTestSuiteContent({ active = true, onBusyChange }: IqTestSuiteC
           </div>
         </div>
       </div>
+
+      <input
+        ref={referenceFileInputRef}
+        type="file"
+        accept=".html,.htm,.svg,text/html,image/svg+xml"
+        className="hidden"
+        aria-hidden="true"
+        tabIndex={-1}
+        onChange={(event) => void handleImportReferenceFile(event)}
+      />
 
       <ConfirmDialog
         open={deleteTarget != null}

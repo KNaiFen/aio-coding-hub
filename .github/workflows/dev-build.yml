@@ -110,12 +110,17 @@ jobs:
 
       - name: Build desktop artifact in the cloud
         shell: bash
-        run: >-
-          pnpm exec tauri build
-          --config dev-build-overlay.json
-          --target ${{ needs.plan.outputs.target }}
-          --bundles ${{ needs.plan.outputs.bundles }}
-          -- --locked
+        run: |
+          set -euo pipefail
+          pnpm exec tauri build \
+            --config dev-build-overlay.json \
+            --target ${{ needs.plan.outputs.target }} \
+            --bundles ${{ needs.plan.outputs.bundles }} \
+            -- --locked 2>&1 | tee tauri-build.log
+          if grep -F "Failed to add bundler type to the binary" tauri-build.log; then
+            echo "::error::Tauri bundler failed to patch bundle type into binary."
+            exit 1
+          fi
 
       - name: Prepare Windows development artifact
         if: inputs.target_id == 'windows-x64'
@@ -134,6 +139,22 @@ jobs:
           if ($exeFiles.Count -ne 1) {
             throw "Expected exactly one EXE, found $($exeFiles.Count)"
           }
+          $extractDir = Join-Path $env:RUNNER_TEMP "dev-msi-verify"
+          if (Test-Path $extractDir) { Remove-Item -Recurse -Force $extractDir }
+          New-Item -ItemType Directory -Path $extractDir -Force | Out-Null
+          $proc = Start-Process -FilePath "msiexec.exe" -ArgumentList @("/a", $msiFiles[0].FullName, "/qn", "TARGETDIR=$extractDir") -Wait -PassThru
+          if ($proc.ExitCode -ne 0) {
+            throw "msiexec administrative extract failed with exit code $($proc.ExitCode)"
+          }
+          $msiExe = Get-ChildItem -Path $extractDir -Recurse -File -Filter "*.exe" | Where-Object { $_.Name -ieq "aio-coding-hub.exe" -or $_.Name -ieq "AIO Coding Hub.exe" } | Select-Object -First 1
+          if (-not $msiExe) {
+            throw "Cannot find application executable inside extracted MSI"
+          }
+          $ascii = [System.Text.Encoding]::ASCII.GetString([System.IO.File]::ReadAllBytes($msiExe.FullName))
+          if (-not $ascii.Contains("__TAURI_BUNDLE_TYPE_VAR_MSI") -or $ascii.Contains("__TAURI_BUNDLE_TYPE_VAR_UNK")) {
+            throw "MSI executable bundle type marker verification failed"
+          }
+          Remove-Item -Recurse -Force $extractDir
           New-Item -ItemType Directory -Path "dev-build-artifact" | Out-Null
           New-Item -ItemType Directory -Path "dev-build-artifact/bundle/msi" | Out-Null
           Copy-Item -LiteralPath $msiFiles[0].FullName -Destination "dev-build-artifact/bundle/msi"

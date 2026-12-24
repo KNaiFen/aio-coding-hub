@@ -1392,6 +1392,7 @@ export function useProviderEditorForm(
     mode,
     cliKey,
     editingProviderId,
+    editProvider,
     open,
     onOpenChange: requestOpenChange,
     saving: saving || savingWithModelFetch,

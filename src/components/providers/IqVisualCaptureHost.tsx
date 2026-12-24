@@ -9,9 +9,9 @@ import {
 } from "../../services/providers/iqTest";
 import { isTrustedLoopbackPreviewUrl, parseIqCaptureMessage } from "../../utils/iqPreviewUrl";
 
-const CAPTURE_TIMEOUT_MS = 6_000;
-const CAPTURE_WIDTH = 640;
-const CAPTURE_HEIGHT = 480;
+const CAPTURE_TIMEOUT_MS = 11_000;
+const CAPTURE_WIDTH = 800;
+const CAPTURE_HEIGHT = 500;
 
 function submitCapture(jobId: string, result: IqVisualCaptureResult) {
   // The IPC wrapper already logs the error; Rust can fall back on timeout.

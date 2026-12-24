@@ -1,11 +1,23 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQueries } from "@tanstack/react-query";
-import { Code2, Columns2, Eye, Image as ImageIcon, Lock, LockOpen, RefreshCw, RotateCcw } from "lucide-react";
+import {
+  BookmarkCheck,
+  Code2,
+  Columns2,
+  Eye,
+  Film,
+  Image as ImageIcon,
+  Lock,
+  LockOpen,
+  RefreshCw,
+  RotateCcw,
+} from "lucide-react";
 import { toast } from "sonner";
 import { CLI_FILTER_ITEMS, CLI_KEYS, cliShortLabel, type CliFilterKey } from "../../constants/clis";
 import { IQ_VERDICT_LABELS } from "../../constants/iqTest";
 import {
   useGlobalIqArtifactsQuery,
+  useIqTestCaseSetReferenceMutation,
   useProviderIqArtifactSetProtectedMutation,
   type GlobalIqArtifactView,
 } from "../../query/iqTest";
@@ -18,7 +30,11 @@ import { Select } from "../../ui/Select";
 import { Spinner } from "../../ui/Spinner";
 import { cn } from "../../utils/cn";
 import { formatUnknownError } from "../../utils/errors";
-import { IqArtifactStage, safeThumbnailDataUrl } from "../providers/IqArtifactStage";
+import {
+  IqArtifactStage,
+  safeThumbnailDataUrl,
+  type IqArtifactStageViewMode,
+} from "../providers/IqArtifactStage";
 import { formatIqRunTime, verdictDotClass, verdictTextClass } from "../providers/iqPresentation";
 
 function formatEntryBadge(entry: GlobalIqArtifactView): string {
@@ -45,16 +61,17 @@ export function GlobalIqGalleryTab({
   const [compareMode, setCompareMode] = useState(false);
 
   const [selectedId, setSelectedId] = useState<number | null>(null);
-  const [singleViewMode, setSingleViewMode] = useState<"render" | "source">("render");
+  const [singleViewMode, setSingleViewMode] = useState<IqArtifactStageViewMode>("render");
   const [singleReplayVersion, setSingleReplayVersion] = useState(0);
 
   const [leftId, setLeftId] = useState<number | null>(null);
   const [rightId, setRightId] = useState<number | null>(null);
-  const [leftViewMode, setLeftViewMode] = useState<"render" | "source">("render");
-  const [rightViewMode, setRightViewMode] = useState<"render" | "source">("render");
+  const [leftViewMode, setLeftViewMode] = useState<IqArtifactStageViewMode>("render");
+  const [rightViewMode, setRightViewMode] = useState<IqArtifactStageViewMode>("render");
   const [leftReplayVersion, setLeftReplayVersion] = useState(0);
   const [rightReplayVersion, setRightReplayVersion] = useState(0);
   const [pendingProtectId, setPendingProtectId] = useState<number | null>(null);
+  const [pendingReferenceId, setPendingReferenceId] = useState<number | null>(null);
   const appliedFocusRunIdRef = useRef<number | null>(null);
 
   const crossCliQueries = useQueries({
@@ -70,6 +87,7 @@ export function GlobalIqGalleryTab({
     limit: 100,
   });
   const protectMutation = useProviderIqArtifactSetProtectedMutation();
+  const setReferenceMutation = useIqTestCaseSetReferenceMutation();
 
   const entries = useMemo(() => artifactsQuery.data ?? [], [artifactsQuery.data]);
 
@@ -200,6 +218,24 @@ export function GlobalIqGalleryTab({
       toast(`更新画作保护状态失败：${formatUnknownError(error)}`);
     } finally {
       setPendingProtectId(null);
+    }
+  };
+
+  const handleSetAsReference = async (artifact: ProviderIqArtifactView) => {
+    if (setReferenceMutation.isPending) return;
+    const referenceScore = artifact.judgeScore ?? 95;
+    setPendingReferenceId(artifact.id);
+    try {
+      await setReferenceMutation.mutateAsync({
+        caseUuid: artifact.caseUuid,
+        referenceArtifactHtml: artifact.contentText,
+        referenceScore,
+      });
+      toast(`已设为「${artifact.caseName}」的参考答案（标杆分 ${referenceScore}）`);
+    } catch (error) {
+      toast(`设为参考答案失败：${formatUnknownError(error)}`);
+    } finally {
+      setPendingReferenceId(null);
     }
   };
 
@@ -383,6 +419,11 @@ export function GlobalIqGalleryTab({
                   protectMutation.isPending && pendingProtectId === leftEntry.artifact.id
                 }
                 onToggleProtected={(artifact) => void handleToggleProtected(artifact)}
+                showSetReferenceAction
+                setReferencePending={
+                  setReferenceMutation.isPending && pendingReferenceId === leftEntry.artifact.id
+                }
+                onSetAsReference={(artifact) => void handleSetAsReference(artifact)}
                 stageHeightClassName="h-[340px] sm:h-[420px]"
               />
 
@@ -400,6 +441,11 @@ export function GlobalIqGalleryTab({
                   protectMutation.isPending && pendingProtectId === rightEntry.artifact.id
                 }
                 onToggleProtected={(artifact) => void handleToggleProtected(artifact)}
+                showSetReferenceAction
+                setReferencePending={
+                  setReferenceMutation.isPending && pendingReferenceId === rightEntry.artifact.id
+                }
+                onSetAsReference={(artifact) => void handleSetAsReference(artifact)}
                 stageHeightClassName="h-[340px] sm:h-[420px]"
               />
             </div>
@@ -433,6 +479,24 @@ export function GlobalIqGalleryTab({
                   </Button>
                   <Button
                     type="button"
+                    variant={singleViewMode === "sheet" ? "primary" : "secondary"}
+                    size="sm"
+                    className="whitespace-nowrap"
+                    disabled={
+                      !selectedEntry.artifact.previewSheetBase64 && singleViewMode !== "sheet"
+                    }
+                    title={
+                      selectedEntry.artifact.previewSheetBase64
+                        ? "查看裁判实际看到的连续多帧切片"
+                        : "该历史作品未保存裁判实拍多帧切片"
+                    }
+                    onClick={() => setSingleViewMode("sheet")}
+                  >
+                    <Film className="h-3.5 w-3.5" aria-hidden="true" />
+                    裁判切片
+                  </Button>
+                  <Button
+                    type="button"
                     variant={singleViewMode === "source" ? "primary" : "secondary"}
                     size="sm"
                     className="whitespace-nowrap"
@@ -443,27 +507,43 @@ export function GlobalIqGalleryTab({
                   </Button>
                 </div>
 
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size="sm"
-                  className="whitespace-nowrap"
-                  aria-pressed={selectedEntry.artifact.isProtected}
-                  disabled={
-                    protectMutation.isPending && pendingProtectId === selectedEntry.artifact.id
-                  }
-                  onClick={() => void handleToggleProtected(selectedEntry.artifact)}
-                >
-                  {selectedEntry.artifact.isProtected ? (
-                    <Lock
-                      className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400"
-                      aria-hidden="true"
-                    />
-                  ) : (
-                    <LockOpen className="h-3.5 w-3.5" aria-hidden="true" />
-                  )}
-                  {selectedEntry.artifact.isProtected ? "已保护" : "保护锁定"}
-                </Button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    className="whitespace-nowrap"
+                    disabled={
+                      setReferenceMutation.isPending &&
+                      pendingReferenceId === selectedEntry.artifact.id
+                    }
+                    onClick={() => void handleSetAsReference(selectedEntry.artifact)}
+                  >
+                    <BookmarkCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                    设为参考答案
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    className="whitespace-nowrap"
+                    aria-pressed={selectedEntry.artifact.isProtected}
+                    disabled={
+                      protectMutation.isPending && pendingProtectId === selectedEntry.artifact.id
+                    }
+                    onClick={() => void handleToggleProtected(selectedEntry.artifact)}
+                  >
+                    {selectedEntry.artifact.isProtected ? (
+                      <Lock
+                        className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400"
+                        aria-hidden="true"
+                      />
+                    ) : (
+                      <LockOpen className="h-3.5 w-3.5" aria-hidden="true" />
+                    )}
+                    {selectedEntry.artifact.isProtected ? "已保护" : "保护锁定"}
+                  </Button>
+                </div>
               </div>
 
               <IqArtifactStage

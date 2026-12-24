@@ -37,6 +37,7 @@ import {
   type ProviderSummary,
 } from "../../services/providers/providers";
 import { Button } from "../../ui/Button";
+import { ProviderModelCombobox } from "../../components/providers/ProviderModelCombobox";
 import { EmptyState } from "../../ui/EmptyState";
 import { FormField } from "../../ui/FormField";
 import { Input } from "../../ui/Input";
@@ -682,12 +683,14 @@ export function ProviderTestPanelDialog({
                     }
                   >
                     {(id, hintId) => (
-                      <Input
+                      <ProviderModelCombobox
                         id={id}
-                        aria-describedby={hintId}
-                        aria-invalid={Boolean(probeModelError)}
+                        ariaDescribedBy={hintId}
+                        ariaInvalid={Boolean(probeModelError)}
+                        provider={provider}
+                        extraSuggestedModels={[configuredModel]}
                         value={probeModel}
-                        onChange={(event) => setProbeModel(event.currentTarget.value)}
+                        onChange={setProbeModel}
                         placeholder={configuredModel ?? "由后端选择"}
                         disabled={isProbeBusy}
                       />
@@ -885,12 +888,14 @@ export function ProviderTestPanelDialog({
 
                 <FormField label="临时覆盖模型" hint={iqModelError ?? "留空使用配置或默认模型"}>
                   {(id, hintId) => (
-                    <Input
+                    <ProviderModelCombobox
                       id={id}
-                      aria-describedby={hintId}
-                      aria-invalid={Boolean(iqModelError)}
+                      ariaDescribedBy={hintId}
+                      ariaInvalid={Boolean(iqModelError)}
+                      provider={provider}
+                      extraSuggestedModels={[providerConfigQuery.data?.testModel, configuredModel]}
                       value={iqModelOverride}
-                      onChange={(event) => setIqModelOverride(event.currentTarget.value)}
+                      onChange={setIqModelOverride}
                       placeholder="留空沿用供应商智商测试模型"
                       disabled={runNowMutation.isPending}
                     />

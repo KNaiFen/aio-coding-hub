@@ -285,6 +285,7 @@ describe("pages/providers/ProviderRoutingEditor", () => {
       maxArtifactsPerProvider: 30,
       fingerprintAutoSyncEnabled: true,
       fingerprintLastSyncCheckAt: null,
+      fingerprintConcurrency: 3,
       updatedAt: 0,
     });
     vi.mocked(providerModelRoutingPolicyGet).mockReset();

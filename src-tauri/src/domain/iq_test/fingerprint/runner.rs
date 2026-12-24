@@ -1,5 +1,5 @@
 // Derived from ikaleio/lm-detector lmfpd Rust SDK v0.4.0 (MIT, Copyright (c) 2026 xqy2006).
-// Local modifications: three manual IQ transport samples and local SQLite persistence.
+// Local modifications: concurrent manual IQ transport samples and local SQLite persistence.
 
 use super::types::Output;
 use super::{
@@ -10,6 +10,9 @@ use crate::db;
 use crate::domain::iq_test::types::{IqTransportRequest, IqTriggerSource};
 use crate::domain::iq_test::{self, store, transport};
 use crate::shared::error::{AppError, AppResult};
+use std::sync::Arc;
+use tokio::sync::Semaphore;
+use tokio::task::JoinSet;
 
 pub(crate) async fn run(
     app: tauri::AppHandle,
@@ -22,6 +25,7 @@ pub(crate) async fn run(
         input.provider_id,
         "preparing",
         0,
+        "检查模型指纹参考库".into(),
         None,
         0,
         started_at_ms,
@@ -34,6 +38,11 @@ pub(crate) async fn run(
         provider_id,
         if result.is_ok() { "done" } else { "error" },
         3,
+        if result.is_ok() {
+            "模型指纹检测完成".into()
+        } else {
+            "模型指纹检测失败".into()
+        },
         None,
         completed_tokens,
         started_at_ms,
@@ -41,11 +50,13 @@ pub(crate) async fn run(
     result
 }
 
+#[allow(clippy::too_many_arguments)]
 fn emit_progress(
     app: &tauri::AppHandle,
     provider_id: i64,
     phase: &str,
     step_index: u16,
+    step_label: String,
     active_trace_id: Option<String>,
     completed_tokens: u64,
     started_at_ms: i64,
@@ -59,12 +70,7 @@ fn emit_progress(
             phase: phase.into(),
             step_index,
             step_total: 3,
-            step_label: match phase {
-                "preparing" => "检查模型指纹参考库".into(),
-                "done" => "模型指纹检测完成".into(),
-                "error" => "模型指纹检测失败".into(),
-                _ => format!("采样 {step_index}/3 · 模型指纹"),
-            },
+            step_label,
             started_at_ms,
             active_trace_id,
             completed_tokens,
@@ -89,22 +95,30 @@ async fn run_inner(
     if input.provider_id <= 0
         || model_override
             .is_some_and(|model| model.len() > 256 || model.chars().any(char::is_control))
+        || input
+            .concurrency_override
+            .is_some_and(|value| !(1..=3).contains(&value))
     {
         return Err(AppError::new("SEC_INVALID_INPUT", "模型指纹检测参数无效"));
     }
     let config_db = db.clone();
     let provider_id = input.provider_id;
-    let (config, cli_key, default_model) =
+    let (config, global_settings, cli_key, default_model) =
         crate::blocking::run("iq_fingerprint_config_load", move || {
             let conn = config_db.open_connection()?;
             let (cli_key, default_model) = store::load_provider_target(&conn, provider_id)?;
             Ok::<_, AppError>((
                 store::get_provider_config(&conn, provider_id)?,
+                store::get_global_settings(&conn)?,
                 cli_key,
                 default_model,
             ))
         })
         .await?;
+    let concurrency = input
+        .concurrency_override
+        .unwrap_or(global_settings.fingerprint_concurrency)
+        .clamp(1, 3);
     let model = [
         model_override,
         config.test_model.as_deref(),
@@ -122,37 +136,62 @@ async fn run_inner(
         numbers: Vec::new(),
         expected_count: challenge.expected_count,
     });
-    let mut samples = Vec::with_capacity(3);
-    for (index, (challenge, output)) in challenges.into_iter().zip(&mut outputs).enumerate() {
+
+    emit_progress(
+        app,
+        provider_id,
+        "sampling_fingerprint",
+        0,
+        format!("并发采样中 0/3（并发 {concurrency}）"),
+        None,
+        *completed_tokens,
+        started_at_ms,
+    );
+
+    let semaphore = Arc::new(Semaphore::new(usize::from(concurrency)));
+    let mut join_set = JoinSet::new();
+    for (index, challenge) in challenges.into_iter().enumerate() {
+        let permit_sem = Arc::clone(&semaphore);
+        let task_app = app.clone();
+        let task_db = db.clone();
+        let task_model = model.clone();
+        let reasoning_effort = config.reasoning_effort.clone();
+        let client_simulation_mode = config.client_simulation_mode;
         let trace_id = crate::shared::uuid::new_uuid_v4();
-        emit_progress(
-            app,
-            provider_id,
-            "sampling_fingerprint",
-            index as u16 + 1,
-            Some(trace_id.clone()),
-            *completed_tokens,
-            started_at_ms,
-        );
-        let response = transport::send(
-            app,
-            db.clone(),
-            &IqTransportRequest {
-                provider_id,
-                source: crate::gateway::GatewayInternalSource::IqFingerprint,
-                preassigned_trace_id: Some(trace_id),
-                model: model.clone(),
-                prompt: challenge.prompt,
-                system_prompt: None,
-                max_tokens: 16384,
-                timeout_secs: 120,
-                temperature: None,
-                images: Vec::new(),
-                reasoning_effort: config.reasoning_effort.clone(),
-                client_simulation_mode: config.client_simulation_mode,
-            },
-        )
-        .await;
+        join_set.spawn(async move {
+            let _permit = permit_sem
+                .acquire_owned()
+                .await
+                .expect("fingerprint semaphore stays open");
+            let response = transport::send(
+                &task_app,
+                task_db,
+                &IqTransportRequest {
+                    provider_id,
+                    source: crate::gateway::GatewayInternalSource::IqFingerprint,
+                    preassigned_trace_id: Some(trace_id),
+                    model: task_model,
+                    prompt: challenge.prompt,
+                    system_prompt: None,
+                    max_tokens: 16384,
+                    timeout_secs: 120,
+                    temperature: None,
+                    images: Vec::new(),
+                    reasoning_effort,
+                    client_simulation_mode,
+                },
+            )
+            .await;
+            (index, challenge.id, challenge.expected_count, response)
+        });
+    }
+
+    let mut ordered_samples: [Option<ProviderIqFingerprintSample>; 3] = [None, None, None];
+    let mut completed_count: u16 = 0;
+    while let Some(joined) = join_set.join_next().await {
+        let (index, challenge_id, expected_count, response) =
+            joined.map_err(|error| AppError::new("TASK_JOIN", error.to_string()))?;
+        completed_count = completed_count.saturating_add(1);
         match response {
             Ok(response) => {
                 *completed_tokens = completed_tokens.saturating_add(
@@ -162,11 +201,11 @@ async fn run_inner(
                         .map_or(0, |usage| usage.total_tokens),
                 );
                 let numbers = super::features::parse_numbers(&response.text);
-                let accepted = numbers.len() as u64
-                    >= super::features::minimum_numbers(challenge.expected_count);
-                samples.push(ProviderIqFingerprintSample {
-                    challenge_id: challenge.id,
-                    expected_count: challenge.expected_count,
+                let accepted =
+                    numbers.len() as u64 >= super::features::minimum_numbers(expected_count);
+                ordered_samples[index] = Some(ProviderIqFingerprintSample {
+                    challenge_id,
+                    expected_count,
                     parsed_count: numbers.len(),
                     out_of_range_count: super::features::raw_out_of_range_count(&response.text),
                     accepted,
@@ -175,12 +214,12 @@ async fn run_inner(
                     usage: response.usage,
                     error: None,
                 });
-                output.numbers = numbers;
+                outputs[index].numbers = numbers;
             }
             Err(error) => {
-                samples.push(ProviderIqFingerprintSample {
-                    challenge_id: challenge.id,
-                    expected_count: challenge.expected_count,
+                ordered_samples[index] = Some(ProviderIqFingerprintSample {
+                    challenge_id,
+                    expected_count,
                     parsed_count: 0,
                     out_of_range_count: 0,
                     accepted: false,
@@ -195,12 +234,15 @@ async fn run_inner(
             app,
             provider_id,
             "sampling_fingerprint",
-            index as u16 + 1,
+            completed_count,
+            format!("已完成 {completed_count}/3（并发 {concurrency}）"),
             None,
             *completed_tokens,
             started_at_ms,
         );
     }
+
+    let samples: Vec<ProviderIqFingerprintSample> = ordered_samples.into_iter().flatten().collect();
     let bank_version = reference.built_at.clone();
     let bank_sha256 = reference.detector_sha256.clone();
     let all_failed = samples.iter().all(|sample| sample.error.is_some());

@@ -7,8 +7,35 @@ use crate::shared::error::{AppError, AppResult};
 use rusqlite::{Connection, OptionalExtension};
 use serde::Deserialize;
 use serde_json::Value;
+use std::sync::LazyLock;
 
-const VISUAL_SUMMARY_BYTES: usize = 4 * 1024;
+const SOURCE_FALLBACK_LIMIT_BYTES: usize = 24 * 1024;
+
+static HTTP_URL_REGEX: LazyLock<regex::Regex> = LazyLock::new(|| {
+    regex::Regex::new(r#"(?i)https?://[^\s"'<>()`]+"#).expect("static http url regex")
+});
+static PROTO_REL_ATTR_REGEX: LazyLock<regex::Regex> = LazyLock::new(|| {
+    regex::Regex::new(r#"(?i)(?:src|href|action|poster)\s*=\s*["']\s*//[^"'\s]+"#)
+        .expect("static protocol-relative attribute regex")
+});
+static CSS_URL_PROTO_REL_REGEX: LazyLock<regex::Regex> = LazyLock::new(|| {
+    regex::Regex::new(r#"(?i)url\(\s*["']?\s*//[^)"'\s]+"#)
+        .expect("static css url protocol-relative regex")
+});
+static NETWORK_API_REGEX: LazyLock<regex::Regex> = LazyLock::new(|| {
+    regex::Regex::new(
+        r#"(?i)\b(?:fetch\s*\(|xmlhttprequest\b|new\s+websocket\s*\(|new\s+eventsource\s*\(|@import\b)"#,
+    )
+    .expect("static network api regex")
+});
+
+const ALLOWED_XML_NS_PREFIXES: [&str; 5] = [
+    "http://www.w3.org/2000/svg",
+    "https://www.w3.org/2000/svg",
+    "http://www.w3.org/1999/xlink",
+    "https://www.w3.org/1999/xlink",
+    "http://www.w3.org/1999/xhtml",
+];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct JudgeResult {
@@ -32,20 +59,39 @@ pub(crate) struct JudgeInput<'a> {
     pub timeout_secs: u16,
     pub visual_case: bool,
     pub images: Vec<InlinePngImage>,
+    pub reference_images: Vec<InlinePngImage>,
+    pub reference_score: Option<u8>,
+    pub fallback_images: Vec<InlinePngImage>,
+    pub avg_motion_percent: Option<f64>,
     pub runtime_errors: &'a [String],
     pub preassigned_trace_id: Option<String>,
 }
 
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct VisualSourceAudit {
+    pub byte_len: usize,
+    pub has_complete_closure: bool,
+    pub external_refs: Vec<String>,
+    pub animation_drivers: Vec<&'static str>,
+    pub avg_motion_percent: Option<f64>,
+}
+
 struct JudgeRequest<'a> {
     target: &'a JudgeTarget,
-    question: &'a str,
-    response: &'a str,
-    criteria: Option<String>,
+    system_prompt: String,
+    user_prompt: String,
     images: Vec<InlinePngImage>,
     timeout_secs: u16,
-    visual: bool,
-    runtime_errors: &'a [String],
     preassigned_trace_id: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct VisualScoreBreakdown {
+    subject: Option<i64>,
+    structure: Option<i64>,
+    animation: Option<i64>,
+    composition: Option<i64>,
+    stability: Option<i64>,
 }
 
 #[derive(Deserialize)]
@@ -54,6 +100,120 @@ struct JudgeJson {
     score: Option<i64>,
     #[serde(default)]
     reason: String,
+    #[serde(default)]
+    breakdown: Option<VisualScoreBreakdown>,
+}
+
+fn is_allowed_xml_namespace(url: &str) -> bool {
+    let lower = url.to_ascii_lowercase();
+    let trimmed = lower.trim_end_matches('/');
+    ALLOWED_XML_NS_PREFIXES.contains(&trimmed)
+        || trimmed == "https://www.w3.org/1999/xhtml"
+        || trimmed == "http://www.w3.org/2000/xmlns"
+        || trimmed == "https://www.w3.org/2000/xmlns"
+        || trimmed == "http://www.w3.org/xml/1998/namespace"
+        || trimmed == "https://www.w3.org/xml/1998/namespace"
+}
+
+pub(crate) fn analyze_visual_html_source(
+    html: &str,
+    avg_motion_percent: Option<f64>,
+) -> VisualSourceAudit {
+    let trimmed = html.trim();
+    let lower = trimmed.to_ascii_lowercase();
+    let has_complete_closure = if lower.starts_with("<svg") {
+        lower.contains("</svg>") || lower.ends_with("/>")
+    } else {
+        lower.contains("</html>")
+    };
+    let mut external_refs = Vec::new();
+    let mut push_ref = |item: String| {
+        if external_refs.len() < 8 && !external_refs.contains(&item) {
+            external_refs.push(item);
+        }
+    };
+    for matched in HTTP_URL_REGEX.find_iter(trimmed) {
+        let url = matched.as_str();
+        if !is_allowed_xml_namespace(url) {
+            push_ref(url.chars().take(120).collect());
+        }
+    }
+    for matched in PROTO_REL_ATTR_REGEX.find_iter(trimmed) {
+        push_ref(matched.as_str().chars().take(120).collect());
+    }
+    for matched in CSS_URL_PROTO_REL_REGEX.find_iter(trimmed) {
+        push_ref(matched.as_str().chars().take(120).collect());
+    }
+    for matched in NETWORK_API_REGEX.find_iter(trimmed) {
+        push_ref(matched.as_str().trim().to_owned());
+    }
+
+    let mut animation_drivers = Vec::new();
+    for (needle, label) in [
+        ("<script", "<script>"),
+        ("requestanimationframe", "requestAnimationFrame"),
+        ("@keyframes", "CSS @keyframes"),
+        ("<animate", "SMIL <animate>"),
+        ("<animatetransform", "SMIL <animateTransform>"),
+        ("<animatemotion", "SMIL <animateMotion>"),
+    ] {
+        if lower.contains(needle) {
+            animation_drivers.push(label);
+        }
+    }
+
+    VisualSourceAudit {
+        byte_len: html.len(),
+        has_complete_closure,
+        external_refs,
+        animation_drivers,
+        avg_motion_percent: avg_motion_percent
+            .filter(|value| value.is_finite())
+            .map(|value| value.clamp(0.0, 100.0)),
+    }
+}
+
+fn format_visual_audit(audit: &VisualSourceAudit, runtime_errors: &[String]) -> String {
+    let closure = if audit.has_complete_closure {
+        "完整闭合"
+    } else {
+        "文档未完整闭合"
+    };
+    let external = if audit.external_refs.is_empty() {
+        "零外链、零网络请求（全文扫描通过）".to_owned()
+    } else {
+        format!(
+            "发现 {} 处疑似外链/网络请求：{}",
+            audit.external_refs.len(),
+            audit.external_refs.join("；")
+        )
+    };
+    let drivers = if audit.animation_drivers.is_empty() {
+        "未检测到常见动画驱动标记".to_owned()
+    } else {
+        audit.animation_drivers.join("、")
+    };
+    let motion = match audit.avg_motion_percent {
+        Some(pct) => format!("相邻截帧平均像素变化率：{pct:.2}%（>0.3% 表明画面真实在运动）"),
+        None => "未测得相邻截帧像素变化率".to_owned(),
+    };
+    let errors = if runtime_errors.is_empty() {
+        "0 条运行期报错".to_owned()
+    } else {
+        format!(
+            "{} 条运行期报错：\n{}",
+            runtime_errors.len(),
+            runtime_errors
+                .iter()
+                .map(|error| format!("  - {error}"))
+                .collect::<Vec<_>>()
+                .join("\n")
+        )
+    };
+    format!(
+        "程序对完整源码与沙箱实跑的确定性核验报告（客观事实，无需猜测源码）：\n- 文档大小与完整性：{} 字节，{}\n- 全文外链与自包含扫描：{}\n- 动画驱动特征：{}\n- 实测动态变化：{}\n- 沙箱运行期 JS 报错：{}",
+        audit.byte_len, closure, external, drivers, motion, errors
+    )
 }
 
 pub(crate) fn resolve_judge_target(
@@ -96,17 +256,43 @@ pub(crate) fn resolve_judge_target(
     Ok(JudgeTarget { provider_id, model })
 }
 
+fn verdict_from_score(score: u8) -> IqVerdict {
+    if score >= 75 {
+        IqVerdict::Pass
+    } else if score >= 45 {
+        IqVerdict::Degraded
+    } else {
+        IqVerdict::Fail
+    }
+}
+
+fn breakdown_total(breakdown: &VisualScoreBreakdown) -> Option<u8> {
+    let subject = u8::try_from(breakdown.subject?).ok()?.min(25);
+    let structure = u8::try_from(breakdown.structure?).ok()?.min(25);
+    let animation = u8::try_from(breakdown.animation?).ok()?.min(20);
+    let composition = u8::try_from(breakdown.composition?).ok()?.min(20);
+    let stability = u8::try_from(breakdown.stability?).ok()?.min(10);
+    Some(subject + structure + animation + composition + stability)
+}
+
 pub(crate) fn parse_judge_json(raw: &str) -> AppResult<(IqVerdict, Option<u8>, String)> {
     let text = raw.trim();
     let text = text
         .strip_prefix("```json")
         .or_else(|| text.strip_prefix("```JSON"))
+        .or_else(|| text.strip_prefix("```"))
         .unwrap_or(text);
     let text = text.strip_suffix("```").unwrap_or(text).trim();
     let value: Value = serde_json::from_str(text)
         .map_err(|_| AppError::new("IQ_JUDGE_ERROR", "裁判回复不是合法 JSON"))?;
     let parsed: JudgeJson = serde_json::from_value(value)
         .map_err(|_| AppError::new("IQ_JUDGE_ERROR", "裁判 JSON 字段格式无效"))?;
+    let reason: String = parsed.reason.chars().take(200).collect();
+
+    if let Some(total) = parsed.breakdown.as_ref().and_then(breakdown_total) {
+        return Ok((verdict_from_score(total), Some(total), reason));
+    }
+
     let score = parsed
         .score
         .map(|value| {
@@ -122,9 +308,7 @@ pub(crate) fn parse_judge_json(raw: &str) -> AppResult<(IqVerdict, Option<u8>, S
         Some("fail") => IqVerdict::Fail,
         Some(_) => return Err(AppError::new("IQ_JUDGE_ERROR", "裁判 verdict 值无效")),
         None => match score {
-            Some(value) if value >= 75 => IqVerdict::Pass,
-            Some(value) if value >= 45 => IqVerdict::Degraded,
-            Some(_) => IqVerdict::Fail,
+            Some(value) => verdict_from_score(value),
             None => {
                 return Err(AppError::new(
                     "IQ_JUDGE_ERROR",
@@ -133,14 +317,27 @@ pub(crate) fn parse_judge_json(raw: &str) -> AppResult<(IqVerdict, Option<u8>, S
             }
         },
     };
-    let reason = parsed.reason.chars().take(200).collect();
     Ok((verdict, score, reason))
 }
 
-fn judge_system_prompt(criteria: Option<String>) -> String {
+fn text_judge_system_prompt(criteria: Option<&str>) -> String {
     format!(
         "你是独立的模型能力裁判。只根据题目与候选答案判断，不猜测隐含事实。必须仅输出 JSON 对象，形状为 {{\"verdict\":\"pass|degraded|fail\",\"score\":0 到 100 的整数,\"reason\":\"不超过 200 字的中文理由\"}}。判定标准：pass=正确且符合约束；degraded=部分正确或明显遗漏；fail=核心错误、未答或违背关键约束。{}",
         criteria.map(|value| format!("本题专项标准：{value}")).unwrap_or_default()
+    )
+}
+
+fn visual_judge_system_prompt(criteria: Option<&str>, reference_score: Option<u8>) -> String {
+    let reference_anchor = reference_score.map_or_else(String::new, |score| {
+        format!(
+            "\n参考标杆校准规则：随附参考图代表约 {score} 分的质量标尺，仅用于对标“主体比例自然度、结构完整与接触贴合度、连续帧动画物理联动感、构图完成度”的质量水准；严禁因为候选作品的画风、配色、视角或构图布局与参考图不同而扣分。"
+        )
+    });
+    let extra = criteria
+        .map(|value| format!("\n本题专项标准：{value}"))
+        .unwrap_or_default();
+    format!(
+        "你是独立的视觉与动效作品裁判。必须严格按照下面 5 个维度逐项独立打分，仅输出一个 JSON 对象，不要输出任何额外文字：\n{{\"breakdown\":{{\"subject\":0到25的整数,\"structure\":0到25的整数,\"animation\":0到20的整数,\"composition\":0到20的整数,\"stability\":0到10的整数}},\"verdict\":\"pass|degraded|fail\",\"score\":五项之和,\"reason\":\"不超过 200 字的中文评语，简明指出优点与具体扣分项\"}}\n\n评分细则（总分 100 分，>=75 为 pass，45-74 为 degraded，<45 为 fail）：\n1. subject（主体辨识与比例，0-25）：0-5 无法辨认；6-14 严重畸形/比例失衡/拼凑感强（如圆球堆叠身材、特征错位）；15-19 可辨但简陋粗糙；20-25 特征准确、体态自然协调。\n2. structure（关键结构完整度与接触贴合，0-25）：逐项核验题目要求的全部关键部件及物理连接/接触关系（如骑行题的三角车架、双圆带辐条轮、车把、坐垫、脚踏曲柄、链条，以及坐姿/扶把/踩踏接触）；缺件、未扶把、悬空、穿模或部件错位按件严格扣分。\n3. animation（连续多帧动画与物理联动，0-20）：直接比对候选作品各连续时间帧的部件旋转角度、相位变化、关节弯曲与辅动变化，并结合程序实测帧间像素变化率评估——完全静止 0 分；仅整体微晃/闪烁无核心转动 4-8 分；单轴机械旋转但动作怪异或穿模（如直条腿无膝关节、脚掌随曲柄 360 度倒挂乱甩）9-13 分；多部件自然联动平滑循环 15-20 分。\n4. composition（构图、色彩与视觉完成度，0-20）：居中无裁切、前景背景层次、色彩和谐与细节精致度。\n5. stability（运行稳定性与自包含，0-10）：以程序对完整源码与沙箱实跑的确定性核验报告为准——完整闭合、零外链、零报错且画面无黑块破图得 9-10 分；每条运行期报错或外链违规扣 3-5 分；黑块破图或无法渲染 0-3 分。\n\n重要纪律：文档闭合性、全文外链扫描与动画脚本特征已由程序核验完毕并附在提示中；禁止以“未提供完整源码或看不到 JS 代码”为由扣分。{reference_anchor}{extra}"
     )
 }
 
@@ -149,9 +346,11 @@ fn should_fallback_visual(error: &AppError) -> bool {
     message.contains("http 400")
         || message.contains("image input unsupported")
         || message.contains("does not support image")
+        || message.contains("too many images")
+        || message.contains("max images")
 }
 
-fn user_prompt(question: &str, response: &str, visual: bool, runtime_errors: &[String]) -> String {
+fn text_user_prompt(question: &str, response: &str, runtime_errors: &[String]) -> String {
     let evidence = if runtime_errors.is_empty() {
         String::new()
     } else {
@@ -164,11 +363,25 @@ fn user_prompt(question: &str, response: &str, visual: bool, runtime_errors: &[S
                 .join("\n")
         )
     };
-    if visual {
-        format!("题目要求：\n{question}\n\n请先观察随附画面，再结合下方自包含源码摘要进行评分。\n源码摘要：\n{response}{evidence}")
-    } else {
-        format!("题目要求：\n{question}\n\n候选回答或源码：\n{response}{evidence}")
-    }
+    format!("题目要求：\n{question}\n\n候选回答或源码：\n{response}{evidence}")
+}
+
+fn visual_user_prompt(
+    question: &str,
+    audit: &VisualSourceAudit,
+    runtime_errors: &[String],
+    image_manifest: &[String],
+) -> String {
+    let manifest = image_manifest
+        .iter()
+        .enumerate()
+        .map(|(index, desc)| format!("- 图 {}：{desc}", index + 1))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let audit_text = format_visual_audit(audit, runtime_errors);
+    format!(
+        "题目要求：\n{question}\n\n随附图片清单（按输入顺序）：\n{manifest}\n\n{audit_text}\n\n请直接对比随附实拍画面与客观核验报告，严格按 5 个维度给出分项 breakdown 与总评 JSON。"
+    )
 }
 
 async fn request_judge(
@@ -178,13 +391,10 @@ async fn request_judge(
 ) -> AppResult<(IqVerdict, Option<u8>, String)> {
     let JudgeRequest {
         target,
-        question,
-        response,
-        criteria,
+        system_prompt,
+        user_prompt,
         images,
         timeout_secs,
-        visual,
-        runtime_errors,
         preassigned_trace_id,
     } = input;
     let request = IqTransportRequest {
@@ -194,8 +404,8 @@ async fn request_judge(
             preassigned_trace_id.unwrap_or_else(crate::shared::uuid::new_uuid_v4),
         ),
         model: target.model.clone(),
-        prompt: user_prompt(question, response, visual, runtime_errors),
-        system_prompt: Some(judge_system_prompt(criteria)),
+        prompt: user_prompt,
+        system_prompt: Some(system_prompt),
         max_tokens: 1024,
         timeout_secs: timeout_secs.clamp(15, 300),
         temperature: Some(0.0),
@@ -207,6 +417,59 @@ async fn request_judge(
         .await
         .map_err(|error| AppError::new("IQ_JUDGE_ERROR", error.message))?;
     parse_judge_json(&answer.text)
+}
+
+fn build_primary_visual_bundle(
+    reference_images: Vec<InlinePngImage>,
+    reference_score: Option<u8>,
+    candidate_frames: Vec<InlinePngImage>,
+) -> (Vec<InlinePngImage>, Vec<String>, Option<u8>) {
+    let mut bundle = Vec::with_capacity(reference_images.len() + candidate_frames.len());
+    let mut manifest = Vec::with_capacity(reference_images.len() + candidate_frames.len());
+    let effective_ref_score =
+        (!reference_images.is_empty()).then_some(reference_score.unwrap_or(95));
+    for (idx, image) in reference_images.into_iter().enumerate() {
+        let score_label = effective_ref_score
+            .map(|score| format!("（约 {score} 分质量标尺）"))
+            .unwrap_or_default();
+        if idx == 0 {
+            manifest.push(format!("参考标杆高清主图{score_label}"));
+        } else {
+            manifest.push(format!("参考标杆多帧动态切片{score_label}"));
+        }
+        bundle.push(image);
+    }
+    let total = candidate_frames.len();
+    for (idx, image) in candidate_frames.into_iter().enumerate() {
+        manifest.push(format!("待测模型实拍帧 {}/{total}", idx + 1));
+        bundle.push(image);
+    }
+    (bundle, manifest, effective_ref_score)
+}
+
+fn build_compact_visual_manifest(
+    has_reference: bool,
+    reference_score: Option<u8>,
+    fallback_len: usize,
+) -> Vec<String> {
+    let mut manifest = Vec::with_capacity(fallback_len);
+    let score_label = reference_score
+        .map(|score| format!("（约 {score} 分质量标尺）"))
+        .unwrap_or_default();
+    if has_reference && fallback_len >= 1 {
+        manifest.push(format!("参考标杆高清主图{score_label}"));
+    }
+    let remaining = fallback_len.saturating_sub(manifest.len());
+    if remaining >= 1 {
+        manifest.push("待测模型高清主图（Frame 1）".to_owned());
+    }
+    if remaining >= 2 {
+        manifest.push("待测模型多帧连续动态总览切片".to_owned());
+    }
+    for extra in 2..remaining {
+        manifest.push(format!("待测模型补充帧 {}", extra + 1));
+    }
+    manifest
 }
 
 pub(crate) async fn judge(
@@ -222,6 +485,10 @@ pub(crate) async fn judge(
         timeout_secs,
         visual_case,
         images,
+        reference_images,
+        reference_score,
+        fallback_images,
+        avg_motion_percent,
         runtime_errors,
         preassigned_trace_id,
     } = input;
@@ -236,24 +503,28 @@ pub(crate) async fn judge(
         }
     };
     let source = if visual_case {
-        truncate_utf8(response, 24 * 1024)
+        truncate_utf8(response, SOURCE_FALLBACK_LIMIT_BYTES)
     } else {
         response.to_owned()
     };
+
     if visual_case && !images.is_empty() {
-        let visual_source = truncate_utf8(&source, VISUAL_SUMMARY_BYTES);
+        let audit = analyze_visual_html_source(response, avg_motion_percent);
+        let has_reference = !reference_images.is_empty();
+        let (primary_images, primary_manifest, active_ref_score) =
+            build_primary_visual_bundle(reference_images, reference_score, images);
+        let primary_system = visual_judge_system_prompt(criteria.as_deref(), active_ref_score);
+        let primary_prompt =
+            visual_user_prompt(question, &audit, runtime_errors, &primary_manifest);
         match request_judge(
             app,
             db.clone(),
             JudgeRequest {
                 target,
-                question,
-                response: &visual_source,
-                criteria: criteria.clone(),
-                images,
+                system_prompt: primary_system.clone(),
+                user_prompt: primary_prompt,
+                images: primary_images,
                 timeout_secs,
-                visual: true,
-                runtime_errors,
                 preassigned_trace_id,
             },
         )
@@ -268,18 +539,51 @@ pub(crate) async fn judge(
                 }
             }
             Err(error) if should_fallback_visual(&error) => {
+                if !fallback_images.is_empty() {
+                    let compact_manifest = build_compact_visual_manifest(
+                        has_reference,
+                        active_ref_score,
+                        fallback_images.len(),
+                    );
+                    let compact_prompt =
+                        visual_user_prompt(question, &audit, runtime_errors, &compact_manifest);
+                    match request_judge(
+                        app,
+                        db.clone(),
+                        JudgeRequest {
+                            target,
+                            system_prompt: primary_system,
+                            user_prompt: compact_prompt,
+                            images: fallback_images,
+                            timeout_secs,
+                            preassigned_trace_id: None,
+                        },
+                    )
+                    .await
+                    {
+                        Ok((verdict, score, reason)) => {
+                            return JudgeResult {
+                                verdict,
+                                score,
+                                reason,
+                                mode: IqJudgeMode::Visual,
+                            }
+                        }
+                        Err(compact_error) if !should_fallback_visual(&compact_error) => {
+                            return judge_error(IqJudgeMode::Visual);
+                        }
+                        Err(_) => {}
+                    }
+                }
                 match request_judge(
                     app,
                     db,
                     JudgeRequest {
                         target,
-                        question,
-                        response: &source,
-                        criteria,
+                        system_prompt: text_judge_system_prompt(criteria.as_deref()),
+                        user_prompt: text_user_prompt(question, &source, runtime_errors),
                         images: Vec::new(),
                         timeout_secs,
-                        visual: false,
-                        runtime_errors,
                         preassigned_trace_id: None,
                     },
                 )
@@ -299,18 +603,16 @@ pub(crate) async fn judge(
             Err(_) => return judge_error(IqJudgeMode::Visual),
         }
     }
+
     match request_judge(
         app,
         db,
         JudgeRequest {
             target,
-            question,
-            response: &source,
-            criteria,
+            system_prompt: text_judge_system_prompt(criteria.as_deref()),
+            user_prompt: text_user_prompt(question, &source, runtime_errors),
             images: Vec::new(),
             timeout_secs,
-            visual: false,
-            runtime_errors,
             preassigned_trace_id,
         },
     )
@@ -373,6 +675,25 @@ mod tests {
     }
 
     #[test]
+    fn parses_visual_breakdown_and_calibrates_total_score_and_verdict() {
+        let raw = r#"{"breakdown":{"subject":23,"structure":24,"animation":19,"composition":18,"stability":10},"verdict":"degraded","score":62,"reason":"细节扎实"}"#;
+        assert_eq!(
+            parse_judge_json(raw).unwrap(),
+            (IqVerdict::Pass, Some(94), "细节扎实".into())
+        );
+        let degraded = r#"{"breakdown":{"subject":12,"structure":13,"animation":10,"composition":14,"stability":9},"verdict":"pass","score":80,"reason":"腿部穿模且未扶车把"}"#;
+        assert_eq!(
+            parse_judge_json(degraded).unwrap(),
+            (IqVerdict::Degraded, Some(58), "腿部穿模且未扶车把".into())
+        );
+        let fail = r#"{"breakdown":{"subject":5,"structure":6,"animation":0,"composition":8,"stability":5},"reason":"几乎静止且结构缺失"}"#;
+        assert_eq!(
+            parse_judge_json(fail).unwrap(),
+            (IqVerdict::Fail, Some(24), "几乎静止且结构缺失".into())
+        );
+    }
+
+    #[test]
     fn rejects_invalid_json_and_out_of_range_score() {
         assert!(parse_judge_json("not json").is_err());
         assert!(parse_judge_json("{\"score\":101}").is_err());
@@ -383,6 +704,10 @@ mod tests {
         assert!(should_fallback_visual(&AppError::new(
             "IQ_JUDGE_ERROR",
             "upstream returned HTTP 400"
+        )));
+        assert!(should_fallback_visual(&AppError::new(
+            "IQ_JUDGE_ERROR",
+            "too many images in request"
         )));
         assert!(!should_fallback_visual(&AppError::new(
             "IQ_JUDGE_ERROR",
@@ -421,8 +746,35 @@ mod tests {
     }
 
     #[test]
-    fn visual_code_summary_is_bounded_in_utf8_bytes() {
-        let summary = truncate_utf8(&"语".repeat(3000), VISUAL_SUMMARY_BYTES);
-        assert_eq!(summary.len(), 4095);
+    fn visual_source_audit_exempts_w3c_namespaces_and_js_comments_while_catching_cdns() {
+        let clean_html = r#"<!doctype html><html><body><svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"></svg><script>// animate wheel\nrequestAnimationFrame(() => {});</script></body></html>"#;
+        let clean = analyze_visual_html_source(clean_html, Some(3.59));
+        assert!(clean.has_complete_closure);
+        assert!(clean.external_refs.is_empty());
+        assert!(clean.animation_drivers.contains(&"<script>"));
+        assert!(clean.animation_drivers.contains(&"requestAnimationFrame"));
+        assert_eq!(clean.avg_motion_percent, Some(3.59));
+
+        let dirty_html = r#"<!doctype html><html><head><script src="https://cdn.example.com/lib.js"></script><img src="//cdn.example.com/a.png"></head><body><script>fetch('/api')</script></body></html>"#;
+        let dirty = analyze_visual_html_source(dirty_html, Some(0.0));
+        assert!(dirty
+            .external_refs
+            .iter()
+            .any(|item| item.contains("cdn.example.com/lib.js")));
+        assert!(dirty
+            .external_refs
+            .iter()
+            .any(|item| item.contains("//cdn.example.com/a.png")));
+        assert!(dirty
+            .external_refs
+            .iter()
+            .any(|item| item.to_ascii_lowercase().contains("fetch")));
+    }
+
+    #[test]
+    fn source_fallback_truncation_is_bounded_in_utf8_bytes() {
+        let summary = truncate_utf8(&"语".repeat(9000), SOURCE_FALLBACK_LIMIT_BYTES);
+        assert!(summary.len() <= SOURCE_FALLBACK_LIMIT_BYTES);
+        assert!(summary.len() >= SOURCE_FALLBACK_LIMIT_BYTES - 3);
     }
 }

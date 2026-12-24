@@ -23,11 +23,13 @@ import {
   providerOAuthResetCodexQuota,
   providerSetEnabled,
   providersList,
+  providersPreferredOverviewGet,
   providersReorder,
   providerTestAvailability,
   normalizeProviderAvailabilityOverrides,
   type CliKey,
   type OAuthLimitsResult,
+  type ProvidersPreferredOverview,
   type ProviderAccountUsageResult,
   type ProviderOAuthResetCodexQuotaResult,
   type ProviderAvailabilityResult,
@@ -73,6 +75,20 @@ export function useProvidersListQuery(cliKey: CliKey, options?: { enabled?: bool
     queryFn: () => providersList(normalizedCliKey),
     enabled: options?.enabled ?? true,
     placeholderData: keepPreviousData,
+  });
+}
+
+export function useProvidersPreferredOverviewQuery(options?: {
+  enabled?: boolean;
+  refetchIntervalMs?: number | false;
+}) {
+  return useQuery<ProvidersPreferredOverview | null>({
+    queryKey: providersKeys.preferredOverview(),
+    queryFn: () => providersPreferredOverviewGet(),
+    enabled: options?.enabled ?? true,
+    placeholderData: keepPreviousData,
+    refetchInterval: options?.refetchIntervalMs ?? 10_000,
+    retry: false,
   });
 }
 
@@ -358,6 +374,7 @@ export function useProviderSetEnabledMutation() {
         providerId: updated.id,
         providerUuid: updated.provider_uuid,
       });
+      void queryClient.invalidateQueries({ queryKey: providersKeys.preferredOverview() });
     },
   });
 }
@@ -446,6 +463,7 @@ export function useProviderUpsertMutation() {
       });
       await queryClient.invalidateQueries({ queryKey: providerLimitUsageKeys.all });
       void queryClient.invalidateQueries({ queryKey: providersKeys.list(saved.cli_key) });
+      void queryClient.invalidateQueries({ queryKey: providersKeys.preferredOverview() });
       void queryClient.invalidateQueries({ queryKey: gatewayKeys.circuitStatus(saved.cli_key) });
     },
   });
@@ -532,6 +550,7 @@ export function useProviderDeleteMutation() {
       queryClient.removeQueries({
         queryKey: providerModelsKeys.catalogsByProvider(providerId),
       });
+      void queryClient.invalidateQueries({ queryKey: providersKeys.preferredOverview() });
     },
   });
 }
@@ -619,6 +638,7 @@ export function useDefaultRouteProvidersSetOrderMutation() {
     onSettled: (_data, _error, input) => {
       const cliKey = validateProviderCliKey(input.cliKey);
       void queryClient.invalidateQueries({ queryKey: providersKeys.defaultRoute(cliKey) });
+      void queryClient.invalidateQueries({ queryKey: providersKeys.preferredOverview() });
     },
   });
 }
@@ -672,6 +692,7 @@ export function useDefaultRouteProviderSetSessionReusePriorityMutation() {
     onSettled: (_data, _error, input) => {
       const cliKey = validateProviderCliKey(input.cliKey);
       void queryClient.invalidateQueries({ queryKey: providersKeys.defaultRoute(cliKey) });
+      void queryClient.invalidateQueries({ queryKey: providersKeys.preferredOverview() });
     },
   });
 }

@@ -16,6 +16,7 @@ import {
 import {
   useIqFingerprintBankStatusQuery,
   useIqFingerprintBankSyncMutation,
+  useIqGlobalSettingsQuery,
   useProviderIqConfigQuery,
   useProviderIqFingerprintRunMutation,
   useProviderIqFingerprintRunsQuery,
@@ -29,10 +30,11 @@ import type {
   ProviderIqFingerprintSample,
 } from "../../services/providers/iqTest";
 import type { ProviderSummary } from "../../services/providers/providers";
+import { ProviderModelCombobox } from "../../components/providers/ProviderModelCombobox";
 import { Button } from "../../ui/Button";
 import { EmptyState } from "../../ui/EmptyState";
 import { FormField } from "../../ui/FormField";
-import { Input } from "../../ui/Input";
+import { Select } from "../../ui/Select";
 import { Spinner } from "../../ui/Spinner";
 import { cn } from "../../utils/cn";
 import { formatUnknownError } from "../../utils/errors";
@@ -226,6 +228,7 @@ function sampleStatusInfo(sample: ProviderIqFingerprintSample): {
 
 export function IqFingerprintPane({ provider }: { provider: ProviderSummary }) {
   const [modelOverride, setModelOverride] = useState("");
+  const [concurrencyOverride, setConcurrencyOverride] = useState<number | null>(null);
   const [runError, setRunError] = useState<string | null>(null);
   const [selectedRunId, setSelectedRunId] = useState<number | null>(null);
   const [createdRunFallback, setCreatedRunFallback] =
@@ -233,8 +236,18 @@ export function IqFingerprintPane({ provider }: { provider: ProviderSummary }) {
   const [pendingProtectRunId, setPendingProtectRunId] = useState<number | null>(null);
 
   const bankStatusQuery = useIqFingerprintBankStatusQuery();
+  const globalSettingsQuery = useIqGlobalSettingsQuery();
   const configQuery = useProviderIqConfigQuery(provider.id);
   const runsQuery = useProviderIqFingerprintRunsQuery(provider.id, FINGERPRINT_HISTORY_LIMIT);
+
+  const defaultConcurrency = Math.min(
+    IQ_TEST_LIMITS.fingerprintConcurrency.max,
+    Math.max(
+      IQ_TEST_LIMITS.fingerprintConcurrency.min,
+      globalSettingsQuery.data?.fingerprintConcurrency ?? 3
+    )
+  );
+  const effectiveConcurrency = concurrencyOverride ?? defaultConcurrency;
 
   const syncMutation = useIqFingerprintBankSyncMutation();
   const runMutation = useProviderIqFingerprintRunMutation();
@@ -328,6 +341,7 @@ export function IqFingerprintPane({ provider }: { provider: ProviderSummary }) {
       const created = await runMutation.mutateAsync({
         providerId: provider.id,
         modelOverride: modelOverride.trim() || null,
+        concurrencyOverride: effectiveConcurrency,
       });
       setCreatedRunFallback(created);
       setSelectedRunId(created.id);
@@ -491,15 +505,34 @@ export function IqFingerprintPane({ provider }: { provider: ProviderSummary }) {
             className="min-w-0 flex-1"
           >
             {(id, hintId) => (
-              <Input
+              <ProviderModelCombobox
                 id={id}
-                aria-describedby={hintId}
-                aria-invalid={Boolean(modelOverrideError)}
+                ariaDescribedBy={hintId}
+                ariaInvalid={Boolean(modelOverrideError)}
+                provider={provider}
+                extraSuggestedModels={[effectiveDefaultModel]}
                 value={modelOverride}
-                onChange={(event) => setModelOverride(event.currentTarget.value)}
+                onChange={setModelOverride}
                 placeholder={effectiveDefaultModel ?? "留空沿用供应商默认模型"}
                 disabled={isDesktopUnavailable || runMutation.isPending}
               />
+            )}
+          </FormField>
+
+          <FormField label="并发数" hint="同时发出采样数" className="w-full sm:w-28">
+            {(id, hintId) => (
+              <Select
+                id={id}
+                aria-label="指纹采样并发数"
+                aria-describedby={hintId}
+                value={String(effectiveConcurrency)}
+                disabled={isDesktopUnavailable || runMutation.isPending}
+                onChange={(event) => setConcurrencyOverride(Number(event.currentTarget.value))}
+              >
+                <option value="1">1 并发（串行）</option>
+                <option value="2">2 并发</option>
+                <option value="3">3 并发（默认）</option>
+              </Select>
             )}
           </FormField>
 

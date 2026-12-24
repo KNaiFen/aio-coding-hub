@@ -1,6 +1,6 @@
 [package]
 name = "aio-coding-hub"
-version = "0.60.76"
+version = "0.60.77"
 description = "AIO Coding Hub"
 authors = ["dyndynjyxa"]
 edition = "2021"
@@ -103,8 +103,8 @@ mac-notification-sys = { path = "patches/mac-notification-sys" }
 auto-launch = { path = "patches/auto-launch" }
 
 [profile.release]
-lto = true
-strip = true
+lto = "thin"
+strip = "symbols"
 opt-level = "s"
 
 [profile.dev]

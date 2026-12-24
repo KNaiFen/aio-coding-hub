@@ -395,6 +395,7 @@ export function useSortModeActiveSetMutation() {
     },
     onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: sortModesKeys.activeList() });
+      void queryClient.invalidateQueries({ queryKey: providersKeys.preferredOverview() });
     },
   });
 }
@@ -406,6 +407,7 @@ export function useSortModeCreateMutation() {
     mutationFn: (input: { name: string }) => sortModeCreate({ name: input.name }),
     onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: sortModesKeys.list() });
+      void queryClient.invalidateQueries({ queryKey: providersKeys.preferredOverview() });
     },
   });
 }
@@ -418,6 +420,7 @@ export function useSortModeRenameMutation() {
       sortModeRename({ mode_id: validateSortModeId(input.modeId), name: input.name }),
     onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: sortModesKeys.list() });
+      void queryClient.invalidateQueries({ queryKey: providersKeys.preferredOverview() });
     },
   });
 }
@@ -431,6 +434,7 @@ export function useSortModeDeleteMutation() {
     onSettled: (_data, _error, input) => {
       void queryClient.invalidateQueries({ queryKey: sortModesKeys.list() });
       void queryClient.invalidateQueries({ queryKey: sortModesKeys.activeList() });
+      void queryClient.invalidateQueries({ queryKey: providersKeys.preferredOverview() });
       try {
         const modeId = validateSortModeId(input.modeId);
         const modeUuid = validateSortModeUuid(input.modeUuid);
@@ -469,6 +473,7 @@ export function useSortModeProvidersSetOrderMutation() {
           queryKey: sortModeProvidersQueryKey(modeId, modeUuid, cliKey),
         });
         void invalidateRoutingEditorForMode(queryClient, { cliKey, modeId, modeUuid });
+        void queryClient.invalidateQueries({ queryKey: providersKeys.preferredOverview() });
       } catch (error) {
         if (error instanceof Error && error.message.includes("SEC_INVALID_INPUT")) return;
         throw error;
@@ -503,6 +508,7 @@ export function useSortModeProviderSetEnabledMutation() {
           queryKey: sortModeProvidersQueryKey(modeId, modeUuid, cliKey),
         });
         void invalidateRoutingEditorForMode(queryClient, { cliKey, modeId, modeUuid });
+        void queryClient.invalidateQueries({ queryKey: providersKeys.preferredOverview() });
       } catch (error) {
         if (error instanceof Error && error.message.includes("SEC_INVALID_INPUT")) return;
         throw error;

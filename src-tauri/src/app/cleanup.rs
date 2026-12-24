@@ -58,6 +58,7 @@ pub(crate) async fn cleanup_before_exit(app: &tauri::AppHandle) {
         Ok(_) => {
             crate::app::observer::stop_best_effort(app).await;
             stop_gateway_best_effort(app).await;
+            checkpoint_sqlite_wal_best_effort(app).await;
             CLEANUP_STATE.store(CLEANUP_STATE_DONE, Ordering::Release);
             notify.notify_waiters();
         }
@@ -139,6 +140,26 @@ pub(crate) async fn stop_gateway_best_effort_unlocked<R: tauri::Runtime>(
     .await;
 
     reconcile_gateway_stop_pending_logs_best_effort(app).await;
+}
+
+async fn checkpoint_sqlite_wal_best_effort<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
+    let Some(db_state) = app.try_state::<DbInitState>() else {
+        return;
+    };
+    let Ok(db) = ensure_db_ready(app.clone(), db_state.inner()).await else {
+        return;
+    };
+    let task = crate::blocking::run("sqlite_shutdown_wal_checkpoint", move || {
+        let conn = db.open_connection()?;
+        let _ = conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);");
+        Ok::<(), crate::shared::error::AppError>(())
+    });
+    if tokio::time::timeout(Duration::from_secs(2), task)
+        .await
+        .is_err()
+    {
+        tracing::warn!("exit cleanup: sqlite wal_checkpoint timed out");
+    }
 }
 
 async fn reconcile_gateway_stop_pending_logs_best_effort<R: tauri::Runtime>(
