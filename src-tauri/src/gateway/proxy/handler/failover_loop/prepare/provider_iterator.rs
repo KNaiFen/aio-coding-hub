@@ -162,7 +162,10 @@ pub(super) async fn prepare_provider<R: tauri::Runtime>(
     } = if is_cx2cc_bridge || is_non_cx2cc_bridge {
         crate::providers::EffectiveCredential::default()
     } else {
-        match resolve_effective_credential(&input.state, &input.cli_key, provider).await {
+        match resolve_effective_credential(
+            &input.state, &input.cli_key, provider, input.internal_context.as_ref(),
+        )
+        .await {
             Ok(value) => value,
             Err(err) => {
                 provider_checks::skip_with_reason(

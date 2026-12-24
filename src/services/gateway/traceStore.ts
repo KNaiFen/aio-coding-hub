@@ -28,6 +28,7 @@ export type TraceSession = {
   query: string | null;
   requested_model?: string | null;
   special_settings_json?: string | null;
+  internal_source?: string | null;
   claude_model_mapping?: ClaudeModelMapping | null;
   first_seen_ms: number;
   last_seen_ms: number;
@@ -168,6 +169,7 @@ export function ingestTraceStart(payload: GatewayRequestStartEvent) {
       query: payload.query ?? null,
       requested_model: payload.requested_model ?? null,
       special_settings_json: payload.special_settings_json ?? null,
+      internal_source: payload.internal_source,
       first_seen_ms: now,
       last_seen_ms: now,
       attempts: [],
@@ -187,6 +189,7 @@ export function ingestTraceStart(payload: GatewayRequestStartEvent) {
         special_settings_json: shouldReset
           ? specialSettingsJson
           : nextSpecialSettingsJson(specialSettingsJson, existing.special_settings_json),
+        internal_source: payload.internal_source,
         claude_model_mapping: shouldReset ? null : (existing.claude_model_mapping ?? null),
         last_seen_ms: now,
         ...(shouldReset ? { first_seen_ms: now, attempts: [], summary: undefined } : {}),
@@ -256,6 +259,7 @@ export function ingestTraceRequest(payload: GatewayRequestEvent) {
       query: summary.query ?? null,
       requested_model: summary.requested_model ?? null,
       special_settings_json: summary.special_settings_json ?? null,
+      internal_source: summary.internal_source,
       claude_model_mapping: normalizeClaudeModelMapping(summary.claude_model_mapping),
       first_seen_ms: now,
       last_seen_ms: now,
@@ -283,6 +287,7 @@ export function ingestTraceRequest(payload: GatewayRequestEvent) {
         query: summary.query ?? null,
         requested_model: nextRequestedModel,
         special_settings_json: nextSpecialSettings,
+        internal_source: summary.internal_source,
         claude_model_mapping: nextClaudeModelMapping,
         last_seen_ms: now,
         summary,

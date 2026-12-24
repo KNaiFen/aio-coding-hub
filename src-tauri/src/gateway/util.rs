@@ -477,7 +477,7 @@ pub(crate) fn encode_url_component(input: &str) -> String {
     url_encode_component(input)
 }
 
-pub(super) fn new_trace_id() -> String {
+pub(crate) fn new_trace_id() -> String {
     let ts = now_unix_seconds();
     let seq = TRACE_COUNTER.fetch_add(1, Ordering::Relaxed);
     format!("{ts}-{seq}")

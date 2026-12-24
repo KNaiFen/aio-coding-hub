@@ -1,6 +1,7 @@
 import { act, renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { tauriInvoke } from "../../../test/mocks/tauri";
+import type { GatewayRequestEvent, GatewayRequestStartEvent } from "../gatewayEvents";
 
 vi.mock("../../../utils/cacheRateMetrics", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../../utils/cacheRateMetrics")>();
@@ -16,33 +17,46 @@ async function importFreshCacheAnomalyMonitor() {
   return mod;
 }
 
-function requestStart(traceId: string, model: string) {
+function requestStart(traceId: string, model: string): GatewayRequestStartEvent {
   return {
     trace_id: traceId,
     cli_key: "claude",
+    session_id: null,
     method: "POST",
     path: "/v1/messages",
     query: null,
     requested_model: model,
+    special_settings_json: null,
+    internal_source: null,
     ts: 0,
-  } as any;
+  };
 }
 
 function requestEvent(
   traceId: string,
   opts: { create: number; read: number; input: number; status?: number }
-) {
-  const status = opts.status ?? 200;
+): GatewayRequestEvent {
   return {
     trace_id: traceId,
     cli_key: "claude",
+    session_id: null,
     method: "POST",
     path: "/v1/messages",
     query: null,
-    status,
+    requested_model: null,
+    special_settings_json: null,
+    internal_source: null,
+    status: opts.status ?? 200,
     error_category: null,
     error_code: null,
     duration_ms: 100,
+    ttfb_ms: null,
+    visible_ttfb_ms: null,
+    upstream_stream_duration_ms: null,
+    upstream_stream_timing_version: 0,
+    request_telemetry_json: null,
+    final_upstream_attempt_duration_ms: null,
+    final_upstream_attempt_timing_version: 0,
     attempts: [
       {
         provider_id: 1,
@@ -50,14 +64,22 @@ function requestEvent(
         base_url: "https://p1",
         outcome: "success",
         status: 200,
+        upstream_sent: true,
+        stream_internal_error: null,
+        requested_upstream_model: null,
       },
     ],
     input_tokens: opts.input,
+    output_tokens: null,
+    total_tokens: null,
     cache_read_input_tokens: opts.read,
     cache_creation_input_tokens: opts.create,
+    cache_creation_5m_input_tokens: null,
+    cache_creation_1h_input_tokens: null,
     // claude + non-bridged provider: backend sends effective == raw input.
     effective_input_tokens: opts.input,
-  } as any;
+    claude_model_mapping: null,
+  };
 }
 
 describe("services/gateway/cacheAnomalyMonitor", () => {

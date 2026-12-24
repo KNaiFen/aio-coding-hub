@@ -42,6 +42,10 @@ function activeRequest(
     live_phase: overrides.live_phase ?? null,
     upload_sent_bytes: overrides.upload_sent_bytes ?? null,
     upload_total_bytes: overrides.upload_total_bytes ?? null,
+    stream_chunks: overrides.stream_chunks ?? null,
+    stream_received_bytes: overrides.stream_received_bytes ?? null,
+    live_output_tokens: overrides.live_output_tokens ?? null,
+    internal_source: overrides.internal_source ?? null,
   };
 }
 
@@ -2482,5 +2486,146 @@ describe("components/home/HomeRequestLogsPanel", () => {
 
     await user.dblClick(syntheticRowButton!);
     expect(onSelectLogId).not.toHaveBeenCalled();
+  });
+
+  it("renders restrained internal source badges and filters all three sources when disabled", () => {
+    window.localStorage.removeItem("aio-show-internal-probe-logs");
+    const now = Date.now();
+    const requestLogs = makeRequestLogs([
+      {
+        id: 1,
+        trace_id: "normal-log",
+        cli_key: "claude",
+        requested_model: "normal-model",
+        internal_source: null,
+        created_at: TEST_CREATED_AT_SECONDS,
+      },
+      {
+        id: 2,
+        trace_id: "probe-log",
+        cli_key: "claude",
+        requested_model: "probe-model",
+        internal_source: "availability_probe",
+        created_at: TEST_CREATED_AT_SECONDS - 1,
+      },
+      {
+        id: 3,
+        trace_id: "iq-log",
+        cli_key: "codex",
+        requested_model: "iq-model",
+        internal_source: "iq_test",
+        created_at: TEST_CREATED_AT_SECONDS - 2,
+      },
+      {
+        id: 4,
+        trace_id: "judge-log",
+        cli_key: "gemini",
+        requested_model: "judge-model",
+        internal_source: "iq_judge",
+        created_at: TEST_CREATED_AT_SECONDS - 3,
+      },
+      {
+        id: 5,
+        trace_id: "fp-log",
+        cli_key: "claude",
+        requested_model: "fp-model",
+        internal_source: "iq_fingerprint",
+        created_at: TEST_CREATED_AT_SECONDS - 4,
+      },
+      {
+        id: 6,
+        trace_id: "unknown-log",
+        cli_key: "claude",
+        requested_model: "unknown-model",
+        internal_source: "custom_probe",
+        created_at: TEST_CREATED_AT_SECONDS - 5,
+      },
+    ]);
+    const activeRequests: ActiveRequestSnapshotItem[] = [
+      activeRequest({
+        trace_id: "active-probe",
+        requested_model: "active-probe-model",
+        internal_source: "iq_fingerprint",
+        created_at_ms: now,
+        last_activity_ms: now,
+      }),
+      activeRequest({
+        trace_id: "active-normal",
+        requested_model: "active-normal-model",
+        internal_source: null,
+        created_at_ms: now - 10,
+        last_activity_ms: now - 10,
+      }),
+    ];
+    const traces: TraceSession[] = [
+      {
+        trace_id: "active-probe",
+        cli_key: "claude",
+        method: "POST",
+        path: "/v1/messages",
+        query: null,
+        requested_model: "active-probe-model",
+        internal_source: "iq_fingerprint",
+        first_seen_ms: now,
+        last_seen_ms: now,
+        attempts: [],
+      },
+      {
+        trace_id: "trace-only-internal",
+        cli_key: "claude",
+        method: "POST",
+        path: "/v1/messages",
+        query: null,
+        requested_model: "trace-internal-model",
+        internal_source: "iq_test",
+        first_seen_ms: now - 5,
+        last_seen_ms: now - 5,
+        attempts: [],
+      },
+    ];
+
+    try {
+      render(
+        <MemoryRouter>
+          <HomeRequestLogsPanel
+            displayOptions={{ internalProbeToggle: true, customTooltip: false }}
+            compactModeOverride={false}
+            traces={traces}
+            activeRequests={activeRequests}
+            requestLogs={requestLogs}
+            requestLogsLoading={false}
+            requestLogsRefreshing={false}
+            requestLogsAvailable={true}
+            onRefreshRequestLogs={vi.fn()}
+            selectedLogId={null}
+            onSelectLogId={vi.fn()}
+          />
+        </MemoryRouter>
+      );
+
+      const toggle = screen.getByRole("switch", { name: "显示探测与测试" });
+      expect(toggle).toBeChecked();
+      expect(screen.getByText("探测")).toBeInTheDocument();
+      expect(screen.getByText("智商")).toBeInTheDocument();
+      expect(screen.getByText("裁判")).toBeInTheDocument();
+      expect(screen.getAllByText("指纹")).toHaveLength(2);
+      expect(screen.getByText("内部")).toBeInTheDocument();
+      expect(screen.getByText(/active-probe-model/)).toBeInTheDocument();
+      expect(screen.getByText(/active-normal-model/)).toBeInTheDocument();
+
+      fireEvent.click(toggle);
+      expect(toggle).not.toBeChecked();
+      expect(screen.getByText(/normal-model/)).toBeInTheDocument();
+      expect(screen.getByText(/active-normal-model/)).toBeInTheDocument();
+      expect(screen.queryByText(/probe-model/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/iq-model/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/judge-model/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/fp-model/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/unknown-model/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/active-probe-model/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/trace-internal-model/)).not.toBeInTheDocument();
+    } finally {
+      window.localStorage.removeItem("aio-show-internal-probe-logs");
+    }
   });
 });

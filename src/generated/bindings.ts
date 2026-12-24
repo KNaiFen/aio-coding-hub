@@ -795,6 +795,9 @@ export const commands = {
       else return { status: "error", error: e as any };
     }
   },
+  async iqActiveRunsSnapshot(): Promise<ActiveIqRunSnapshot[]> {
+    return await TAURI_INVOKE("iq_active_runs_snapshot");
+  },
   async providerIqTimelinesGet(
     providerIds: number[],
     bucketCount: number
@@ -824,6 +827,22 @@ export const commands = {
       else return { status: "error", error: e as any };
     }
   },
+  async iqRunsListAll(
+    cliKey: string | null,
+    providerId: number | null,
+    verdictFilter: string | null,
+    limit: number | null
+  ): Promise<Result<GlobalIqRunSummary[], string>> {
+    try {
+      return {
+        status: "ok",
+        data: await TAURI_INVOKE("iq_runs_list_all", { cliKey, providerId, verdictFilter, limit }),
+      };
+    } catch (e) {
+      if (e instanceof Error) throw e;
+      else return { status: "error", error: e as any };
+    }
+  },
   async providerIqRunDetailGet(runId: number): Promise<Result<ProviderIqRunDetail, string>> {
     try {
       return { status: "ok", data: await TAURI_INVOKE("provider_iq_run_detail_get", { runId }) };
@@ -840,6 +859,21 @@ export const commands = {
       return {
         status: "ok",
         data: await TAURI_INVOKE("provider_iq_artifacts_list", { providerId, limit }),
+      };
+    } catch (e) {
+      if (e instanceof Error) throw e;
+      else return { status: "error", error: e as any };
+    }
+  },
+  async iqArtifactsListAll(
+    cliKey: string | null,
+    providerId: number | null,
+    limit: number | null
+  ): Promise<Result<GlobalIqArtifactView[], string>> {
+    try {
+      return {
+        status: "ok",
+        data: await TAURI_INVOKE("iq_artifacts_list_all", { cliKey, providerId, limit }),
       };
     } catch (e) {
       if (e instanceof Error) throw e;
@@ -1471,9 +1505,15 @@ export const commands = {
       else return { status: "error", error: e as any };
     }
   },
-  async requestLogsListAll(limit: number | null): Promise<Result<RequestLogSummary[], string>> {
+  async requestLogsListAll(
+    limit: number | null,
+    excludeInternalProbes: boolean | null
+  ): Promise<Result<RequestLogSummary[], string>> {
     try {
-      return { status: "ok", data: await TAURI_INVOKE("request_logs_list_all", { limit }) };
+      return {
+        status: "ok",
+        data: await TAURI_INVOKE("request_logs_list_all", { limit, excludeInternalProbes }),
+      };
     } catch (e) {
       if (e instanceof Error) throw e;
       else return { status: "error", error: e as any };
@@ -1517,12 +1557,17 @@ export const commands = {
   },
   async requestLogsListAfterIdAll(
     afterId: number,
-    limit: number | null
+    limit: number | null,
+    excludeInternalProbes: boolean | null
   ): Promise<Result<RequestLogSummary[], string>> {
     try {
       return {
         status: "ok",
-        data: await TAURI_INVOKE("request_logs_list_after_id_all", { afterId, limit }),
+        data: await TAURI_INVOKE("request_logs_list_after_id_all", {
+          afterId,
+          limit,
+          excludeInternalProbes,
+        }),
       };
     } catch (e) {
       if (e instanceof Error) throw e;
@@ -1730,6 +1775,21 @@ export const commands = {
 
 /** user-defined types **/
 
+export type ActiveIqRunSnapshot = {
+  providerId: number;
+  providerName: string;
+  cliKey: string;
+  triggerSource: IqTriggerSource;
+  testedModel: string | null;
+  startedAtMs: number;
+  phase: string;
+  stepIndex: number;
+  stepTotal: number;
+  stepLabel: string;
+  activeTraceId: string | null;
+  completedTokens: number;
+  completedCases: IqCaseResult[];
+};
 export type ActiveRequestLivePhase = "preparing" | "uploading" | "waiting_first_byte" | "streaming";
 export type ActiveRequestSnapshotItem = {
   trace_id: string;
@@ -1740,12 +1800,16 @@ export type ActiveRequestSnapshotItem = {
   session_id: string | null;
   requested_model: string | null;
   special_settings_json: string | null;
+  internal_source: string | null;
   created_at_ms: number;
   last_activity_ms: number;
   current_attempt: GatewayAttemptEvent | null;
   live_phase: ActiveRequestLivePhase | null;
   upload_sent_bytes: number | null;
   upload_total_bytes: number | null;
+  stream_chunks: number | null;
+  stream_received_bytes: number | null;
+  live_output_tokens: number | null;
 };
 export type AppAboutInfo = {
   os: string;
@@ -2002,6 +2066,7 @@ export type GatewayRequestEvent = {
   query: string | null;
   requested_model: string | null;
   special_settings_json: string | null;
+  internal_source: string | null;
   status: number | null;
   error_category: string | null;
   error_code: string | null;
@@ -2041,6 +2106,7 @@ export type GatewayRequestStartEvent = {
   query: string | null;
   requested_model: string | null;
   special_settings_json: string | null;
+  internal_source: string | null;
   ts: number;
 };
 export type GatewayStatus = {
@@ -2048,6 +2114,16 @@ export type GatewayStatus = {
   port: number | null;
   base_url: string | null;
   listen_addr: string | null;
+};
+export type GlobalIqArtifactView = {
+  providerName: string;
+  cliKey: string;
+  artifact: ProviderIqArtifactView;
+};
+export type GlobalIqRunSummary = {
+  providerName: string;
+  cliKey: string;
+  summary: ProviderIqRunSummary;
 };
 export type HomeUsagePeriod = "last7" | "last15" | "last30" | "month";
 export type InlinePngImage = { base64: string };
@@ -2068,7 +2144,22 @@ export type IqBucketState =
   | "judge_error"
   | "transport_error"
   | "no_data";
-export type IqCaseKind = "text" | "visual_html";
+export type IqCaseFingerprintResult = {
+  decision: ProviderIqFingerprintDecision;
+  expectedTarget: string | null;
+  minConfidence: number;
+  matchedExpected: boolean | null;
+  predictedModelId: string | null;
+  predictedModelName: string | null;
+  predictedFamilyId: string | null;
+  predictedFamilyName: string | null;
+  confidence: number | null;
+  validSamples: number;
+  totalSamples: number;
+  bankVersion: string | null;
+  topK: ProviderIqFingerprintCandidate[];
+};
+export type IqCaseKind = "text" | "visual_html" | "fingerprint";
 export type IqCaseResult = {
   caseUuid: string;
   caseName: string;
@@ -2083,20 +2174,30 @@ export type IqCaseResult = {
   finishReason?: string | null;
   responseModel?: string | null;
   usage?: IqTokenUsage | null;
+  fingerprint?: IqCaseFingerprintResult | null;
 };
 export type IqClientSimulationMode = "standard" | "match_cli";
-export type IqEvalMode = "exact" | "keyword_regex" | "llm_judge" | "hybrid";
+export type IqEvalMode = "exact" | "keyword_regex" | "llm_judge" | "hybrid" | "fingerprint";
+export type IqFingerprintBankModelOption = {
+  id: string;
+  displayName: string;
+  family: string;
+  familyName: string;
+};
 export type IqFingerprintBankStatus = {
   ready: boolean;
   modelCount: number;
   builtAt: string | null;
   sha256: string | null;
+  models: IqFingerprintBankModelOption[];
 };
 export type IqGlobalSettings = {
   defaultJudgeProviderUuid: string | null;
   defaultJudgeModel: string | null;
   retentionDays: number;
   maxArtifactsPerProvider: number;
+  fingerprintAutoSyncEnabled: boolean;
+  fingerprintLastSyncCheckAt: number | null;
   updatedAt: number;
 };
 export type IqGlobalSettingsInput = {
@@ -2104,9 +2205,23 @@ export type IqGlobalSettingsInput = {
   defaultJudgeModel: string | null;
   retentionDays: number;
   maxArtifactsPerProvider: number;
+  fingerprintAutoSyncEnabled?: boolean;
 };
 export type IqJudgeMode = "visual" | "source" | "source_fallback" | "none";
 export type IqQuarantineTriggerLevel = "fail_only" | "degraded_or_fail";
+export type IqRunProgressEvent = {
+  providerId: number;
+  kind: string;
+  phase: string;
+  stepIndex: number;
+  stepTotal: number;
+  stepLabel: string;
+  startedAtMs: number;
+  activeTraceId: string | null;
+  completedTokens: number;
+  done: boolean;
+  triggerSource?: IqTriggerSource | null;
+};
 export type IqSuiteMode = "all" | "round_robin";
 export type IqTestCase = {
   caseUuid: string;
@@ -2382,6 +2497,8 @@ export type ProviderIqConfig = {
   normalIntervalMinutes: number;
   abnormalIntervalMinutes: number;
   testModel: string | null;
+  fingerprintExpectedTarget: string | null;
+  fingerprintMinConfidence: number;
   suiteMode: IqSuiteMode;
   caseUuids: string[];
   roundRobinCursor: number;
@@ -2404,6 +2521,8 @@ export type ProviderIqConfigInput = {
   normalIntervalMinutes: number;
   abnormalIntervalMinutes: number;
   testModel: string | null;
+  fingerprintExpectedTarget: string | null;
+  fingerprintMinConfidence?: number;
   suiteMode: IqSuiteMode;
   caseUuids: string[];
   roundRobinCursor: number;
@@ -2864,6 +2983,7 @@ export type RequestLogDetail = {
   path: string;
   query: string | null;
   excluded_from_stats: boolean;
+  internal_source: string | null;
   special_settings_json: string | null;
   status: number | null;
   error_code: string | null;
@@ -2915,6 +3035,7 @@ export type RequestLogPageFilters = {
   minUploadMs?: number | null;
   minTtfbMs?: number | null;
   truncatedOnly?: boolean;
+  excludeInternalProbes?: boolean;
 };
 export type RequestLogRouteHop = {
   provider_id: number;
@@ -2949,6 +3070,7 @@ export type RequestLogSummary = {
   method: string;
   path: string;
   excluded_from_stats: boolean;
+  internal_source: string | null;
   special_settings_json: string | null;
   requested_model: string | null;
   status: number | null;

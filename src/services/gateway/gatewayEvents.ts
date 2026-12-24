@@ -318,6 +318,7 @@ export function normalizeGatewayRequestStartEvent(
       truncateNullableString(payload.requested_model, EVENT_SHORT_TEXT_MAX_LENGTH) ?? null,
     special_settings_json:
       truncateNullableString(payload.special_settings_json, EVENT_QUERY_MAX_LENGTH) ?? null,
+    internal_source: typeof payload.internal_source === "string" ? payload.internal_source : null,
     ts: payload.ts,
   };
 }
@@ -460,6 +461,7 @@ export function normalizeGatewayRequestEvent(payload: unknown): GatewayRequestEv
         truncateNullableString(payload.requested_model, EVENT_SHORT_TEXT_MAX_LENGTH) ?? null,
       special_settings_json:
         truncateNullableString(payload.special_settings_json, EVENT_QUERY_MAX_LENGTH) ?? null,
+      internal_source: typeof payload.internal_source === "string" ? payload.internal_source : null,
       status: payload.status ?? null,
       error_category:
         truncateNullableString(payload.error_category, EVENT_SHORT_TEXT_MAX_LENGTH) ?? null,

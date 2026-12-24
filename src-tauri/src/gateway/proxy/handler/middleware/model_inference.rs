@@ -47,12 +47,13 @@ impl ModelInferenceMiddleware {
             &ctx.special_settings,
         );
 
-        ctx.observe_request = compute_observe_request(
-            &ctx.cli_key,
-            &ctx.req_method,
-            &ctx.forwarded_path,
-            ctx.introspection_json.as_ref(),
-        );
+        ctx.observe_request = ctx.internal_context.is_some()
+            || compute_observe_request(
+                &ctx.cli_key,
+                &ctx.req_method,
+                &ctx.forwarded_path,
+                ctx.introspection_json.as_ref(),
+            );
 
         ctx.is_compact_request = is_compact_request(
             &ctx.cli_key,

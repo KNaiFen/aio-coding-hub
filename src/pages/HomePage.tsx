@@ -7,6 +7,7 @@ import {
 } from "../components/home/HomeOverviewPanel";
 import { useDevPreviewData } from "../hooks/useDevPreviewData";
 import { useDocumentVisibility } from "../hooks/useDocumentVisibility";
+import { useShowInternalProbeLogs } from "../hooks/useShowInternalProbeLogs";
 import { useGatewaySessionsListQuery } from "../query/gateway";
 import { useSettingsQuery } from "../query/settings";
 import { Button } from "../ui/Button";
@@ -195,6 +196,7 @@ function HomePageFrame({
 export function HomePage() {
   const showCustomTooltip = true;
   const foregroundActive = useDocumentVisibility();
+  const [showInternalProbes, setShowInternalProbes] = useShowInternalProbeLogs();
   const settingsQuery = useSettingsQuery();
   const showHomeUsage = settingsQuery.data?.show_home_usage ?? true;
   const homeUsagePeriod = settingsQuery.data?.home_usage_period ?? DEFAULT_HOME_USAGE_PERIOD;
@@ -246,6 +248,7 @@ export function HomePage() {
     shouldRefetchOverviewUsageSeries,
     homeUsageWindowDays,
     providerLimitEnabled: true,
+    excludeInternalProbes: !showInternalProbes,
   });
   const stats = useHomeOverviewStats({
     overviewActive: tab === "overview",
@@ -298,6 +301,8 @@ export function HomePage() {
       refreshRequestLogs();
       stats.refreshStats();
     },
+    showInternalProbes,
+    onShowInternalProbesChange: setShowInternalProbes,
     selectedLogId,
     onSelectLogId: setSelectedLogId,
   };

@@ -1,8 +1,19 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AIO_RELEASES_URL, AIO_REPO_URL } from "../../constants/urls";
 import type { GatewayMeta } from "../../hooks/useGatewayMeta";
-import { tauriOpenUrl } from "../../test/mocks/tauri";
+import { TitleBarActiveProviderChip } from "../../components/app/TitleBarActiveProviderChip";
+import { providerAccountUsageKeys } from "../../query/keys";
+import type { ActiveRequest } from "../../services/gateway/activeRequests";
+import type { GatewayActiveSession } from "../../services/gateway/gateway";
+import type {
+  OAuthLimitsResult,
+  ProviderAccountUsageResult,
+  ProviderSummary,
+} from "../../services/providers/providers";
+import { tauriInvoke, tauriOpenUrl } from "../../test/mocks/tauri";
+import { createTestQueryClient } from "../../test/utils/reactQuery";
 import { TitleBar } from "../TitleBar";
 
 const gatewayMetaRef = vi.hoisted<{ current: GatewayMeta }>(() => ({
@@ -299,5 +310,322 @@ describe("ui/TitleBar", () => {
     await waitFor(() => {
       expect(screen.getByRole("button", { name: "最大化窗口" })).toBeInTheDocument();
     });
+  });
+});
+
+function createProviderFixture(
+  overrides: Partial<ProviderSummary> & Pick<ProviderSummary, "id" | "cli_key" | "name">
+): ProviderSummary {
+  return {
+    provider_uuid: `00000000-0000-4000-8000-${String(overrides.id).padStart(12, "0")}`,
+    base_urls: ["https://example.test/v1"],
+    base_url_mode: "order",
+    claude_models: {},
+    enabled: true,
+    priority: 0,
+    cost_multiplier: 1,
+    limit_5h_usd: null,
+    limit_daily_usd: null,
+    daily_reset_mode: "fixed",
+    daily_reset_time: "00:00:00",
+    limit_weekly_usd: null,
+    limit_monthly_usd: null,
+    limit_total_usd: null,
+    tags: [],
+    note: "",
+    created_at: 0,
+    updated_at: 0,
+    auth_mode: "api_key",
+    oauth_provider_type: null,
+    oauth_email: null,
+    oauth_expires_at: null,
+    oauth_last_error: null,
+    source_provider_id: null,
+    bridge_type: null,
+    availability_test_model: null,
+    availability_probe_enabled: false,
+    availability_probe_interval_minutes: 10,
+    custom_headers: [],
+    proxy_mode: "follow_default",
+    proxy_preset_uuid: null,
+    api_key_configured: true,
+    newapi_account_user_id: null,
+    newapi_account_access_token_configured: false,
+    model_mapping: { default_model: null, exact: {} },
+    stream_idle_timeout_seconds: null,
+    extension_values: [],
+    upstream_retry_policy_override: null,
+    model_routing_policy_override: null,
+    oauth_min_remaining_percent: null,
+    oauth_use_credits: false,
+    ...overrides,
+  };
+}
+
+function createAccountUsageResult(
+  overrides: Partial<ProviderAccountUsageResult> = {}
+): ProviderAccountUsageResult {
+  return {
+    adapter_kind: "newapi",
+    status: "available",
+    freshness: "fresh",
+    plan_name: null,
+    balance: 12.4,
+    plan_remaining: null,
+    used: null,
+    total: null,
+    unit: "USD",
+    unit_note: null,
+    daily_used: null,
+    daily_total: null,
+    weekly_used: null,
+    weekly_total: null,
+    monthly_used: null,
+    monthly_total: null,
+    expires_at: null,
+    last_fetched_at: 1_764_000_000,
+    message: null,
+    ...overrides,
+  };
+}
+
+function createOAuthLimitsFixture(
+  overrides: Partial<OAuthLimitsResult> = {}
+): OAuthLimitsResult {
+  return {
+    limit_short_label: "5h",
+    limit_5h_text: "82% remaining",
+    limit_weekly_text: "64% remaining",
+    limit_5h_remaining_percent: 82,
+    limit_weekly_remaining_percent: 64,
+    limit_5h_reset_at: null,
+    limit_weekly_reset_at: null,
+    limit_5h_duration_seconds: null,
+    limit_weekly_duration_seconds: null,
+    reset_credit_available_count: null,
+    credits: null,
+    usage_limit_reached: false,
+    hard_unavailable: false,
+    quota_recheck_at: null,
+    checked_at: 1_764_000_000,
+    quota_estimates: { short: null, weekly: null },
+    ...overrides,
+  };
+}
+
+describe("ui/TitleBar active provider chip", () => {
+  beforeEach(() => {
+    platformMocks.isWindows = false;
+    platformMocks.isMac = false;
+  });
+
+  afterEach(() => {
+    tauriInvoke.mockImplementation(async () => null);
+  });
+
+  it("hides the chip cleanly when no providers are enabled across Claude, Codex, and Gemini", async () => {
+    tauriInvoke.mockImplementation(async (command) => {
+      if (command === "providers_list") return [];
+      if (command === "active_request_logs_snapshot") return [];
+      if (command === "gateway_sessions_list") return [];
+      return null;
+    });
+
+    const client = createTestQueryClient();
+    render(
+      <QueryClientProvider client={client}>
+        <TitleBar
+          activeProviderSlot={<TitleBarActiveProviderChip onNavigateProvider={vi.fn()} />}
+        />
+      </QueryClientProvider>
+    );
+
+    await waitFor(() => {
+      expect(tauriInvoke).toHaveBeenCalledWith("providers_list", { cliKey: "claude" });
+    });
+    expect(screen.queryByTestId("titlebar-active-provider")).not.toBeInTheDocument();
+    expect(tauriInvoke).not.toHaveBeenCalledWith("provider_account_usage_fetch", expect.anything());
+  });
+
+  it("prioritizes non-internal active requests, reads local caches only, and opens popover navigation", async () => {
+    const claudeApi = createProviderFixture({ id: 101, cli_key: "claude", name: "Claude Relay" });
+    const codexOAuth = createProviderFixture({
+      id: 202,
+      cli_key: "codex",
+      name: "Codex Team",
+      auth_mode: "oauth",
+    });
+    const geminiApi = createProviderFixture({ id: 303, cli_key: "gemini", name: "Gemini Main" });
+
+    const activeRequests: ActiveRequest[] = [
+      {
+        trace_id: "probe-trace",
+        cli_key: "gemini",
+        session_id: null,
+        method: "POST",
+        path: "/v1beta/models:generateContent",
+        query: null,
+        requested_model: "gemini-pro",
+        special_settings_json: null,
+        internal_source: "availability_probe",
+        created_at_ms: 1000,
+        last_activity_ms: 1000,
+        current_attempt: {
+          trace_id: "probe-trace",
+          cli_key: "gemini",
+          session_id: null,
+          method: "POST",
+          path: "/v1beta/models:generateContent",
+          query: null,
+          requested_model: "gemini-pro",
+          requested_upstream_model: null,
+          special_settings_json: null,
+          attempt_index: 1,
+          provider_id: 303,
+          session_reuse: false,
+          provider_name: "Gemini Main",
+          base_url: "https://example.test/v1",
+          outcome: "started",
+          status: null,
+          attempt_started_ms: 1000,
+          attempt_duration_ms: 0,
+          circuit_state_before: null,
+          circuit_state_after: null,
+          circuit_failure_count: null,
+          circuit_failure_threshold: null,
+          claude_model_mapping: null,
+        },
+        live_phase: null,
+        upload_sent_bytes: null,
+        upload_total_bytes: null,
+        stream_chunks: null,
+        stream_received_bytes: null,
+        live_output_tokens: null,
+      },
+      {
+        trace_id: "live-codex",
+        cli_key: "codex",
+        session_id: "sess-codex",
+        method: "POST",
+        path: "/v1/responses",
+        query: null,
+        requested_model: "gpt-5",
+        special_settings_json: null,
+        internal_source: null,
+        created_at_ms: 2000,
+        last_activity_ms: 2000,
+        current_attempt: {
+          trace_id: "live-codex",
+          cli_key: "codex",
+          session_id: "sess-codex",
+          method: "POST",
+          path: "/v1/responses",
+          query: null,
+          requested_model: "gpt-5",
+          requested_upstream_model: null,
+          special_settings_json: null,
+          attempt_index: 1,
+          provider_id: 202,
+          session_reuse: false,
+          provider_name: "Codex Team",
+          base_url: "https://example.test/v1",
+          outcome: "started",
+          status: null,
+          attempt_started_ms: 2000,
+          attempt_duration_ms: 0,
+          circuit_state_before: null,
+          circuit_state_after: null,
+          circuit_failure_count: null,
+          circuit_failure_threshold: null,
+          claude_model_mapping: null,
+        },
+        live_phase: null,
+        upload_sent_bytes: null,
+        upload_total_bytes: null,
+        stream_chunks: null,
+        stream_received_bytes: null,
+        live_output_tokens: null,
+      },
+    ];
+    const sessions: GatewayActiveSession[] = [
+      {
+        cli_key: "claude",
+        session_id: "sess-claude",
+        session_suffix: "claude",
+        provider_id: 101,
+        provider_name: "Claude Relay",
+        expires_at: 2_000_000_000,
+        request_count: 1,
+        total_input_tokens: 10,
+        total_output_tokens: 20,
+        total_cost_usd: 0.01,
+        total_duration_ms: 100,
+      },
+    ];
+
+    tauriInvoke.mockImplementation(async (command, payload) => {
+      if (command === "providers_list") {
+        const cliKey = payload?.cliKey;
+        if (cliKey === "claude") return [claudeApi];
+        if (cliKey === "codex") return [codexOAuth];
+        if (cliKey === "gemini") return [geminiApi];
+        return [];
+      }
+      if (command === "active_request_logs_snapshot") return activeRequests;
+      if (command === "gateway_sessions_list") return sessions;
+      if (command === "provider_oauth_get_cached_limits") {
+        return createOAuthLimitsFixture({ limit_5h_remaining_percent: 82 });
+      }
+      return null;
+    });
+
+    const onNavigateProvider = vi.fn();
+    const client = createTestQueryClient();
+    render(
+      <QueryClientProvider client={client}>
+        <TitleBar
+          activeProviderSlot={
+            <TitleBarActiveProviderChip onNavigateProvider={onNavigateProvider} />
+          }
+        />
+      </QueryClientProvider>
+    );
+
+    const chipContainer = await screen.findByTestId("titlebar-active-provider");
+    expect(await within(chipContainer).findByText("Codex Team")).toBeInTheDocument();
+    expect(within(chipContainer).getByText("Codex")).toBeInTheDocument();
+    expect(await within(chipContainer).findByText("5h 82%")).toBeInTheDocument();
+
+    // Update API key balance cache externally; chip popover must pick it up without remote fetch.
+    act(() => {
+      client.setQueryData<ProviderAccountUsageResult>(
+        providerAccountUsageKeys.detail(101),
+        createAccountUsageResult({ balance: 12.4, unit: "USD" })
+      );
+    });
+
+    fireEvent.click(within(chipContainer).getByRole("button"));
+    const popoverGroup = await screen.findByRole("group", { name: "活跃供应商概览" });
+    expect(within(popoverGroup).getByText("Claude Relay")).toBeInTheDocument();
+    expect(within(popoverGroup).getByText("$12.40")).toBeInTheDocument();
+    expect(within(popoverGroup).getByText("Codex Team")).toBeInTheDocument();
+    expect(within(popoverGroup).getByText("5h 82%")).toBeInTheDocument();
+    expect(within(popoverGroup).getByText("Gemini Main")).toBeInTheDocument();
+    expect(within(popoverGroup).getByText("未缓存")).toBeInTheDocument();
+    expect(await within(popoverGroup).findAllByText("活跃")).toHaveLength(2);
+
+    fireEvent.click(within(popoverGroup).getByRole("button", { name: /Claude/ }));
+    expect(onNavigateProvider).toHaveBeenCalledWith("claude", 101);
+    expect(screen.queryByRole("group", { name: "活跃供应商概览" })).not.toBeInTheDocument();
+
+    // Strictly zero proactive remote fetches for account usage or OAuth limits.
+    expect(tauriInvoke).not.toHaveBeenCalledWith(
+      "provider_account_usage_fetch",
+      expect.anything()
+    );
+    expect(tauriInvoke).not.toHaveBeenCalledWith(
+      "provider_oauth_fetch_limits",
+      expect.anything()
+    );
   });
 });

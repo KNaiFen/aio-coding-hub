@@ -529,7 +529,7 @@ describe("services/gateway/gatewayEvents", () => {
 
     handlerFor(requestStart)?.({
       event: requestStart,
-      payload: { ...common, trace_id: "text-start", ts: 0 },
+      payload: { ...common, trace_id: "text-start", ts: 0, internal_source: "iq_test" },
     });
     handlerFor(attempt)?.({
       event: attempt,
@@ -549,6 +549,7 @@ describe("services/gateway/gatewayEvents", () => {
       payload: {
         ...common,
         trace_id: "text-request",
+        internal_source: "iq_test",
         status: 500,
         error_category: long,
         error_code: long,
@@ -562,6 +563,8 @@ describe("services/gateway/gatewayEvents", () => {
     const startPayload = traceStart.mock.calls[0]?.[0];
     const attemptPayload = traceAttempt.mock.calls[0]?.[0];
     const requestPayload = traceRequest.mock.calls[0]?.[0];
+    expect(startPayload?.internal_source).toBe("iq_test");
+    expect(requestPayload?.internal_source).toBe("iq_test");
     for (const payload of [startPayload, attemptPayload, requestPayload]) {
       expect(payload?.method).toHaveLength(32);
       expect(payload?.path).toHaveLength(2048);

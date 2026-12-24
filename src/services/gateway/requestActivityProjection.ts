@@ -115,6 +115,7 @@ function traceFromActiveRequest(activeRequest: ActiveRequestSnapshotItem): Activ
     query: activeRequest.query ?? null,
     requested_model: currentAttempt?.requested_model ?? activeRequest.requested_model ?? null,
     special_settings_json: activeRequestSpecialSettingsJson(activeRequest),
+    internal_source: activeRequest.internal_source,
     claude_model_mapping: currentAttempt?.claude_model_mapping ?? null,
     first_seen_ms: createdAtMs,
     last_seen_ms: Math.max(createdAtMs, activeRequest.last_activity_ms ?? 0),
@@ -154,6 +155,7 @@ function mergeTraceWithActiveRequestProgress(
       null,
     special_settings_json:
       activeRequestSpecialSettingsJson(activeRequest) ?? trace.special_settings_json ?? null,
+    internal_source: activeRequest.internal_source,
     claude_model_mapping:
       trace.claude_model_mapping ?? currentAttempt?.claude_model_mapping ?? null,
     last_seen_ms: Math.max(trace.last_seen_ms, activeRequest.last_activity_ms ?? 0),

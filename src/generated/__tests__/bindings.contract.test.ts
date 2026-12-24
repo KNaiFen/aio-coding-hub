@@ -1,10 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { appEventNames } from "../../constants/appEvents";
 import { HOME_USAGE_PERIOD_VALUES } from "../../constants/homeUsagePeriods";
+import {
+  IQ_TEST_BUILTIN_FINGERPRINT_CASE_UUID,
+  IQ_TEST_PROGRESS_EVENT_NAME,
+} from "../../constants/iqTest";
 import bindingsSource from "../bindings.ts?raw";
 import heartbeatSource from "../../../src-tauri/src/app/heartbeat_watchdog.rs?raw";
 import noticeSource from "../../../src-tauri/src/app/notice.rs?raw";
 import startupStateSource from "../../../src-tauri/src/app/startup_state.rs?raw";
+import iqPresetsSource from "../../../src-tauri/src/domain/iq_test/presets.rs?raw";
+import iqTypesSource from "../../../src-tauri/src/domain/iq_test/types.rs?raw";
 
 function extractStringUnionLiterals(source: string, typeName: string) {
   const match = source.match(new RegExp(`export type ${typeName}\\s*=\\s*([^;]+);`));
@@ -36,6 +42,15 @@ function extractGeneratedCommand(source: string, commandName: string) {
 }
 
 describe("generated/bindings.ts contract", () => {
+  it("includes the fingerprint IQ-test case and evaluation mode", () => {
+    expect(extractStringUnionLiterals(bindingsSource, "IqCaseKind")).toContain("fingerprint");
+    expect(extractStringUnionLiterals(bindingsSource, "IqEvalMode")).toContain("fingerprint");
+    expect(iqPresetsSource).toContain(`id: "${IQ_TEST_BUILTIN_FINGERPRINT_CASE_UUID}"`);
+    expect(extractRustStringConst(iqTypesSource, "IQ_TEST_PROGRESS_EVENT_NAME")).toBe(
+      IQ_TEST_PROGRESS_EVENT_NAME
+    );
+  });
+
   it("documents the generated IPC ownership surface", () => {
     expect(bindingsSource).toContain(
       "NOTE: Generated IPC contract for settings, config migration, desktop, app and data management, gateway, IQ-test, request-log, provider, sort-mode, provider-limit, usage, model-price, and notice command families."
@@ -119,6 +134,7 @@ describe("generated/bindings.ts contract", () => {
       "provider_iq_config_get",
       "provider_iq_config_set",
       "provider_iq_run_now",
+      "iq_active_runs_snapshot",
       "provider_iq_timelines_get",
       "provider_iq_runs_list",
       "provider_iq_run_detail_get",
@@ -155,6 +171,7 @@ describe("generated/bindings.ts contract", () => {
       "finishReason?: string | null;",
       "responseModel?: string | null;",
       "usage?: IqTokenUsage | null;",
+      "fingerprint?: IqCaseFingerprintResult | null;",
     ]) {
       expect(result).toContain(field);
     }
@@ -175,6 +192,137 @@ describe("generated/bindings.ts contract", () => {
     const invocation = `TAURI_INVOKE("${ipc}"${args ? `,${args.replace(/\s/g, "")}` : ""})`;
     expect(source.replace(/\s/g, "").replace(/,}/g, "}")).toContain(invocation.replace(/,}/g, "}"));
     expect(source).toContain(`Promise<Result<${result}, string>>`);
+  });
+
+  it.each([
+    [
+      "iqRunsListAll",
+      "cliKey: string | null, providerId: number | null, verdictFilter: string | null, limit: number | null",
+      "iq_runs_list_all",
+      "cliKey,providerId,verdictFilter,limit",
+      "GlobalIqRunSummary[]",
+    ],
+    [
+      "iqArtifactsListAll",
+      "cliKey: string | null, providerId: number | null, limit: number | null",
+      "iq_artifacts_list_all",
+      "cliKey,providerId,limit",
+      "GlobalIqArtifactView[]",
+    ],
+    [
+      "requestLogsListAll",
+      "limit: number | null, excludeInternalProbes: boolean | null",
+      "request_logs_list_all",
+      "limit,excludeInternalProbes",
+      "RequestLogSummary[]",
+    ],
+    [
+      "requestLogsListAfterIdAll",
+      "afterId: number, limit: number | null, excludeInternalProbes: boolean | null",
+      "request_logs_list_after_id_all",
+      "afterId,limit,excludeInternalProbes",
+      "RequestLogSummary[]",
+    ],
+  ])("pins argument order, types and invoke keys for %s", (command, args, ipc, keys, result) => {
+    const source = extractGeneratedCommand(bindingsSource, command);
+    const compact = source.replace(/\s/g, "").replace(/,}/g, "}");
+    expect(compact).toContain(
+      `async${command}(${args.replace(/\s/g, "")}):Promise<Result<${result},string>>`
+    );
+    expect(compact).toContain(`TAURI_INVOKE("${ipc}",{${keys}})`);
+  });
+
+  it("exports internal source, active counters and probe filtering with their IPC types", () => {
+    for (const dto of [
+      "ActiveRequestSnapshotItem",
+      "GatewayRequestStartEvent",
+      "GatewayRequestEvent",
+      "RequestLogSummary",
+      "RequestLogDetail",
+    ]) {
+      expect(extractTypeBody(bindingsSource, dto)).toContain("internal_source: string | null;");
+    }
+    const active = extractTypeBody(bindingsSource, "ActiveRequestSnapshotItem");
+    for (const field of ["stream_chunks", "stream_received_bytes", "live_output_tokens"]) {
+      expect(active).toContain(`${field}: number | null;`);
+    }
+    expect(extractTypeBody(bindingsSource, "RequestLogPageFilters")).toContain(
+      "excludeInternalProbes?: boolean;"
+    );
+  });
+
+  it("exports V1.2 IQ configuration, fingerprint, progress and cross-provider DTOs", () => {
+    for (const [dto, fields] of [
+      [
+        "IqGlobalSettings",
+        ["fingerprintAutoSyncEnabled: boolean", "fingerprintLastSyncCheckAt: number | null"],
+      ],
+      ["IqGlobalSettingsInput", ["fingerprintAutoSyncEnabled?: boolean"]],
+      [
+        "ProviderIqConfig",
+        ["fingerprintExpectedTarget: string | null", "fingerprintMinConfidence: number"],
+      ],
+      [
+        "ProviderIqConfigInput",
+        ["fingerprintExpectedTarget: string | null", "fingerprintMinConfidence?: number"],
+      ],
+      [
+        "IqCaseFingerprintResult",
+        [
+          "expectedTarget: string | null",
+          "matchedExpected: boolean | null",
+          "topK: ProviderIqFingerprintCandidate[]",
+        ],
+      ],
+      [
+        "IqFingerprintBankModelOption",
+        ["id: string", "displayName: string", "family: string", "familyName: string"],
+      ],
+      ["IqFingerprintBankStatus", ["models: IqFingerprintBankModelOption[]"]],
+      [
+        "IqRunProgressEvent",
+        [
+          "stepIndex: number",
+          "stepTotal: number",
+          "activeTraceId: string | null",
+          "completedTokens: number",
+          "done: boolean",
+          "triggerSource?: IqTriggerSource | null",
+        ],
+      ],
+      [
+        "ActiveIqRunSnapshot",
+        [
+          "providerId: number",
+          "providerName: string",
+          "cliKey: string",
+          "triggerSource: IqTriggerSource",
+          "testedModel: string | null",
+          "startedAtMs: number",
+          "phase: string",
+          "stepIndex: number",
+          "stepTotal: number",
+          "stepLabel: string",
+          "activeTraceId: string | null",
+          "completedTokens: number",
+          "completedCases: IqCaseResult[]",
+        ],
+      ],
+      [
+        "GlobalIqRunSummary",
+        ["providerName: string", "cliKey: string", "summary: ProviderIqRunSummary"],
+      ],
+      [
+        "GlobalIqArtifactView",
+        ["providerName: string", "cliKey: string", "artifact: ProviderIqArtifactView"],
+      ],
+    ] as const) {
+      const body = extractTypeBody(bindingsSource, dto);
+      for (const field of fields) expect(body).toContain(`${field};`);
+    }
+    const activeRunsCommand = extractGeneratedCommand(bindingsSource, "iqActiveRunsSnapshot");
+    expect(activeRunsCommand).toContain("Promise<ActiveIqRunSnapshot[]>");
+    expect(activeRunsCommand).toContain('TAURI_INVOKE("iq_active_runs_snapshot")');
   });
 
   it("exports usage and fingerprint DTOs with nullable observations", () => {
@@ -307,12 +455,19 @@ describe("generated/bindings.ts contract", () => {
   it("keeps Result commands wrapped in ok/error envelopes while raw commands stay raw", () => {
     const settingsGet = extractGeneratedCommand(bindingsSource, "settingsGet");
     const gatewayStart = extractGeneratedCommand(bindingsSource, "gatewayStart");
-    const requestLogsListAll = extractGeneratedCommand(bindingsSource, "requestLogsListAll");
+    const changedResultCommands = [
+      "requestLogsListAll",
+      "requestLogsListAfterIdAll",
+      "iqRunsListAll",
+      "iqArtifactsListAll",
+    ].map((command) => extractGeneratedCommand(bindingsSource, command));
     const gatewayStatus = extractGeneratedCommand(bindingsSource, "gatewayStatus");
 
-    for (const body of [settingsGet, gatewayStart, requestLogsListAll]) {
+    for (const body of [settingsGet, gatewayStart, ...changedResultCommands]) {
       expect(body).toContain("Promise<Result<");
-      expect(body).toContain('return { status: "ok", data: await TAURI_INVOKE(');
+      expect(body.replace(/\s+/g, " ")).toContain(
+        'return { status: "ok", data: await TAURI_INVOKE('
+      );
       expect(body).toContain('return { status: "error", error: e as any };');
     }
 

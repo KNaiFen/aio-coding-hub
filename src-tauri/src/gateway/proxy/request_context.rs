@@ -44,6 +44,8 @@ pub(super) struct RequestContext<R: tauri::Runtime = tauri::Wry> {
     pub(super) strip_request_content_encoding_seed: bool,
     pub(super) special_settings: Arc<Mutex<Vec<serde_json::Value>>>,
     pub(super) provider_health_neutral: bool,
+    pub(super) internal_source: Option<super::GatewayInternalSource>,
+    pub(super) internal_context: Option<super::InternalGatewayRequestContext>,
     pub(super) is_codex_model_discovery: bool,
     pub(super) provider_base_url_ping_cache_ttl_seconds: u32,
     pub(super) verbose_provider_error: bool,
@@ -117,6 +119,8 @@ impl<R: tauri::Runtime> RequestContext<R> {
             strip_request_content_encoding_seed,
             special_settings,
             provider_health_neutral,
+            internal_source,
+            internal_context,
             is_codex_model_discovery,
             provider_base_url_ping_cache_ttl_seconds,
             verbose_provider_error,
@@ -159,11 +163,20 @@ impl<R: tauri::Runtime> RequestContext<R> {
             upstream_first_byte_timeout,
             upstream_stream_idle_timeout,
             upstream_request_timeout_non_streaming,
-        ) = Self::upstream_timeouts_from_secs(
-            upstream_first_byte_timeout_secs,
-            upstream_stream_idle_timeout_secs,
-            upstream_request_timeout_non_streaming_secs,
-        );
+        ) = match internal_context
+            .as_ref()
+            .and_then(|internal| internal.timeout_override_secs.filter(|secs| *secs > 0))
+        {
+            Some(secs) => {
+                let timeout = duration_from_secs(secs);
+                (timeout, timeout, timeout)
+            }
+            None => Self::upstream_timeouts_from_secs(
+                upstream_first_byte_timeout_secs,
+                upstream_stream_idle_timeout_secs,
+                upstream_request_timeout_non_streaming_secs,
+            ),
+        };
 
         let base_headers = build_base_headers(headers);
 
@@ -197,6 +210,8 @@ impl<R: tauri::Runtime> RequestContext<R> {
             strip_request_content_encoding_seed,
             special_settings,
             provider_health_neutral,
+            internal_source,
+            internal_context,
             is_codex_model_discovery,
             provider_base_url_ping_cache_ttl_seconds,
             verbose_provider_error,
@@ -339,6 +354,8 @@ pub(super) struct RequestContextParts<R: tauri::Runtime = tauri::Wry> {
     pub(super) strip_request_content_encoding_seed: bool,
     pub(super) special_settings: Arc<Mutex<Vec<serde_json::Value>>>,
     pub(super) provider_health_neutral: bool,
+    pub(super) internal_source: Option<super::GatewayInternalSource>,
+    pub(super) internal_context: Option<super::InternalGatewayRequestContext>,
     pub(super) is_codex_model_discovery: bool,
     pub(super) provider_base_url_ping_cache_ttl_seconds: u32,
     pub(super) verbose_provider_error: bool,

@@ -97,6 +97,7 @@ pub(super) fn push_special_setting(special_settings: &SpecialSettings, setting: 
 
 pub(super) struct EarlyErrorLogCtx<'a, R: tauri::Runtime = tauri::Wry> {
     telemetry: &'a crate::gateway::proxy::telemetry::RequestTelemetryState,
+    internal_source: Option<crate::gateway::GatewayInternalSource>,
     pub(super) state: &'a GatewayAppState<R>,
     pub(super) trace_id: &'a str,
     pub(super) cli_key: &'a str,
@@ -114,6 +115,7 @@ pub(super) fn build_early_error_log_ctx<'a, R: tauri::Runtime>(
 ) -> EarlyErrorLogCtx<'a, R> {
     EarlyErrorLogCtx {
         telemetry: &ctx.telemetry,
+        internal_source: ctx.internal_source,
         state: &ctx.state,
         trace_id: &ctx.trace_id,
         cli_key: &ctx.cli_key,
@@ -132,6 +134,7 @@ fn build_early_error_log_ctx_from_request<'a, R: tauri::Runtime>(
 ) -> EarlyErrorLogCtx<'a, R> {
     EarlyErrorLogCtx {
         telemetry: &ctx.telemetry,
+        internal_source: ctx.internal_source,
         state: &ctx.state,
         trace_id: &ctx.trace_id,
         cli_key: &ctx.cli_key,
@@ -165,7 +168,14 @@ pub(in crate::gateway::proxy) async fn respond_no_enabled_provider_after_limit_e
         }),
     );
     let contract = early_error_contract(EarlyErrorKind::NoEnabledProvider);
-    let message = format!("no enabled provider for cli_key={}", ctx.cli_key);
+    let message = if let Some(internal) = ctx.internal_context.as_ref() {
+        format!(
+            "指定供应商已达消费限额或 OAuth 剩余额度不足 (provider_id={})",
+            internal.pinned_provider_id
+        )
+    } else {
+        format!("no enabled provider for cli_key={}", ctx.cli_key)
+    };
     let special_settings_json = response_fixer::special_settings_json(&ctx.special_settings);
     let log_ctx = build_early_error_log_ctx_from_request(ctx);
     respond_early_error_with_enqueue(
@@ -206,6 +216,7 @@ fn early_error_request_end_args<'a, R: tauri::Runtime>(
 ) -> RequestEndArgs<'a, R> {
     RequestEndArgs::from_context(RequestEndContextArgs {
         oauth_cost_source_provider_id: ctx.telemetry.oauth_cost_source_provider_id(),
+        internal_source: ctx.internal_source,
         request_telemetry_json: ctx.telemetry.json(None),
         deps: RequestEndDeps::new(
             &ctx.state.app,

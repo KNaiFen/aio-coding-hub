@@ -2,9 +2,12 @@ import { describe, expect, it } from "vitest";
 import { tauriInvoke, tauriListen } from "../../../test/mocks/tauri";
 import { clearTauriRuntime, setTauriRuntime } from "../../../test/utils/tauriRuntime";
 import {
+  iqActiveRunsSnapshot,
+  iqArtifactsListAll,
   iqFingerprintBankStatusGet,
   iqFingerprintBankSync,
   iqGlobalSettingsSet,
+  iqRunsListAll,
   iqTestCaptureSubmit,
   listenIqTestUpdated,
   listenIqVisualCaptureRequest,
@@ -33,6 +36,8 @@ describe("IQ test IPC", () => {
       normalIntervalMinutes: 60,
       abnormalIntervalMinutes: 5,
       testModel: "   ",
+      fingerprintExpectedTarget: null,
+      fingerprintMinConfidence: 85,
       suiteMode: "all",
       caseUuids: ["test-case"],
       roundRobinCursor: 0,
@@ -62,9 +67,10 @@ describe("IQ test IPC", () => {
       defaultJudgeModel: " model-v1 ",
       retentionDays: 30,
       maxArtifactsPerProvider: 25,
+      fingerprintAutoSyncEnabled: false,
     };
     const normalized = { ...input, defaultJudgeProviderUuid: null, defaultJudgeModel: "model-v1" };
-    const saved = { ...normalized, updatedAt: 20 };
+    const saved = { ...normalized, fingerprintLastSyncCheckAt: null, updatedAt: 20 };
     tauriInvoke.mockResolvedValueOnce(saved);
 
     await expect(iqGlobalSettingsSet(input)).resolves.toEqual(saved);
@@ -73,14 +79,33 @@ describe("IQ test IPC", () => {
 
   it("uses generated argument names and preserves a false capture acknowledgement", async () => {
     const result = { ok: false, frames: [], reason: "视觉截帧超时", runtimeErrors: [] };
-    tauriInvoke.mockResolvedValueOnce([]).mockResolvedValueOnce(false);
+    tauriInvoke
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce(false)
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([]);
     await expect(providerIqTimelinesGet([7, 9], 36)).resolves.toEqual([]);
     await expect(iqTestCaptureSubmit("job-1", result)).resolves.toBe(false);
+    await expect(
+      iqRunsListAll({ cliKey: " codex ", providerId: 7, verdictFilter: " pass " })
+    ).resolves.toEqual([]);
+    await expect(iqArtifactsListAll()).resolves.toEqual([]);
     expect(tauriInvoke).toHaveBeenCalledWith("provider_iq_timelines_get", {
       providerIds: [7, 9],
       bucketCount: 36,
     });
     expect(tauriInvoke).toHaveBeenCalledWith("iq_test_capture_submit", { jobId: "job-1", result });
+    expect(tauriInvoke).toHaveBeenCalledWith("iq_runs_list_all", {
+      cliKey: "codex",
+      providerId: 7,
+      verdictFilter: "pass",
+      limit: null,
+    });
+    expect(tauriInvoke).toHaveBeenCalledWith("iq_artifacts_list_all", {
+      cliKey: null,
+      providerId: null,
+      limit: null,
+    });
   });
 
   it("allows subscribing and unsubscribing outside the desktop runtime", async () => {
@@ -89,10 +114,24 @@ describe("IQ test IPC", () => {
     expect(tauriListen).not.toHaveBeenCalled();
   });
 
+  it("reads active runs through IPC and returns an empty list outside desktop runtime", async () => {
+    await expect(iqActiveRunsSnapshot()).resolves.toEqual([]);
+    expect(tauriInvoke).not.toHaveBeenCalled();
+
+    setTauriRuntime();
+    try {
+      tauriInvoke.mockResolvedValueOnce([]);
+      await expect(iqActiveRunsSnapshot()).resolves.toEqual([]);
+      expect(tauriInvoke).toHaveBeenCalledWith("iq_active_runs_snapshot");
+    } finally {
+      clearTauriRuntime();
+    }
+  });
+
   it("forwards IQ batch 2 operations with normalized arguments and preserves false acknowledgements", async () => {
     setTauriRuntime();
     try {
-      const bank = { ready: true, modelCount: 3, builtAt: "2026-01-01", sha256: "hash" };
+      const bank = { ready: true, modelCount: 3, builtAt: "2026-01-01", sha256: "hash", models: [] };
       const usage = { todayFingerprintRuns: 1, todayFingerprintTokens: 25 };
       const run = { id: 12, providerId: 7, decision: "partial" };
       const retest = { summary: { id: 13, providerId: 7 } };

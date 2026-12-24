@@ -451,20 +451,6 @@ pub(crate) fn next_frame_end(buffer: &[u8]) -> Option<usize> {
     crate::gateway::proxy::sse::find_sse_event_end(buffer)
 }
 
-pub(crate) fn gemini_oauth_frame(
-    stream: &mut ProbeStream,
-    bytes: &[u8],
-) -> Result<(), &'static str> {
-    let frame = std::str::from_utf8(bytes).map_err(|_| "PROBE_STRUCTURE")?;
-    if !frame.lines().any(|line| line.starts_with("data:")) {
-        return Ok(());
-    }
-    let (_, value) = crate::gateway::proxy::sse::parse_sse_frame(frame).ok_or("PROBE_STRUCTURE")?;
-    let response = gemini_oauth_response(&value)?;
-    let frame = format!("data: {response}\n\n");
-    stream.frame(frame.as_bytes())
-}
-
 pub(crate) fn gemini_oauth_response(value: &Value) -> Result<&Value, &'static str> {
     no_error(value)?;
     value.get("response").ok_or("PROBE_STRUCTURE")
@@ -573,16 +559,6 @@ mod tests {
                 expected
             );
             assert_eq!(stream.terminal(), expected.is_ok());
-            let mut wrapped_stream = ProbeStream::new(ProbeProtocol::Gemini);
-            let wrapped = json!({"response": value});
-            assert_eq!(
-                gemini_oauth_frame(
-                    &mut wrapped_stream,
-                    format!("data: {wrapped}\n\n").as_bytes()
-                ),
-                expected
-            );
-            assert_eq!(wrapped_stream.terminal(), expected.is_ok());
         }
     }
 
@@ -653,7 +629,7 @@ mod tests {
     }
 
     #[test]
-    fn streaming_errors_and_gemini_wrapper_do_not_become_answers() {
+    fn streaming_errors_do_not_become_answers() {
         for frame in [
             b"data: {broken}\n\n".as_slice(),
             b"event: error\ndata: {}\n\n",
@@ -663,10 +639,12 @@ mod tests {
                 .frame(frame)
                 .is_err());
         }
-        let mut stream = ProbeStream::new(ProbeProtocol::Gemini);
-        gemini_oauth_frame(&mut stream, b"data: {\"response\":{\"candidates\":[{\"index\":0,\"finishReason\":\"MAX_TOKENS\",\"content\":{\"parts\":[{\"text\":\"OK\"}]}}]}}\n\n").unwrap();
-        assert!(stream.terminal());
-        assert!(gemini_oauth_frame(&mut stream, b"data: {\"error\":\"failed\"}\n\n").is_err());
+        let wrapped = json!({"response":{"candidates":[{"index":0,"finishReason":"MAX_TOKENS","content":{"parts":[{"text":"OK"}]}}]}});
+        assert!(gemini_oauth_response(&wrapped).is_ok());
+        assert_eq!(
+            gemini_oauth_response(&json!({"error":"failed","response":{"candidates":[]}})),
+            Err("PROBE_UPSTREAM_ERROR")
+        );
     }
 
     #[test]

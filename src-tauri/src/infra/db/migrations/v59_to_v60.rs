@@ -1,6 +1,7 @@
 //! Usage: SQLite migration v59->v60 - IQ-test limits, observability and protected history.
 
 use rusqlite::Connection;
+use crate::domain::iq_test::presets::{seed_builtin_cases, BuiltinCaseSchema};
 
 const CASE_SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS iq_test_cases (
@@ -138,7 +139,7 @@ CREATE INDEX IF NOT EXISTS idx_provider_iq_fp_provider_time
 
 pub(super) fn ensure_iq_test_schema(conn: &Connection) -> crate::shared::error::AppResult<()> {
     create_iq_test_schema_v60(conn)?;
-    crate::domain::iq_test::presets::seed_builtin_cases(conn, true)
+    seed_builtin_cases(conn, BuiltinCaseSchema::V60)
 }
 
 fn ensure_config_columns(conn: &Connection) -> crate::shared::error::AppResult<()> {

@@ -20,6 +20,7 @@ function makeLog(
     method: "POST",
     path: "/v1/messages",
     excluded_from_stats: false,
+    internal_source: null,
     special_settings_json: null,
     requested_model: null,
     status: 200,

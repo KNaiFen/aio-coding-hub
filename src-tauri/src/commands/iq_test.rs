@@ -226,6 +226,14 @@ pub(crate) async fn provider_iq_timelines_get(
 
 #[tauri::command]
 #[specta::specta]
+pub(crate) fn iq_active_runs_snapshot(
+    runtime: tauri::State<'_, IqTestRuntimeState>,
+) -> Vec<ActiveIqRunSnapshot> {
+    runtime.active_runs_snapshot()
+}
+
+#[tauri::command]
+#[specta::specta]
 pub(crate) async fn provider_iq_runs_list(
     app: tauri::AppHandle,
     db_state: tauri::State<'_, DbInitState>,
@@ -247,6 +255,39 @@ pub(crate) async fn provider_iq_runs_list(
     })
     .await
     .map_err(String::from)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn iq_runs_list_all(
+    app: tauri::AppHandle,
+    db_state: tauri::State<'_, DbInitState>,
+    cli_key: Option<String>,
+    provider_id: Option<i64>,
+    verdict_filter: Option<String>,
+    limit: Option<u32>,
+) -> Result<Vec<GlobalIqRunSummary>, String> {
+    let db = ensure_db_ready(app, db_state.inner()).await.map_err(String::from)?;
+    blocking::run("iq_runs_list_all", move || {
+        let conn = db.open_connection()?;
+        store::list_all_runs(&conn, cli_key.as_deref(), provider_id, verdict_filter.as_deref(), limit.unwrap_or(50))
+    }).await.map_err(String::from)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn iq_artifacts_list_all(
+    app: tauri::AppHandle,
+    db_state: tauri::State<'_, DbInitState>,
+    cli_key: Option<String>,
+    provider_id: Option<i64>,
+    limit: Option<u32>,
+) -> Result<Vec<GlobalIqArtifactView>, String> {
+    let db = ensure_db_ready(app, db_state.inner()).await.map_err(String::from)?;
+    blocking::run("iq_artifacts_list_all", move || {
+        let conn = db.open_connection()?;
+        store::list_all_artifacts(&conn, cli_key.as_deref(), provider_id, limit.unwrap_or(50))
+    }).await.map_err(String::from)
 }
 
 #[tauri::command]

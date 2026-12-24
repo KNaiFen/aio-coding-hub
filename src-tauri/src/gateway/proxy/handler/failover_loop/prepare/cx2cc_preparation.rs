@@ -84,6 +84,7 @@ pub(super) async fn prepare<R: tauri::Runtime>(args: Cx2ccPreparationInput<'_, R
             &args.input.state,
             &source_cli_key,
             &source,
+            args.input.internal_context.as_ref(),
         )
         .await
         {

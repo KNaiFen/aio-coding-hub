@@ -1,13 +1,19 @@
-import { useId } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useQueries } from "@tanstack/react-query";
-import { AlertTriangle, ExternalLink, ListChecks, X } from "lucide-react";
+import { AlertTriangle, ExternalLink, ListChecks, RefreshCw, X } from "lucide-react";
+import { toast } from "sonner";
 import { CLI_KEYS, cliShortLabel } from "../../constants/clis";
 import {
   IQ_REASONING_EFFORT_LABELS,
   IQ_SUITE_MODE_LABELS,
   IQ_TEST_LIMITS,
 } from "../../constants/iqTest";
-import { useIqGlobalSettingsQuery, useIqTestCasesQuery } from "../../query/iqTest";
+import {
+  useIqFingerprintBankStatusQuery,
+  useIqFingerprintBankSyncMutation,
+  useIqGlobalSettingsQuery,
+  useIqTestCasesQuery,
+} from "../../query/iqTest";
 import { providersKeys } from "../../query/keys";
 import type {
   IqCaseKind,
@@ -27,6 +33,7 @@ import { cn } from "../../utils/cn";
 import { formatUnknownError } from "../../utils/errors";
 import { RadioButtonGroup } from "./RadioButtonGroup";
 import {
+  hasControlChar,
   validateQuietHoursPair,
   type IqJudgeModeChoice,
   type UseProviderIqConfigDraftReturn,
@@ -35,6 +42,7 @@ import {
 const CASE_KIND_TAGS: Record<IqCaseKind, string> = {
   text: "文本",
   visual_html: "画图动效",
+  fingerprint: "模型指纹",
 };
 
 const EVAL_MODE_TAGS: Record<IqEvalMode, string> = {
@@ -42,6 +50,7 @@ const EVAL_MODE_TAGS: Record<IqEvalMode, string> = {
   keyword_regex: "关键词",
   llm_judge: "AI 裁判",
   hybrid: "混合",
+  fingerprint: "模型指纹",
 };
 
 function caseRequiresJudge(evalMode: IqEvalMode): boolean {
@@ -81,6 +90,7 @@ export function ProviderIqTestSection({
   const isEdit = mode === "edit" && provider != null;
   const casesQuery = useIqTestCasesQuery({ enabled: isEdit && active });
   const globalSettingsQuery = useIqGlobalSettingsQuery({ enabled: isEdit && active });
+  const syncBankMutation = useIqFingerprintBankSyncMutation();
   const crossCliQueries = useQueries({
     queries: CLI_KEYS.map((cliKey) => ({
       queryKey: providersKeys.list(cliKey),
@@ -89,6 +99,8 @@ export function ProviderIqTestSection({
     })),
   });
 
+  const [customTargetMode, setCustomTargetMode] = useState(false);
+  const targetInputRef = useRef<HTMLInputElement>(null);
   const casesErrorId = useId();
   const judgeProvidersLoading = crossCliQueries.some((q) => q.isLoading);
   const judgeProvidersError = crossCliQueries.some((q) => q.isError);
@@ -101,8 +113,88 @@ export function ProviderIqTestSection({
     }
   };
 
-  const cases = casesQuery.data ?? [];
+  const cases = useMemo(() => casesQuery.data ?? [], [casesQuery.data]);
   const draft = iq.draft;
+  const setFingerprintCaseUuids = iq.setFingerprintCaseUuids;
+  useEffect(() => {
+    if (!casesQuery.data) return;
+    setFingerprintCaseUuids(
+      casesQuery.data
+        .filter((item) => item.caseKind === "fingerprint")
+        .map((item) => item.caseUuid)
+    );
+  }, [casesQuery.data, setFingerprintCaseUuids]);
+
+  const selectedCaseSet = useMemo(() => new Set(draft?.caseUuids ?? []), [draft?.caseUuids]);
+  const selectedCasesRequireJudge = cases.some(
+    (item) => selectedCaseSet.has(item.caseUuid) && caseRequiresJudge(item.evalMode)
+  );
+  const hasSelectedFingerprintCase = cases.some(
+    (item) => selectedCaseSet.has(item.caseUuid) && item.caseKind === "fingerprint"
+  );
+
+  const bankStatusQuery = useIqFingerprintBankStatusQuery({
+    enabled: isEdit && active && Boolean(draft?.enabled) && hasSelectedFingerprintCase,
+  });
+  const bankStatus = bankStatusQuery.data ?? null;
+  const { familyOptions, modelOptions, presetValues } = useMemo(() => {
+    const models = bankStatus?.models ?? [];
+    const familyMap = new Map<string, string>();
+    for (const item of models) {
+      if (!familyMap.has(item.family)) {
+        familyMap.set(item.family, item.familyName);
+      }
+    }
+    const families = Array.from(familyMap.entries())
+      .map(([id, name]) => ({ value: `family:${id}`, label: `家族 · ${name}` }))
+      .sort((a, b) => a.label.localeCompare(b.label, "zh-CN"));
+    const sortedModels = [...models]
+      .sort((a, b) => {
+        const familyCompare = a.familyName.localeCompare(b.familyName, "zh-CN");
+        if (familyCompare !== 0) return familyCompare;
+        return a.displayName.localeCompare(b.displayName, "zh-CN");
+      })
+      .map((item) => ({
+        value: `model:${item.id}`,
+        label: `${item.displayName} (${item.id})`,
+      }));
+    const values = new Set<string>([
+      ...families.map((item) => item.value),
+      ...sortedModels.map((item) => item.value),
+    ]);
+    return { familyOptions: families, modelOptions: sortedModels, presetValues: values };
+  }, [bankStatus?.models]);
+
+  const currentFingerprintTarget = draft?.fingerprintExpectedTarget.trim() ?? "";
+  const selectedTargetPreset = customTargetMode
+    ? "__custom__"
+    : !currentFingerprintTarget
+      ? ""
+      : presetValues.has(currentFingerprintTarget)
+        ? currentFingerprintTarget
+        : "__custom__";
+
+  const fingerprintConfidenceRaw = draft?.fingerprintMinConfidence.trim() ?? "";
+  const fingerprintConfidenceInvalid =
+    draft != null &&
+    (!/^\d+$/.test(fingerprintConfidenceRaw) ||
+      Number(fingerprintConfidenceRaw) < 50 ||
+      Number(fingerprintConfidenceRaw) > 99);
+
+  const fingerprintTargetInvalid =
+    currentFingerprintTarget.length > 0 &&
+    (new TextEncoder().encode(currentFingerprintTarget).length > 256 ||
+      hasControlChar(currentFingerprintTarget));
+
+  const handleSyncBankInline = async () => {
+    if (syncBankMutation.isPending) return;
+    try {
+      const status = await syncBankMutation.mutateAsync(false);
+      toast(status.ready ? "参考指纹库已同步" : "参考指纹库未就绪");
+    } catch (error) {
+      toast(`同步参考指纹库失败：${formatUnknownError(error)}`);
+    }
+  };
   const quietHoursValidation = draft
     ? validateQuietHoursPair(draft.quietHoursStart, draft.quietHoursEnd)
     : null;
@@ -117,11 +209,6 @@ export function ProviderIqTestSection({
     (!/^-?\d+$/.test(dailyMaxRunsRaw) ||
       Number(dailyMaxRunsRaw) < IQ_TEST_LIMITS.dailyMaxRuns.min ||
       Number(dailyMaxRunsRaw) > IQ_TEST_LIMITS.dailyMaxRuns.max);
-
-  const selectedCaseSet = new Set(draft?.caseUuids ?? []);
-  const selectedCasesRequireJudge = cases.some(
-    (item) => selectedCaseSet.has(item.caseUuid) && caseRequiresJudge(item.evalMode)
-  );
 
   const globalJudgeUuid = globalSettingsQuery.data?.defaultJudgeProviderUuid?.trim() || null;
   const globalJudgeModel = globalSettingsQuery.data?.defaultJudgeModel?.trim() || null;
@@ -573,9 +660,11 @@ export function ProviderIqTestSection({
                               <span className="whitespace-nowrap rounded border border-line-subtle bg-surface-inset px-1.5 py-0.5 text-[11px] text-muted-foreground">
                                 {CASE_KIND_TAGS[item.caseKind]}
                               </span>
-                              <span className="whitespace-nowrap rounded border border-line-subtle bg-surface-inset px-1.5 py-0.5 text-[11px] text-muted-foreground">
-                                {EVAL_MODE_TAGS[item.evalMode]}
-                              </span>
+                              {item.caseKind === "fingerprint" && item.evalMode === "fingerprint" ? null : (
+                                <span className="whitespace-nowrap rounded border border-line-subtle bg-surface-inset px-1.5 py-0.5 text-[11px] text-muted-foreground">
+                                  {EVAL_MODE_TAGS[item.evalMode]}
+                                </span>
+                              )}
                             </span>
                           </label>
                         );
@@ -589,6 +678,156 @@ export function ProviderIqTestSection({
                     </p>
                   ) : null}
                 </div>
+
+                {/* 模型指纹校验目标（仅勾选指纹题时展开） */}
+                {hasSelectedFingerprintCase ? (
+                  <div
+                    data-testid="fingerprint-target-section"
+                    className="space-y-3 border-t border-line-subtle/70 pt-4 animate-in fade-in-0 duration-150 motion-reduce:animate-none"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[13px] font-medium text-foreground">
+                        模型指纹校验目标
+                      </span>
+                      {bankStatusQuery.isSuccess && bankStatus !== null && !bankStatus.ready ? (
+                        <div className="flex flex-wrap items-center gap-2 text-[11.5px] text-amber-700 dark:text-amber-300">
+                          <span>参考库未同步，可手填目标或先同步</span>
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            size="sm"
+                            className="h-6 whitespace-nowrap px-2 text-[11px]"
+                            disabled={disabled || syncBankMutation.isPending}
+                            onClick={() => void handleSyncBankInline()}
+                          >
+                            {syncBankMutation.isPending ? (
+                              <>
+                                <span aria-hidden="true" className="inline-flex">
+                                  <Spinner size="sm" />
+                                </span>
+                                同步中…
+                              </>
+                            ) : (
+                              <>
+                                <RefreshCw className="h-3 w-3" aria-hidden="true" />
+                                同步参考库
+                              </>
+                            )}
+                          </Button>
+                        </div>
+                      ) : bankStatusQuery.isLoading ? (
+                        <span className="inline-flex items-center gap-1.5 text-[11.5px] text-muted-foreground">
+                          <Spinner size="sm" />
+                          <span>加载参考库…</span>
+                        </span>
+                      ) : null}
+                    </div>
+
+                    <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_148px]">
+                      <FormField label="预期底层家族 / 模型">
+                        {(id) => (
+                          <Select
+                            id={id}
+                            aria-label="预期底层家族或模型预设"
+                            value={selectedTargetPreset}
+                            disabled={disabled}
+                            onChange={(event) => {
+                              const value = event.currentTarget.value;
+                              if (value === "__custom__") {
+                                setCustomTargetMode(true);
+                                targetInputRef.current?.focus();
+                                return;
+                              }
+                              setCustomTargetMode(false);
+                              iq.setFingerprintExpectedTarget(value);
+                            }}
+                          >
+                            <option value="">仅观测不判降智（留空）</option>
+                            {familyOptions.length > 0 ? (
+                              <optgroup label="按家族匹配">
+                                {familyOptions.map((option) => (
+                                  <option key={option.value} value={option.value}>
+                                    {option.label}
+                                  </option>
+                                ))}
+                              </optgroup>
+                            ) : null}
+                            {modelOptions.length > 0 ? (
+                              <optgroup label="按模型匹配">
+                                {modelOptions.map((option) => (
+                                  <option key={option.value} value={option.value}>
+                                    {option.label}
+                                  </option>
+                                ))}
+                              </optgroup>
+                            ) : null}
+                            <option value="__custom__">自定义输入</option>
+                          </Select>
+                        )}
+                      </FormField>
+
+                      <FormField label="目标值（可手填微调）">
+                        {(id) => (
+                          <Input
+                            ref={targetInputRef}
+                            id={id}
+                            mono
+                            aria-label="预期底层家族或模型"
+                            aria-invalid={fingerprintTargetInvalid}
+                            value={draft.fingerprintExpectedTarget}
+                            placeholder="如 family:claude 或 model:claude-sonnet-4"
+                            disabled={disabled}
+                            onChange={(event) => {
+                              setCustomTargetMode(true);
+                              iq.setFingerprintExpectedTarget(event.currentTarget.value);
+                            }}
+                          />
+                        )}
+                      </FormField>
+
+                      <FormField label="最低置信度门槛（%）" hint="50–99">
+                        {(id, hintId) => (
+                          <div className="flex items-center gap-1.5">
+                            <Input
+                              id={id}
+                              aria-describedby={hintId}
+                              aria-label="指纹最低置信度门槛"
+                              aria-invalid={fingerprintConfidenceInvalid}
+                              type="number"
+                              min={50}
+                              max={99}
+                              step={1}
+                              value={draft.fingerprintMinConfidence}
+                              disabled={disabled}
+                              className="w-24 tabular-nums"
+                              onChange={(event) =>
+                                iq.setFingerprintMinConfidence(event.currentTarget.value)
+                              }
+                            />
+                            <span className="shrink-0 font-mono text-xs text-muted-foreground">
+                              %
+                            </span>
+                          </div>
+                        )}
+                      </FormField>
+                    </div>
+
+                    <p className="text-[11.5px] text-muted-foreground">
+                      低于门槛或未配预期时仅标待复核，不触发熔断。
+                    </p>
+
+                    {fingerprintTargetInvalid ? (
+                      <p role="alert" className="text-xs text-rose-600 dark:text-rose-400">
+                        预期模型或家族目标不能超过 256 字节，且不能包含控制字符。
+                      </p>
+                    ) : null}
+                    {fingerprintConfidenceInvalid ? (
+                      <p role="alert" className="text-xs text-rose-600 dark:text-rose-400">
+                        最低置信度门槛必须为 50–99 的整数。
+                      </p>
+                    ) : null}
+                  </div>
+                ) : null}
 
                 {/* 可信裁判模型 */}
                 <div className="space-y-3 border-t border-line-subtle/70 pt-4">

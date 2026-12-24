@@ -19,6 +19,7 @@ use std::time::{Duration, Instant};
 pub(super) const MAX_NON_SSE_BODY_BYTES: usize = 20 * 1024 * 1024;
 
 pub(super) struct CommonCtxArgs<'a, R: tauri::Runtime = tauri::Wry> {
+    pub(super) internal_source: Option<crate::gateway::GatewayInternalSource>,
     pub(super) telemetry: &'a RequestTelemetryState,
     pub(super) state: &'a GatewayAppState<R>,
     pub(super) cli_key: &'a String,
@@ -43,6 +44,7 @@ pub(super) struct CommonCtxArgs<'a, R: tauri::Runtime = tauri::Wry> {
     pub(super) upstream_first_byte_timeout_secs: u32,
     pub(super) upstream_first_byte_timeout: Option<Duration>,
     pub(super) upstream_stream_idle_timeout: Option<Duration>,
+    pub(super) internal_timeout_override: bool,
     pub(super) stream_internal_error_guard: Duration,
     pub(super) upstream_request_timeout_non_streaming: Option<Duration>,
     pub(super) verbose_provider_error: bool,
@@ -55,6 +57,7 @@ pub(super) struct CommonCtxArgs<'a, R: tauri::Runtime = tauri::Wry> {
 }
 
 pub(super) struct CommonCtx<'a, R: tauri::Runtime = tauri::Wry> {
+    pub(super) internal_source: Option<crate::gateway::GatewayInternalSource>,
     pub(super) telemetry: &'a RequestTelemetryState,
     pub(super) state: &'a GatewayAppState<R>,
     pub(super) cli_key: &'a String,
@@ -79,6 +82,7 @@ pub(super) struct CommonCtx<'a, R: tauri::Runtime = tauri::Wry> {
     pub(super) upstream_first_byte_timeout_secs: u32,
     pub(super) upstream_first_byte_timeout: Option<Duration>,
     pub(super) upstream_stream_idle_timeout: Option<Duration>,
+    pub(super) internal_timeout_override: bool,
     pub(super) stream_internal_error_guard: Duration,
     pub(super) upstream_request_timeout_non_streaming: Option<Duration>,
     pub(super) verbose_provider_error: bool,
@@ -103,6 +107,7 @@ impl<'a, R: tauri::Runtime> CommonCtx<'a, R> {
         Self {
             state: args.state,
             telemetry: args.telemetry,
+            internal_source: args.internal_source,
             cli_key: args.cli_key,
             forwarded_path: args.forwarded_path,
             observe: args.observe,
@@ -125,6 +130,7 @@ impl<'a, R: tauri::Runtime> CommonCtx<'a, R> {
             upstream_first_byte_timeout_secs: args.upstream_first_byte_timeout_secs,
             upstream_first_byte_timeout: args.upstream_first_byte_timeout,
             upstream_stream_idle_timeout: args.upstream_stream_idle_timeout,
+            internal_timeout_override: args.internal_timeout_override,
             stream_internal_error_guard: args.stream_internal_error_guard,
             upstream_request_timeout_non_streaming: args.upstream_request_timeout_non_streaming,
             verbose_provider_error: args.verbose_provider_error,
@@ -146,6 +152,7 @@ impl<'a, R: tauri::Runtime> From<CommonCtxArgs<'a, R>> for CommonCtx<'a, R> {
 }
 
 pub(super) struct CommonCtxOwned<'a, R: tauri::Runtime = tauri::Wry> {
+    pub(super) internal_source: Option<crate::gateway::GatewayInternalSource>,
     pub(super) telemetry: RequestTelemetryState,
     pub(super) state: &'a GatewayAppState<R>,
     pub(super) cli_key: String,
@@ -169,6 +176,7 @@ pub(super) struct CommonCtxOwned<'a, R: tauri::Runtime = tauri::Wry> {
     pub(super) upstream_first_byte_timeout_secs: u32,
     pub(super) upstream_first_byte_timeout: Option<Duration>,
     pub(super) upstream_stream_idle_timeout: Option<Duration>,
+    pub(super) internal_timeout_override: bool,
     pub(super) enable_debug_log: bool,
     pub(super) stream_internal_error_guard: Duration,
     pub(super) upstream_request_timeout_non_streaming: Option<Duration>,
@@ -184,6 +192,7 @@ impl<'a, R: tauri::Runtime> From<CommonCtx<'a, R>> for CommonCtxOwned<'a, R> {
         Self {
             state: ctx.state,
             telemetry: ctx.telemetry.clone(),
+            internal_source: ctx.internal_source,
             cli_key: ctx.cli_key.clone(),
             forwarded_path: ctx.forwarded_path.clone(),
             observe: ctx.observe,
@@ -205,6 +214,7 @@ impl<'a, R: tauri::Runtime> From<CommonCtx<'a, R>> for CommonCtxOwned<'a, R> {
             upstream_first_byte_timeout_secs: ctx.upstream_first_byte_timeout_secs,
             upstream_first_byte_timeout: ctx.upstream_first_byte_timeout,
             upstream_stream_idle_timeout: ctx.upstream_stream_idle_timeout,
+            internal_timeout_override: ctx.internal_timeout_override,
             enable_debug_log: ctx.enable_debug_log,
             stream_internal_error_guard: ctx.stream_internal_error_guard,
             upstream_request_timeout_non_streaming: ctx.upstream_request_timeout_non_streaming,
@@ -271,9 +281,8 @@ pub(super) fn build_stream_finalize_ctx<R: tauri::Runtime>(
     provider_ctx: &ProviderCtxOwned,
     attempts: &[FailoverAttempt],
     status: u16,
-    attempt_started: Instant,
+    attempt: AttemptCtx<'_>,
     detect_stream_internal_errors: bool,
-    has_custom_headers: bool,
 ) -> StreamFinalizeCtx<R> {
     let attempts_json = serde_json::to_string(attempts).unwrap_or_else(|_| "[]".to_string());
 
@@ -281,7 +290,7 @@ pub(super) fn build_stream_finalize_ctx<R: tauri::Runtime>(
         telemetry: ctx.telemetry.clone(),
         app: ctx.state.app.clone(),
         enable_debug_log: ctx.enable_debug_log,
-        has_custom_headers,
+        has_custom_headers: attempt.has_custom_headers,
         db: ctx.state.db.clone(),
         log_tx: ctx.state.log_tx.clone(),
         circuit: ctx.state.circuit.clone(),
@@ -298,13 +307,15 @@ pub(super) fn build_stream_finalize_ctx<R: tauri::Runtime>(
         observe: ctx.observe,
         query: ctx.query.clone(),
         excluded_from_stats: false,
+        internal_source: ctx.internal_source,
         special_settings: Arc::clone(&ctx.special_settings),
         provider_health_neutral: ctx.provider_health_neutral,
         status,
         error_category: None,
         error_code: None,
         started: ctx.started,
-        attempt_started,
+        attempt_started: attempt.attempt_started,
+        attempt_index: attempt.attempt_index,
         attempts: attempts.to_vec(),
         attempts_json,
         requested_model: provider_ctx
@@ -374,6 +385,7 @@ pub(super) struct AttemptOutcome {
     pub(super) error_category: &'static str,
     pub(super) error_code: &'static str,
     pub(super) error_response_rewrite: Option<UpstreamErrorResponseRewrite>,
+    pub(super) probe_auth_failure: bool,
 }
 
 impl AttemptOutcome {
@@ -382,6 +394,7 @@ impl AttemptOutcome {
             error_category,
             error_code,
             error_response_rewrite: None,
+            probe_auth_failure: false,
         }
     }
 

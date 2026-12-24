@@ -20,6 +20,10 @@ import {
 import { useNavigate } from "react-router-dom";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { cliShortLabel } from "../../constants/clis";
+import {
+  isInternalProbeSource,
+  useShowInternalProbeLogs,
+} from "../../hooks/useShowInternalProbeLogs";
 import { type PersistedRequestLogActivityState } from "../../services/gateway/requestLogState";
 import {
   buildRequestActivitySourceIndex,
@@ -94,6 +98,7 @@ import {
   RealtimeTraceCards,
   UpstreamErrorResponseRuleBadge,
 } from "./RealtimeTraceCards";
+import { InternalSourceBadge } from "./InternalSourceBadge";
 import { RequestLogInlineDetail } from "./RequestLogInlineDetail";
 import { buildPreviewRequestLogs, buildPreviewTraces } from "./previewData";
 
@@ -396,6 +401,7 @@ const RequestLogCard = memo(function RequestLogCard({
 
   const modelSuffix = (
     <>
+      <InternalSourceBadge source={log.internal_source} />
       {!compactMode && isPriorityServiceTier ? (
         <FastModeBadge showCustomTooltip={showCustomTooltip} />
       ) : null}
@@ -716,6 +722,7 @@ export type HomeRequestLogsDisplayOptions = {
   openLogsPageButton: boolean;
   refreshButton: boolean;
   compactModeToggle: boolean;
+  internalProbeToggle?: boolean;
   quickFilters?: boolean;
 };
 
@@ -726,6 +733,7 @@ const DEFAULT_HOME_REQUEST_LOGS_DISPLAY_OPTIONS: HomeRequestLogsDisplayOptions =
   openLogsPageButton: true,
   refreshButton: true,
   compactModeToggle: true,
+  internalProbeToggle: false,
   quickFilters: false,
 };
 
@@ -826,6 +834,8 @@ export type HomeRequestLogsPanelProps = {
   requestLogsAvailable: boolean | null;
   requestLogOrder?: RequestLogProjectionOrder;
   onRefreshRequestLogs: () => void;
+  showInternalProbes?: boolean;
+  onShowInternalProbesChange?: (next: boolean) => void;
   pendingNewRequestCount?: number;
   onRequestLogsTopChange?: (atTop: boolean) => void;
   onRequestLogsScrollMetrics?: (metrics: RequestLogsScrollMetrics) => void;
@@ -857,6 +867,8 @@ export function HomeRequestLogsPanel({
   requestLogsAvailable,
   requestLogOrder = "activity",
   onRefreshRequestLogs,
+  showInternalProbes,
+  onShowInternalProbesChange,
   pendingNewRequestCount = 0,
   onRequestLogsTopChange,
   onRequestLogsScrollMetrics,
@@ -890,6 +902,9 @@ export function HomeRequestLogsPanel({
       // ignore
     }
   };
+  const [storedShowInternalProbes, setStoredShowInternalProbes] = useShowInternalProbeLogs();
+  const effectiveShowInternalProbes = showInternalProbes ?? storedShowInternalProbes;
+  const handleShowInternalProbesChange = onShowInternalProbesChange ?? setStoredShowInternalProbes;
   const [quickFilter, setQuickFilter] = useState<HomeLogQuickFilter>("all");
   const effectiveQuickFilter: HomeLogQuickFilter = resolvedDisplayOptions.quickFilters
     ? quickFilter
@@ -914,19 +929,37 @@ export function HomeRequestLogsPanel({
         query: trace.query,
         requested_model: trace.requested_model ?? null,
         special_settings_json: trace.special_settings_json ?? null,
+        internal_source: trace.internal_source ?? null,
         created_at_ms: trace.first_seen_ms,
         last_activity_ms: trace.last_seen_ms,
         current_attempt: null,
         live_phase: null,
         upload_sent_bytes: null,
         upload_total_bytes: null,
+        stream_chunks: null,
+        stream_received_bytes: null,
+        live_output_tokens: null,
       })),
     [previewTraces]
   );
-  const displayedTraces = traces.length > 0 ? traces : previewTraces;
-  const displayedRequestLogs = requestLogs.length > 0 ? requestLogs : previewRequestLogs;
-  const displayedActiveRequests =
-    activeRequests.length > 0 ? activeRequests : previewActiveRequests;
+  const displayedTraces = useMemo(() => {
+    const base = traces.length > 0 ? traces : previewTraces;
+    return effectiveShowInternalProbes
+      ? base
+      : base.filter((trace) => !isInternalProbeSource(trace.internal_source));
+  }, [effectiveShowInternalProbes, previewTraces, traces]);
+  const displayedRequestLogs = useMemo(() => {
+    const base = requestLogs.length > 0 ? requestLogs : previewRequestLogs;
+    return effectiveShowInternalProbes
+      ? base
+      : base.filter((log) => !isInternalProbeSource(log.internal_source));
+  }, [effectiveShowInternalProbes, previewRequestLogs, requestLogs]);
+  const displayedActiveRequests = useMemo(() => {
+    const base = activeRequests.length > 0 ? activeRequests : previewActiveRequests;
+    return effectiveShowInternalProbes
+      ? base
+      : base.filter((request) => !isInternalProbeSource(request.internal_source));
+  }, [activeRequests, effectiveShowInternalProbes, previewActiveRequests]);
   const displayedActiveRequestsAvailable =
     devPreviewEnabled && activeRequests.length === 0 ? true : activeRequestsAvailable;
   const currentConcurrency =
@@ -1067,6 +1100,19 @@ export function HomeRequestLogsPanel({
                   )}
                 />
               </Button>
+            ) : null}
+            {resolvedDisplayOptions.internalProbeToggle ? (
+              <div className="flex items-center gap-1.5 pl-1">
+                <span className="whitespace-nowrap text-xs text-muted-foreground">
+                  显示探测与测试
+                </span>
+                <Switch
+                  checked={effectiveShowInternalProbes}
+                  onCheckedChange={handleShowInternalProbesChange}
+                  size="sm"
+                  aria-label="显示探测与测试"
+                />
+              </div>
             ) : null}
             {resolvedDisplayOptions.compactModeToggle ? (
               <div className="flex items-center gap-1.5 pl-1">

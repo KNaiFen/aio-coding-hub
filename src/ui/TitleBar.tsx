@@ -1,4 +1,4 @@
-import { useEffect, useState, type MouseEvent as ReactMouseEvent, type Ref } from "react";
+import { useEffect, useState, type MouseEvent as ReactMouseEvent, type ReactNode, type Ref } from "react";
 import { Monitor, Moon, PanelLeftClose, PanelLeftOpen, Sun } from "lucide-react";
 import { AIO_REPO_URL } from "../constants/urls";
 import { useDevPreviewData } from "../hooks/useDevPreviewData";
@@ -26,6 +26,7 @@ export type TitleBarProps = {
   sidebarCollapsed?: boolean;
   onToggleSidebar?: () => void;
   onGatewayStatusClick?: () => void;
+  activeProviderSlot?: ReactNode;
   showWindowControls?: boolean;
   pageSlotRef?: Ref<HTMLDivElement>;
   className?: string;
@@ -35,6 +36,7 @@ export function TitleBar({
   sidebarCollapsed = false,
   onToggleSidebar,
   onGatewayStatusClick,
+  activeProviderSlot,
   showWindowControls,
   pageSlotRef,
   className,
@@ -187,6 +189,7 @@ export function TitleBar({
       <div data-tauri-drag-region className="h-full min-w-[32px] flex-1" />
 
       <div className={cn("flex h-full shrink-0 items-center gap-2", !showControls && "pr-3")}>
+        {activeProviderSlot}
         <GatewayStatus
           type={onGatewayStatusClick ? "button" : undefined}
           onClick={onGatewayStatusClick}

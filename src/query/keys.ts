@@ -31,10 +31,13 @@ const iqTestTimelineKey = [...iqTestAllKey, "timelines"] as const;
 const iqTestProviderConfigKey = [...iqTestAllKey, "providerConfig"] as const;
 const iqTestRunsKey = [...iqTestAllKey, "runs"] as const;
 const iqTestArtifactsKey = [...iqTestAllKey, "artifacts"] as const;
+const globalIqRunsKey = [...iqTestAllKey, "globalRuns"] as const;
+const globalIqArtifactsKey = [...iqTestAllKey, "globalArtifacts"] as const;
 const iqFingerprintRunsKey = [...iqTestAllKey, "fingerprintRuns"] as const;
 
 export const iqTestKeys = {
   cases: () => [...iqTestAllKey, "cases"] as const,
+  activeRuns: () => ["iq-test", "active-runs"] as const,
   globalSettings: () => [...iqTestAllKey, "globalSettings"] as const,
   providerConfigs: () => iqTestProviderConfigKey,
   providerConfig: (providerId: number | null) => [...iqTestProviderConfigKey, providerId] as const,
@@ -53,6 +56,16 @@ export const iqTestKeys = {
   artifactsByProvider: (providerId: number) => [...iqTestArtifactsKey, providerId] as const,
   artifacts: (providerId: number | null, limit: number | null) =>
     [...iqTestArtifactsKey, providerId, limit] as const,
+  globalRunLists: () => globalIqRunsKey,
+  globalRuns: (
+    cliKey: string | null,
+    providerId: number | null,
+    verdictFilter: string | null,
+    limit: number | null
+  ) => [...globalIqRunsKey, cliKey, providerId, verdictFilter, limit] as const,
+  globalArtifactLists: () => globalIqArtifactsKey,
+  globalArtifacts: (cliKey: string | null, providerId: number | null, limit: number | null) =>
+    [...globalIqArtifactsKey, cliKey, providerId, limit] as const,
   usageSummary: (providerId: number | null) =>
     [...iqTestAllKey, "usageSummary", providerId] as const,
   fingerprintBankStatus: () => [...iqTestAllKey, "fingerprintBankStatus"] as const,
@@ -110,12 +123,14 @@ type RequestLogPageKeyFilters = {
   minUploadMs?: number | null;
   minTtfbMs?: number | null;
   truncatedOnly?: boolean;
+  excludeInternalProbes?: boolean;
 };
 
 export const requestLogsKeys = {
   all: requestLogsAllKey,
   lists: () => [...requestLogsAllKey, "list"] as const,
-  listAll: (limit: number | null) => [...requestLogsAllKey, "list", "all", limit] as const,
+  listAll: (limit: number | null, excludeInternalProbes = false) =>
+    [...requestLogsAllKey, "list", "all", limit, excludeInternalProbes] as const,
   pages: () => [...requestLogsAllKey, "page"] as const,
   pageAll: (filters: RequestLogPageKeyFilters, cursor: string | null, limit: number | null) =>
     [
@@ -134,6 +149,7 @@ export const requestLogsKeys = {
       filters.minUploadMs ?? null,
       filters.minTtfbMs ?? null,
       filters.truncatedOnly ?? false,
+      filters.excludeInternalProbes ?? false,
       cursor,
       limit,
     ] as const,
@@ -160,6 +176,7 @@ export const requestLogsKeys = {
       filters.minUploadMs ?? null,
       filters.minTtfbMs ?? null,
       filters.truncatedOnly ?? false,
+      filters.excludeInternalProbes ?? false,
       snapshotId,
       page,
       limit,

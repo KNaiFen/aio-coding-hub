@@ -5,7 +5,7 @@ export type ActiveRequest = ActiveRequestSnapshotItem;
 
 const LIVE_PHASES = ["preparing", "uploading", "waiting_first_byte", "streaming"] as const;
 
-function normalizeUploadBytes(value: unknown): number | null {
+function normalizeCounter(value: unknown): number | null {
   return typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : null;
 }
 
@@ -63,8 +63,11 @@ export async function activeRequestLogsSnapshot() {
         rows.map((row) => ({
           ...row,
           live_phase: LIVE_PHASES.find((phase) => phase === row.live_phase) ?? null,
-          upload_sent_bytes: normalizeUploadBytes(row.upload_sent_bytes),
-          upload_total_bytes: normalizeUploadBytes(row.upload_total_bytes),
+          upload_sent_bytes: normalizeCounter(row.upload_sent_bytes),
+          upload_total_bytes: normalizeCounter(row.upload_total_bytes),
+          stream_chunks: normalizeCounter(row.stream_chunks),
+          stream_received_bytes: normalizeCounter(row.stream_received_bytes),
+          live_output_tokens: normalizeCounter(row.live_output_tokens),
         }))
       ),
   });

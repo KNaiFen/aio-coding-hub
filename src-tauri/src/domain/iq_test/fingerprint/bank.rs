@@ -2,8 +2,9 @@
 // Local modifications: bounded HTTPS chunk downloads, app proxy, validated app-data cache.
 
 use super::codec;
-use super::types::{Error, IqFingerprintBankStatus};
+use super::types::{Error, IqFingerprintBankModelOption, IqFingerprintBankStatus};
 use crate::shared::error::{AppError, AppResult};
+use crate::{db, blocking};
 use serde::Deserialize;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -282,6 +283,10 @@ fn sha256(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
 
+fn should_download_parts(local_hash: Option<&str>, remote_hash: &str) -> bool {
+    local_hash != Some(remote_hash)
+}
+
 fn pack_cache(bundle: &[u8], detector: &[u8]) -> Vec<u8> {
     let length = bundle.len() as u32;
     let mut packed = Vec::with_capacity(4 + bundle.len() + detector.len());
@@ -321,12 +326,27 @@ fn status(data: Option<&ReferenceData>) -> IqFingerprintBankStatus {
             model_count: data.models.len() as u32,
             built_at: Some(data.built_at.clone()),
             sha256: Some(data.detector_sha256.clone()),
+            models: {
+                let mut models = data.models.iter().map(|model| IqFingerprintBankModelOption {
+                    id: model.id.clone(),
+                    display_name: model.display_name.clone(),
+                    family: model.family.clone(),
+                    family_name: model.family_name.clone(),
+                }).collect::<Vec<_>>();
+                models.sort_by(|left, right| {
+                    left.family_name.cmp(&right.family_name)
+                        .then_with(|| left.display_name.cmp(&right.display_name))
+                        .then_with(|| left.id.cmp(&right.id))
+                });
+                models
+            },
         },
         None => IqFingerprintBankStatus {
             ready: false,
             model_count: 0,
             built_at: None,
             sha256: None,
+            models: Vec::new(),
         },
     }
 }
@@ -365,6 +385,15 @@ async fn refresh_source(
     )
     .await?;
     let (parts, expected_sha256) = validate_bundle(&bundle)?;
+    let compressed = download_parts(client, source, parts).await?;
+    Ok((bundle, compressed, expected_sha256))
+}
+
+async fn download_parts(
+    client: &reqwest::Client,
+    source: &str,
+    parts: Vec<String>,
+) -> Result<Vec<u8>, Error> {
     let mut compressed = Vec::new();
     for part in parts {
         get_limited(
@@ -376,7 +405,92 @@ async fn refresh_source(
         )
         .await?;
     }
-    Ok((bundle, compressed, expected_sha256))
+    Ok(compressed)
+}
+
+pub(crate) async fn load_cached(app: &tauri::AppHandle) -> AppResult<Option<ReferenceData>> {
+    let path = cache_path(app)?;
+    blocking::run("iq_fingerprint_bank_read", move || read_cache(&path)).await
+}
+
+pub(crate) async fn auto_sync_if_changed(app: &tauri::AppHandle, db: &db::Db) -> AppResult<bool> {
+    let _sync = SYNC_LOCK.lock().await;
+    let cached = load_cached(app).await?;
+    let local_hash = cached.as_ref().map(|data| data.detector_sha256.as_str());
+    let path = cache_path(app)?;
+    let route = crate::gateway::http_client::resolve_app_self_proxy();
+    let client = crate::gateway::http_client::with_proxy_route(
+        reqwest::Client::builder()
+            .https_only(true)
+            .connect_timeout(Duration::from_secs(8))
+            .redirect(reqwest::redirect::Policy::limited(10)),
+        &route,
+    )
+    .map_err(app_error)?
+    .build()
+    .map_err(|error| app_error(error.without_url().to_string()))?;
+    let mut failures = Vec::new();
+    for source in DEFAULT_SOURCES {
+        let result = async {
+            let mut bundle = Vec::new();
+            get_limited(
+                &client,
+                format!("{source}bundle.json"),
+                Duration::from_secs(10),
+                &mut bundle,
+                BUNDLE_LIMIT,
+            )
+            .await
+            .map_err(|error| app_error(error.to_string()))?;
+            let (parts, expected_sha256) =
+                validate_bundle(&bundle).map_err(|error| app_error(error.to_string()))?;
+            if !should_download_parts(local_hash, &expected_sha256) {
+                let db = db.clone();
+                blocking::run("iq_fingerprint_sync_check_touch", move || {
+                    let conn = db.open_connection()?;
+                    crate::domain::iq_test::store::touch_fingerprint_sync_check_at(
+                        &conn,
+                        crate::shared::time::now_unix_seconds(),
+                    )
+                })
+                .await?;
+                return Ok::<bool, AppError>(false);
+            }
+            let compressed = download_parts(&client, source, parts)
+                .await
+                .map_err(|error| app_error(error.to_string()))?;
+            let (bundle, detector) = blocking::run("iq_fingerprint_bank_decode", move || {
+                let detector = decompress(&compressed, DETECTOR_LIMIT)
+                    .map_err(|error| app_error(error.to_string()))?;
+                decode_data(&bundle, &detector, expected_sha256)
+                    .map_err(|error| app_error(error.to_string()))?;
+                Ok::<_, AppError>((bundle, detector))
+            })
+            .await?;
+            let write_path = path.clone();
+            blocking::run("iq_fingerprint_bank_write", move || write_cache(&write_path, &bundle, &detector))
+                .await?;
+            let db = db.clone();
+            blocking::run("iq_fingerprint_sync_check_touch", move || {
+                let conn = db.open_connection()?;
+                crate::domain::iq_test::store::touch_fingerprint_sync_check_at(
+                    &conn,
+                    crate::shared::time::now_unix_seconds(),
+                )
+            })
+            .await?;
+            Ok(true)
+        }
+        .await;
+        match result {
+            Ok(changed) => return Ok(changed),
+            Err(error) => failures.push(format!("{source} ({error})")),
+        }
+    }
+    Err(app_error(format!(
+        "无法检查模型指纹参考库更新：{}",
+        failures.join("；")
+    )))
 }
 
 fn decompress(compressed: &[u8], limit: usize) -> Result<Vec<u8>, Error> {
@@ -647,5 +761,26 @@ mod tests {
             read_cache(&path).unwrap().unwrap().models[0].display_name,
             "Updated"
         );
+    }
+
+    #[test]
+    fn bank_status_models_are_sorted_by_family_display_name_and_id() {
+        let (bundle, detector) = synthetic_detector();
+        let mut data = decode_cache(&pack_cache(&serde_json::to_vec(&bundle).unwrap(), &detector)).unwrap();
+        data.models = vec![
+            Model { id: "z".into(), display_name: "B".into(), family: "f".into(), family_name: "Family".into() },
+            Model { id: "b".into(), display_name: "A".into(), family: "f".into(), family_name: "Family".into() },
+            Model { id: "a".into(), display_name: "A".into(), family: "f".into(), family_name: "Family".into() },
+            Model { id: "x".into(), display_name: "A".into(), family: "a".into(), family_name: "Alpha".into() },
+        ];
+        let ids = status(Some(&data)).models.into_iter().map(|model| model.id).collect::<Vec<_>>();
+        assert_eq!(ids, ["x", "a", "b", "z"]);
+    }
+
+    #[test]
+    fn matching_local_and_remote_hash_skips_detector_part_download() {
+        assert!(!should_download_parts(Some("abc123"), "abc123"));
+        assert!(should_download_parts(Some("abc123"), "def456"));
+        assert!(should_download_parts(None, "def456"));
     }
 }

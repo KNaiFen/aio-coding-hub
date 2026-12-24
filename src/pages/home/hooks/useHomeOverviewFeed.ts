@@ -19,6 +19,7 @@ type UseHomeOverviewFeedOptions = {
   shouldRefetchOverviewUsageSeries: boolean;
   homeUsageWindowDays: number;
   providerLimitEnabled?: boolean;
+  excludeInternalProbes?: boolean;
 };
 
 export function useHomeOverviewFeed({
@@ -28,6 +29,7 @@ export function useHomeOverviewFeed({
   shouldRefetchOverviewUsageSeries,
   homeUsageWindowDays,
   providerLimitEnabled = true,
+  excludeInternalProbes = false,
 }: UseHomeOverviewFeedOptions) {
   const overviewForegroundActive = overviewActive && foregroundActive;
 
@@ -42,6 +44,7 @@ export function useHomeOverviewFeed({
     limit: 50,
     enabled: overviewActive,
     pollWhenActive: overviewForegroundActive,
+    excludeInternalProbes,
   });
   const activeRequests = requestLogsFeed.activeRequests ?? [];
   const hasRecentUnresolvedRequestLog = requestLogsFeed.requestLogs.some(

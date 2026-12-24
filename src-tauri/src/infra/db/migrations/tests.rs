@@ -1,11 +1,11 @@
 use super::*;
 
 #[test]
-fn fresh_v60_has_unbound_defaults_and_complete_iq_schema_and_seeds() {
+fn fresh_v61_has_unbound_defaults_and_complete_iq_schema_and_seeds() {
     let mut conn = Connection::open_in_memory().unwrap();
     conn.pragma_update(None, "foreign_keys", true).unwrap();
     apply_migrations(&mut conn).unwrap();
-    assert_eq!(read_user_version(&conn).unwrap(), 60);
+    assert_eq!(read_user_version(&conn).unwrap(), 61);
     assert_eq!(
         conn.query_row(
             "SELECT COUNT(*) FROM iq_test_cases WHERE is_builtin = 1",
@@ -13,7 +13,7 @@ fn fresh_v60_has_unbound_defaults_and_complete_iq_schema_and_seeds() {
             |row| row.get::<_, i64>(0)
         )
         .unwrap(),
-        5
+        6
     );
     conn.execute("INSERT INTO iq_test_cases(case_uuid, name, case_kind, prompt, eval_mode, max_tokens, created_at, updated_at) VALUES('unlimited', 'unlimited', 'text', 'p', 'exact', 0, 1, 1), ('large', 'large', 'text', 'p', 'exact', 65536, 1, 1)", []).unwrap();
     assert!(ensure::table_exists(&conn, "provider_iq_fingerprint_runs").unwrap());
@@ -241,10 +241,97 @@ fn v59_to_v60_preserves_fk_history_and_accepts_new_verdicts() {
 }
 
 #[test]
-fn provider_custom_headers_ensure_keeps_60_and_existing_values() {
+fn v60_to_v61_preserves_cases_adds_fingerprint_settings_and_is_idempotent() {
+    let mut conn = Connection::open_in_memory().unwrap();
+    conn.pragma_update(None, "foreign_keys", true).unwrap();
+    conn.execute_batch(
+        "PRAGMA user_version=58;
+         CREATE TABLE providers(id INTEGER PRIMARY KEY, name TEXT NOT NULL);
+         INSERT INTO providers(id, name) VALUES(9, 'v61 fixture');
+         CREATE TABLE request_logs(id INTEGER PRIMARY KEY, trace_id TEXT NOT NULL);",
+    )
+    .unwrap();
+    v58_to_v59::migrate_v58_to_v59(&mut conn).unwrap();
+    v59_to_v60::migrate_v59_to_v60(&mut conn).unwrap();
+    assert_eq!(
+        conn.query_row(
+            "SELECT COUNT(*) FROM iq_test_cases WHERE case_kind='fingerprint'",
+            [],
+            |row| row.get::<_, i64>(0),
+        )
+        .unwrap(),
+        0,
+    );
+    conn.execute(
+        "INSERT INTO iq_test_cases(case_uuid, name, description, case_kind, prompt, eval_mode, created_at, updated_at) VALUES('v60-case', 'retained', 'description', 'text', 'prompt', 'exact', 1, 2)",
+        [],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO provider_iq_configs(provider_id, updated_at) VALUES(9, 2)",
+        [],
+    )
+    .unwrap();
+
+    v60_to_v61::migrate_v60_to_v61(&mut conn).unwrap();
+    v60_to_v61::ensure_v61_columns(&mut conn).unwrap();
+    v60_to_v61::ensure_v61_columns(&mut conn).unwrap();
+
+    assert_eq!(read_user_version(&conn).unwrap(), 61);
+    assert_eq!(
+        conn.query_row(
+            "SELECT name || ':' || description || ':' || prompt FROM iq_test_cases WHERE case_uuid='v60-case'",
+            [],
+            |row| row.get::<_, String>(0),
+        )
+        .unwrap(),
+        "retained:description:prompt",
+    );
+    assert_eq!(
+        conn.query_row(
+            "SELECT fingerprint_auto_sync_enabled FROM iq_global_settings WHERE id=1",
+            [],
+            |row| row.get::<_, i64>(0),
+        )
+        .unwrap(),
+        1,
+    );
+    assert_eq!(
+        conn.query_row(
+            "SELECT fingerprint_min_confidence FROM provider_iq_configs WHERE provider_id=9",
+            [],
+            |row| row.get::<_, i64>(0),
+        )
+        .unwrap(),
+        85,
+    );
+    for (case_kind, eval_mode, valid) in [
+        ("fingerprint", "fingerprint", true),
+        ("unknown", "exact", false),
+        ("text", "unknown", false),
+    ] {
+        let result = conn.execute(
+            "INSERT INTO iq_test_cases(case_uuid, name, case_kind, prompt, eval_mode, created_at, updated_at) VALUES(?1, 'constraint', ?2, 'p', ?3, 1, 1)",
+            rusqlite::params![format!("constraint-{case_kind}-{eval_mode}"), case_kind, eval_mode],
+        );
+        assert_eq!(result.is_ok(), valid, "case_kind={case_kind}, eval_mode={eval_mode}");
+    }
+    assert_eq!(
+        conn.query_row(
+            "SELECT COUNT(*) FROM iq_test_cases WHERE case_kind='fingerprint' AND is_builtin=1",
+            [],
+            |row| row.get::<_, i64>(0),
+        )
+        .unwrap(),
+        1,
+    );
+}
+
+#[test]
+fn provider_custom_headers_ensure_keeps_61_and_existing_values() {
     let mut conn = Connection::open_in_memory().unwrap();
     apply_migrations(&mut conn).unwrap();
-    assert_eq!(read_user_version(&conn).unwrap(), 60);
+    assert_eq!(read_user_version(&conn).unwrap(), 61);
     conn.execute(
         "INSERT INTO providers(provider_uuid, cli_key, name, base_url, api_key_plaintext, created_at, updated_at)
          VALUES (?1, 'claude', 'header fixture', 'https://example.invalid', 'test-key', 1, 1)",
@@ -263,7 +350,7 @@ fn provider_custom_headers_ensure_keeps_60_and_existing_values() {
         .unwrap();
     apply_migrations(&mut conn).unwrap();
     assert_eq!(headers(&conn), "[]");
-    assert_eq!(read_user_version(&conn).unwrap(), 60);
+    assert_eq!(read_user_version(&conn).unwrap(), 61);
 
     let saved = r#"[{"name":"x-tenant","value":"synthetic-tenant"}]"#;
     conn.execute("UPDATE providers SET custom_headers_json = ?1", [saved])
@@ -271,17 +358,17 @@ fn provider_custom_headers_ensure_keeps_60_and_existing_values() {
     for _ in 0..2 {
         ensure::apply_ensure_patches(&mut conn).unwrap();
         assert_eq!(headers(&conn), saved);
-        assert_eq!(read_user_version(&conn).unwrap(), 60);
+        assert_eq!(read_user_version(&conn).unwrap(), 61);
     }
 }
 
 #[test]
-fn fresh_60_schema_keeps_profiles_without_foreign_keys() {
+fn fresh_61_schema_keeps_profiles_without_foreign_keys() {
     let mut conn = Connection::open_in_memory().unwrap();
     conn.pragma_update(None, "foreign_keys", true).unwrap();
     apply_migrations(&mut conn).unwrap();
 
-    assert_eq!(read_user_version(&conn).unwrap(), 60);
+    assert_eq!(read_user_version(&conn).unwrap(), 61);
     assert_eq!(
         conn.query_row(
             "SELECT COUNT(*) FROM pragma_foreign_key_list('codex_managed_profiles')",
@@ -900,7 +987,7 @@ fn ensure_58_oauth_quota_columns_and_partial_index_are_idempotent() {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .unwrap();
-        assert_eq!(version, 60);
+        assert_eq!(version, 61);
         for (table, column) in [
             ("providers", "oauth_min_remaining_percent"),
             ("providers", "oauth_use_credits"),
@@ -1858,7 +1945,7 @@ ALTER TABLE request_logs DROP COLUMN activity_details_json;
     }
 
     let summaries =
-        crate::request_logs::list_recent_all(&db, 10).expect("list recent all after repair");
+        crate::request_logs::list_recent_all(&db, 10, false).expect("list recent all after repair");
     assert!(summaries.is_empty());
 
     {

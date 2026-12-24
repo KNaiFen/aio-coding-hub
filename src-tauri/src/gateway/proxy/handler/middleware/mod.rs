@@ -78,6 +78,8 @@ pub(super) struct ProxyContext<R: tauri::Runtime = tauri::Wry> {
     pub(super) strip_request_content_encoding_seed: bool,
     pub(super) special_settings: Arc<Mutex<Vec<serde_json::Value>>>,
     pub(super) provider_health_neutral: bool,
+    pub(super) internal_source: Option<super::super::GatewayInternalSource>,
+    pub(super) internal_context: Option<super::super::InternalGatewayRequestContext>,
 
     // -- model inference results --
     pub(super) requested_model: Option<String>,
@@ -119,6 +121,10 @@ impl<R: tauri::Runtime> ProxyContext<R> {
                 .expect("request_body_state must be set by BodyReaderMiddleware"),
             self.body_bytes.clone(),
         );
+        let timeout_override_secs = self
+            .internal_context
+            .as_ref()
+            .and_then(|internal| internal.timeout_override_secs.filter(|secs| *secs > 0));
 
         RequestContextParts {
             state: self.state,
@@ -136,7 +142,7 @@ impl<R: tauri::Runtime> ProxyContext<R> {
             route_generation: self
                 .route_generation
                 .expect("route_generation must be captured before forwarding"),
-            enable_session_reuse: rs.enable_session_reuse,
+            enable_session_reuse: rs.enable_session_reuse && self.internal_context.is_none(),
             requested_model: self.requested_model,
             requested_model_location: self.requested_model_location,
             effective_sort_mode_id: self.effective_sort_mode_id,
@@ -152,6 +158,8 @@ impl<R: tauri::Runtime> ProxyContext<R> {
             strip_request_content_encoding_seed: self.strip_request_content_encoding_seed,
             special_settings: self.special_settings,
             provider_health_neutral: self.provider_health_neutral,
+            internal_source: self.internal_source,
+            internal_context: self.internal_context,
             is_codex_model_discovery: self.is_codex_model_discovery,
             provider_base_url_ping_cache_ttl_seconds: rs.provider_base_url_ping_cache_ttl_seconds,
             verbose_provider_error: rs.verbose_provider_error,
@@ -168,14 +176,17 @@ impl<R: tauri::Runtime> ProxyContext<R> {
             // Compact requests get a widened first-byte timeout: the whole
             // prompt cache is invalidated upstream, so the first byte can
             // legitimately take minutes. See `effective_first_byte_timeout_secs`.
-            upstream_first_byte_timeout_secs: effective_first_byte_timeout_secs(
-                rs.upstream_first_byte_timeout_secs,
-                self.is_compact_request,
-            ),
-            upstream_stream_idle_timeout_secs: rs.upstream_stream_idle_timeout_secs,
+            upstream_first_byte_timeout_secs: timeout_override_secs.unwrap_or_else(|| {
+                effective_first_byte_timeout_secs(
+                    rs.upstream_first_byte_timeout_secs,
+                    self.is_compact_request,
+                )
+            }),
+            upstream_stream_idle_timeout_secs:
+                timeout_override_secs.unwrap_or(rs.upstream_stream_idle_timeout_secs),
             stream_internal_error_guard_ms: rs.stream_internal_error_guard_ms,
-            upstream_request_timeout_non_streaming_secs: rs
-                .upstream_request_timeout_non_streaming_secs,
+            upstream_request_timeout_non_streaming_secs: timeout_override_secs
+                .unwrap_or(rs.upstream_request_timeout_non_streaming_secs),
             fingerprint_key: self.fingerprint_key,
             fingerprint_debug: self.fingerprint_debug,
             unavailable_fingerprint_key: self.unavailable_fingerprint_key,

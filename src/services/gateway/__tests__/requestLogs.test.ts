@@ -98,7 +98,7 @@ describe("services/gateway/requestLogs", () => {
       "读取全局请求日志失败",
       expect.objectContaining({
         cmd: "request_logs_list_all",
-        args: { limit: 10 },
+        args: { limit: 10, excludeInternalProbes: false },
         error: expect.stringContaining("DB_ERROR"),
       })
     );
@@ -133,13 +133,13 @@ describe("services/gateway/requestLogs", () => {
       status: "ok",
       data: [makeRequestAttemptLog()],
     });
-    await requestLogsListAll(20);
-    await requestLogsListAfterIdAll(6, 40);
+    await requestLogsListAll(20, true);
+    await requestLogsListAfterIdAll(6, 40, true);
     await requestLogGet(1);
     await requestLogGetByTraceId("t1");
     await requestAttemptLogsByTraceId("t1", 99);
-    expect(commands.requestLogsListAll).toHaveBeenCalledWith(20);
-    expect(commands.requestLogsListAfterIdAll).toHaveBeenCalledWith(6, 40);
+    expect(commands.requestLogsListAll).toHaveBeenCalledWith(20, true);
+    expect(commands.requestLogsListAfterIdAll).toHaveBeenCalledWith(6, 40, true);
     expect(commands.requestLogGet).toHaveBeenCalledWith(1);
     expect(commands.requestLogGetByTraceId).toHaveBeenCalledWith("t1");
     expect(commands.requestAttemptLogsByTraceId).toHaveBeenCalledWith("t1", 99);
@@ -180,6 +180,7 @@ describe("services/gateway/requestLogs", () => {
         minUploadMs: null,
         minTtfbMs: null,
         truncatedOnly: false,
+        excludeInternalProbes: false,
       },
       "opaque-current",
       100
@@ -196,6 +197,7 @@ describe("services/gateway/requestLogs", () => {
       minUploadMs: 1000,
       minTtfbMs: 3000,
       truncatedOnly: true,
+      excludeInternalProbes: true,
     };
     vi.mocked(commands.requestLogsSnapshotPageAll).mockResolvedValueOnce({
       status: "ok",
@@ -282,8 +284,8 @@ describe("services/gateway/requestLogs", () => {
     await requestLogsListAfterIdAll(6, 0);
     await requestAttemptLogsByTraceId("t1", 999);
 
-    expect(commands.requestLogsListAll).toHaveBeenCalledWith(REQUEST_LOGS_MAX_LIMIT);
-    expect(commands.requestLogsListAfterIdAll).toHaveBeenCalledWith(6, REQUEST_LOGS_MIN_LIMIT);
+    expect(commands.requestLogsListAll).toHaveBeenCalledWith(REQUEST_LOGS_MAX_LIMIT, false);
+    expect(commands.requestLogsListAfterIdAll).toHaveBeenCalledWith(6, REQUEST_LOGS_MIN_LIMIT, false);
     expect(commands.requestAttemptLogsByTraceId).toHaveBeenCalledWith(
       "t1",
       REQUEST_ATTEMPT_LOGS_MAX_LIMIT
@@ -358,39 +360,41 @@ describe("services/gateway/requestLogs", () => {
   it("maps non-empty command responses and default limit fallbacks", async () => {
     vi.mocked(commands.requestLogsListAll).mockResolvedValueOnce({
       status: "ok",
-      data: [createRequestLogSummary({ cli_key: "gemini" }) as any],
+      data: [createRequestLogSummary({ cli_key: "gemini", internal_source: "iq_test" })],
     });
     vi.mocked(commands.requestLogsListAfterIdAll).mockResolvedValueOnce({
       status: "ok",
-      data: [createRequestLogSummary({ cli_key: "codex" }) as any],
+      data: [createRequestLogSummary({ cli_key: "codex" })],
     });
     vi.mocked(commands.requestLogGet).mockResolvedValueOnce({
       status: "ok",
-      data: createRequestLogDetail({ cli_key: "gemini" }) as any,
+      data: createRequestLogDetail({ cli_key: "gemini", internal_source: "iq_test" }),
     });
     vi.mocked(commands.requestLogGetByTraceId).mockResolvedValueOnce({
       status: "ok",
-      data: createRequestLogDetail({ cli_key: "codex" }) as any,
+      data: createRequestLogDetail({ cli_key: "codex" }),
     });
     vi.mocked(commands.requestAttemptLogsByTraceId).mockResolvedValueOnce({
       status: "ok",
-      data: [makeRequestAttemptLog({ cli_key: "gemini" }) as any],
+      data: [makeRequestAttemptLog({ cli_key: "gemini" })],
     });
     await expect(requestLogsListAll()).resolves.toEqual([
-      expect.objectContaining({ cli_key: "gemini" }),
+      expect.objectContaining({ cli_key: "gemini", internal_source: "iq_test" }),
     ]);
     await expect(requestLogsListAfterIdAll(10)).resolves.toEqual([
       expect.objectContaining({ cli_key: "codex" }),
     ]);
-    await expect(requestLogGet(2)).resolves.toEqual(expect.objectContaining({ cli_key: "gemini" }));
+    await expect(requestLogGet(2)).resolves.toEqual(
+      expect.objectContaining({ cli_key: "gemini", internal_source: "iq_test" })
+    );
     await expect(requestLogGetByTraceId("trace-2")).resolves.toEqual(
       expect.objectContaining({ cli_key: "codex" })
     );
     await expect(requestAttemptLogsByTraceId("trace-2")).resolves.toEqual([
       expect.objectContaining({ cli_key: "gemini" }),
     ]);
-    expect(commands.requestLogsListAll).toHaveBeenCalledWith(null);
-    expect(commands.requestLogsListAfterIdAll).toHaveBeenCalledWith(10, null);
+    expect(commands.requestLogsListAll).toHaveBeenCalledWith(null, false);
+    expect(commands.requestLogsListAfterIdAll).toHaveBeenCalledWith(10, null, false);
     expect(commands.requestAttemptLogsByTraceId).toHaveBeenCalledWith("trace-2", null);
   });
 });

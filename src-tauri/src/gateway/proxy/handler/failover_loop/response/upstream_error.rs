@@ -473,6 +473,7 @@ pub(super) async fn handle_non_success_response<R: tauri::Runtime>(
     let mut response_rule_body: Option<Bytes> = None;
     let mut matched_rule_id: Option<&'static str> = None;
     let mut quota_failure = QuotaFailure::Unknown;
+    let mut probe_auth_failure = false;
     let mut matched_429_concurrency_limit = false;
     let mut gemini_repair = None;
     let can_repair_gemini = enable_gemini_function_id_rectifier
@@ -552,6 +553,11 @@ pub(super) async fn handle_non_success_response<R: tauri::Runtime>(
                 }
                 let body_for_abort = decoded.as_ref().cloned().unwrap_or(read.bytes);
                 let body_for_scan = decoded.unwrap_or_default();
+                probe_auth_failure = ctx.internal_source
+                    == Some(crate::gateway::GatewayInternalSource::AvailabilityProbe)
+                    && crate::domain::provider_availability::probe_body_indicates_auth_failure(
+                        &body_for_scan,
+                    );
                 if !is_count_tokens
                     && matches!(status.as_u16(), 402 | 429)
                     && ctx.telemetry.oauth_cost_source_provider_id().is_some()
@@ -623,13 +629,16 @@ pub(super) async fn handle_non_success_response<R: tauri::Runtime>(
                     }
                 }
                 // CX2CC: log upstream error body to console for debugging.
-                if cx2cc_active && retry_index == 1 && persist_error_body_preview {
+                if cx2cc_active && retry_index == 1 && persist_error_body_preview
+                    && !probe_auth_failure
+                {
                     let preview = String::from_utf8_lossy(&body_for_scan);
                     let truncated: String = preview.chars().take(500).collect();
                     cx2cc_upstream_body_preview = (!truncated.is_empty()).then_some(truncated);
                 }
                 // Extract a bounded body preview for diagnostics on upstream errors.
                 if persist_error_body_preview
+                    && !probe_auth_failure
                     && (status.is_server_error() || status.is_client_error())
                 {
                     let preview = String::from_utf8_lossy(&body_for_scan);
@@ -727,7 +736,7 @@ pub(super) async fn handle_non_success_response<R: tauri::Runtime>(
         category = ErrorCategory::NonRetryableClientError;
         decision = FailoverDecision::Abort;
         // Extract body preview for diagnostic logging when aborting unmatched 4xx.
-        if persist_error_body_preview && upstream_body_preview.is_none() {
+        if persist_error_body_preview && !probe_auth_failure && upstream_body_preview.is_none() {
             if let Some(ref bytes) = abort_body_bytes {
                 let preview = String::from_utf8_lossy(bytes);
                 let truncated: String = preview.chars().take(500).collect();
@@ -912,10 +921,10 @@ pub(super) async fn handle_non_success_response<R: tauri::Runtime>(
     )
     .await;
 
-    *last_outcome = Some(
-        AttemptOutcome::new(category.as_str(), error_code)
-            .with_error_response_rewrite(error_response_rewrite.clone()),
-    );
+    let mut outcome = AttemptOutcome::new(category.as_str(), error_code)
+        .with_error_response_rewrite(error_response_rewrite.clone());
+    outcome.probe_auth_failure = probe_auth_failure;
+    *last_outcome = Some(outcome);
 
     match decision {
         FailoverDecision::RetrySameProvider if gemini_repair.is_some() => {
@@ -955,7 +964,8 @@ pub(super) async fn handle_non_success_response<R: tauri::Runtime>(
             let requested_model_for_log = active_requested_model.clone().or(requested_model);
 
             if let Some(rewrite) = error_response_rewrite.as_ref() {
-                if let Some(response) = rewrite.build_response(cli_key.as_str(), trace_id.as_str())
+                if let Some(mut response) =
+                    rewrite.build_response(cli_key.as_str(), trace_id.as_str())
                 {
                     response_fixer::push_special_setting(
                         &special_settings,
@@ -968,6 +978,7 @@ pub(super) async fn handle_non_success_response<R: tauri::Runtime>(
                     emit_request_event_and_enqueue_request_log(
                         RequestEndArgs::from_context(RequestEndContextArgs {
                             request_telemetry_json: abort_guard.telemetry_json(),
+                            internal_source: abort_guard.internal_source(),
                             oauth_cost_source_provider_id: abort_guard
                                 .oauth_cost_source_provider_id(),
                             deps: RequestEndDeps::new(
@@ -1003,6 +1014,11 @@ pub(super) async fn handle_non_success_response<R: tauri::Runtime>(
                     .await;
 
                     abort_guard.disarm();
+                    if probe_auth_failure {
+                        response
+                            .extensions_mut()
+                            .insert(crate::domain::provider_availability::ProbeAuthFailure);
+                    }
                     return LoopControl::Return(response);
                 }
             }
@@ -1035,6 +1051,7 @@ pub(super) async fn handle_non_success_response<R: tauri::Runtime>(
                 emit_request_event_and_enqueue_request_log(
                     RequestEndArgs::from_context(RequestEndContextArgs {
                         request_telemetry_json: abort_guard.telemetry_json(),
+                        internal_source: abort_guard.internal_source(),
                         oauth_cost_source_provider_id: abort_guard.oauth_cost_source_provider_id(),
                         deps: RequestEndDeps::new(
                             &state.app,
@@ -1068,12 +1085,18 @@ pub(super) async fn handle_non_success_response<R: tauri::Runtime>(
 
                 abort_guard.disarm();
 
-                return LoopControl::Return(build_response(
+                let mut response = build_response(
                     status,
                     &response_headers,
                     trace_id.as_str(),
                     Body::from(body_bytes),
-                ));
+                );
+                if probe_auth_failure {
+                    response
+                        .extensions_mut()
+                        .insert(crate::domain::provider_availability::ProbeAuthFailure);
+                }
+                return LoopControl::Return(response);
             }
 
             let special_settings_json = response_fixer::special_settings_json(&special_settings);
@@ -1082,6 +1105,7 @@ pub(super) async fn handle_non_success_response<R: tauri::Runtime>(
             emit_request_event_and_enqueue_request_log(
                 RequestEndArgs::from_context(RequestEndContextArgs {
                     request_telemetry_json: abort_guard.telemetry_json(),
+                    internal_source: abort_guard.internal_source(),
                     oauth_cost_source_provider_id: abort_guard.oauth_cost_source_provider_id(),
                     deps: RequestEndDeps::new(
                         &state.app,

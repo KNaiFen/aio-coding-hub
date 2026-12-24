@@ -371,6 +371,7 @@ where
         body_for_introspection(&input.base_headers, input.body_bytes.as_ref()).into_owned();
     let ctx = CommonCtx::from(CommonCtxArgs {
         telemetry: &input.telemetry,
+        internal_source: input.internal_source,
         state: &input.state,
         cli_key: &input.cli_key,
         forwarded_path: &input.forwarded_path,
@@ -394,6 +395,11 @@ where
         upstream_first_byte_timeout_secs: input.upstream_first_byte_timeout_secs,
         upstream_first_byte_timeout: input.upstream_first_byte_timeout,
         upstream_stream_idle_timeout: input.upstream_stream_idle_timeout,
+        internal_timeout_override: input
+            .internal_context
+            .as_ref()
+            .and_then(|internal| internal.timeout_override_secs)
+            .is_some(),
         stream_internal_error_guard: input.stream_internal_error_guard,
         upstream_request_timeout_non_streaming: input.upstream_request_timeout_non_streaming,
         verbose_provider_error: input.verbose_provider_error,
@@ -430,7 +436,7 @@ where
                 if run_state.processed_provider_ids.contains(&provider.id) {
                     continue;
                 }
-                if !run_state.cross_jump_used {
+                if input.internal_context.is_none() && !run_state.cross_jump_used {
                     if let Some(cross_work_item) = cross_temporary_work_item(
                         &input,
                         provider,

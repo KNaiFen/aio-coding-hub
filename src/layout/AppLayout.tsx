@@ -1,7 +1,9 @@
 import { lazy, Suspense, useCallback, useMemo, useState } from "react";
 import { Outlet, useNavigate } from "react-router-dom";
 import { AppStartupStatusBanner } from "../components/app/AppStartupStatusBanner";
+import { TitleBarActiveProviderChip } from "../components/app/TitleBarActiveProviderChip";
 import { useUpdateDialogOpen } from "../hooks/useUpdateMeta";
+import type { CliKey } from "../services/providers/providers";
 import { Sidebar } from "../ui/Sidebar";
 import { TitleBar } from "../ui/TitleBar";
 import { TitleBarSlotContext } from "../ui/titleBarSlotContext";
@@ -56,6 +58,13 @@ export function AppLayout() {
     });
   }, []);
 
+  const handleNavigateProvider = useCallback(
+    (cliKey: CliKey, providerId: number | null) => {
+      navigate("/providers", { state: { cliKey, providerId } });
+    },
+    [navigate]
+  );
+
   return (
     <TitleBarSlotContext.Provider value={titleBarSlotValue}>
       <div className="flex h-screen flex-col overflow-hidden bg-background text-foreground">
@@ -70,6 +79,9 @@ export function AppLayout() {
           sidebarCollapsed={sidebarCollapsed}
           onToggleSidebar={toggleSidebarCollapsed}
           onGatewayStatusClick={() => navigate("/gateway")}
+          activeProviderSlot={
+            <TitleBarActiveProviderChip onNavigateProvider={handleNavigateProvider} />
+          }
           pageSlotRef={setTitleBarSlot}
         />
 

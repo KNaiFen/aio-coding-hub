@@ -301,6 +301,13 @@ async fn try_oauth_reactive_refresh<R: tauri::Runtime>(
     prepared: &mut PreparedProvider,
     retry_state: &mut RetryLoopState,
 ) -> Option<LoopControl> {
+    if input
+        .internal_context
+        .as_ref()
+        .is_some_and(|ctx| ctx.probe_budget.is_some())
+    {
+        return None;
+    }
     let refresh_target: Option<(&crate::providers::ProviderForGateway, &str)> =
         if prepared.oauth_adapter.is_some() {
             input

@@ -131,6 +131,7 @@ pub(super) async fn handle_thinking_rectifiers_400<R: tauri::Runtime>(
                 emit_request_event_and_enqueue_request_log(
                     RequestEndArgs::from_context(RequestEndContextArgs {
                         request_telemetry_json: abort_guard.telemetry_json(),
+                        internal_source: abort_guard.internal_source(),
                         oauth_cost_source_provider_id: abort_guard.oauth_cost_source_provider_id(),
                         deps: RequestEndDeps::new(
                             &state.app,
@@ -602,6 +603,7 @@ pub(super) async fn handle_thinking_rectifiers_400<R: tauri::Runtime>(
                         emit_request_event_and_enqueue_request_log(
                             RequestEndArgs::from_context(RequestEndContextArgs {
                                 request_telemetry_json: abort_guard.telemetry_json(),
+                                internal_source: abort_guard.internal_source(),
                                 oauth_cost_source_provider_id: abort_guard
                                     .oauth_cost_source_provider_id(),
                                 deps: RequestEndDeps::new(
@@ -675,6 +677,7 @@ pub(super) async fn handle_thinking_rectifiers_400<R: tauri::Runtime>(
                 emit_request_event_and_enqueue_request_log(
                     RequestEndArgs::from_context(RequestEndContextArgs {
                         request_telemetry_json: abort_guard.telemetry_json(),
+                        internal_source: abort_guard.internal_source(),
                         oauth_cost_source_provider_id: abort_guard.oauth_cost_source_provider_id(),
                         deps: RequestEndDeps::new(
                             &state.app,

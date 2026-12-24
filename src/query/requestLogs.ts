@@ -80,15 +80,16 @@ function capRequestLogs(rows: RequestLogSummary[], limit: number) {
 
 export function useRequestLogsListAllQuery(
   limit?: number | null,
-  options?: { enabled?: boolean; refetchIntervalMs?: number | false }
+  options?: { enabled?: boolean; refetchIntervalMs?: number | false; excludeInternalProbes?: boolean }
 ) {
   const enabled = isRequestLogsQueryEnabled(options?.enabled);
   const normalizedLimit = normalizeRequestLogsLimit(limit) ?? REQUEST_LOGS_DEFAULT_LIMIT;
+  const excludeInternalProbes = options?.excludeInternalProbes ?? false;
 
   return useQuery<RequestLogSummary[]>({
-    queryKey: requestLogsKeys.listAll(normalizedLimit),
+    queryKey: requestLogsKeys.listAll(normalizedLimit, excludeInternalProbes),
     queryFn: async () => {
-      const rows = await requestLogsListAll(normalizedLimit);
+      const rows = await requestLogsListAll(normalizedLimit, excludeInternalProbes);
       return capRequestLogs(rows, normalizedLimit);
     },
     enabled,
@@ -171,6 +172,7 @@ export function useRequestLogsSnapshotPageAllQuery(
 export function useActiveRequestLogsSnapshotQuery(options?: {
   enabled?: boolean;
   pollWhenActive?: boolean;
+  refetchIntervalMs?: number | false;
 }) {
   const enabled = isRequestLogsQueryEnabled(options?.enabled);
 
@@ -186,46 +188,50 @@ export function useActiveRequestLogsSnapshotQuery(options?: {
     },
     enabled,
     placeholderData: keepPreviousData,
-    refetchInterval: options?.pollWhenActive
-      ? (query) => ((query.state.data?.length ?? 0) > 0 ? 1000 : false)
-      : false,
+    refetchInterval:
+      options?.refetchIntervalMs !== undefined
+        ? options.refetchIntervalMs
+        : options?.pollWhenActive
+          ? (query) => ((query.state.data?.length ?? 0) > 0 ? 1000 : false)
+          : false,
     refetchIntervalInBackground: false,
   });
 }
 
-export function useRequestLogsIncrementalRefreshMutation(limit?: number | null) {
+export function useRequestLogsIncrementalRefreshMutation(
+  limit?: number | null,
+  excludeInternalProbes = false
+) {
   const queryClient = useQueryClient();
   const normalizedLimit = normalizeRequestLogsLimit(limit) ?? REQUEST_LOGS_DEFAULT_LIMIT;
+  const queryKey = requestLogsKeys.listAll(normalizedLimit, excludeInternalProbes);
 
   return useMutation<RequestLogsIncrementalRefreshResult>({
     mutationFn: async () => {
-      const prev = queryClient.getQueryData<RequestLogSummary[] | null>(
-        requestLogsKeys.listAll(normalizedLimit)
-      );
+      const prev = queryClient.getQueryData<RequestLogSummary[] | null>(queryKey);
       const cursorId = prev?.length ? computeRequestLogsCursorId(prev) : 0;
       const useFullRefresh = shouldUseFullRefresh(prev);
 
       if (useFullRefresh) {
-        const items = await requestLogsListAll(normalizedLimit);
+        const items = await requestLogsListAll(normalizedLimit, excludeInternalProbes);
         return { mode: "full" as const, items: capRequestLogs(items, normalizedLimit) };
       }
 
-      const items = await requestLogsListAfterIdAll(cursorId, normalizedLimit);
+      const items = await requestLogsListAfterIdAll(cursorId, normalizedLimit, excludeInternalProbes);
       return { mode: "incremental" as const, items: capRequestLogs(items, normalizedLimit) };
     },
     onSuccess: (result) => {
       if (!result) return;
 
       if (result.mode === "full") {
-        queryClient.setQueryData(requestLogsKeys.listAll(normalizedLimit), result.items);
+        queryClient.setQueryData(queryKey, result.items);
         return;
       }
 
       if (result.items.length === 0) return;
 
-      queryClient.setQueryData<RequestLogSummary[]>(
-        requestLogsKeys.listAll(normalizedLimit),
-        (cur) => mergeRequestLogs(cur ?? [], result.items, normalizedLimit)
+      queryClient.setQueryData<RequestLogSummary[]>(queryKey, (cur) =>
+        mergeRequestLogs(cur ?? [], result.items, normalizedLimit)
       );
     },
   });

@@ -80,11 +80,12 @@ pub(crate) async fn request_logs_list_all(
     app: tauri::AppHandle,
     db_state: tauri::State<'_, DbInitState>,
     limit: Option<u32>,
+    exclude_internal_probes: Option<bool>,
 ) -> Result<Vec<request_logs::RequestLogSummary>, String> {
     let db = ensure_db_ready(app, db_state.inner()).await?;
     let limit = request_logs_limit(limit);
     blocking::run("request_logs_list_all", move || {
-        request_logs::list_recent_all(&db, limit)
+        request_logs::list_recent_all(&db, limit, exclude_internal_probes.unwrap_or(false))
     })
     .await
     .map_err(Into::into)
@@ -183,11 +184,12 @@ pub(crate) async fn request_logs_list_after_id_all(
     db_state: tauri::State<'_, DbInitState>,
     after_id: i64,
     limit: Option<u32>,
+    exclude_internal_probes: Option<bool>,
 ) -> Result<Vec<request_logs::RequestLogSummary>, String> {
     let db = ensure_db_ready(app, db_state.inner()).await?;
     let limit = request_logs_limit(limit);
     blocking::run("request_logs_list_after_id_all", move || {
-        request_logs::list_after_id_all(&db, after_id, limit)
+        request_logs::list_after_id_all(&db, after_id, limit, exclude_internal_probes.unwrap_or(false))
     })
     .await
     .map_err(Into::into)

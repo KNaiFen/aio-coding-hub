@@ -10,6 +10,8 @@ import type {
 
 export const IQ_TEST_CAPTURE_REQUEST_EVENT = "iq_test:capture_request";
 export const IQ_TEST_UPDATED_EVENT = "iq_test:updated";
+export const IQ_TEST_PROGRESS_EVENT_NAME = "iq_test:progress";
+export const IQ_TEST_BUILTIN_FINGERPRINT_CASE_UUID = "builtin-model-fingerprint";
 
 // Mirrors domain/iq_test/store.rs.
 export const IQ_TEST_LIMITS = {
@@ -77,9 +79,11 @@ export const IQ_EVAL_MODE_LABELS = {
   keyword_regex: "关键词或正则",
   llm_judge: "模型裁判",
   hybrid: "混合评判",
+  fingerprint: "模型指纹",
 } satisfies Record<IqEvalMode, string>;
 
 export const IQ_CASE_KIND_LABELS = {
   text: "文本",
   visual_html: "视觉 HTML",
+  fingerprint: "模型指纹",
 } satisfies Record<IqCaseKind, string>;

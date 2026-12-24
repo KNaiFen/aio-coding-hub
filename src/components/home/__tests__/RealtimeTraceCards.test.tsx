@@ -35,12 +35,16 @@ function cards(traces: any[]): ProjectedRealtimeCard[] {
             query: trace.query ?? null,
             requested_model: trace.requested_model ?? null,
             special_settings_json: trace.special_settings_json ?? null,
+            internal_source: trace.internal_source ?? null,
             created_at_ms: trace.first_seen_ms,
             last_activity_ms: trace.last_seen_ms,
             current_attempt: null,
             live_phase: trace.live_phase ?? null,
             upload_sent_bytes: trace.upload_sent_bytes ?? null,
             upload_total_bytes: trace.upload_total_bytes ?? null,
+            stream_chunks: null,
+            stream_received_bytes: null,
+            live_output_tokens: null,
           },
         }
   );

@@ -222,6 +222,7 @@ impl RequestCompletion {
 
 pub(super) struct RequestEndContextArgs<'a, R: tauri::Runtime = tauri::Wry> {
     pub(super) oauth_cost_source_provider_id: Option<i64>,
+    pub(super) internal_source: Option<super::GatewayInternalSource>,
     pub(super) request_telemetry_json: Option<String>,
     pub(super) deps: RequestEndDeps<'a, R>,
     pub(super) trace_id: &'a str,
@@ -242,6 +243,7 @@ pub(super) struct RequestEndContextArgs<'a, R: tauri::Runtime = tauri::Wry> {
 
 pub(super) struct RequestEndArgs<'a, R: tauri::Runtime = tauri::Wry> {
     oauth_cost_source_provider_id: Option<i64>,
+    internal_source: Option<super::GatewayInternalSource>,
     request_telemetry_json: Option<String>,
     deps: RequestEndDeps<'a, R>,
     trace_id: &'a str,
@@ -278,6 +280,7 @@ impl<'a, R: tauri::Runtime> RequestEndArgs<'a, R> {
         Self {
             request_telemetry_json: context.request_telemetry_json,
             oauth_cost_source_provider_id: context.oauth_cost_source_provider_id,
+            internal_source: context.internal_source,
             deps: context.deps,
             trace_id: context.trace_id,
             cli_key: context.cli_key,
@@ -783,6 +786,7 @@ fn build_request_end_payload(
     };
     let log_args = RequestLogEnqueueArgs {
         oauth_cost_source_provider_id: None,
+        internal_source: None,
         request_telemetry_json: None,
         trace_id,
         cli_key,
@@ -986,6 +990,7 @@ impl RequestLogEnqueueArgs {
             self.query.clone(),
             self.requested_model.clone(),
             self.special_settings_json.clone(),
+            self.internal_source.clone(),
             self.status,
             error_category,
             self.error_code,
@@ -1035,6 +1040,10 @@ fn prepare_request_end<R: tauri::Runtime>(
     );
     log_args.request_telemetry_json = args.request_telemetry_json;
     log_args.oauth_cost_source_provider_id = args.oauth_cost_source_provider_id;
+    log_args.internal_source = args.internal_source.map(|source| source.as_str().to_owned());
+    if log_args.internal_source.is_some() {
+        log_args.excluded_from_stats = false;
+    }
 
     PreparedRequestEnd {
         deps: args.deps,
@@ -1256,6 +1265,7 @@ mod tests {
             session_id: Some("session-active".to_string()),
             requested_model: Some("claude-sonnet-4".to_string()),
             special_settings_json: None,
+            internal_source: None,
             created_at_ms: 1_700_000_000_000,
         }
     }
@@ -1300,6 +1310,7 @@ mod tests {
         emit_request_event_and_spawn_request_log(
             RequestEndArgs::from_context(RequestEndContextArgs {
                 oauth_cost_source_provider_id: None,
+                internal_source: None,
                 request_telemetry_json: None,
                 deps: RequestEndDeps::new(&app_handle, &db, &log_tx, &active_requests),
                 trace_id: "trace-active-end",

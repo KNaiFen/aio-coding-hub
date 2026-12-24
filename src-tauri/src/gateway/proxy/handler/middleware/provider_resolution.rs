@@ -11,8 +11,8 @@ use crate::gateway::proxy::handler::early_error::{
     respond_provider_selection_failed_with_spawn, EarlyErrorKind,
 };
 use crate::gateway::proxy::handler::provider_selection::{
-    resolve_session_bound_provider_id, resolve_session_routing_decision,
-    select_providers_with_session_binding,
+    resolve_session_bound_provider_id, resolve_session_routing_decision, ProviderSelection,
+    SessionRoutingDecision, select_providers_with_session_binding,
 };
 use crate::gateway::response_fixer;
 
@@ -25,17 +25,24 @@ impl ProviderResolutionMiddleware {
         mut ctx: ProxyContext<R>,
     ) -> MiddlewareAction<R> {
         // --- session routing decision ---
-        let decision = resolve_session_routing_decision(
-            &ctx.cli_key,
-            &ctx.headers,
-            ctx.introspection_json.as_ref(),
-            ctx.is_claude_count_tokens,
-            crate::gateway::proxy::codex_alpha_search::is_request(
+        let decision = if ctx.internal_context.is_some() {
+            SessionRoutingDecision {
+                session_id: None,
+                allow_session_reuse: false,
+            }
+        } else {
+            resolve_session_routing_decision(
                 &ctx.cli_key,
-                &ctx.req_method,
-                &ctx.forwarded_path,
-            ),
-        );
+                &ctx.headers,
+                ctx.introspection_json.as_ref(),
+                ctx.is_claude_count_tokens,
+                crate::gateway::proxy::codex_alpha_search::is_request(
+                    &ctx.cli_key,
+                    &ctx.req_method,
+                    &ctx.forwarded_path,
+                ),
+            )
+        };
         ctx.session_id = decision.session_id;
         ctx.allow_session_reuse = decision.allow_session_reuse;
         let enable_session_reuse = ctx
@@ -52,16 +59,38 @@ impl ProviderResolutionMiddleware {
             let cli_key = ctx.cli_key.clone();
             let session_id = ctx.session_id.clone();
             let created_at = ctx.created_at;
-            crate::blocking::run("gateway_provider_selection", move || {
-                select_providers_with_session_binding(
-                    &state,
-                    &cli_key,
-                    session_id.as_deref(),
-                    created_at,
-                    enable_session_reuse,
-                )
-            })
-            .await
+            if let Some(internal) = ctx.internal_context.as_ref() {
+                let provider_id = internal.pinned_provider_id;
+                crate::blocking::run("gateway_internal_provider_selection", move || {
+                    let provider = if state.provider_enable_gate.allows(provider_id) {
+                        crate::providers::get_enabled_for_gateway(&state.db, &cli_key, provider_id)?
+                    } else {
+                        None
+                    };
+                    Ok(ProviderSelection {
+                        route_generation: state.session.capture_route_generation(&cli_key),
+                        effective_sort_mode_id: None,
+                        effective_sort_mode_uuid: None,
+                        providers: provider.into_iter().collect(),
+                        sort_mode_members: Vec::new(),
+                        bound_provider_order: None,
+                        active_sort_mode_id: None,
+                        session_bound_sort_mode_id: None,
+                    })
+                })
+                .await
+            } else {
+                crate::blocking::run("gateway_provider_selection", move || {
+                    select_providers_with_session_binding(
+                        &state,
+                        &cli_key,
+                        session_id.as_deref(),
+                        created_at,
+                        enable_session_reuse,
+                    )
+                })
+                .await
+            }
         };
         let selection = match selection_result {
             Ok(s) => s,
@@ -198,7 +227,21 @@ impl ProviderResolutionMiddleware {
                 }),
             );
             let contract = early_error_contract(EarlyErrorKind::NoEnabledProvider);
-            let message = no_enabled_provider_message(&ctx.cli_key);
+            let message = if let Some(internal) = ctx.internal_context.as_ref() {
+                if limit_excluded_provider_ids.contains(&internal.pinned_provider_id) {
+                    format!(
+                        "指定供应商已达消费限额或 OAuth 剩余额度不足 (provider_id={})",
+                        internal.pinned_provider_id
+                    )
+                } else {
+                    format!(
+                        "指定供应商不存在、已禁用或当前不可用 (provider_id={})",
+                        internal.pinned_provider_id
+                    )
+                }
+            } else {
+                no_enabled_provider_message(&ctx.cli_key)
+            };
             let session_id = ctx.session_id.take();
             let requested_model = ctx.requested_model.take();
             let special_settings_json =

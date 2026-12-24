@@ -56,6 +56,16 @@ pub(crate) struct IqFingerprintBankStatus {
     pub model_count: u32,
     pub built_at: Option<String>,
     pub sha256: Option<String>,
+    pub models: Vec<IqFingerprintBankModelOption>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct IqFingerprintBankModelOption {
+    pub id: String,
+    pub display_name: String,
+    pub family: String,
+    pub family_name: String,
 }
 
 #[derive(Debug, Clone, Deserialize, specta::Type)]

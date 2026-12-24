@@ -26,6 +26,7 @@ function makeStartEvent(
     query: null,
     requested_model: null,
     special_settings_json: null,
+    internal_source: null,
     ts: 0,
     ...overrides,
   };
@@ -70,6 +71,7 @@ function makeRequestEvent(overrides: Partial<GatewayRequestEvent> = {}): Gateway
     query: null,
     requested_model: null,
     special_settings_json: null,
+    internal_source: null,
     status: 200,
     error_category: null,
     error_code: null,

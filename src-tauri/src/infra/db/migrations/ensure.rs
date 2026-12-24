@@ -33,6 +33,7 @@ pub(super) fn apply_ensure_patches(conn: &mut Connection) -> crate::shared::erro
     ensure_provider_model_routing_policy(conn)?;
     ensure_plugins_table(conn)?;
     super::v59_to_v60::ensure_iq_test_schema(conn)?;
+    super::v60_to_v61::ensure_v61_columns(conn)?;
     Ok(())
 }
 

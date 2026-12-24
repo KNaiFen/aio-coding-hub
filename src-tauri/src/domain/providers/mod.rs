@@ -33,9 +33,9 @@ pub use queries::{
 #[cfg(test)]
 pub(crate) use queries::list_enabled_for_gateway_in_mode;
 pub(crate) use queries::{
-    active_sort_mode_id_for_gateway, clear_oauth, cli_key_by_id,
+    active_sort_mode_id_for_gateway, clear_oauth, cli_key_by_id, get_enabled_for_gateway,
     get_account_usage_credential_context, get_account_usage_fetch_context, get_by_id,
-    get_oauth_details, get_oauth_details_for_credential, get_source_provider_for_availability,
+    get_oauth_details, get_oauth_details_for_credential,
     get_source_provider_for_gateway, list_enabled_for_gateway_in_mode_selection,
     list_enabled_for_gateway_using_active_mode,
     list_enabled_gateway_provider_identities_using_active_mode,

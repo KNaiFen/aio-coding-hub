@@ -1,6 +1,7 @@
 //! Usage: SQLite migration v58->v59 - isolated provider IQ-test storage.
 
 use rusqlite::Connection;
+use crate::domain::iq_test::presets::{seed_builtin_cases, BuiltinCaseSchema};
 
 pub(super) fn create_iq_test_schema(conn: &Connection) -> crate::shared::error::AppResult<()> {
     conn.execute_batch(
@@ -99,7 +100,7 @@ CREATE TABLE IF NOT EXISTS provider_iq_quarantine (
 
 pub(super) fn ensure_iq_test_schema(conn: &Connection) -> crate::shared::error::AppResult<()> {
     create_iq_test_schema(conn)?;
-    crate::domain::iq_test::presets::seed_builtin_cases(conn, false)
+    seed_builtin_cases(conn, BuiltinCaseSchema::V59)
 }
 
 pub(super) fn migrate_v58_to_v59(conn: &mut Connection) -> crate::shared::error::AppResult<()> {

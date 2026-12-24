@@ -47,6 +47,7 @@ describe("layout/AppLayout", () => {
         <Routes>
           <Route element={<AppLayout />}>
             <Route path="/gateway" element={<h1>网关策略</h1>} />
+            <Route path="/iq-tests" element={<h1>智商测试</h1>} />
             <Route path="*" element={<div data-testid="outlet-content">outlet-content</div>} />
           </Route>
         </Routes>
@@ -73,6 +74,12 @@ describe("layout/AppLayout", () => {
     fireEvent.click(screen.getByRole("button", { name: "网关状态：运行中，端口 37123" }));
 
     expect(await screen.findByRole("heading", { name: "网关策略" })).toBeInTheDocument();
+  });
+
+  it("renders the iq-tests route inside AppLayout", async () => {
+    renderAt("/iq-tests");
+
+    expect(await screen.findByRole("heading", { name: "智商测试" })).toBeInTheDocument();
   });
 
   it("allocates the Outlet the remaining height below the startup banner", () => {

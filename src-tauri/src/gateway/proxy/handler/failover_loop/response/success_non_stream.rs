@@ -595,9 +595,8 @@ where
                     &provider_ctx_owned,
                     attempts.as_slice(),
                     status.as_u16(),
-                    attempt_started,
+                    attempt_ctx,
                     false,
-                    has_custom_headers,
                 );
 
                 if should_gunzip {
@@ -715,9 +714,8 @@ where
                     &provider_ctx_owned,
                     attempts.as_slice(),
                     status.as_u16(),
-                    attempt_started,
+                    attempt_ctx,
                     false,
-                    has_custom_headers,
                 );
 
                 if should_gunzip {
@@ -1178,6 +1176,7 @@ where
         emit_request_event_and_enqueue_request_log(
             RequestEndArgs::from_context(RequestEndContextArgs {
                 request_telemetry_json: abort_guard.telemetry_json(),
+                internal_source: abort_guard.internal_source(),
                 oauth_cost_source_provider_id: abort_guard.oauth_cost_source_provider_id(),
                 deps: RequestEndDeps::new(
                     &state.app,
@@ -1523,6 +1522,7 @@ where
     emit_request_event_and_enqueue_request_log(
         RequestEndArgs::from_context(RequestEndContextArgs {
             request_telemetry_json: abort_guard.telemetry_json(),
+            internal_source: abort_guard.internal_source(),
             oauth_cost_source_provider_id: abort_guard.oauth_cost_source_provider_id(),
             deps: RequestEndDeps::new(&state.app, &state.db, &state.log_tx, &state.active_requests),
             trace_id: common.trace_id.as_str(),

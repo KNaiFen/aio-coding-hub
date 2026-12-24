@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { IQ_TEST_LIMITS } from "../../constants/iqTest";
+import {
+  IQ_TEST_BUILTIN_FINGERPRINT_CASE_UUID,
+  IQ_TEST_LIMITS,
+} from "../../constants/iqTest";
 import {
   useProviderIqConfigQuery,
   useProviderIqConfigSetMutation,
@@ -23,6 +26,8 @@ export type ProviderIqConfigDraft = {
   normalIntervalMinutes: string;
   abnormalIntervalMinutes: string;
   testModel: string;
+  fingerprintExpectedTarget: string;
+  fingerprintMinConfidence: string;
   suiteMode: IqSuiteMode;
   caseUuids: string[];
   judgeMode: IqJudgeModeChoice;
@@ -42,10 +47,23 @@ export type ProviderIqConfigDraft = {
 const MAX_SELECTED_CASES = 100;
 const QUIET_HOURS_RE = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 const REASONING_EFFORT_SET = new Set<string>(IQ_TEST_LIMITS.reasoningEfforts);
+const FINGERPRINT_MIN_CONFIDENCE_RANGE = { min: 50, max: 99 } as const;
+const MAX_FINGERPRINT_TARGET_BYTES = 256;
+const DEFAULT_FINGERPRINT_CASE_UUIDS = [IQ_TEST_BUILTIN_FINGERPRINT_CASE_UUID] as const;
+
+export function hasControlChar(value: string): boolean {
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index);
+    if (code <= 0x1f || code === 0x7f) return true;
+  }
+  return false;
+}
 
 const DEFAULT_NUMERIC_BASELINE = {
   normalIntervalMinutes: 60,
   abnormalIntervalMinutes: 10,
+  fingerprintExpectedTarget: null as string | null,
+  fingerprintMinConfidence: 85,
   quarantineConsecutiveFailures: 1,
   quarantineMaxDurationMinutes: 0,
   dailyMaxRuns: 24,
@@ -54,6 +72,18 @@ const DEFAULT_NUMERIC_BASELINE = {
   reasoningEffort: null as string | null,
 };
 
+function utf8ByteLength(value: string): number {
+  return new TextEncoder().encode(value).length;
+}
+
+function sameStringList(left: readonly string[], right: readonly string[]): boolean {
+  if (left.length !== right.length) return false;
+  for (let index = 0; index < left.length; index += 1) {
+    if (left[index] !== right[index]) return false;
+  }
+  return true;
+}
+
 function toDraft(config: ProviderIqConfig): ProviderIqConfigDraft {
   const judgeUuid = config.judgeProviderUuid?.trim() ?? "";
   return {
@@ -61,6 +91,8 @@ function toDraft(config: ProviderIqConfig): ProviderIqConfigDraft {
     normalIntervalMinutes: String(config.normalIntervalMinutes),
     abnormalIntervalMinutes: String(config.abnormalIntervalMinutes),
     testModel: config.testModel ?? "",
+    fingerprintExpectedTarget: config.fingerprintExpectedTarget ?? "",
+    fingerprintMinConfidence: String(config.fingerprintMinConfidence),
     suiteMode: config.suiteMode,
     caseUuids: [...config.caseUuids],
     judgeMode: judgeUuid ? "custom" : "inherit",
@@ -82,6 +114,8 @@ function draftSignature(draft: ProviderIqConfigDraft): string {
   return JSON.stringify({
     ...draft,
     testModel: draft.testModel.trim(),
+    fingerprintExpectedTarget: draft.fingerprintExpectedTarget.trim(),
+    fingerprintMinConfidence: draft.fingerprintMinConfidence.trim(),
     judgeProviderUuid: draft.judgeMode === "custom" ? draft.judgeProviderUuid.trim() : "",
     judgeModel: draft.judgeMode === "custom" ? draft.judgeModel.trim() : "",
     dailyMaxRuns: draft.dailyMaxRuns.trim(),
@@ -133,7 +167,8 @@ export function validateProviderIqConfigDraft(
   providerId: number,
   draft: ProviderIqConfigDraft,
   roundRobinCursor: number,
-  numericBaseline = DEFAULT_NUMERIC_BASELINE
+  numericBaseline = DEFAULT_NUMERIC_BASELINE,
+  fingerprintCaseSelected = false
 ):
   | { ok: true; input: ProviderIqConfigInput }
   | { ok: false; message: string } {
@@ -206,6 +241,39 @@ export function validateProviderIqConfigDraft(
     return { ok: false, message: `最多选择 ${MAX_SELECTED_CASES} 道智商测试题` };
   }
 
+  const fingerprintActive = draft.enabled && fingerprintCaseSelected;
+  const rawFingerprintTarget = draft.fingerprintExpectedTarget.trim();
+  let fingerprintExpectedTarget: string | null;
+  if (!rawFingerprintTarget) {
+    fingerprintExpectedTarget = null;
+  } else if (
+    utf8ByteLength(rawFingerprintTarget) > MAX_FINGERPRINT_TARGET_BYTES ||
+    hasControlChar(rawFingerprintTarget)
+  ) {
+    if (!fingerprintActive) {
+      fingerprintExpectedTarget = numericBaseline.fingerprintExpectedTarget;
+    } else {
+      return {
+        ok: false,
+        message: "预期模型或家族目标不能超过 256 字节，且不能包含控制字符",
+      };
+    }
+  } else {
+    fingerprintExpectedTarget = rawFingerprintTarget;
+  }
+
+  const fingerprintMinConfidence = parseIntegerInRange(
+    draft.fingerprintMinConfidence,
+    FINGERPRINT_MIN_CONFIDENCE_RANGE,
+    fingerprintActive ? null : numericBaseline.fingerprintMinConfidence
+  );
+  if (fingerprintMinConfidence == null) {
+    return {
+      ok: false,
+      message: `最低置信度门槛必须为 ${FINGERPRINT_MIN_CONFIDENCE_RANGE.min}-${FINGERPRINT_MIN_CONFIDENCE_RANGE.max} 的整数`,
+    };
+  }
+
   if (draft.enabled && draft.judgeMode === "custom" && !draft.judgeProviderUuid.trim()) {
     return { ok: false, message: "请选择裁判供应商，或切换回继承全局默认" };
   }
@@ -248,6 +316,8 @@ export function validateProviderIqConfigDraft(
       normalIntervalMinutes: normalInterval,
       abnormalIntervalMinutes: abnormalInterval,
       testModel: draft.testModel.trim() || null,
+      fingerprintExpectedTarget,
+      fingerprintMinConfidence,
       suiteMode: draft.suiteMode,
       caseUuids: uniqueCaseUuids,
       roundRobinCursor: Math.max(0, roundRobinCursor),
@@ -284,10 +354,24 @@ export function useProviderIqConfigDraft(params: {
   const [baseline, setBaseline] = useState<{ signature: string; config: ProviderIqConfig } | null>(
     null
   );
+  const [fingerprintCaseUuids, setFingerprintCaseUuidsState] = useState<readonly string[]>(
+    DEFAULT_FINGERPRINT_CASE_UUIDS
+  );
   const roundRobinCursor = baseline?.config.roundRobinCursor ?? 0;
   const numericBaseline = baseline?.config ?? DEFAULT_NUMERIC_BASELINE;
   const scopeKeyRef = useRef<string>("inactive");
   const updatedAtRef = useRef<number | null>(null);
+
+  const setFingerprintCaseUuids = useCallback((uuids: readonly string[]) => {
+    const normalized = Array.from(new Set(uuids));
+    setFingerprintCaseUuidsState((prev) => (sameStringList(prev, normalized) ? prev : normalized));
+  }, []);
+
+  const fingerprintCaseSelected = useMemo(() => {
+    if (!draft) return false;
+    const fingerprintSet = new Set(fingerprintCaseUuids);
+    return draft.caseUuids.some((uuid) => fingerprintSet.has(uuid));
+  }, [draft, fingerprintCaseUuids]);
 
   const dirty = useMemo(() => {
     if (!isEdit || !draft || baseline == null) return false;
@@ -300,6 +384,7 @@ export function useProviderIqConfigDraft(params: {
       updatedAtRef.current = null;
       setDraftState(null);
       setBaseline(null);
+      setFingerprintCaseUuidsState(DEFAULT_FINGERPRINT_CASE_UUIDS);
     }
   }, [resetKey]);
 
@@ -324,6 +409,14 @@ export function useProviderIqConfigDraft(params: {
     []
   );
 
+  const setFingerprintExpectedTarget = useCallback((value: string) => {
+    setDraftState((prev) => (prev ? { ...prev, fingerprintExpectedTarget: value } : prev));
+  }, []);
+
+  const setFingerprintMinConfidence = useCallback((value: string) => {
+    setDraftState((prev) => (prev ? { ...prev, fingerprintMinConfidence: value } : prev));
+  }, []);
+
   const blockingError = useMemo(() => {
     if (!isEdit || !draft || providerId == null) return null;
     if (!dirty && !draft.enabled) return null;
@@ -331,10 +424,11 @@ export function useProviderIqConfigDraft(params: {
       providerId,
       draft,
       roundRobinCursor,
-      numericBaseline
+      numericBaseline,
+      fingerprintCaseSelected
     );
     return result.ok ? null : result.message;
-  }, [dirty, draft, isEdit, numericBaseline, providerId, roundRobinCursor]);
+  }, [dirty, draft, fingerprintCaseSelected, isEdit, numericBaseline, providerId, roundRobinCursor]);
 
   const persist = useCallback(
     async (savedProvider: ProviderSummary): Promise<boolean> => {
@@ -343,7 +437,8 @@ export function useProviderIqConfigDraft(params: {
         savedProvider.id,
         draft,
         roundRobinCursor,
-        numericBaseline
+        numericBaseline,
+        fingerprintCaseSelected
       );
       if (!result.ok) {
         toast(result.message);
@@ -367,7 +462,7 @@ export function useProviderIqConfigDraft(params: {
         return false;
       }
     },
-    [dirty, draft, mode, numericBaseline, roundRobinCursor, saveMutation]
+    [dirty, draft, fingerprintCaseSelected, mode, numericBaseline, roundRobinCursor, saveMutation]
   );
 
   const refetch = useCallback(() => {
@@ -385,6 +480,9 @@ export function useProviderIqConfigDraft(params: {
     isEnabled: isEdit ? (draft?.enabled ?? configQuery.data?.enabled ?? false) : false,
     blockingError,
     updateDraft,
+    setFingerprintExpectedTarget,
+    setFingerprintMinConfidence,
+    setFingerprintCaseUuids,
     persist,
     refetch,
   };

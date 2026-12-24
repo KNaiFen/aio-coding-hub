@@ -25,6 +25,7 @@ import {
 import { RequestLogDetailSummaryTab } from "./RequestLogDetailSummaryTab";
 import { RequestLogDetailChainTab } from "./RequestLogDetailChainTab";
 import { RequestLogDetailRawTab } from "./RequestLogDetailRawTab";
+import { InternalSourceBadge } from "./InternalSourceBadge";
 import type { RequestAttemptLog } from "../../services/gateway/requestLogs";
 
 export type RequestLogDetailDialogProps = {
@@ -155,13 +156,16 @@ export function RequestLogDetailDialog({
         </div>
       ) : (
         <div className="space-y-3">
-          <TabList<DetailTab>
-            ariaLabel="日志详情"
-            items={DETAIL_TABS}
-            value={activeTab}
-            onChange={setActiveTab}
-            variant="underline"
-          />
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <TabList<DetailTab>
+              ariaLabel="日志详情"
+              items={DETAIL_TABS}
+              value={activeTab}
+              onChange={setActiveTab}
+              variant="underline"
+            />
+            <InternalSourceBadge source={selectedLog.internal_source} />
+          </div>
 
           {activeTab === "summary" && (
             <RequestLogDetailSummaryTab

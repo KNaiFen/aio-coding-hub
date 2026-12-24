@@ -3,23 +3,20 @@
 //! Sends a minimal API request to verify that a provider's base URL + credentials
 //! are reachable and functional. Supports all recognized provider CLI types.
 
-use crate::providers::{is_supported_bridge_type, ModelMapping, CX2CC_BRIDGE_TYPE};
+use crate::settings::{GrokApiBackend, DEFAULT_GROK_MODEL};
 use crate::shared::error::{db_err, AppError, AppResult};
-use crate::shared::provider_headers::{
-    inject_provider_custom_headers, parse_provider_custom_headers_json, ProviderCustomHeader,
-};
 use crate::{blocking, db};
-use reqwest::header::{HeaderMap, HeaderValue};
+use axum::body::Body;
+use axum::http::{header, Request};
+use axum::response::Response;
+use futures_core::Stream;
 use rusqlite::{params, params_from_iter, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
+use std::future::{poll_fn, Future};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-#[cfg(test)]
-use std::time::Instant;
 
-const CONNECT_TIMEOUT: Duration = Duration::from_secs(8);
-const REQUEST_TIMEOUT: Duration = Duration::from_secs(45);
 const WORK_TIMEOUT: Duration = Duration::from_secs(60);
 const PROBE_PROMPT: &str = "Reply with the single word OK.";
 const PROBE_RESPONSE_BODY_LIMIT: usize = 64 * 1024;
@@ -56,6 +53,7 @@ pub(crate) struct ProbeBudget {
     started: tokio::time::Instant,
     clock: tokio::runtime::Handle,
     evidence: Mutex<Option<ProviderAvailabilityResult>>,
+    preassigned_trace_id: Mutex<Option<String>>,
     current: Mutex<bool>,
     #[cfg(test)]
     pub(crate) pause: Mutex<Option<ProbeTestPause>>,
@@ -65,6 +63,24 @@ pub(crate) struct ProbeBudget {
     pub(crate) oauth_read_waiting: tokio::sync::Notify,
     #[cfg(test)]
     pub(crate) oauth_read_completed: tokio::sync::Notify,
+}
+
+#[derive(Clone)]
+pub(crate) struct ProbeAuthFailure;
+
+pub(crate) fn probe_body_indicates_auth_failure(body: &[u8]) -> bool {
+    let lower = String::from_utf8_lossy(body).to_ascii_lowercase();
+    [
+        "api key not valid",
+        "invalid api key",
+        "invalid_api_key",
+        "invalid x-api-key",
+        "authentication",
+        "unauthorized",
+        "permission denied",
+    ]
+    .into_iter()
+    .any(|needle| lower.contains(needle))
 }
 
 #[cfg(test)]
@@ -83,6 +99,7 @@ impl ProbeBudget {
             deadline: started + WORK_TIMEOUT,
             clock: tokio::runtime::Handle::current(),
             evidence: Mutex::new(None),
+            preassigned_trace_id: Mutex::new(None),
             current: Mutex::new(true),
             #[cfg(test)]
             pause: Mutex::new(None),
@@ -119,6 +136,20 @@ impl ProbeBudget {
 
     pub(crate) fn invalidate(&self) {
         *self.current.lock().expect("probe acceptance") = false;
+    }
+
+    pub(crate) fn set_preassigned_trace_id(&self, trace_id: String) {
+        *self
+            .preassigned_trace_id
+            .lock()
+            .expect("probe trace id") = Some(trace_id);
+    }
+
+    fn preassigned_trace_id(&self) -> Option<String> {
+        self.preassigned_trace_id
+            .lock()
+            .expect("probe trace id")
+            .clone()
     }
 
     pub(crate) fn checkpoint(&self, _stage: &'static str) -> AppResult<()> {
@@ -229,29 +260,17 @@ struct AvailabilityObservation {
 }
 
 struct LoadedProvider {
-    proxy_mode: crate::providers::ProviderProxyMode,
-    proxy_preset_uuid: Option<String>,
-    custom_headers: Vec<ProviderCustomHeader>,
     id: i64,
-    transport_provider_id: i64,
     cli_key: String,
     name: String,
     base_urls: Vec<String>,
-    api_key_plaintext: String,
     availability_test_model: Option<String>,
-    model_mapping: ModelMapping,
-    claude_models: crate::providers::ClaudeModels,
-    auth_mode: String,
-    oauth_provider_type: Option<String>,
-    source_provider_id: Option<i64>,
-    bridge_type: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct ProbeResponseBody {
     bytes: Vec<u8>,
     truncated: bool,
-    limit: usize,
 }
 
 fn append_probe_response_chunk(bytes: &mut Vec<u8>, chunk: &[u8], limit: usize) -> bool {
@@ -266,50 +285,21 @@ fn append_probe_response_chunk(bytes: &mut Vec<u8>, chunk: &[u8], limit: usize) 
 }
 
 async fn read_probe_response_body_with_limit(
-    mut resp: reqwest::Response,
+    resp: Response,
     limit: usize,
 ) -> Result<ProbeResponseBody, &'static str> {
-    let content_length = resp.content_length();
-    let mut truncated = content_length.is_some_and(|len| len > limit as u64);
-    let capacity = content_length
-        .and_then(|len| usize::try_from(len).ok())
-        .unwrap_or_default()
-        .min(limit);
-    let mut bytes = Vec::with_capacity(capacity);
-
-    while let Some(chunk) = resp.chunk().await.map_err(|error| {
-        if error.is_timeout() {
-            "PROBE_TIMEOUT"
-        } else {
-            "PROBE_READ"
-        }
-    })? {
-        if append_probe_response_chunk(&mut bytes, chunk.as_ref(), limit) {
-            truncated = true;
-            break;
-        }
+    let mut stream = Box::pin(resp.into_body().into_data_stream());
+    let mut bytes = Vec::with_capacity(limit.min(64 * 1024));
+    let mut truncated = false;
+    while let Some(chunk) = poll_fn(|cx| stream.as_mut().poll_next(cx)).await {
+        let chunk = chunk.map_err(|_| "PROBE_READ")?;
+        truncated |= append_probe_response_chunk(&mut bytes, &chunk, limit);
     }
 
     Ok(ProbeResponseBody {
         bytes,
         truncated,
-        limit,
     })
-}
-
-fn probe_response_preview(body: &ProbeResponseBody) -> String {
-    let preview_len = body.bytes.len().min(PROBE_RESPONSE_PREVIEW_LIMIT);
-    let mut preview = String::from_utf8_lossy(&body.bytes[..preview_len]).to_string();
-    if body.truncated {
-        if !preview.is_empty() {
-            preview.push('\n');
-        }
-        preview.push_str(&format!(
-            "[probe response truncated after {} bytes]",
-            body.limit
-        ));
-    }
-    preview
 }
 
 async fn load_provider_for_test(
@@ -322,174 +312,36 @@ async fn load_provider_for_test(
         if provider_id <= 0 {
             return Err(format!("SEC_INVALID_INPUT: invalid provider_id={provider_id}").into());
         }
-
         let conn = db.open_connection()?;
-        #[allow(clippy::type_complexity)]
-        let row: Option<(
-            i64,
-            String,
-            String,
-            String,
-            String,
-            String,
-            Option<String>,
-            String,
-            String,
-            Option<String>,
-            Option<i64>,
-            Option<String>,
-            Vec<ProviderCustomHeader>,
-            crate::providers::ProviderProxyMode,
-            Option<String>,
-        )> = conn
+        let row: Option<(i64, String, String, String, String, Option<String>)> = conn
             .query_row(
-                r#"
-SELECT id, cli_key, name, base_url, base_urls_json, api_key_plaintext, availability_test_model, model_mapping_json, auth_mode, oauth_provider_type, source_provider_id, bridge_type, custom_headers_json, proxy_mode, proxy_preset_uuid
-FROM providers
-WHERE id = ?1
-"#,
-                rusqlite::params![provider_id],
-                |row| {
-                    Ok((
-                        row.get(0)?,
-                        row.get(1)?,
-                        row.get(2)?,
-                        row.get(3)?,
-                        row.get(4)?,
-                        row.get(5)?,
-                        row.get(6)?,
-                        row.get(7)?,
-                        row.get(8)?,
-                        row.get(9)?,
-                        row.get(10)?,
-                        row.get(11)?,
-                        parse_provider_custom_headers_json(&row.get::<_, String>(12)?)?,
-                        crate::providers::ProviderProxyMode::from_db(&row.get::<_, String>(13)?)?,
-                        row.get(14)?,
-                    ))
-                },
+                "SELECT id, cli_key, name, base_url, base_urls_json, availability_test_model FROM providers WHERE id = ?1",
+                [provider_id],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?)),
             )
             .optional()
-            .map_err(|e| format!("DB_ERROR: {e}"))?;
-
-        let Some((id, cli_key, name, base_url_fallback, base_urls_json, api_key_plaintext, availability_test_model, model_mapping_json, auth_mode, oauth_provider_type, source_provider_id, bridge_type, custom_headers, proxy_mode, proxy_preset_uuid)) = row else {
+            .map_err(|error| format!("DB_ERROR: {error}"))?;
+        let Some((id, cli_key, name, base_url, base_urls_json, availability_test_model)) = row else {
             return Err("DB_NOT_FOUND: provider not found".into());
         };
-
-        let mut base_urls: Vec<String> = serde_json::from_str::<Vec<String>>(&base_urls_json)
-            .ok()
+        let mut base_urls = serde_json::from_str::<Vec<String>>(&base_urls_json)
             .unwrap_or_default()
             .into_iter()
-            .map(|v| v.trim().to_string())
-            .filter(|v| !v.is_empty())
-            .collect();
-
-        if base_urls.is_empty() {
-            let fallback = base_url_fallback.trim().to_string();
-            if !fallback.is_empty() {
-                base_urls.push(fallback);
-            }
+            .map(|value| value.trim().to_string())
+            .filter(|value| !value.is_empty())
+            .collect::<Vec<_>>();
+        if base_urls.is_empty() && !base_url.trim().is_empty() {
+            base_urls.push(base_url.trim().to_string());
         }
-
-        let claude_models = conn.query_row(
-            "SELECT claude_models_json FROM providers WHERE id = ?1", [id],
-            |row| row.get::<_, String>(0),
-        ).map_err(|e| db_err!("failed to load probe bridge models: {e}"))?;
         Ok(LoadedProvider {
-            proxy_mode,
-            proxy_preset_uuid,
-            custom_headers,
             id,
-            transport_provider_id: id,
             cli_key,
             name,
             base_urls,
-            api_key_plaintext,
             availability_test_model: normalize_probe_model(availability_test_model.as_deref()),
-            model_mapping: model_mapping_from_json(&model_mapping_json),
-            claude_models: serde_json::from_str(&claude_models).unwrap_or_default(),
-            auth_mode,
-            oauth_provider_type,
-            source_provider_id,
-            bridge_type,
         })
     })
     .await
-}
-
-async fn load_effective_provider_for_test(
-    db: db::Db,
-    provider_id: i64,
-    budget: Arc<ProbeBudget>,
-) -> AppResult<LoadedProvider> {
-    let provider = load_provider_for_test(db.clone(), provider_id, budget.clone()).await?;
-    let Some(bridge_type) = provider.bridge_type.as_deref() else {
-        return Ok(provider);
-    };
-
-    if bridge_type == CX2CC_BRIDGE_TYPE && provider.source_provider_id.is_none() {
-        return Ok(provider);
-    }
-
-    let Some(source_provider_id) = provider.source_provider_id else {
-        return Ok(provider);
-    };
-
-    let bridge_type = bridge_type.to_string();
-    let (source, source_cli_key) = blocking::run("provider_availability_source", move || {
-        budget.check()?;
-        crate::providers::get_source_provider_for_availability(
-            &db,
-            source_provider_id,
-            &bridge_type,
-        )
-    })
-    .await?;
-
-    Ok(LoadedProvider {
-        proxy_mode: source.proxy_mode,
-        proxy_preset_uuid: source.proxy_preset_uuid,
-        custom_headers: source.custom_headers,
-        id: provider.id,
-        transport_provider_id: source.id,
-        cli_key: source_cli_key,
-        name: provider.name,
-        base_urls: source.base_urls,
-        api_key_plaintext: source.api_key_plaintext,
-        availability_test_model: provider.availability_test_model,
-        model_mapping: provider.model_mapping,
-        claude_models: provider.claude_models,
-        auth_mode: source.auth_mode,
-        oauth_provider_type: source.oauth_provider_type,
-        source_provider_id: provider.source_provider_id,
-        bridge_type: provider.bridge_type,
-    })
-}
-
-impl LoadedProvider {
-    fn transport_context(&self) -> crate::providers::ProviderTransportContext {
-        crate::providers::ProviderTransportContext {
-            proxy_mode: self.proxy_mode,
-            proxy_preset_uuid: self.proxy_preset_uuid.clone(),
-            custom_headers: self.custom_headers.clone(),
-            provider_id: self.transport_provider_id,
-            base_urls: self.base_urls.clone(),
-            api_key_plaintext: self.api_key_plaintext.clone(),
-            auth_mode: self.auth_mode.clone(),
-            oauth_provider_type: self.oauth_provider_type.clone(),
-        }
-    }
-
-    fn resolved_base_url(&self) -> AppResult<String> {
-        #[cfg(test)]
-        if self.auth_mode == "oauth" {
-            if let Ok(base_url) = std::env::var("AIO_CODING_HUB_TEST_PROBE_OAUTH_BASE_URL") {
-                return Ok(base_url);
-            }
-        }
-        crate::gateway::resolve_transport_base_url(&self.transport_context(), &self.cli_key)
-            .map_err(Into::into)
-    }
 }
 
 #[derive(Default)]
@@ -530,247 +382,6 @@ fn normalize_probe_model(value: Option<&str>) -> Option<String> {
     Some(trimmed.to_string())
 }
 
-fn model_mapping_from_json(raw: &str) -> ModelMapping {
-    let mapping = serde_json::from_str::<ModelMapping>(raw)
-        .ok()
-        .unwrap_or_default();
-    ModelMapping {
-        default_model: normalize_probe_model(mapping.default_model.as_deref()),
-        exact: mapping
-            .exact
-            .into_iter()
-            .filter_map(|(key, value)| {
-                let key = normalize_probe_model(Some(&key))?;
-                let value = normalize_probe_model(Some(&value))?;
-                Some((key, value))
-            })
-            .collect(),
-    }
-}
-
-fn resolve_codex_probe_model_from_sources(
-    provider_override: Option<&str>,
-    global_setting: Option<&str>,
-) -> String {
-    normalize_probe_model(provider_override)
-        .or_else(|| normalize_probe_model(global_setting))
-        .unwrap_or_else(|| crate::settings::DEFAULT_CODEX_PROVIDER_TEST_MODEL.to_string())
-}
-
-fn build_probe_request(
-    cli_key: &str,
-    base_url: &str,
-    api_key: &str,
-    model_override: Option<&str>,
-    prompt: &str,
-    grok_preferences: Option<&crate::settings::GrokProxyPreferences>,
-) -> AppResult<(String, HeaderMap, serde_json::Value)> {
-    match cli_key {
-        "claude" => {
-            let url = build_probe_url(base_url, "/v1/messages", None)?;
-            let mut headers = HeaderMap::new();
-            if let Ok(v) = HeaderValue::from_str(api_key) {
-                headers.insert("x-api-key", v);
-            }
-            headers.insert("anthropic-version", HeaderValue::from_static("2023-06-01"));
-            headers.insert("content-type", HeaderValue::from_static("application/json"));
-            let body = serde_json::json!({
-                "model": model_override.unwrap_or("claude-sonnet-4-6"),
-                "max_tokens": 100,
-                "messages": [{"role": "user", "content": prompt}]
-            });
-            Ok((url, headers, body))
-        }
-        "codex" => {
-            let url = build_probe_url(base_url, "/v1/responses", None)?;
-            let mut headers = HeaderMap::new();
-            let bearer = format!("Bearer {api_key}");
-            if let Ok(v) = HeaderValue::from_str(&bearer) {
-                headers.insert("authorization", v);
-            }
-            headers.insert("content-type", HeaderValue::from_static("application/json"));
-            let body = serde_json::json!({
-                "model": model_override.unwrap_or(crate::settings::DEFAULT_CODEX_PROVIDER_TEST_MODEL),
-                "max_output_tokens": 100,
-                "input": [{"role": "user", "content": prompt}],
-                "store": false,
-                "stream": false
-            });
-            Ok((url, headers, body))
-        }
-        "grok" => {
-            let (model_id, api_backend) = grok_preferences
-                .map(|preferences| (preferences.model_id.trim(), preferences.api_backend))
-                .filter(|(model_id, _)| !model_id.is_empty())
-                .unwrap_or((
-                    crate::settings::DEFAULT_GROK_MODEL,
-                    crate::settings::GrokApiBackend::Responses,
-                ));
-            let (model_id, api_backend) = if let Some(model) = model_override {
-                let backend = grok_preferences.map_or(api_backend, |prefs| prefs.api_backend);
-                (model, backend)
-            } else {
-                (model_id, api_backend)
-            };
-            let mut headers = HeaderMap::new();
-            let bearer = format!("Bearer {api_key}");
-            if let Ok(v) = HeaderValue::from_str(&bearer) {
-                headers.insert("authorization", v);
-            }
-            headers.insert("content-type", HeaderValue::from_static("application/json"));
-            let (url, body) = match api_backend {
-                crate::settings::GrokApiBackend::Responses => (
-                    build_probe_url(base_url, "/v1/responses", None)?,
-                    serde_json::json!({
-                        "model": model_id,
-                        "input": prompt,
-                        "max_output_tokens": 100,
-                        "store": false,
-                        "stream": false
-                    }),
-                ),
-                crate::settings::GrokApiBackend::ChatCompletions => (
-                    build_probe_url(base_url, "/v1/chat/completions", None)?,
-                    serde_json::json!({
-                        "model": model_id,
-                        "messages": [{"role": "user", "content": prompt}],
-                        "max_tokens": 100,
-                        "stream": false
-                    }),
-                ),
-            };
-            Ok((url, headers, body))
-        }
-        "gemini" => {
-            let model = model_override.unwrap_or("gemini-2.0-flash");
-            if model == "."
-                || model.contains("..")
-                || !model
-                    .bytes()
-                    .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
-            {
-                return Err("SEC_INVALID_INPUT: invalid Gemini probe model segment".into());
-            }
-            let query = format!("key={api_key}");
-            let path = format!("/v1beta/models/{model}:generateContent");
-            let url = build_probe_url(base_url, &path, Some(&query))?;
-            let mut headers = HeaderMap::new();
-            headers.insert("content-type", HeaderValue::from_static("application/json"));
-            let body = serde_json::json!({
-                "contents": [{"role": "user", "parts": [{"text": prompt}]}],
-                "generationConfig": {"maxOutputTokens": 100}
-            });
-            Ok((url, headers, body))
-        }
-        _ => Err(format!("UNSUPPORTED_CLI_KEY: {cli_key}").into()),
-    }
-}
-
-fn build_probe_request_with_body(
-    cli_key: &str,
-    base_url: &str,
-    api_key: &str,
-    target_path: &str,
-    body: serde_json::Value,
-) -> AppResult<(String, HeaderMap, serde_json::Value)> {
-    let path = if target_path.starts_with('/') {
-        target_path.to_string()
-    } else {
-        format!("/{target_path}")
-    };
-    let mut url = build_probe_url(base_url, &path, None)?;
-    let mut headers = HeaderMap::new();
-
-    match cli_key {
-        "claude" => {
-            if let Ok(v) = HeaderValue::from_str(api_key) {
-                headers.insert("x-api-key", v);
-            }
-            headers.insert("anthropic-version", HeaderValue::from_static("2023-06-01"));
-        }
-        "codex" | "grok" => {
-            let bearer = format!("Bearer {api_key}");
-            if let Ok(v) = HeaderValue::from_str(&bearer) {
-                headers.insert("authorization", v);
-            }
-        }
-        "gemini" => {
-            let separator = if url.contains('?') { '&' } else { '?' };
-            url.push(separator);
-            url.push_str("key=");
-            url.push_str(api_key);
-        }
-        _ => return Err(format!("UNSUPPORTED_CLI_KEY: {cli_key}").into()),
-    }
-
-    headers.insert("content-type", HeaderValue::from_static("application/json"));
-    Ok((url, headers, body))
-}
-
-fn build_bridge_probe_request(
-    provider: &LoadedProvider,
-    base_url: &str,
-    api_key: &str,
-    source_model: &str,
-    prompt: &str,
-) -> AppResult<(String, HeaderMap, serde_json::Value)> {
-    let bridge_type = provider
-        .bridge_type
-        .as_deref()
-        .ok_or_else(|| "BRIDGE_MISSING_TYPE: bridge provider missing bridge_type".to_string())?;
-    let (target_path, translated_body) = crate::gateway::build_translated_bridge_probe(
-        bridge_type,
-        provider.model_mapping.clone(),
-        source_model,
-        prompt,
-    )?;
-    build_probe_request_with_body(
-        &provider.cli_key,
-        base_url,
-        api_key,
-        &target_path,
-        translated_body,
-    )
-}
-
-fn build_probe_url(base_url: &str, path: &str, query: Option<&str>) -> AppResult<String> {
-    Ok(crate::gateway::util::build_target_url(base_url, path, query)?.to_string())
-}
-
-#[cfg(test)]
-fn redact_key_param(msg: &str) -> String {
-    regex::Regex::new(r"([?&])key=[^&\s]*")
-        .map(|re| re.replace_all(msg, "${1}key=***").to_string())
-        .unwrap_or_else(|_| msg.to_string())
-}
-
-fn redact_probe_credential(input: &str, credential: &str) -> String {
-    crate::domain::provider_account_usage::redact_secret(input, credential)
-}
-
-fn looks_like_auth_failure(status: u16, response_text: &str) -> bool {
-    if matches!(status, 401 | 403) {
-        return true;
-    }
-
-    let lower = response_text.to_ascii_lowercase();
-    [
-        "api key not valid",
-        "invalid api key",
-        "invalid_api_key",
-        "invalid x-api-key",
-        "authentication",
-        "unauthorized",
-        "permission denied",
-    ]
-    .iter()
-    .any(|needle| lower.contains(needle))
-}
-
-fn should_map_bridge_probe_model(bridge_type: Option<&str>) -> bool {
-    matches!(bridge_type, Some(value) if value != CX2CC_BRIDGE_TYPE && is_supported_bridge_type(value))
-}
-
 fn probe_failure(error: &AppError) -> AppError {
     let raw = error.to_string();
     let code = if error.code() == "INTERNAL_ERROR" {
@@ -789,6 +400,7 @@ fn probe_failure(error: &AppError) -> AppError {
         "PROBE_TOO_LARGE" => ("PROBE_TOO_LARGE", "上游响应超过 64 KiB 限制"),
         "PROBE_TIMEOUT" => ("PROBE_TIMEOUT", "本次探测超时，请稍后重试"),
         "PROBE_HTTP" => ("PROBE_HTTP", "上游 HTTP 请求失败"),
+        "PROBE_PROVIDER_DISABLED" => ("PROBE_PROVIDER_DISABLED", "供应商已禁用，无法执行探测"),
         "PROBE_AUTH" | "AUTH_RELOGIN_REQUIRED" | "OAUTH_REFRESH_FAILED" => {
             ("PROBE_AUTH", "认证失败，请检查凭据或重新登录")
         }
@@ -814,13 +426,27 @@ pub async fn test_provider_availability<R: tauri::Runtime>(
     test_provider_availability_isolated(app, db, provider_id, ProbeOverrides::default()).await
 }
 
+#[cfg(test)]
 pub(crate) async fn test_provider_availability_isolated<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     db: db::Db,
     provider_id: i64,
     overrides: ProbeOverrides,
 ) -> AppResult<ProviderAvailabilityResult> {
+    test_provider_availability_isolated_with_trace_id(app, db, provider_id, overrides, None).await
+}
+
+pub(crate) async fn test_provider_availability_isolated_with_trace_id<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    db: db::Db,
+    provider_id: i64,
+    overrides: ProbeOverrides,
+    trace_id: Option<String>,
+) -> AppResult<ProviderAvailabilityResult> {
     let budget = ProbeBudget::new();
+    if let Some(trace_id) = trace_id {
+        budget.set_preassigned_trace_id(trace_id);
+    }
     match tokio::time::timeout_at(
         budget.deadline,
         execute_probe(app, db, provider_id, budget.clone(), overrides),
@@ -849,422 +475,415 @@ async fn execute_probe<R: tauri::Runtime>(
     budget: Arc<ProbeBudget>,
     overrides: ProbeOverrides,
 ) -> AppResult<ProviderAvailabilityResult> {
-    let provider =
-        load_effective_provider_for_test(db.clone(), provider_id, budget.clone()).await?;
+    execute_probe_with_dispatch(
+        app,
+        db,
+        provider_id,
+        budget,
+        overrides,
+        |cli_key, forwarded_path, request, context| {
+            crate::app::gateway_runtime_access::app_dispatch_internal_gateway_request(
+                app,
+                cli_key,
+                forwarded_path,
+                request,
+                context,
+            )
+        },
+    )
+    .await
+}
+
+async fn execute_probe_with_dispatch<R, F, Fut>(
+    app: &tauri::AppHandle<R>,
+    db: db::Db,
+    provider_id: i64,
+    budget: Arc<ProbeBudget>,
+    overrides: ProbeOverrides,
+    dispatch: F,
+) -> AppResult<ProviderAvailabilityResult>
+where
+    R: tauri::Runtime,
+    F: FnOnce(
+        String,
+        String,
+        Request<Body>,
+        crate::gateway::InternalGatewayRequestContext,
+    ) -> Fut,
+    Fut: Future<Output = Result<Response, String>>,
+{
+    let provider = load_provider_for_test(db.clone(), provider_id, budget.clone()).await?;
     budget.check()?;
-
-    if let Some(bridge_type) = provider.bridge_type.as_deref() {
-        let bridge_label = if bridge_type == CX2CC_BRIDGE_TYPE {
-            "CX2CC"
-        } else if is_supported_bridge_type(bridge_type) {
-            "转译桥接"
-        } else {
-            "未知桥接"
-        };
-        if bridge_type == CX2CC_BRIDGE_TYPE && provider.source_provider_id.is_none() {
-            return Ok(ProviderAvailabilityResult {
-                ok: false,
-                provider_id: provider.id,
-                provider_name: provider.name,
-                base_url: provider.base_urls.first().cloned().unwrap_or_default(),
-                status: None,
-                latency_ms: 0,
-                error: Some(format!("{bridge_label}供应商需通过其源供应商测试可用性")),
-                response_preview: None,
-                requested_model: None,
-                tested_model: None,
-            });
-        }
-    }
-
-    let base_url = provider.resolved_base_url()?;
-    if base_url.is_empty() {
-        return Ok(ProviderAvailabilityResult {
-            ok: false,
-            provider_id: provider.id,
-            provider_name: provider.name,
-            base_url,
-            status: None,
-            latency_ms: 0,
-            error: Some("供应商未配置 Base URL".into()),
-            response_preview: None,
-            requested_model: None,
-            tested_model: None,
+    let model_override = overrides
+        .model
+        .as_deref()
+        .or(provider.availability_test_model.as_deref());
+    let grok_preferences = if provider.cli_key == "grok" {
+        crate::settings::read(app)?.grok_proxy_preferences
+    } else {
+        None
+    };
+    let grok_model = grok_preferences
+        .as_ref()
+        .map(|preferences| preferences.model_id.trim())
+        .filter(|model| !model.is_empty());
+    let grok_backend = grok_preferences
+        .as_ref()
+        .filter(|_| model_override.is_some() || grok_model.is_some())
+        .map_or(GrokApiBackend::Responses, |preferences| {
+            preferences.api_backend
         });
-    }
-
-    if provider.auth_mode != "oauth" && provider.api_key_plaintext.trim().is_empty() {
-        return Ok(ProviderAvailabilityResult {
-            ok: false,
-            provider_id: provider.id,
-            provider_name: provider.name,
-            base_url,
-            status: None,
-            latency_ms: 0,
-            error: Some("供应商未配置 API Key".into()),
-            response_preview: None,
-            requested_model: None,
-            tested_model: None,
-        });
-    }
-
-    let app = app.clone();
-    let preparation_budget = budget.clone();
-    let (
-        provider,
-        mut url,
-        mut headers,
-        mut body,
-        mut parsed_url,
-        mut protocol,
-        mut result,
-        client,
-        prompt,
-    ) = blocking::run("provider_availability_prepare", move || -> AppResult<_> {
-        preparation_budget.check()?;
-        let prompt = overrides.prompt.unwrap_or_else(|| PROBE_PROMPT.to_string());
-        let model_override = overrides.model.as_deref();
-        let cx2cc_requested_model = model_override.unwrap_or("claude-sonnet-4-6");
-        let bridge_probe_source_model =
-            if should_map_bridge_probe_model(provider.bridge_type.as_deref()) {
-                if let Some(model) = model_override {
-                    Some(model.to_string())
-                } else {
-                    let settings = crate::settings::read(&app)?;
-                    Some(resolve_codex_probe_model_from_sources(
-                        provider.availability_test_model.as_deref(),
-                        Some(settings.codex_provider_test_model.as_str()),
-                    ))
-                }
-            } else {
-                None
-            };
-        let regular_probe_model = if provider.bridge_type.as_deref() == Some(CX2CC_BRIDGE_TYPE) {
-            Some(crate::gateway::cx2cc_probe_model(
-                cx2cc_requested_model,
-                &provider.claude_models,
-                &crate::settings::read(&app)?,
-            ))
-        } else if let Some(model) = model_override {
-            Some(model.to_string())
-        } else if bridge_probe_source_model.is_none() && provider.cli_key == "codex" {
-            match normalize_probe_model(provider.availability_test_model.as_deref()) {
-                Some(model) => Some(model),
-                None => {
-                    let settings = crate::settings::read(&app)?;
-                    Some(resolve_codex_probe_model_from_sources(
-                        None,
-                        Some(settings.codex_provider_test_model.as_str()),
-                    ))
-                }
-            }
-        } else {
-            None
-        };
-        let grok_preferences = if provider.cli_key == "grok" {
-            crate::settings::read(&app)?.grok_proxy_preferences
-        } else {
-            None
-        };
-        let (url, mut headers, body) =
-            if let Some(source_model) = bridge_probe_source_model.as_deref() {
-                build_bridge_probe_request(&provider, &base_url, "", source_model, &prompt)?
-            } else {
-                build_probe_request(
-                    &provider.cli_key,
-                    &base_url,
-                    "",
-                    regular_probe_model.as_deref(),
-                    &prompt,
-                    grok_preferences.as_ref(),
-                )?
-            };
-
-        inject_provider_custom_headers(&mut headers, &provider.custom_headers)?;
-        let parsed_url = reqwest::Url::parse(&url).map_err(|_| "PROBE_INVALID_URL")?;
-        let protocol = if parsed_url.path().ends_with("/responses") {
-            crate::gateway::ProbeProtocol::Responses
-        } else if parsed_url.path().ends_with("/chat/completions") {
-            crate::gateway::ProbeProtocol::Chat
-        } else if parsed_url.path().ends_with("/messages") {
-            crate::gateway::ProbeProtocol::Anthropic
-        } else {
-            crate::gateway::ProbeProtocol::Gemini
-        };
-        let tested_model = body
-            .get("model")
-            .and_then(serde_json::Value::as_str)
-            .map(str::to_string)
-            .or_else(|| {
-                parsed_url
-                    .path()
-                    .split("/models/")
-                    .nth(1)?
-                    .split(':')
-                    .next()
-                    .map(str::to_string)
-            });
-        let requested_model = if provider.bridge_type.as_deref() == Some(CX2CC_BRIDGE_TYPE) {
-            Some(cx2cc_requested_model.to_string())
-        } else {
-            bridge_probe_source_model
-                .clone()
-                .or_else(|| tested_model.clone())
-        };
-        let result = ProviderAvailabilityResult {
-            ok: false,
-            provider_id: provider.id,
-            provider_name: provider.name.clone(),
-            base_url,
-            status: None,
-            latency_ms: 0,
-            error: None,
-            response_preview: None,
-            requested_model,
-            tested_model,
-        };
-        preparation_budget.remember(&result);
-
-        let route = crate::gateway::http_client::resolve_provider_proxy(
-            provider.proxy_mode,
-            provider.proxy_preset_uuid.as_deref(),
-        );
-        let client = crate::gateway::http_client::with_proxy_route(
-            reqwest::Client::builder()
-                .user_agent(format!(
-                    "aio-coding-hub-probe/{}",
-                    env!("CARGO_PKG_VERSION")
-                ))
-                .connect_timeout(CONNECT_TIMEOUT)
-                .timeout(REQUEST_TIMEOUT)
-                .redirect(reqwest::redirect::Policy::none()),
-            &route,
-        )?
-        .build()
-        .map_err(|e| format!("HTTP_CLIENT_INIT: {e}"))?;
-        preparation_budget.check()?;
-        Ok((
-            provider, url, headers, body, parsed_url, protocol, result, client, prompt,
-        ))
-    })
-    .await?;
-
-    let has_custom_headers = !provider.custom_headers.is_empty();
-    let mut effective_credential = String::new();
-    let execution: AppResult<()> = async {
-        effective_credential = if provider.auth_mode == "oauth" {
-            crate::providers::resolve_effective_transport_credential_for_probe(
-                &db,
-                &client,
-                &provider.cli_key,
-                &provider.transport_context(),
-                budget.clone(),
-            )
-            .await?
-        } else {
-            crate::providers::resolve_effective_transport_credential(
-                &db,
-                &client,
-                &provider.cli_key,
-                &provider.transport_context(),
-            )
-            .await?
-        };
-        let gemini_oauth = provider.auth_mode == "oauth" && provider.cli_key == "gemini";
-        if provider.auth_mode == "oauth" {
-            headers.remove("x-api-key");
-            let adapter = crate::gateway::oauth::registry::resolve_oauth_adapter(
-                &provider.cli_key,
-                provider.transport_provider_id,
-                provider.oauth_provider_type.as_deref(),
-            )?;
-            adapter.inject_upstream_headers(&mut headers, &effective_credential)?;
-            if provider.cli_key == "codex" {
-                if protocol == crate::gateway::ProbeProtocol::Chat {
-                    body = serde_json::json!({
-                        "model": result.tested_model, "max_output_tokens": 100,
-                        "input": [{"role": "user", "content": prompt}],
-                        "store": false, "stream": false,
-                    });
-                    protocol = crate::gateway::ProbeProtocol::Responses;
-                } else if protocol != crate::gateway::ProbeProtocol::Responses {
-                    return Err("PROBE_OAUTH_PROTOCOL: ChatGPT requires Responses".into());
-                }
-                let details = crate::providers::get_oauth_details_for_credential(
-                    &db,
-                    provider.transport_provider_id,
-                    Some(budget.clone()),
-                )
-                .await?;
-                if let Some(account_id) =
-                    crate::gateway::probe_codex_account_id(details.oauth_id_token.as_deref())
-                        .or_else(|| {
-                            crate::gateway::probe_codex_account_id(Some(
-                                &details.oauth_access_token,
-                            ))
-                        })
-                {
-                    headers.insert(
-                        "chatgpt-account-id",
-                        HeaderValue::from_str(&account_id).map_err(|_| "PROBE_AUTH")?,
-                    );
-                }
-                body = crate::gateway::probe_codex_oauth_body(&body);
-                url = build_probe_url(&result.base_url, "/responses", None)?;
-            } else if gemini_oauth {
-                let prepared = crate::gateway::prepare_gemini_oauth_probe(
-                    &client,
-                    &effective_credential,
-                    parsed_url.path(),
-                    &body,
-                )
-                .await?;
-                url = prepared.0;
-                body = prepared.1;
-            }
-        } else if provider.cli_key == "gemini" {
-            parsed_url
-                .query_pairs_mut()
-                .clear()
-                .append_pair("key", &effective_credential);
-            url = parsed_url.to_string();
-        } else if provider.cli_key == "claude" {
-            headers.insert(
-                "x-api-key",
-                HeaderValue::from_str(&effective_credential).map_err(|_| "PROBE_AUTH")?,
-            );
-        } else {
-            headers.insert(
-                "authorization",
-                HeaderValue::from_str(&format!("Bearer {effective_credential}"))
-                    .map_err(|_| "PROBE_AUTH")?,
-            );
+    let model = if let Some(model) = model_override {
+        model.to_string()
+    } else {
+        match provider.cli_key.as_str() {
+            "claude" => "claude-sonnet-4-6".to_string(),
+            "gemini" => "gemini-2.0-flash".to_string(),
+            "codex" => crate::settings::read(app)?.codex_provider_test_model,
+            "grok" => grok_model.unwrap_or(DEFAULT_GROK_MODEL).to_string(),
+            _ => crate::settings::DEFAULT_CODEX_PROVIDER_TEST_MODEL.to_string(),
         }
-        budget.check()?;
-        let response = client
-            .post(&url)
-            .headers(headers)
-            .json(&body)
-            .send()
-            .await
-            .map_err(|error| {
-                if error.is_timeout() {
-                    "PROBE_TIMEOUT"
-                } else {
-                    "PROBE_HTTP"
-                }
-            })?;
-        let status = response.status().as_u16();
-        result.status = Some(status);
-        if !response.status().is_success() {
-            let body = read_probe_response_body_with_limit(response, PROBE_RESPONSE_BODY_LIMIT)
-                .await
-                .map_err(|code| {
-                    crate::shared::error::AppError::new(code, "probe response read failed")
-                })?;
-            let code = if looks_like_auth_failure(status, &String::from_utf8_lossy(&body.bytes)) {
-                "PROBE_AUTH"
-            } else if matches!(status, 400 | 404 | 429) {
-                "PROBE_MODEL_QUOTA"
-            } else {
-                "PROBE_HTTP"
-            };
-            if !has_custom_headers {
-                result.response_preview = Some(redact_probe_credential(
-                    &probe_response_preview(&body),
-                    &effective_credential,
-                ));
-            }
-            return Err(format!("{code}: HTTP {status}").into());
-        }
-        let is_sse = response
-            .headers()
-            .get("content-type")
-            .and_then(|value| value.to_str().ok())
-            .is_some_and(|value| {
-                value
-                    .split(';')
-                    .next()
-                    .is_some_and(|mime| mime.trim() == "text/event-stream")
-            });
-        if body.get("stream") == Some(&serde_json::Value::Bool(true)) && !is_sse {
-            return Err("PROBE_STRUCTURE: expected SSE".into());
-        }
-        if is_sse {
-            read_probe_stream(response, protocol, gemini_oauth).await?;
-        } else {
-            let response_body =
-                read_probe_response_body_with_limit(response, PROBE_RESPONSE_BODY_LIMIT)
-                    .await
-                    .map_err(|code| {
-                        crate::shared::error::AppError::new(code, "probe response read failed")
-                    })?;
-            if response_body.truncated {
-                return Err("PROBE_TOO_LARGE".into());
-            }
-            let value: serde_json::Value =
-                serde_json::from_slice(&response_body.bytes).map_err(|_| "PROBE_STRUCTURE")?;
-            let value = if gemini_oauth {
-                crate::gateway::probe_gemini_oauth_response(&value)?
-            } else {
-                &value
-            };
-            if let Err(error) = crate::gateway::validate_probe_json(protocol, value) {
-                if !has_custom_headers {
-                    result.response_preview = Some(redact_probe_credential(
-                        &probe_response_preview(&response_body),
-                        &effective_credential,
-                    ));
-                }
-                return Err(error.into());
-            }
-        }
-        Ok(())
-    }
+    };
+    let prompt = overrides.prompt.unwrap_or_else(|| PROBE_PROMPT.to_string());
+    let base_url = provider.base_urls.first().cloned().unwrap_or_default();
+    let started = budget.elapsed_ms();
+    let mut result = ProviderAvailabilityResult {
+        ok: false,
+        provider_id: provider.id,
+        provider_name: provider.name.clone(),
+        base_url,
+        status: None,
+        latency_ms: 0,
+        error: None,
+        response_preview: None,
+        requested_model: Some(model.clone()),
+        tested_model: Some(model.clone()),
+    };
+    budget.remember(&result);
+    let execution = execute_probe_request_with_dispatch(
+        &provider,
+        &model,
+        &prompt,
+        grok_backend,
+        &budget,
+        dispatch,
+    )
     .await;
-    result.latency_ms = budget.elapsed_ms();
+    result.latency_ms = budget.elapsed_ms().saturating_sub(started);
     match execution {
-        Ok(()) => result.ok = true,
-        Err(error) => {
-            result.error = Some(probe_failure(&error).to_string());
+        Ok((status, preview)) => {
+            result.ok = true;
+            result.status = Some(status);
+            result.response_preview = preview;
+        }
+        Err((error, status)) => {
+            result.status = status;
+            result.error = Some(if error == "GW_NOT_RUNNING" {
+                "GW_NOT_RUNNING: 本地网关未运行，无法执行测试".to_string()
+            } else {
+                probe_failure(&AppError::from(error)).to_string()
+            });
         }
     }
     Ok(result)
 }
 
-async fn read_probe_stream(
-    mut response: reqwest::Response,
-    protocol: crate::gateway::ProbeProtocol,
-    gemini_oauth: bool,
-) -> AppResult<()> {
-    let mut stream = crate::gateway::ProbeStream::new(protocol);
-    let mut buffer = Vec::new();
-    let mut received = 0usize;
-    while let Some(chunk) = response.chunk().await.map_err(|error| {
-        if error.is_timeout() {
-            "PROBE_TIMEOUT"
-        } else {
-            "PROBE_READ"
-        }
-    })? {
-        received += chunk.len();
-        if received > PROBE_RESPONSE_BODY_LIMIT {
-            return Err("PROBE_TOO_LARGE".into());
-        }
-        buffer.extend_from_slice(&chunk);
-        while let Some(end) = crate::gateway::next_frame_end(&buffer) {
-            if gemini_oauth {
-                crate::gateway::probe_gemini_oauth_frame(&mut stream, &buffer[..end])?;
-            } else {
-                stream.frame(&buffer[..end])?;
-            }
-            buffer.drain(..end);
-        }
-        if stream.terminal() {
-            return Ok(());
-        }
+async fn execute_probe_request_with_dispatch<F, Fut>(
+    provider: &LoadedProvider,
+    model: &str,
+    prompt: &str,
+    grok_backend: GrokApiBackend,
+    budget: &Arc<ProbeBudget>,
+    dispatch: F,
+) -> Result<(u16, Option<String>), (String, Option<u16>)>
+where
+    F: FnOnce(
+        String,
+        String,
+        Request<Body>,
+        crate::gateway::InternalGatewayRequestContext,
+    ) -> Fut,
+    Fut: Future<Output = Result<Response, String>>,
+{
+    if provider.cli_key == "gemini"
+        && (model == "."
+            || model.contains("..")
+            || !model.bytes().all(|byte| {
+                byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.')
+            }))
+    {
+        return Err(("PROBE_PREPARATION".into(), None));
     }
-    Err("PROBE_UNFINISHED".into())
+    let (path, protocol, body) = match provider.cli_key.as_str() {
+        "claude" => (
+            "/v1/messages".to_string(),
+            crate::gateway::ProbeProtocol::Anthropic,
+            serde_json::json!({
+                "model": model,
+                "max_tokens": 100,
+                "stream": true,
+                "messages": [{"role": "user", "content": prompt}],
+            }),
+        ),
+        "gemini" => (
+            format!("/v1beta/models/{model}:streamGenerateContent?alt=sse"),
+            crate::gateway::ProbeProtocol::Gemini,
+            serde_json::json!({
+                "contents": [{"role": "user", "parts": [{"text": prompt}]}],
+                "generationConfig": {"maxOutputTokens": 100},
+            }),
+        ),
+        "grok" if grok_backend == GrokApiBackend::ChatCompletions => (
+            "/v1/chat/completions".to_string(),
+            crate::gateway::ProbeProtocol::Chat,
+            serde_json::json!({
+                "model": model,
+                "max_tokens": 100,
+                "stream": true,
+                "messages": [{"role": "user", "content": prompt}],
+            }),
+        ),
+        "codex" | "grok" => (
+            "/v1/responses".to_string(),
+            crate::gateway::ProbeProtocol::Responses,
+            serde_json::json!({
+                "model": model,
+                "max_output_tokens": 100,
+                "input": if provider.cli_key == "grok" {
+                    serde_json::json!(prompt)
+                } else {
+                    serde_json::json!([{"role": "user", "content": prompt}])
+                },
+                "store": false,
+                "stream": true,
+            }),
+        ),
+        _ => return Err(("PROBE_PREPARATION".into(), None)),
+    };
+    let request_body = serde_json::to_vec(&body).map_err(|_| ("PROBE_STRUCTURE".to_owned(), None))?;
+    let mut request = Request::builder()
+        .method("POST")
+        .uri(path.as_str())
+        .header(header::CONTENT_TYPE, "application/json")
+        .header(header::ACCEPT, "text/event-stream");
+    if protocol == crate::gateway::ProbeProtocol::Anthropic {
+        request = request.header("anthropic-version", "2023-06-01");
+    }
+    let request = request
+        .body(Body::from(request_body))
+        .map_err(|_| ("PROBE_STRUCTURE".to_owned(), None))?;
+    let remaining = budget.deadline.saturating_duration_since(tokio::time::Instant::now());
+    let timeout_secs = probe_timeout_override_secs(remaining);
+    let response = tokio::time::timeout_at(
+        budget.deadline,
+        dispatch(
+            provider.cli_key.clone(),
+            path.split('?').next().unwrap_or(path.as_str()).to_string(),
+            request,
+            crate::gateway::InternalGatewayRequestContext {
+                source: crate::gateway::GatewayInternalSource::AvailabilityProbe,
+                pinned_provider_id: provider.id,
+                bypass_circuit_gates: true,
+                provider_health_neutral: true,
+                preassigned_trace_id: Some(
+                    budget
+                        .preassigned_trace_id()
+                        .unwrap_or_else(crate::gateway::util::new_trace_id),
+                ),
+                timeout_override_secs: Some(timeout_secs),
+                probe_budget: Some(Arc::clone(budget)),
+            },
+        ),
+    )
+    .await
+    .map_err(|_| ("PROBE_TIMEOUT".to_string(), None))?
+    .map_err(|error| {
+        if error.starts_with("GW_NOT_RUNNING:") {
+            ("GW_NOT_RUNNING".to_string(), None)
+        } else {
+            ("PROBE_HTTP".to_string(), None)
+        }
+    })?;
+    let status = response.status().as_u16();
+    if !(200..300).contains(&status) {
+        if response.extensions().get::<ProbeAuthFailure>().is_some() {
+            return Err(("PROBE_AUTH".into(), Some(status)));
+        }
+        let body = read_probe_response_body_with_limit(response, PROBE_RESPONSE_BODY_LIMIT)
+            .await
+            .map_err(|error| (error.to_string(), Some(status)))?;
+        let body_text = String::from_utf8_lossy(&body.bytes).to_ascii_lowercase();
+        let code = if probe_body_indicates_auth_failure(&body.bytes) {
+            "PROBE_AUTH"
+        } else if body_text.contains("disabled") || body_text.contains("已禁用") {
+            "PROBE_PROVIDER_DISABLED"
+        } else {
+            probe_http_failure(status)
+        };
+        return Err((code.into(), Some(status)));
+    }
+    let is_sse = response
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|value| {
+            value
+                .split(';')
+                .next()
+                .is_some_and(|mime| mime.trim().eq_ignore_ascii_case("text/event-stream"))
+        });
+    let response_body = read_probe_response_body_with_limit(response, PROBE_RESPONSE_BODY_LIMIT)
+        .await
+        .map_err(|error| (error.to_string(), Some(status)))?;
+    if response_body.truncated {
+        return Err(("PROBE_TOO_LARGE".into(), Some(status)));
+    }
+    if is_sse {
+        let answer = validate_probe_sse(&response_body.bytes, protocol)
+            .map_err(|error| (error, Some(status)))?;
+        let preview = String::from_utf8_lossy(&response_body.bytes)
+            .chars()
+            .take(PROBE_RESPONSE_PREVIEW_LIMIT)
+            .collect::<String>();
+        let preview = if answer.trim().is_empty() {
+            preview
+        } else {
+            answer.chars().take(PROBE_RESPONSE_PREVIEW_LIMIT).collect()
+        };
+        return Ok((status, Some(preview)));
+    }
+    let value: serde_json::Value =
+        serde_json::from_slice(&response_body.bytes)
+            .map_err(|_| ("PROBE_STRUCTURE".to_owned(), Some(status)))?;
+    crate::gateway::validate_probe_json(protocol, &value)
+        .map_err(|error| (error.to_string(), Some(status)))?;
+    let answer = probe_json_answer(&value, protocol);
+    Ok((status, (!answer.is_empty()).then(|| {
+        answer.chars().take(PROBE_RESPONSE_PREVIEW_LIMIT).collect()
+    })))
+}
+
+fn probe_timeout_override_secs(remaining: Duration) -> u32 {
+    remaining
+        .as_secs()
+        .saturating_add(u64::from(remaining.subsec_nanos() > 0))
+        .clamp(1, 60) as u32
+}
+
+fn probe_http_failure(status: u16) -> &'static str {
+    if matches!(status, 401 | 403) {
+        "PROBE_AUTH"
+    } else if matches!(status, 400 | 404 | 429) {
+        "PROBE_MODEL_QUOTA"
+    } else {
+        "PROBE_HTTP"
+    }
+}
+
+fn validate_probe_sse(
+    bytes: &[u8],
+    protocol: crate::gateway::ProbeProtocol,
+) -> Result<String, String> {
+    let mut stream = crate::gateway::ProbeStream::new(protocol);
+    let mut buffer = bytes.to_vec();
+    let mut answer = String::new();
+    while let Some(end) = crate::gateway::next_frame_end(&buffer) {
+        let frame = &buffer[..end];
+        let frame_text = std::str::from_utf8(frame).map_err(|_| "PROBE_STRUCTURE")?;
+        for line in frame_text.lines() {
+            if let Some(data) = line.strip_prefix("data:") {
+                if let Ok(value) = serde_json::from_str::<serde_json::Value>(data.trim()) {
+                    let extracted = probe_stream_answer(&value, protocol);
+                    if protocol == crate::gateway::ProbeProtocol::Responses
+                        && value.get("response").is_some_and(serde_json::Value::is_object)
+                    {
+                        if !extracted.is_empty() {
+                            answer = extracted;
+                        }
+                    } else {
+                        answer.push_str(&extracted);
+                    }
+                }
+            }
+        }
+        stream.frame(frame).map_err(str::to_string)?;
+        buffer.drain(..end);
+    }
+    if !buffer.iter().all(u8::is_ascii_whitespace) || !stream.terminal() {
+        return Err("PROBE_UNFINISHED".into());
+    }
+    if answer.trim().is_empty() {
+        return Err("PROBE_NO_TEXT".into());
+    }
+    Ok(answer)
+}
+
+fn probe_json_answer(value: &serde_json::Value, protocol: crate::gateway::ProbeProtocol) -> String {
+    match protocol {
+        crate::gateway::ProbeProtocol::Responses => value["output"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|item| item["type"] == "message")
+            .flat_map(|item| item["content"].as_array().into_iter().flatten())
+            .filter(|part| part["type"] == "output_text")
+            .filter_map(|part| part["text"].as_str())
+            .collect(),
+        crate::gateway::ProbeProtocol::Chat => value["choices"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|choice| choice["message"]["content"].as_str())
+            .collect(),
+        crate::gateway::ProbeProtocol::Anthropic => value["content"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|part| part["type"] == "text")
+            .filter_map(|part| part["text"].as_str())
+            .collect(),
+        crate::gateway::ProbeProtocol::Gemini => value["candidates"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .flat_map(|candidate| candidate["content"]["parts"].as_array().into_iter().flatten())
+            .filter(|part| part["thought"] != true)
+            .filter_map(|part| part["text"].as_str())
+            .collect(),
+    }
+}
+
+fn probe_stream_answer(value: &serde_json::Value, protocol: crate::gateway::ProbeProtocol) -> String {
+    match protocol {
+        crate::gateway::ProbeProtocol::Responses => value["delta"]
+            .as_str()
+            .map(str::to_string)
+            .unwrap_or_else(|| {
+                value
+                    .get("response")
+                    .map(|response| probe_json_answer(response, protocol))
+                    .unwrap_or_default()
+            }),
+        crate::gateway::ProbeProtocol::Chat => value["choices"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|choice| choice["delta"]["content"].as_str())
+            .collect(),
+        crate::gateway::ProbeProtocol::Anthropic => value["content_block"]["text"]
+            .as_str()
+            .or_else(|| value["delta"]["text"].as_str())
+            .unwrap_or_default()
+            .to_string(),
+        crate::gateway::ProbeProtocol::Gemini => value["candidates"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .flat_map(|candidate| candidate["content"]["parts"].as_array().into_iter().flatten())
+            .filter(|part| part["thought"] != true)
+            .filter_map(|part| part["text"].as_str())
+            .collect(),
+    }
 }
 
 pub fn is_valid_availability_hours(hours: u32) -> bool {
@@ -1701,10 +1320,7 @@ mod tests {
     use super::*;
     use crate::providers::{
         upsert, DailyResetMode, ProviderAuthMode, ProviderBaseUrlMode, ProviderUpsertParams,
-        CODEX_TO_ANTHROPIC_MESSAGES_BRIDGE_TYPE, CODEX_TO_OPENAI_CHAT_BRIDGE_TYPE,
-        CODEX_TO_OPENAI_RESPONSES_BRIDGE_TYPE,
     };
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     #[test]
     fn request_observations_merge_retries_and_keep_failover_providers() {
@@ -2113,1463 +1729,502 @@ mod tests {
         }
     }
 
-    async fn response_from_request_capture(
-        expected_path: &'static str,
-        response_status: u16,
-        response_body: &'static str,
-    ) -> (String, tokio::task::JoinHandle<String>) {
-        response_from_request_capture_with_type(
-            expected_path,
-            response_status,
-            response_body,
-            "application/json",
-        )
-        .await
+    #[test]
+    fn availability_probe_validates_claude_codex_and_gemini_sse_answers() {
+        let cases = [
+            (
+                crate::gateway::ProbeProtocol::Anthropic,
+                "event: message_start\ndata: {\"message\":{\"type\":\"message\",\"role\":\"assistant\"}}\n\nevent: content_block_start\ndata: {\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\nevent: content_block_delta\ndata: {\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"OK\"}}\n\nevent: content_block_stop\ndata: {\"index\":0}\n\nevent: message_delta\ndata: {\"delta\":{\"stop_reason\":\"end_turn\"}}\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"}\n\n",
+            ),
+            (
+                crate::gateway::ProbeProtocol::Responses,
+                "event: response.completed\ndata: {\"type\":\"response.completed\",\"response\":{\"id\":\"resp_1\",\"object\":\"response\",\"status\":\"completed\",\"output\":[{\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"OK\"}]}]}}\n\n",
+            ),
+            (
+                crate::gateway::ProbeProtocol::Gemini,
+                "data: {\"candidates\":[{\"index\":0,\"content\":{\"role\":\"model\",\"parts\":[{\"text\":\"OK\"}]},\"finishReason\":\"STOP\"}]}\n\n",
+            ),
+        ];
+        for (protocol, body) in cases {
+            assert_eq!(
+                validate_probe_sse(body.as_bytes(), protocol),
+                Ok("OK".to_string())
+            );
+        }
     }
 
-    async fn response_from_request_capture_with_type(
-        expected_path: &'static str,
-        response_status: u16,
-        response_body: &'static str,
-        content_type: &'static str,
-    ) -> (String, tokio::task::JoinHandle<String>) {
+    #[test]
+    fn availability_probe_accepts_non_stream_json_and_rejects_reasoning_only() {
+        for (protocol, response) in [
+            (
+                crate::gateway::ProbeProtocol::Anthropic,
+                serde_json::json!({"type":"message","role":"assistant","stop_reason":"end_turn","content":[{"type":"text","text":"OK"}]}),
+            ),
+            (
+                crate::gateway::ProbeProtocol::Responses,
+                serde_json::json!({"object":"response","status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"OK"}]}]}),
+            ),
+            (
+                crate::gateway::ProbeProtocol::Gemini,
+                serde_json::json!({"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"text":"OK"}]}}]}),
+            ),
+        ] {
+            assert_eq!(crate::gateway::validate_probe_json(protocol, &response), Ok(()));
+            assert_eq!(probe_json_answer(&response, protocol), "OK");
+        }
+        let response = serde_json::json!({
+            "object":"response", "status":"completed",
+            "output":[{"type":"reasoning","summary":[{"text":"thinking"}]}]
+        });
+        assert_eq!(
+            crate::gateway::validate_probe_json(crate::gateway::ProbeProtocol::Responses, &response),
+            Err("PROBE_NO_TEXT")
+        );
+        assert!(probe_failure(&AppError::from("PROBE_NO_TEXT"))
+            .to_string()
+            .contains("仅推理内容不算回答"));
+    }
+
+    #[test]
+    fn availability_probe_http_errors_are_sanitized_and_never_successful() {
+        assert_eq!(probe_http_failure(401), "PROBE_AUTH");
+        assert_eq!(probe_http_failure(403), "PROBE_AUTH");
+        assert_eq!(probe_http_failure(429), "PROBE_MODEL_QUOTA");
+        assert_eq!(probe_http_failure(502), "PROBE_HTTP");
+        assert_eq!(
+            probe_failure(&AppError::from(probe_http_failure(401))).to_string(),
+            "PROBE_AUTH: 认证失败，请检查凭据或重新登录"
+        );
+    }
+
+    #[tokio::test]
+    async fn availability_probe_response_limit_drains_to_natural_eof() {
+        use std::pin::Pin;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::task::{Context, Poll};
+
+        struct TestChunks(Arc<AtomicUsize>);
+
+        impl futures_core::Stream for TestChunks {
+            type Item = Result<Vec<u8>, std::io::Error>;
+
+            fn poll_next(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+                if self.0.load(Ordering::SeqCst) == 3 {
+                    return Poll::Ready(None);
+                }
+                self.0.fetch_add(1, Ordering::SeqCst);
+                Poll::Ready(Some(Ok(vec![b'x'; 4])))
+            }
+        }
+
+        let yielded = Arc::new(AtomicUsize::new(0));
+        let stream = TestChunks(Arc::clone(&yielded));
+        let response = Response::new(Body::from_stream(stream));
+        let body = read_probe_response_body_with_limit(response, 8)
+            .await
+            .expect("collect body");
+        assert_eq!(body.bytes.len(), 8);
+        assert!(body.truncated);
+        assert_eq!(yielded.load(Ordering::SeqCst), 3);
+    }
+
+    #[test]
+    fn availability_probe_timeout_override_ceil_clamps_to_remaining_budget() {
+        assert_eq!(probe_timeout_override_secs(Duration::from_nanos(1)), 1);
+        assert_eq!(probe_timeout_override_secs(Duration::from_secs(1)), 1);
+        assert_eq!(
+            probe_timeout_override_secs(Duration::from_millis(1_001)),
+            2
+        );
+        assert_eq!(probe_timeout_override_secs(Duration::from_secs(90)), 60);
+    }
+
+    async fn spawn_probe_mock_upstream(
+        request_count: usize,
+    ) -> (String, tokio::task::JoinHandle<Vec<String>>) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
         let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
             .await
-            .expect("bind test server");
-        let addr = listener.local_addr().expect("test server addr");
+            .expect("bind mock upstream");
+        let addr = listener.local_addr().expect("mock upstream addr");
         let task = tokio::spawn(async move {
-            let (mut stream, _) = listener.accept().await.expect("accept request");
-            let mut buf = Vec::new();
-            let mut chunk = [0_u8; 1024];
-            loop {
-                let read = stream.read(&mut chunk).await.expect("read request");
-                if read == 0 {
-                    break;
-                }
-                buf.extend_from_slice(&chunk[..read]);
-                if buf.windows(4).any(|window| window == b"\r\n\r\n") {
-                    break;
-                }
-            }
-            if let Some(header_end) = buf.windows(4).position(|window| window == b"\r\n\r\n") {
-                let headers = String::from_utf8_lossy(&buf[..header_end]).to_ascii_lowercase();
-                let content_length = headers
-                    .lines()
-                    .find_map(|line| line.strip_prefix("content-length:"))
-                    .and_then(|value| value.trim().parse::<usize>().ok())
-                    .unwrap_or_default();
-                let body_start = header_end + 4;
-                while buf.len().saturating_sub(body_start) < content_length {
-                    let read = stream.read(&mut chunk).await.expect("read request body");
-                    if read == 0 {
+            let mut requests = Vec::new();
+            for _ in 0..request_count {
+                let (mut socket, _) = listener.accept().await.expect("accept gateway request");
+                let mut bytes = Vec::new();
+                let mut chunk = [0_u8; 4096];
+                loop {
+                    let read = socket.read(&mut chunk).await.expect("read request");
+                    assert_ne!(read, 0, "request ended before headers");
+                    bytes.extend_from_slice(&chunk[..read]);
+                    let Some(header_end) = bytes
+                        .windows(4)
+                        .position(|window| window == b"\r\n\r\n")
+                    else {
+                        continue;
+                    };
+                    let headers = String::from_utf8_lossy(&bytes[..header_end]).to_ascii_lowercase();
+                    let expected_len = headers
+                        .lines()
+                        .find_map(|line| line.strip_prefix("content-length:"))
+                        .and_then(|value| value.trim().parse::<usize>().ok())
+                        .unwrap_or_default();
+                    let body_len = bytes.len().saturating_sub(header_end + 4);
+                    let chunked = headers.lines().any(|line| {
+                        line.strip_prefix("transfer-encoding:")
+                            .is_some_and(|value| value.contains("chunked"))
+                    });
+                    if body_len >= expected_len
+                        && (!chunked || bytes.windows(5).any(|window| window == b"0\r\n\r\n"))
+                    {
                         break;
                     }
-                    buf.extend_from_slice(&chunk[..read]);
                 }
+                let request = String::from_utf8_lossy(&bytes).to_string();
+                let (status, content_type, response_body) = if request.contains("auth-failure-400") {
+                    (
+                        400,
+                        "application/json",
+                        r#"{"error":{"code":"invalid_api_key","message":"sk-sensitive-token"}}"#,
+                    )
+                } else if request.contains("auth-failure") {
+                    let status = if request.contains("auth-failure-403") { 403 } else { 401 };
+                    (
+                        status,
+                        "application/json",
+                        r#"{"answer":"OK","error":"sk-sensitive-token"}"#,
+                    )
+                } else if request.starts_with("POST /v1/messages ") {
+                    (
+                        200,
+                        "text/event-stream",
+                        "event: message_start\ndata: {\"message\":{\"type\":\"message\",\"role\":\"assistant\"}}\n\nevent: content_block_start\ndata: {\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\nevent: content_block_delta\ndata: {\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"OK\"}}\n\nevent: content_block_stop\ndata: {\"index\":0}\n\nevent: message_delta\ndata: {\"delta\":{\"stop_reason\":\"end_turn\"}}\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"}\n\n",
+                    )
+                } else if request.starts_with("POST /v1/responses ") {
+                    (
+                        200,
+                        "text/event-stream",
+                        "event: response.completed\ndata: {\"type\":\"response.completed\",\"response\":{\"id\":\"resp_1\",\"object\":\"response\",\"status\":\"completed\",\"output\":[{\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"OK\"}]}]}}\n\n",
+                    )
+                } else {
+                    (
+                        200,
+                        "text/event-stream",
+                        "data: {\"candidates\":[{\"index\":0,\"content\":{\"role\":\"model\",\"parts\":[{\"text\":\"OK\"}]},\"finishReason\":\"STOP\"}]}\n\n",
+                    )
+                };
+                let response = format!(
+                    "HTTP/1.1 {status} Test\r\ncontent-type: {content_type}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}",
+                    response_body.len(),
+                    response_body
+                );
+                socket.write_all(response.as_bytes()).await.expect("write SSE");
+                let _ = socket.shutdown().await;
+                requests.push(request);
             }
-
-            let request = String::from_utf8_lossy(&buf).to_string();
-            assert!(
-                request.contains(&format!("POST {expected_path} ")),
-                "unexpected request path: {request}"
-            );
-
-            let response = format!(
-                "HTTP/1.1 {response_status} OK\r\ncontent-type: {content_type}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}",
-                response_body.len(),
-                response_body
-            );
-            stream
-                .write_all(response.as_bytes())
-                .await
-                .expect("write response");
-            let _ = stream.shutdown().await;
-            request
+            requests
         });
-
         (format!("http://{addr}"), task)
     }
 
-    fn header_value(headers: &HeaderMap, key: &str) -> String {
-        headers
-            .get(key)
-            .and_then(|value| value.to_str().ok())
-            .unwrap_or_default()
-            .to_string()
-    }
-
-    #[test]
-    fn build_probe_request_for_claude_uses_messages_endpoint_and_x_api_key() {
-        let (url, headers, body) = build_probe_request(
-            "claude",
-            "https://api.example.com/",
-            "sk-claude",
-            None,
-            PROBE_PROMPT,
-            None,
-        )
-        .expect("claude request");
-
-        assert_eq!(url, "https://api.example.com/v1/messages");
-        assert_eq!(header_value(&headers, "x-api-key"), "sk-claude");
-        assert_eq!(header_value(&headers, "anthropic-version"), "2023-06-01");
-        assert_eq!(body["model"], "claude-sonnet-4-6");
-        assert_eq!(body["messages"][0]["content"], PROBE_PROMPT);
-        assert_eq!(body["max_tokens"], 100);
-    }
-
-    #[test]
-    fn build_probe_request_for_claude_uses_model_override() {
-        let (_, _, body) = build_probe_request(
-            "claude",
-            "https://api.example.com/",
-            "sk-claude",
-            Some("claude-test-model"),
-            PROBE_PROMPT,
-            None,
-        )
-        .expect("claude request");
-
-        assert_eq!(body["model"], "claude-test-model");
-    }
-
-    #[test]
-    fn build_probe_request_for_codex_uses_responses_and_bearer_auth() {
-        let (url, headers, body) = build_probe_request(
-            "codex",
-            "https://api.example.com",
-            "sk-openai",
-            Some("gpt-test"),
-            PROBE_PROMPT,
-            None,
-        )
-        .expect("codex request");
-
-        assert_eq!(url, "https://api.example.com/v1/responses");
-        assert_eq!(header_value(&headers, "authorization"), "Bearer sk-openai");
-        assert_eq!(body["input"][0]["content"], PROBE_PROMPT);
-        assert_eq!(body["max_output_tokens"], 100);
-        assert_eq!(body["model"], "gpt-test");
-    }
-
-    #[test]
-    fn build_probe_request_for_grok_uses_effective_responses_model_and_bearer_auth() {
-        let preferences = crate::settings::GrokProxyPreferences {
-            model_id: "grok-responses-custom".to_string(),
-            api_backend: crate::settings::GrokApiBackend::Responses,
-            ..Default::default()
-        };
-        let (url, headers, body) = build_probe_request(
-            "grok",
-            "https://api.example.com/",
-            "test-grok-key",
-            None,
-            PROBE_PROMPT,
-            Some(&preferences),
-        )
-        .expect("Grok request");
-
-        assert_eq!(url, "https://api.example.com/v1/responses");
-        assert_eq!(
-            header_value(&headers, "authorization"),
-            "Bearer test-grok-key"
-        );
-        assert_eq!(body["model"], preferences.model_id);
-        assert_eq!(body["input"], PROBE_PROMPT);
-        assert_eq!(body["max_output_tokens"], 100);
-        assert_eq!(body["store"], false);
-        assert_eq!(body["stream"], false);
-    }
-
-    #[test]
-    fn build_probe_request_for_grok_uses_effective_chat_completions_model_and_body() {
-        let preferences = crate::settings::GrokProxyPreferences {
-            model_id: "grok-chat-custom".to_string(),
-            api_backend: crate::settings::GrokApiBackend::ChatCompletions,
-            ..Default::default()
-        };
-
-        let (url, headers, body) = build_probe_request(
-            "grok",
-            "https://api.example.com/v1",
-            "test-grok-key",
-            None,
-            PROBE_PROMPT,
-            Some(&preferences),
-        )
-        .expect("Grok Chat request");
-
-        assert_eq!(url, "https://api.example.com/v1/chat/completions");
-        assert_eq!(
-            header_value(&headers, "authorization"),
-            "Bearer test-grok-key"
-        );
-        assert_eq!(body["model"], preferences.model_id);
-        assert_eq!(body["messages"][0]["role"], "user");
-        assert_eq!(body["messages"][0]["content"], PROBE_PROMPT);
-        assert_eq!(body["max_tokens"], 100);
-        assert_eq!(body["stream"], false);
-    }
-
-    #[test]
-    fn grok_probe_defaults_to_responses_when_preferences_are_missing_or_blank() {
-        let blank = crate::settings::GrokProxyPreferences {
-            model_id: " ".to_string(),
-            api_backend: crate::settings::GrokApiBackend::ChatCompletions,
-            context_window: Some(u64::MAX),
-            ..Default::default()
-        };
-        for preferences in [None, Some(&blank)] {
-            let (url, _, body) = build_probe_request(
-                "grok",
-                "https://api.example.com",
-                "test-key",
-                None,
+    #[allow(clippy::await_holding_lock)]
+    #[tokio::test(flavor = "current_thread")]
+    async fn availability_probe_uses_production_gateway_router_for_all_sse_protocols() {
+        use tower::ServiceExt;
+        let _env_lock = crate::test_support::test_env_lock();
+        let temp = tempfile::tempdir().unwrap();
+        let _home =
+            crate::test_support::ScopedTestEnvVar::set("AIO_CODING_HUB_TEST_HOME", temp.path());
+        let app = tauri::test::mock_app();
+        let app_handle = app.handle().clone();
+        let db = crate::db::init(&app_handle).expect("initialize gateway test db");
+        let (router, log_writer, _) = crate::gateway::request_telemetry_test_router(&app_handle)
+            .expect("build production gateway router");
+        let (base_url, upstream_task) = spawn_probe_mock_upstream(5).await;
+        for cli_key in ["claude", "codex", "gemini"] {
+            let mut params = default_provider_params(&format!("gateway probe {cli_key}"));
+            params.cli_key = cli_key.into();
+            params.base_urls = vec![base_url.clone()];
+            let saved = upsert(&db, params).expect("insert probe provider");
+            let provider = LoadedProvider {
+                id: saved.id,
+                cli_key: cli_key.into(),
+                name: saved.name,
+                base_urls: vec![base_url.clone()],
+                availability_test_model: None,
+            };
+            let model = match cli_key {
+                "claude" => "claude-sonnet-4-6",
+                "gemini" => "gemini-2.0-flash",
+                _ => crate::settings::DEFAULT_CODEX_PROVIDER_TEST_MODEL,
+            };
+            let router = router.clone();
+            let budget = ProbeBudget::new();
+            budget.set_preassigned_trace_id(crate::gateway::util::new_trace_id());
+            let provider_id = provider.id;
+            let result = execute_probe_request_with_dispatch(
+                &provider,
+                model,
                 PROBE_PROMPT,
-                preferences,
+                GrokApiBackend::Responses,
+                &budget,
+                move |cli, _, mut request, context| {
+                    assert_eq!(context.source, crate::gateway::GatewayInternalSource::AvailabilityProbe);
+                    assert_eq!(context.pinned_provider_id, provider_id);
+                    assert!(context.bypass_circuit_gates);
+                    assert!(context.provider_health_neutral);
+                    assert!(context.preassigned_trace_id.is_some());
+                    assert!(context
+                        .timeout_override_secs
+                        .is_some_and(|seconds| (1..=60).contains(&seconds)));
+                    request.extensions_mut().insert(context);
+                    *request.uri_mut() = format!("/{cli}{}", request.uri())
+                        .parse()
+                        .expect("gateway test uri");
+                    async move {
+                        router
+                            .oneshot(request)
+                            .await
+                            .map_err(|_| "gateway route failed".to_string())
+                    }
+                },
             )
-            .unwrap();
-            assert_eq!(url, "https://api.example.com/v1/responses");
-            assert_eq!(body["model"], "grok-4.5");
+            .await
+            .expect("probe response");
+            assert_eq!(result, (200, Some("OK".to_string())));
         }
-    }
-
-    #[test]
-    fn build_probe_request_deduplicates_versioned_base_paths_for_all_clis() {
-        let cases = [
-            (
-                "claude",
-                "https://api.example.com/v1/",
-                "https://api.example.com/v1/messages",
-            ),
-            (
-                "codex",
-                "https://api.example.com/v1",
-                "https://api.example.com/v1/responses",
-            ),
-            (
-                "grok",
-                "https://api.example.com/v1/",
-                "https://api.example.com/v1/responses",
-            ),
-            (
-                "gemini",
-                "https://api.example.com/v1beta/",
-                "https://api.example.com/v1beta/models/gemini-2.0-flash:generateContent?key=test-key",
-            ),
-        ];
-
-        for (cli_key, base_url, expected_url) in cases {
-            let (url, _, _) =
-                build_probe_request(cli_key, base_url, "test-key", None, PROBE_PROMPT, None)
-                    .unwrap_or_else(|err| panic!("{cli_key} probe request failed: {err}"));
-
-            assert_eq!(url, expected_url, "unexpected {cli_key} probe URL");
-        }
-    }
-
-    #[test]
-    fn build_probe_request_for_gemini_uses_generate_content_key_param() {
-        let (url, headers, body) = build_probe_request(
-            "gemini",
-            "https://generativelanguage.googleapis.com/",
-            "sk-google",
-            None,
-            PROBE_PROMPT,
-            None,
-        )
-        .expect("gemini request");
-
-        assert_eq!(
-            url,
-            "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=sk-google"
-        );
-        assert_eq!(header_value(&headers, "content-type"), "application/json");
-        assert_eq!(body["contents"][0]["parts"][0]["text"], PROBE_PROMPT);
-        assert_eq!(body["generationConfig"]["maxOutputTokens"], 100);
-    }
-
-    #[test]
-    fn build_probe_request_rejects_unsupported_cli_key() {
-        let err = build_probe_request(
-            "unknown",
-            "https://api.example.com",
-            "secret",
-            None,
-            PROBE_PROMPT,
-            None,
-        )
-        .unwrap_err()
-        .to_string();
-
-        assert_eq!(err, "UNSUPPORTED_CLI_KEY: unknown");
-    }
-
-    #[test]
-    fn probe_overrides_bound_raw_bytes_and_restrict_gemini_to_one_segment() {
-        assert!(ProbeOverrides::parse(Some("  ".into()), None)
-            .unwrap()
-            .is_none());
-        for (model, prompt) in [
-            (Some("gpt\n".to_string()), None),
-            (None, Some("\u{007f}text".to_string())),
-            (Some("x".repeat(257)), None),
-            (None, Some("é".repeat(1001))),
-        ] {
-            assert_eq!(
-                ProbeOverrides::parse(model, prompt).err().unwrap().code(),
-                "SEC_INVALID_INPUT"
-            );
-        }
-        for segment in [
-            "../other",
-            "a/b",
-            "a?key",
-            "a#fragment",
-            "a..b",
-            "a b",
-            "a%2fb",
-            "a\\b",
-        ] {
-            let error = build_probe_request(
-                "gemini",
-                "https://example.invalid",
-                "",
-                Some(segment),
+        for status in [401, 403] {
+            let model = if status == 403 {
+                "auth-failure-403"
+            } else {
+                "auth-failure"
+            };
+            let mut params = default_provider_params(&format!("gateway probe HTTP {status}"));
+            params.base_urls = vec![base_url.clone()];
+            let saved = upsert(&db, params).expect("insert auth failure provider");
+            let provider = LoadedProvider {
+                id: saved.id,
+                cli_key: "codex".into(),
+                name: saved.name,
+                base_urls: vec![base_url.clone()],
+                availability_test_model: None,
+            };
+            let router = router.clone();
+            let budget = ProbeBudget::new();
+            let error = execute_probe_request_with_dispatch(
+                &provider,
+                model,
                 PROBE_PROMPT,
-                None,
+                GrokApiBackend::Responses,
+                &budget,
+                move |cli, _, mut request, context| {
+                    request.extensions_mut().insert(context);
+                    *request.uri_mut() = format!("/{cli}{}", request.uri())
+                        .parse()
+                        .expect("auth failure uri");
+                    async move {
+                        router
+                            .oneshot(request)
+                            .await
+                            .map_err(|_| "gateway route failed".to_string())
+                    }
+                },
             )
-            .unwrap_err();
-            assert_eq!(error.code(), "SEC_INVALID_INPUT");
+            .await
+            .expect_err("HTTP authentication errors must fail");
+            assert_eq!(error, ("PROBE_AUTH".into(), Some(status)));
         }
-    }
-
-    #[test]
-    fn resolve_codex_probe_model_from_sources_prefers_provider_override_then_global_then_default() {
-        assert_eq!(
-            resolve_codex_probe_model_from_sources(Some("gpt-provider"), Some("gpt-global")),
-            "gpt-provider"
-        );
-        assert_eq!(
-            resolve_codex_probe_model_from_sources(Some("   "), Some("gpt-global")),
-            "gpt-global"
-        );
-        assert_eq!(
-            resolve_codex_probe_model_from_sources(None, Some("   ")),
-            crate::settings::DEFAULT_CODEX_PROVIDER_TEST_MODEL
-        );
-    }
-
-    #[test]
-    fn redact_key_param_preserves_delimiters_and_hides_gemini_key() {
-        let redacted =
-            redact_key_param("连接失败: https://host/v1beta/models?alt=sse&key=sk-secret&other=1");
-
-        assert_eq!(
-            redacted,
-            "连接失败: https://host/v1beta/models?alt=sse&key=***&other=1"
-        );
-        assert!(!redacted.contains("sk-secret"));
-    }
-
-    #[test]
-    fn probe_output_redacts_an_echoed_effective_credential() {
-        let redacted = redact_probe_credential(
-            r#"{"error":"credential sk-secret was rejected"}"#,
-            "sk-secret",
-        );
-
-        assert_eq!(
-            redacted,
-            r#"{"error":"credential [REDACTED] was rejected"}"#
-        );
-    }
-
-    #[test]
-    fn append_probe_response_chunk_keeps_bounded_prefix() {
-        let mut bytes = b"abcd".to_vec();
-        let truncated = append_probe_response_chunk(&mut bytes, b"efgh", 6);
-
-        assert_eq!(bytes, b"abcdef");
-        assert!(truncated);
-    }
-
-    #[test]
-    fn probe_response_preview_marks_truncated_payloads() {
-        let preview = probe_response_preview(&ProbeResponseBody {
-            bytes: b"upstream error".to_vec(),
-            truncated: true,
-            limit: 12,
-        });
-
-        assert_eq!(
-            preview,
-            "upstream error\n[probe response truncated after 12 bytes]"
-        );
-    }
-
-    #[allow(clippy::await_holding_lock)]
-    #[tokio::test]
-    async fn availability_probe_uses_configured_upstream_proxy() {
-        let _env_lock = crate::test_support::test_env_lock();
-        let temp = tempfile::tempdir().unwrap();
-        let _home =
-            crate::test_support::ScopedTestEnvVar::set("AIO_CODING_HUB_TEST_HOME", temp.path());
-        crate::test_support::clear_settings_cache();
-        let app = tauri::test::mock_app();
-        let db = crate::db::init_for_tests(&temp.path().join("proxy.db")).unwrap();
-        let (proxy_url, server) = response_from_request_capture(
-            "http://provider.invalid/v1/responses", 200,
-            r#"{"object":"response","status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"OK"}]}]}"#,
-        ).await;
-        let config = crate::settings::AppSettings {
-            upstream_proxy_enabled: true,
-            upstream_proxy_url: proxy_url,
-            ..Default::default()
+        let mut disabled_params = default_provider_params("gateway probe disabled");
+        disabled_params.base_urls = vec![base_url.clone()];
+        disabled_params.enabled = false;
+        let disabled = upsert(&db, disabled_params).expect("insert disabled provider");
+        let disabled_provider = LoadedProvider {
+            id: disabled.id,
+            cli_key: "codex".into(),
+            name: disabled.name,
+            base_urls: vec![base_url.clone()],
+            availability_test_model: None,
         };
-        crate::settings::write(app.handle(), &config).unwrap();
-        crate::gateway::http_client::sync_proxy_runtime_on_startup(&db, &config).unwrap();
-        let mut params = default_provider_params("proxied");
-        params.base_urls = vec!["http://provider.invalid".into()];
-        params.availability_test_model = Some("selected-model".into());
-        let provider = upsert(&db, params).unwrap();
-        let result = test_provider_availability(app.handle(), db, provider.id)
-            .await
-            .unwrap();
-        crate::gateway::http_client::set_test_default_proxy(None).unwrap();
-        assert!(result.ok, "{:?}", result.error);
-        let request = server.await.unwrap();
-        assert!(request.starts_with("POST http://provider.invalid/v1/responses HTTP/1.1"));
-    }
-
-    #[tokio::test]
-    async fn probe_rejects_http_errors_even_with_an_answer_body() {
-        for status in [400, 401, 403, 404, 429, 500, 503] {
-            let temp = tempfile::tempdir().unwrap();
-            let db = crate::db::init_for_tests(&temp.path().join("status.db")).unwrap();
-            let (url, server) = response_from_request_capture("/v1/responses", status,
-                r#"{"object":"response","status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"OK"}]}]}"#).await;
-            let mut params = default_provider_params("status");
-            params.base_urls = vec![url];
-            params.availability_test_model = Some("selected-model".into());
-            let provider = upsert(&db, params).unwrap();
-            let app = tauri::test::mock_app();
-            let result = test_provider_availability(app.handle(), db, provider.id)
-                .await
-                .unwrap();
-            assert!(!result.ok, "status {status}");
-            assert_eq!(result.status, Some(status));
-            assert_eq!(result.tested_model.as_deref(), Some("selected-model"));
-            let expected = match status {
-                401 | 403 => "PROBE_AUTH: 认证失败",
-                400 | 404 | 429 => "PROBE_MODEL_QUOTA: 上游拒绝请求",
-                _ => "PROBE_HTTP: 上游 HTTP 请求失败",
-            };
-            assert!(result.error.as_deref().unwrap().starts_with(expected));
-            server.await.unwrap();
-        }
-    }
-
-    #[tokio::test]
-    async fn disabled_provider_generates_one_selected_model_without_routing() {
-        let temp = tempfile::tempdir().unwrap();
-        let db = crate::db::init_for_tests(&temp.path().join("success.db")).unwrap();
-        let (url, server) = response_from_request_capture("/v1/responses", 200,
-            r#"{"object":"response","status":"incomplete","incomplete_details":{"reason":"max_output_tokens"},"output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"an answer"}]}]}"#).await;
-        let mut params = default_provider_params("disabled");
-        params.base_urls = vec![url];
-        params.availability_test_model = Some("selected-model".into());
-        params.enabled = false;
-        let provider = upsert(&db, params).unwrap();
-        let app = tauri::test::mock_app();
-        let result = test_provider_availability(app.handle(), db, provider.id)
-            .await
-            .unwrap();
-        assert!(result.ok);
-        assert_eq!(result.requested_model, result.tested_model);
-        let request = server.await.unwrap();
-        let body: serde_json::Value =
-            serde_json::from_str(request.split("\r\n\r\n").nth(1).unwrap()).unwrap();
-        assert_eq!(body["model"], "selected-model");
-        assert_eq!(body["input"][0]["content"], PROBE_PROMPT);
-        assert_eq!(body["max_output_tokens"], 100);
-    }
-
-    #[allow(clippy::await_holding_lock)]
-    #[tokio::test]
-    async fn api_key_probe_entry_sends_default_and_overridden_generation_with_wire_budget() {
-        let _env_lock = crate::test_support::test_env_lock();
-        let temp = tempfile::tempdir().unwrap();
-        let _home =
-            crate::test_support::ScopedTestEnvVar::set("AIO_CODING_HUB_TEST_HOME", temp.path());
-        crate::test_support::clear_settings_cache();
-        let app = tauri::test::mock_app();
-        let cases = [
-            (
-                "claude",
-                crate::settings::GrokApiBackend::Responses,
-                "/v1/messages",
-                "claude-sonnet-4-6",
-                r#"{"type":"message","role":"assistant","stop_reason":"max_tokens","content":[{"type":"text","text":"OK"}]}"#,
-                "/max_tokens",
-            ),
-            (
-                "codex",
-                crate::settings::GrokApiBackend::Responses,
-                "/v1/responses",
-                "selected-model",
-                r#"{"object":"response","status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"OK"}]}]}"#,
-                "/max_output_tokens",
-            ),
-            (
-                "gemini",
-                crate::settings::GrokApiBackend::Responses,
-                "/v1beta/models/gemini-2.0-flash:generateContent?key=sk-test",
-                "gemini-2.0-flash",
-                r#"{"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"text":"OK"}]}}]}"#,
-                "/generationConfig/maxOutputTokens",
-            ),
-            (
-                "grok",
-                crate::settings::GrokApiBackend::Responses,
-                "/v1/responses",
-                "grok-entry-model",
-                r#"{"object":"response","status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"OK"}]}]}"#,
-                "/max_output_tokens",
-            ),
-            (
-                "grok",
-                crate::settings::GrokApiBackend::ChatCompletions,
-                "/v1/chat/completions",
-                "grok-entry-model",
-                r#"{"object":"chat.completion","choices":[{"message":{"role":"assistant","content":"OK"},"finish_reason":"length"}]}"#,
-                "/max_tokens",
-            ),
-        ];
-        for (index, (cli, backend, path, model, response, budget_pointer, overridden)) in cases
-            .into_iter()
-            .flat_map(|(cli, backend, path, model, response, budget)| {
-                [false, true].map(move |overridden| {
-                    (cli, backend, path, model, response, budget, overridden)
-                })
-            })
-            .enumerate()
-        {
-            crate::settings::update(app.handle(), |settings| {
-                settings.grok_proxy_preferences = Some(crate::settings::GrokProxyPreferences {
-                    model_id: "grok-entry-model".into(),
-                    api_backend: backend,
-                    ..Default::default()
-                });
-                Ok(())
-            })
-            .unwrap();
-            let db = crate::db::init_for_tests(&temp.path().join(format!("api-key-{index}.db")))
-                .unwrap();
-            let expected_path = if overridden && cli == "gemini" {
-                "/v1beta/models/custom-probe-model:generateContent?key=sk-test"
-            } else {
-                path
-            };
-            let (url, server) = response_from_request_capture(expected_path, 200, response).await;
-            let mut params = default_provider_params(cli);
-            params.cli_key = cli.into();
-            params.base_urls = vec![url];
-            params.availability_test_model = (cli == "codex").then(|| model.to_string());
-            params.custom_headers = Some(vec![ProviderCustomHeader {
-                name: "x-tenant".into(),
-                value: "synthetic-api-probe".into(),
-            }]);
-            let provider = upsert(&db, params).unwrap();
-            let (model, prompt, overrides) = if overridden {
-                let model = "custom-probe-model";
-                let prompt = "override input";
-                let overrides = ProbeOverrides::parse(Some(model.into()), Some(prompt.into()))
-                    .unwrap()
-                    .unwrap();
-                (model, prompt, overrides)
-            } else {
-                (model, PROBE_PROMPT, ProbeOverrides::default())
-            };
-            let result =
-                test_provider_availability_isolated(app.handle(), db, provider.id, overrides)
-                    .await
-                    .unwrap();
-            assert!(result.ok, "{cli}: {:?}", result.error);
-            assert_eq!(result.tested_model.as_deref(), Some(model));
-            assert_eq!(result.requested_model, result.tested_model);
-            let request = server.await.unwrap();
-            let (headers, raw_body) = request.split_once("\r\n\r\n").unwrap();
-            let headers = headers.to_ascii_lowercase();
-            let body: serde_json::Value = serde_json::from_str(raw_body).unwrap();
-            assert_eq!(body.pointer(budget_pointer), Some(&serde_json::json!(100)));
-            assert!(!body.to_string().contains("reasoning"));
-            assert!(!body.to_string().contains("thinking"));
-            assert!(headers.contains("x-tenant: synthetic-api-probe"));
-            assert!(raw_body.contains(prompt));
-            match cli {
-                "gemini" => assert_eq!(body["contents"][0]["parts"][0]["text"], prompt),
-                "claude" => {
-                    assert!(headers.contains("x-api-key: sk-test"));
-                    assert!(headers.contains("anthropic-version: 2023-06-01"));
-                    assert_eq!(body["model"], model);
+        let router_for_disabled = router.clone();
+        let disabled_budget = ProbeBudget::new();
+        let disabled_result = execute_probe_request_with_dispatch(
+            &disabled_provider,
+            crate::settings::DEFAULT_CODEX_PROVIDER_TEST_MODEL,
+            PROBE_PROMPT,
+            GrokApiBackend::Responses,
+            &disabled_budget,
+            move |cli, _, mut request, context| {
+                request.extensions_mut().insert(context);
+                *request.uri_mut() = format!("/{cli}{}", request.uri())
+                    .parse()
+                    .expect("disabled provider uri");
+                async move {
+                    router_for_disabled
+                        .oneshot(request)
+                        .await
+                        .map_err(|_| "gateway route failed".to_string())
                 }
-                _ => {
-                    assert!(headers.contains("authorization: bearer sk-test"));
-                    assert_eq!(body["model"], model);
-                }
-            }
-        }
-    }
-
-    #[allow(clippy::await_holding_lock)]
-    #[tokio::test]
-    async fn oauth_probe_entry_uses_real_adapters_and_wrapped_generation() {
-        use base64::Engine;
-        let _env_lock = crate::test_support::test_env_lock();
-        let temp = tempfile::tempdir().unwrap();
-        let _home =
-            crate::test_support::ScopedTestEnvVar::set("AIO_CODING_HUB_TEST_HOME", temp.path());
-        crate::test_support::clear_settings_cache();
-        let app = tauri::test::mock_app();
-        let payload = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(
-            br#"{"https://api.openai.com/auth":{"chatgpt_account_id":"synthetic-account"}}"#,
-        );
-        let id_token = format!("header.{payload}.signature");
-        for (cli, kind, path, model, response, content_type) in [
-            ("claude", "claude_oauth", "/v1/messages", "claude-sonnet-4-6",
-                r#"{"type":"message","role":"assistant","stop_reason":"end_turn","content":[{"type":"text","text":"OK"}]}"#, "application/json"),
-            ("codex", "codex_oauth", "/responses", "selected-model",
-                "event: response.completed\ndata: {\"response\":{\"id\":\"resp_1\",\"object\":\"response\",\"status\":\"completed\",\"output\":[{\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"OK\"}]}]}}\n\n", "text/event-stream"),
-            ("gemini", "gemini_oauth", "/v1internal:generateContent", "gemini-2.0-flash",
-                r#"{"response":{"candidates":[{"finishReason":"MAX_TOKENS","content":{"role":"model","parts":[{"text":"OK"}]}}]}}"#, "application/json"),
-            ("grok", "grok_oauth", "/v1/responses", "grok-entry-model",
-                r#"{"object":"response","status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"OK"}]}]}"#, "application/json"),
-        ] {
-            crate::settings::update(app.handle(), |settings| {
-                settings.grok_proxy_preferences = Some(crate::settings::GrokProxyPreferences {
-                    model_id: "grok-entry-model".into(), ..Default::default()
-                });
-                Ok(())
-            }).unwrap();
-            let db = crate::db::init_for_tests(&temp.path().join(format!("{cli}-oauth.db"))).unwrap();
-            let (url, server) = response_from_request_capture_with_type(path, 200, response, content_type).await;
-            let _upstream = crate::test_support::ScopedTestEnvVar::set("AIO_CODING_HUB_TEST_PROBE_OAUTH_BASE_URL", &url);
-            let _project = crate::test_support::ScopedTestEnvVar::set("AIO_CODING_HUB_TEST_PROBE_GEMINI_PROJECT", "synthetic-project");
-            let mut params = default_provider_params(cli);
-            params.cli_key = cli.into();
-            params.base_urls = vec![url];
-            params.auth_mode = Some(ProviderAuthMode::Oauth);
-            params.api_key = None;
-            params.availability_test_model = (cli == "codex").then(|| model.to_string());
-            let provider = upsert(&db, params).unwrap();
-            crate::providers::update_oauth_tokens(&db, provider.id, "oauth", kind, "synthetic-token", None,
-                Some(&id_token), "https://example.invalid/token", "synthetic-client", None,
-                Some(crate::shared::time::now_unix_seconds() + 3_600), None).unwrap();
-            let result = test_provider_availability(app.handle(), db.clone(), provider.id).await.unwrap();
-            assert!(result.ok, "{cli}: {:?}", result.error);
-            assert!(crate::domain::provider_oauth_limits::get_cached_limits(&db, provider.id)
-                .unwrap().is_none());
-            assert_eq!(result.tested_model.as_deref(), Some(model));
-            assert_eq!(result.requested_model, result.tested_model);
-            let request = server.await.unwrap();
-            let (headers, raw_body) = request.split_once("\r\n\r\n").unwrap();
-            let headers = headers.to_ascii_lowercase();
-            let body: serde_json::Value = serde_json::from_str(raw_body).unwrap();
-            assert!(headers.contains("authorization: bearer synthetic-token"));
-            assert!(!headers.contains("x-api-key:"));
-            assert_eq!(body["model"], model);
-            match cli {
-                "codex" => {
-                    assert!(headers.contains("chatgpt-account-id: synthetic-account"));
-                    assert_eq!(body["stream"], true);
-                    assert_eq!(body["store"], false);
-                    assert!(body.get("max_output_tokens").is_none());
-                    assert!(body.get("max_tokens").is_none());
-                },
-                "gemini" => {
-                    assert!(headers.contains("x-goog-api-client:"));
-                    assert_eq!(body["project"], "synthetic-project");
-                    assert_eq!(body["request"]["generationConfig"]["maxOutputTokens"], 100);
-                    assert_eq!(body["request"]["contents"][0]["parts"][0]["text"], PROBE_PROMPT);
-                },
-                "claude" => {
-                    assert!(headers.contains("oauth-2025-04-20"));
-                    assert_eq!(body["max_tokens"], 100);
-                },
-                _ => {
-                    assert!(headers.contains("x-grok-client-version:"));
-                    assert_eq!(body["max_output_tokens"], 100);
-                },
-            }
-        }
-    }
-
-    #[allow(clippy::await_holding_lock)]
-    #[tokio::test]
-    async fn codex_oauth_chat_bridge_rewrite_keeps_overridden_prompt_model_and_source_headers() {
-        let _env_lock = crate::test_support::test_env_lock();
-        let temp = tempfile::tempdir().unwrap();
-        let _home =
-            crate::test_support::ScopedTestEnvVar::set("AIO_CODING_HUB_TEST_HOME", temp.path());
-        crate::test_support::clear_settings_cache();
-        let app = tauri::test::mock_app();
-        let db = crate::db::init_for_tests(&temp.path().join("oauth-chat-override.db")).unwrap();
-        let (url, server) = response_from_request_capture_with_type(
-            "/responses",
-            200,
-            concat!(
-                "event: response.completed\n",
-                "data: {\"response\":{\"id\":\"resp_1\",\"object\":\"response\",\"status\":\"completed\",",
-                "\"output\":[{\"type\":\"message\",\"role\":\"assistant\",\"content\":",
-                "[{\"type\":\"output_text\",\"text\":\"OK\"}]}]}}\n\n"
-            ),
-            "text/event-stream",
-        )
-        .await;
-        let _upstream = crate::test_support::ScopedTestEnvVar::set(
-            "AIO_CODING_HUB_TEST_PROBE_OAUTH_BASE_URL",
-            &url,
-        );
-        let mut source = default_provider_params("OAuth source");
-        source.cli_key = "codex".into();
-        source.base_urls = vec![url];
-        source.auth_mode = Some(ProviderAuthMode::Oauth);
-        source.api_key = None;
-        source.custom_headers = Some(vec![ProviderCustomHeader {
-            name: "x-tenant".into(),
-            value: "synthetic-oauth-probe".into(),
-        }]);
-        let source = upsert(&db, source).unwrap();
-        crate::providers::update_oauth_tokens(
-            &db,
-            source.id,
-            "oauth",
-            "codex_oauth",
-            "synthetic-access",
-            None,
-            None,
-            "https://example.invalid/token",
-            "local-client",
-            None,
-            Some(crate::shared::time::now_unix_seconds() + 7200),
-            None,
-        )
-        .unwrap();
-        let mut bridge = default_provider_params("Chat bridge");
-        bridge.cli_key = "codex".into();
-        bridge.base_urls.clear();
-        bridge.api_key = None;
-        bridge.source_provider_id = Some(source.id);
-        bridge.bridge_type = Some(CODEX_TO_OPENAI_CHAT_BRIDGE_TYPE.into());
-        bridge.model_mapping = Some(ModelMapping {
-            exact: [("requested-override".into(), "mapped-upstream".into())].into(),
-            ..Default::default()
-        });
-        let bridge = upsert(&db, bridge).unwrap();
-        let overrides = ProbeOverrides::parse(
-            Some("requested-override".into()),
-            Some("custom OAuth prompt".into()),
-        )
-        .unwrap()
-        .unwrap();
-        let result = test_provider_availability_isolated(app.handle(), db, bridge.id, overrides)
-            .await
-            .unwrap();
-        assert!(result.ok, "{:?}", result.error);
-        assert_eq!(
-            result.requested_model.as_deref(),
-            Some("requested-override")
-        );
-        assert_eq!(result.tested_model.as_deref(), Some("mapped-upstream"));
-        let request = server.await.unwrap();
-        let (headers, raw_body) = request.split_once("\r\n\r\n").unwrap();
-        assert!(headers
-            .to_ascii_lowercase()
-            .contains("authorization: bearer synthetic-access"));
-        assert!(headers
-            .to_ascii_lowercase()
-            .contains("x-tenant: synthetic-oauth-probe"));
-        let body: serde_json::Value = serde_json::from_str(raw_body).unwrap();
-        assert_eq!(body["model"], "mapped-upstream");
-        assert!(body.get("messages").is_none());
-        assert!(raw_body.contains("custom OAuth prompt"));
-    }
-
-    #[allow(clippy::await_holding_lock)]
-    #[tokio::test]
-    async fn fixed_bridge_probe_uses_source_headers_and_maps_the_overridden_model() {
-        let _env_lock = crate::test_support::test_env_lock();
-        let temp = tempfile::tempdir().unwrap();
-        let _home =
-            crate::test_support::ScopedTestEnvVar::set("AIO_CODING_HUB_TEST_HOME", temp.path());
-        crate::test_support::clear_settings_cache();
-        let app = tauri::test::mock_app();
-        for (kind, source_cli, path, response, budget) in [
-            (
-                CODEX_TO_OPENAI_RESPONSES_BRIDGE_TYPE,
-                "codex",
-                "/v1/responses",
-                r#"{"object":"response","status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"OK"}]}]}"#,
-                "max_output_tokens",
-            ),
-            (
-                CODEX_TO_OPENAI_CHAT_BRIDGE_TYPE,
-                "codex",
-                "/v1/chat/completions",
-                r#"{"object":"chat.completion","choices":[{"message":{"role":"assistant","content":"OK"},"finish_reason":"stop"}]}"#,
-                "max_tokens",
-            ),
-            (
-                CODEX_TO_ANTHROPIC_MESSAGES_BRIDGE_TYPE,
-                "claude",
-                "/v1/messages",
-                r#"{"type":"message","role":"assistant","stop_reason":"end_turn","content":[{"type":"text","text":"OK"}]}"#,
-                "max_tokens",
-            ),
-            (
-                CX2CC_BRIDGE_TYPE,
-                "codex",
-                "/v1/responses",
-                r#"{"object":"response","status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"OK"}]}]}"#,
-                "max_output_tokens",
-            ),
-        ] {
-            let db = crate::db::init_for_tests(&temp.path().join(format!("{kind}.db"))).unwrap();
-            let (url, server) = response_from_request_capture(path, 200, response).await;
-            let mut source = default_provider_params("source");
-            source.cli_key = source_cli.into();
-            source.base_urls = vec![url];
-            source.api_key = Some("synthetic-source-key".into());
-            source.custom_headers = Some(vec![ProviderCustomHeader {
-                name: "x-tenant".into(),
-                value: "synthetic-bridge-probe".into(),
-            }]);
-            let source = upsert(&db, source).unwrap();
-            let mut bridge = default_provider_params("bridge");
-            bridge.cli_key = if kind == CX2CC_BRIDGE_TYPE {
-                "claude"
-            } else {
-                "codex"
-            }
-            .into();
-            bridge.base_urls = vec![];
-            bridge.api_key = None;
-            bridge.bridge_type = Some(kind.into());
-            bridge.source_provider_id = Some(source.id);
-            if kind == CX2CC_BRIDGE_TYPE {
-                bridge.claude_models = Some(crate::providers::ClaudeModels {
-                    sonnet_model: Some("wire-model".into()),
-                    ..Default::default()
-                });
-            } else {
-                bridge.availability_test_model = Some("selected-model".into());
-                bridge.model_mapping = Some(ModelMapping {
-                    default_model: Some("wire-model".into()),
-                    ..Default::default()
-                });
-            }
-            let bridge = upsert(&db, bridge).unwrap();
-            crate::providers::set_enabled(&db, source.id, false).unwrap();
-            let overrides = ProbeOverrides::parse(
-                Some("claude-sonnet-override".into()),
-                Some("bridge override input".into()),
-            )
-            .unwrap()
-            .unwrap();
-            let result =
-                test_provider_availability_isolated(app.handle(), db, bridge.id, overrides)
-                    .await
-                    .unwrap();
-            assert!(result.ok, "{kind}: {:?}", result.error);
-            assert_eq!(result.provider_id, bridge.id);
-            assert_eq!(
-                result.requested_model.as_deref(),
-                Some("claude-sonnet-override")
-            );
-            assert_eq!(result.tested_model.as_deref(), Some("wire-model"));
-            let request = server.await.unwrap();
-            let (headers, raw_body) = request.split_once("\r\n\r\n").unwrap();
-            let headers = headers.to_ascii_lowercase();
-            assert!(headers.contains(if source_cli == "claude" {
-                "x-api-key: synthetic-source-key"
-            } else {
-                "authorization: bearer synthetic-source-key"
-            }));
-            assert!(headers.contains("x-tenant: synthetic-bridge-probe"));
-            assert!(raw_body.contains("bridge override input"));
-            let body: serde_json::Value = serde_json::from_str(raw_body).unwrap();
-            assert_eq!(body["model"], "wire-model");
-            assert_eq!(body[budget], 100);
-        }
-    }
-
-    #[tokio::test]
-    async fn successful_http_does_not_accept_non_answers() {
-        for body in [
-            "<html>OK</html>",
-            "",
-            "{}",
-            r#"{"error":{"message":"quota"}}"#,
-            r#"{"object":"response","status":"completed","output":[]}"#,
-            r#"{"object":"response","status":"in_progress","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"OK"}]}]}"#,
-        ] {
-            let temp = tempfile::tempdir().unwrap();
-            let db = crate::db::init_for_tests(&temp.path().join("non-answer.db")).unwrap();
-            let (url, server) = response_from_request_capture("/v1/responses", 200, body).await;
-            let mut params = default_provider_params("non-answer");
-            params.base_urls = vec![url];
-            params.availability_test_model = Some("selected-model".into());
-            let provider = upsert(&db, params).unwrap();
-            let app = tauri::test::mock_app();
-            let result = test_provider_availability(app.handle(), db, provider.id)
-                .await
-                .unwrap();
-            assert!(!result.ok, "{body}");
-            assert_eq!(result.tested_model.as_deref(), Some("selected-model"));
-            assert!(result.error.as_deref().unwrap().starts_with("PROBE_"));
-            server.await.unwrap();
-        }
-    }
-
-    #[test]
-    fn probe_failures_expose_fixed_chinese_reasons_without_upstream_details() {
-        for (code, reason) in [
-            ("PROBE_NO_TEXT", "本次探测未获得有效回答"),
-            ("PROBE_UNFINISHED", "未收到完整结束标记"),
-            ("PROBE_TERMINATION", "不支持的原因"),
-            ("PROBE_READ", "读取上游响应失败"),
-            ("PROBE_TOO_LARGE", "64 KiB"),
-            ("PROBE_TIMEOUT", "本次探测超时"),
-            ("PROBE_HTTP", "HTTP 请求失败"),
-            ("PROBE_AUTH", "认证失败"),
-            ("PROBE_MODEL_QUOTA", "模型、配额或频率限制"),
-            ("PROBE_STRUCTURE", "响应格式"),
-            ("PROBE_UPSTREAM_ERROR", "上游返回错误"),
-        ] {
-            for error in [
-                AppError::from(code.to_string()),
-                AppError::new(code, "SYNTHETIC_PRIVATE_DETAIL"),
-            ] {
-                let display = probe_failure(&error).to_string();
-                assert!(display.starts_with(&format!("{code}: ")));
-                assert!(display.contains(reason));
-                assert!(!display.contains("SYNTHETIC_PRIVATE_DETAIL"));
-                assert!(display.chars().count() <= 128);
-            }
-        }
-        let no_text = probe_failure(&AppError::from("PROBE_NO_TEXT")).to_string();
-        assert!(no_text.contains("仅推理内容不算回答"));
-        assert!(no_text.contains("输出预算"));
-        assert!(!no_text.contains("永久"));
-        assert_eq!(
-            probe_failure(&AppError::new(
-                "UPSTREAM_PRIVATE_CODE",
-                "SYNTHETIC_PRIVATE_DETAIL"
-            ))
-            .code(),
-            "PROBE_PREPARATION"
-        );
-    }
-
-    #[tokio::test]
-    async fn reasoning_only_token_limit_returns_the_chinese_no_answer_reason() {
-        let temp = tempfile::tempdir().unwrap();
-        let db = crate::db::init_for_tests(&temp.path().join("reasoning-only.db")).unwrap();
-        let (url, server) = response_from_request_capture("/v1/responses", 200,
-            r#"{"object":"response","status":"incomplete","incomplete_details":{"reason":"max_output_tokens"},"output":[{"type":"reasoning","summary":[{"text":"OK"}]}],"usage":{"output_tokens":100}}"#).await;
-        let mut params = default_provider_params("reasoning-only");
-        params.base_urls = vec![url];
-        params.availability_test_model = Some("selected-model".into());
-        let provider = upsert(&db, params).unwrap();
-        let app = tauri::test::mock_app();
-        let result = test_provider_availability(app.handle(), db, provider.id)
-            .await
-            .unwrap();
-        assert!(!result.ok);
-        assert_eq!(result.tested_model.as_deref(), Some("selected-model"));
-        assert_eq!(
-            result.error,
-            Some(probe_failure(&AppError::from("PROBE_NO_TEXT")).to_string())
-        );
-        let request = server.await.unwrap();
-        let body: serde_json::Value =
-            serde_json::from_str(request.split("\r\n\r\n").nth(1).unwrap()).unwrap();
-        assert_eq!(body["max_output_tokens"], 100);
-    }
-
-    #[test]
-    fn fixed_bridge_wire_budgets_and_models_match_target_protocols() {
-        for (bridge_type, path, budget_key) in [
-            (
-                CODEX_TO_OPENAI_RESPONSES_BRIDGE_TYPE,
-                "/v1/responses",
-                "max_output_tokens",
-            ),
-            (
-                CODEX_TO_OPENAI_CHAT_BRIDGE_TYPE,
-                "/v1/chat/completions",
-                "max_tokens",
-            ),
-            (
-                CODEX_TO_ANTHROPIC_MESSAGES_BRIDGE_TYPE,
-                "/v1/messages",
-                "max_tokens",
-            ),
-        ] {
-            let mapping = ModelMapping {
-                default_model: Some("wire-model".into()),
-                ..Default::default()
-            };
-            let (target, body) = crate::gateway::build_translated_bridge_probe(
-                bridge_type,
-                mapping,
-                "selected-model",
-                PROBE_PROMPT,
-            )
-            .unwrap();
-            assert_eq!(target, path);
-            assert_eq!(body["model"], "wire-model");
-            assert_eq!(body[budget_key], 100);
-            assert!(body.get("reasoning").is_none());
-            assert!(body.get("thinking").is_none());
-            assert!(body
-                .get("tools")
-                .is_none_or(|tools| tools.as_array().is_some_and(Vec::is_empty)));
-            assert_eq!(body["stream"], false);
-        }
-        let (_, headers, _) = build_probe_request_with_body(
-            "grok",
-            "https://example.test",
-            "synthetic",
-            "/v1/chat/completions",
-            serde_json::json!({}),
-        )
-        .unwrap();
-        assert_eq!(header_value(&headers, "authorization"), "Bearer synthetic");
-    }
-
-    #[test]
-    fn oauth_probe_headers_use_the_existing_provider_adapters() {
-        for (cli, kind) in [
-            ("claude", "claude_oauth"),
-            ("codex", "codex_oauth"),
-            ("gemini", "gemini_oauth"),
-        ] {
-            let adapter =
-                crate::gateway::oauth::registry::resolve_oauth_adapter(cli, 1, Some(kind)).unwrap();
-            let (_, mut headers, body) =
-                build_probe_request(cli, "https://example.test", "", None, PROBE_PROMPT, None)
-                    .unwrap();
-            headers.remove("x-api-key");
-            adapter
-                .inject_upstream_headers(&mut headers, "synthetic-token")
-                .unwrap();
-            assert_eq!(
-                header_value(&headers, "authorization"),
-                "Bearer synthetic-token"
-            );
-            assert!(!headers.contains_key("x-api-key"));
-            match cli {
-                "claude" => {
-                    assert!(header_value(&headers, "anthropic-beta").contains("oauth-2025-04-20"));
-                    assert_eq!(body["max_tokens"], 100);
-                }
-                "gemini" => {
-                    assert!(!header_value(&headers, "x-goog-api-client").is_empty());
-                    assert_eq!(body["generationConfig"]["maxOutputTokens"], 100);
-                }
-                _ => {
-                    let body = crate::gateway::probe_codex_oauth_body(&body);
-                    assert_eq!(body["stream"], true);
-                    assert_eq!(body["store"], false);
-                    assert!(body.get("max_output_tokens").is_none());
-                }
-            }
-        }
-        let models = crate::providers::ClaudeModels {
-            sonnet_model: Some("mapped-codex".into()),
-            ..Default::default()
-        };
-        assert_eq!(
-            crate::gateway::cx2cc_probe_model(
-                "claude-sonnet-4-6",
-                &models,
-                &crate::settings::AppSettings::default()
-            ),
-            "mapped-codex"
-        );
-    }
-
-    #[tokio::test]
-    async fn bounded_body_distinguishes_exact_complete_overflow_and_read_failure() {
-        for (raw, expected) in [
-            (
-                "HTTP/1.1 200 OK\r\ntransfer-encoding: chunked\r\n\r\n4\r\nabcd\r\n0\r\n\r\n",
-                Some(false),
-            ),
-            (
-                "HTTP/1.1 200 OK\r\ntransfer-encoding: chunked\r\n\r\n5\r\nabcde\r\n0\r\n\r\n",
-                Some(true),
-            ),
-            ("HTTP/1.1 200 OK\r\ncontent-length: 9\r\n\r\nabcd", None),
-        ] {
-            let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
-                .await
-                .unwrap();
-            let url = format!("http://{}", listener.local_addr().unwrap());
-            let server = tokio::spawn(async move {
-                let (mut socket, _) = listener.accept().await.unwrap();
-                let mut request = [0u8; 1024];
-                assert!(socket.read(&mut request).await.unwrap() > 0);
-                socket.write_all(raw.as_bytes()).await.unwrap();
-                socket.shutdown().await.unwrap();
-            });
-            let response = reqwest::Client::builder()
-                .no_proxy()
-                .build()
-                .unwrap()
-                .get(url)
-                .send()
-                .await
-                .unwrap();
-            let body = read_probe_response_body_with_limit(response, 4).await;
-            match expected {
-                Some(truncated) => {
-                    let body = body.unwrap();
-                    assert_eq!(body.bytes, b"abcd");
-                    assert_eq!(body.truncated, truncated);
-                }
-                None => assert_eq!(body.unwrap_err(), "PROBE_READ"),
-            }
-            server.await.unwrap();
-        }
-    }
-
-    #[tokio::test]
-    async fn sse_terminal_returns_before_eof_and_latency_includes_body() {
-        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
-            .await
-            .unwrap();
-        let url = format!("http://{}", listener.local_addr().unwrap());
-        let (release, released) = tokio::sync::oneshot::channel::<()>();
-        let server = tokio::spawn(async move {
-            let (mut socket, _) = listener.accept().await.unwrap();
-            let mut request = [0u8; 1024];
-            assert!(socket.read(&mut request).await.unwrap() > 0);
-            socket
-                .write_all(b"HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\n\r\n")
-                .await
-                .unwrap();
-            tokio::time::sleep(Duration::from_millis(30)).await;
-            socket.write_all(b"event: response.completed\ndata: {\"response\":{\"id\":\"resp_1\",\"object\":\"response\",\"status\":\"completed\",\"output\":[{\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"OK\"}]}]}}\n\ndata: [DO").await.unwrap();
-            let _ = released.await;
-        });
-        let client = reqwest::Client::builder().no_proxy().build().unwrap();
-        let started = Instant::now();
-        let response = client.get(url).send().await.unwrap();
-        tokio::time::timeout(
-            Duration::from_secs(2),
-            read_probe_stream(response, crate::gateway::ProbeProtocol::Responses, false),
+            },
         )
         .await
-        .unwrap()
-        .unwrap();
-        assert!(started.elapsed() >= Duration::from_millis(30));
-        release.send(()).unwrap();
-        server.await.unwrap();
-    }
-
-    #[tokio::test]
-    async fn sse_body_timeout_and_early_eof_never_succeed() {
-        for stall in [false, true] {
-            let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
-                .await
-                .unwrap();
-            let url = format!("http://{}", listener.local_addr().unwrap());
-            let (release, released) = tokio::sync::oneshot::channel::<()>();
-            let server = tokio::spawn(async move {
-                let (mut socket, _) = listener.accept().await.unwrap();
-                let mut request = [0u8; 1024];
-                assert!(socket.read(&mut request).await.unwrap() > 0);
-                socket.write_all(b"HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\n\r\ndata: {\"type\":\"response.output_text.delta\",\"response_id\":\"resp_1\",\"delta\":\"OK\"}\n\n").await.unwrap();
-                if stall {
-                    let _ = released.await;
-                }
-                socket.shutdown().await.unwrap();
-            });
-            let client = reqwest::Client::builder()
-                .no_proxy()
-                .timeout(Duration::from_millis(100))
-                .build()
-                .unwrap();
-            let response = client.get(url).send().await.unwrap();
-            let error =
-                read_probe_stream(response, crate::gateway::ProbeProtocol::Responses, false)
-                    .await
-                    .unwrap_err()
-                    .to_string();
-            assert!(
-                error.contains(if stall {
-                    "PROBE_TIMEOUT"
-                } else {
-                    "PROBE_UNFINISHED"
-                }),
-                "{error}"
-            );
-            let _ = release.send(());
-            server.await.unwrap();
+        .expect_err("gateway must reject a disabled provider");
+        assert_eq!(disabled_result.0, "PROBE_PROVIDER_DISABLED");
+        let requests = upstream_task.await.expect("mock upstream task");
+        assert_eq!(requests.len(), 5);
+        assert!(requests[2].starts_with("POST /v1beta/models/"));
+        assert!(requests[2].contains(":streamGenerateContent?alt=sse"));
+        assert!(!requests[2].contains("\"stream\":true"));
+        for request in [&requests[0], &requests[1], &requests[3], &requests[4]] {
+            assert!(request.contains("\"stream\":true"));
         }
+        drop(log_writer);
+    }
+
+    #[test]
+    fn availability_probe_redacts_http_400_authentication_failure() {
+        use tower::ServiceExt;
+
+        let _env_lock = crate::test_support::test_env_lock();
+        let temp = tempfile::tempdir().unwrap();
+        let _home =
+            crate::test_support::ScopedTestEnvVar::set("AIO_CODING_HUB_TEST_HOME", temp.path());
+        crate::test_support::clear_settings_cache();
+        tauri::async_runtime::block_on(async {
+            let app = tauri::test::mock_app();
+            let db = crate::db::init(app.handle()).expect("initialize gateway test db");
+            let (router, log_writer, _) = crate::gateway::request_telemetry_test_router(app.handle())
+                .expect("build production gateway router");
+            let (base_url, upstream_task) = spawn_probe_mock_upstream(1).await;
+            let mut params = default_provider_params("HTTP 400 authentication failure");
+            params.base_urls = vec![base_url];
+            params.availability_test_model = Some("auth-failure-400".into());
+            let provider = upsert(&db, params).expect("insert probe provider");
+            let budget = ProbeBudget::new();
+            let trace_id = crate::gateway::util::new_trace_id();
+            budget.set_preassigned_trace_id(trace_id.clone());
+
+            let result = execute_probe_with_dispatch(
+                app.handle(),
+                db.clone(),
+                provider.id,
+                budget,
+                ProbeOverrides::default(),
+                |cli, _, mut request, context| async move {
+                    *request.uri_mut() = format!("/{cli}{}", request.uri()).parse().unwrap();
+                    request.extensions_mut().insert(context);
+                    let mut response = router.oneshot(request).await.unwrap();
+                    // Assert the gateway marker and exercise body classification without it.
+                    assert!(response.extensions_mut().remove::<ProbeAuthFailure>().is_some());
+                    Ok(response)
+                },
+            )
+            .await
+            .expect("availability result");
+            assert!(!result.ok);
+            assert_eq!(result.status, Some(400));
+            assert_eq!(
+                result.error.as_deref(),
+                Some("PROBE_AUTH: 认证失败，请检查凭据或重新登录")
+            );
+            assert_eq!(result.response_preview, None);
+
+            upstream_task.await.expect("mock upstream task");
+            tokio::time::timeout(Duration::from_secs(2), log_writer)
+                .await
+                .expect("drain request logs")
+                .expect("request log writer");
+            let log = crate::request_logs::get_by_trace_id(&db, &trace_id)
+                .expect("read probe log")
+                .expect("persisted probe log");
+            assert!(log.attempts_json.contains("status=400"));
+            assert!(!log.attempts_json.contains("upstream_body="));
+            assert!(!log.attempts_json.contains("sk-sensitive-token"));
+        });
+    }
+
+    #[test]
+    fn availability_probe_uses_grok_chat_completions_with_default_model() {
+        let _env_lock = crate::test_support::test_env_lock();
+        let temp = tempfile::tempdir().unwrap();
+        let _home =
+            crate::test_support::ScopedTestEnvVar::set("AIO_CODING_HUB_TEST_HOME", temp.path());
+        crate::test_support::clear_settings_cache();
+        tauri::async_runtime::block_on(async {
+            let app = tauri::test::mock_app();
+            let db = crate::db::init(app.handle()).expect("initialize test db");
+            let mut params = default_provider_params("Grok Chat Completions");
+            params.cli_key = "grok".into();
+            let provider = upsert(&db, params).expect("insert Grok provider");
+            crate::settings::update(app.handle(), |settings| {
+                settings.grok_proxy_preferences = Some(crate::settings::GrokProxyPreferences {
+                    api_backend: GrokApiBackend::ChatCompletions,
+                    ..Default::default()
+                });
+                Ok(())
+            })
+            .expect("select Grok Chat Completions");
+
+            for (content_type, body) in [
+                (
+                    "text/event-stream",
+                    concat!(
+                        r#"data: {"object":"chat.completion.chunk","choices":[{"index":0,"delta":{"role":"assistant","content":"OK"},"finish_reason":null}]}"#,
+                        "\n\n",
+                        r#"data: {"object":"chat.completion.chunk","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}"#,
+                        "\n\ndata: [DONE]\n\n",
+                    ),
+                ),
+                (
+                    "application/json",
+                    r#"{"object":"chat.completion","choices":[{"message":{"role":"assistant","content":"OK"},"finish_reason":"stop"}]}"#,
+                ),
+            ] {
+                let result = execute_probe_with_dispatch(
+                    app.handle(),
+                    db.clone(),
+                    provider.id,
+                    ProbeBudget::new(),
+                    ProbeOverrides::default(),
+                    |cli, path, request, _| async move {
+                        assert_eq!(cli, "grok");
+                        assert_eq!(path, "/v1/chat/completions");
+                        assert_eq!(request.uri().path(), path);
+                        let bytes = axum::body::to_bytes(request.into_body(), 4096).await.unwrap();
+                        let json: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+                        assert_eq!(json["model"], DEFAULT_GROK_MODEL);
+                        assert_eq!(json["stream"], true);
+                        Ok(Response::builder()
+                            .header(header::CONTENT_TYPE, content_type)
+                            .body(Body::from(body))
+                            .unwrap())
+                    },
+                )
+                .await
+                .expect("availability result");
+                assert!(result.ok, "{:?}", result.error);
+                assert_eq!(result.tested_model.as_deref(), Some(DEFAULT_GROK_MODEL));
+                assert_eq!(result.response_preview.as_deref(), Some("OK"));
+            }
+        });
     }
 
     #[tokio::test]
-    async fn dynamic_cx2cc_probe_fails_without_contacting_a_gateway() {
-        let temp = tempfile::tempdir().unwrap();
-        let db = crate::db::init_for_tests(&temp.path().join("dynamic-bridge.db")).unwrap();
-        let mut params = default_provider_params("dynamic");
-        params.cli_key = "claude".into();
-        params.base_urls = vec![];
-        params.api_key = None;
-        params.bridge_type = Some(CX2CC_BRIDGE_TYPE.into());
-        let provider = upsert(&db, params).unwrap();
+    async fn availability_probe_reports_gateway_not_running_without_direct_fallback() {
+        use tauri::Manager;
+        let temp = tempfile::tempdir().expect("tempdir");
+        let db = crate::db::init_for_tests(&temp.path().join("gateway-not-running.sqlite3"))
+            .expect("init db");
+        let provider = upsert(&db, default_provider_params("gateway stopped"))
+            .expect("insert provider");
         let app = tauri::test::mock_app();
+        app.manage(crate::app::gateway_state::GatewayState::default());
         let result = test_provider_availability(app.handle(), db, provider.id)
             .await
-            .unwrap();
-        assert!(!result.ok);
-        assert!(result.status.is_none());
-        assert!(result.tested_model.is_none());
-        assert!(result.error.as_deref().unwrap().contains("源供应商"));
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn codex_bridge_availability_uses_source_provider_transport() {
-        let temp = tempfile::tempdir().expect("tempdir");
-        let db_path = temp.path().join("provider-availability.sqlite3");
-        let db = crate::db::init_for_tests(&db_path).expect("init db");
-        let app = tauri::test::mock_app();
-        let app_handle = app.handle().clone();
-
-        let (source_base_url, server_task) = response_from_request_capture(
-            "/v1/messages",
-            400,
-            r#"{"error":{"message":"model not found"}}"#,
-        )
-        .await;
-
-        let mut source_params = default_provider_params("Claude source");
-        source_params.cli_key = "claude".to_string();
-        source_params.base_urls = vec![source_base_url.clone()];
-        source_params.api_key = Some("sk-claude".to_string());
-        let source = upsert(&db, source_params).expect("insert source");
-
-        let mut bridge_params = default_provider_params("Codex bridge");
-        bridge_params.base_urls = vec![];
-        bridge_params.api_key = None;
-        bridge_params.source_provider_id = Some(source.id);
-        bridge_params.bridge_type = Some(CODEX_TO_ANTHROPIC_MESSAGES_BRIDGE_TYPE.to_string());
-        let bridge = upsert(&db, bridge_params).expect("insert bridge");
-
-        let result = test_provider_availability(&app_handle, db, bridge.id)
-            .await
             .expect("availability result");
-
         assert!(!result.ok);
-        assert_eq!(result.provider_id, bridge.id);
-        assert_eq!(result.provider_name, "Codex bridge");
-        assert_eq!(result.base_url, source_base_url);
-        assert_eq!(result.status, Some(400));
-        assert!(result
-            .error
-            .as_deref()
-            .unwrap()
-            .contains("PROBE_MODEL_QUOTA"));
-
-        let request = server_task.await.expect("server task");
-        assert!(request
-            .to_ascii_lowercase()
-            .contains("x-api-key: sk-claude"));
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn codex_bridge_availability_maps_configured_test_model() {
-        let temp = tempfile::tempdir().expect("tempdir");
-        let db_path = temp
-            .path()
-            .join("provider-availability-mapped-model.sqlite3");
-        let db = crate::db::init_for_tests(&db_path).expect("init db");
-        let app = tauri::test::mock_app();
-        let app_handle = app.handle().clone();
-
-        let (source_base_url, server_task) = response_from_request_capture(
-            "/v1/messages",
-            400,
-            r#"{"error":{"message":"model not found"}}"#,
-        )
-        .await;
-
-        let mut source_params = default_provider_params("Claude source");
-        source_params.cli_key = "claude".to_string();
-        source_params.base_urls = vec![source_base_url.clone()];
-        source_params.api_key = Some("sk-claude".to_string());
-        let source = upsert(&db, source_params).expect("insert source");
-
-        let mut bridge_params = default_provider_params("Codex bridge");
-        bridge_params.base_urls = vec![];
-        bridge_params.api_key = None;
-        bridge_params.availability_test_model = Some("gpt-5.5".to_string());
-        bridge_params.model_mapping = Some(crate::providers::ModelMapping {
-            default_model: Some("claude-default".to_string()),
-            exact: std::collections::BTreeMap::from([(
-                "gpt-5.5".to_string(),
-                "claude-opus-test".to_string(),
-            )]),
-        });
-        bridge_params.source_provider_id = Some(source.id);
-        bridge_params.bridge_type = Some(CODEX_TO_ANTHROPIC_MESSAGES_BRIDGE_TYPE.to_string());
-        let bridge = upsert(&db, bridge_params).expect("insert bridge");
-
-        let result = test_provider_availability(&app_handle, db, bridge.id)
-            .await
-            .expect("availability result");
-
-        assert!(!result.ok);
-        assert_eq!(result.requested_model.as_deref(), Some("gpt-5.5"));
-        assert_eq!(result.tested_model.as_deref(), Some("claude-opus-test"));
-        let request = server_task.await.expect("server task");
-        assert!(
-            request.contains(r#""model":"claude-opus-test""#),
-            "mapped test model was not used: {request}"
+        assert_eq!(
+            result.error.as_deref(),
+            Some("GW_NOT_RUNNING: 本地网关未运行，无法执行测试")
         );
-    }
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn codex_bridge_availability_uses_disabled_source_transport() {
-        let temp = tempfile::tempdir().expect("tempdir");
-        let db_path = temp
-            .path()
-            .join("provider-availability-disabled-source.sqlite3");
-        let db = crate::db::init_for_tests(&db_path).expect("init db");
-        let app = tauri::test::mock_app();
-        let app_handle = app.handle().clone();
-
-        let (source_base_url, server_task) = response_from_request_capture(
-            "/v1/responses",
-            400,
-            r#"{"error":{"message":"model not found"}}"#,
-        )
-        .await;
-
-        let mut source_params = default_provider_params("Disabled source");
-        source_params.cli_key = "codex".to_string();
-        source_params.base_urls = vec![source_base_url.clone()];
-        source_params.api_key = Some("sk-disabled-source".to_string());
-        let source = upsert(&db, source_params).expect("insert source");
-
-        let mut bridge_params = default_provider_params("Codex bridge");
-        bridge_params.base_urls = vec![];
-        bridge_params.api_key = None;
-        bridge_params.source_provider_id = Some(source.id);
-        bridge_params.bridge_type = Some(CODEX_TO_OPENAI_RESPONSES_BRIDGE_TYPE.to_string());
-        let bridge = upsert(&db, bridge_params).expect("insert bridge");
-        crate::providers::set_enabled(&db, source.id, false).expect("disable source");
-
-        let result = test_provider_availability(&app_handle, db, bridge.id)
-            .await
-            .expect("availability result");
-
-        assert!(!result.ok);
-        assert_eq!(result.provider_id, bridge.id);
-        assert_eq!(result.provider_name, "Codex bridge");
-        assert_eq!(result.base_url, source_base_url);
-        assert_eq!(result.status, Some(400));
-        assert!(result
-            .error
-            .as_deref()
-            .unwrap()
-            .contains("PROBE_MODEL_QUOTA"));
-
-        let request = server_task.await.expect("server task");
-        assert!(request
-            .to_ascii_lowercase()
-            .contains("authorization: bearer sk-disabled-source"));
-    }
-
-    #[allow(clippy::await_holding_lock)]
-    #[tokio::test(flavor = "current_thread")]
-    async fn codex_bridge_availability_uses_oauth_source_credential() {
-        let _env_lock = crate::test_support::test_env_lock();
-        let temp = tempfile::tempdir().expect("tempdir");
-        let db_path = temp
-            .path()
-            .join("provider-availability-oauth-source.sqlite3");
-        let db = crate::db::init_for_tests(&db_path).expect("init db");
-        let app = tauri::test::mock_app();
-        let app_handle = app.handle().clone();
-
-        let (source_base_url, server_task) = response_from_request_capture(
-            "/responses",
-            400,
-            r#"{"error":{"message":"model not found"}}"#,
-        )
-        .await;
-        let _oauth_base_url_override = crate::test_support::ScopedTestEnvVar::set(
-            "AIO_CODING_HUB_TEST_CODEX_OAUTH_BASE_URL",
-            source_base_url.clone(),
-        );
-
-        let mut source_params = default_provider_params("OAuth codex source");
-        source_params.base_urls = vec![source_base_url.clone()];
-        source_params.auth_mode = Some(ProviderAuthMode::Oauth);
-        source_params.api_key = None;
-        let source = upsert(&db, source_params).expect("insert oauth source");
-
-        crate::providers::update_oauth_tokens(
-            &db,
-            source.id,
-            "oauth",
-            "codex_oauth",
-            "oauth-access-token",
-            Some("oauth-refresh-token"),
-            None,
-            "https://auth.openai.com/oauth/token",
-            "test-client-id",
-            None,
-            Some(crate::shared::time::now_unix_seconds() + 7_200),
-            Some("oauth@example.com"),
-        )
-        .expect("seed oauth token");
-
-        let mut bridge_params = default_provider_params("Codex bridge");
-        bridge_params.base_urls = vec![];
-        bridge_params.api_key = None;
-        bridge_params.source_provider_id = Some(source.id);
-        bridge_params.bridge_type = Some(CODEX_TO_OPENAI_CHAT_BRIDGE_TYPE.to_string());
-        let bridge = upsert(&db, bridge_params).expect("insert bridge");
-
-        let result = test_provider_availability(&app_handle, db, bridge.id)
-            .await
-            .expect("availability result");
-
-        assert!(!result.ok);
-        assert_eq!(result.provider_id, bridge.id);
-        assert_eq!(result.provider_name, "Codex bridge");
-        assert_eq!(result.base_url, source_base_url);
-        assert_eq!(result.status, Some(400));
-        assert!(result
-            .error
-            .as_deref()
-            .unwrap()
-            .contains("PROBE_MODEL_QUOTA"));
-
-        let request = server_task.await.expect("server task");
-        assert!(request
-            .to_ascii_lowercase()
-            .contains("authorization: bearer oauth-access-token"));
-        let payload: serde_json::Value =
-            serde_json::from_str(request.split("\r\n\r\n").nth(1).unwrap()).unwrap();
-        assert_eq!(payload["stream"], true);
-        assert_eq!(payload["store"], false);
-        assert!(payload.get("max_output_tokens").is_none());
     }
 }

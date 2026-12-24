@@ -342,10 +342,13 @@ mod access_contract_tests {
 
 #[cfg(test)]
 #[allow(clippy::await_holding_lock, clippy::field_reassign_with_default)]
-mod tests {
+pub(super) mod tests {
     use super::build_router;
     use crate::gateway::codex_session_id::CodexSessionIdCache;
-    use crate::gateway::proxy::{ProviderBaseUrlPingCache, RecentErrorCache};
+    use crate::gateway::proxy::{
+        dispatch_internal_gateway_request, GatewayInternalSource, InternalGatewayRequestContext,
+        ProviderBaseUrlPingCache, RecentErrorCache,
+    };
     use crate::gateway::runtime::GatewayAppState;
     use crate::{circuit_breaker, db, providers, request_logs, session_manager, settings};
     use axum::body::HttpBody;
@@ -358,6 +361,7 @@ mod tests {
     use std::collections::HashMap;
     use std::ffi::OsString;
     use std::io::Write;
+    use std::sync::atomic::Ordering;
     use std::sync::{Arc, Mutex};
     use std::time::Duration;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -1445,7 +1449,11 @@ WHERE mode_id = ?1 AND cli_key = ?2 AND provider_id = ?3
         provider_id
     }
 
-    fn insert_cx2cc_bridge_provider(db: &db::Db, source_provider_id: i64, priority: i64) -> i64 {
+    fn insert_cx2cc_bridge_provider(
+        db: &db::Db,
+        source_provider_id: Option<i64>,
+        priority: i64,
+    ) -> i64 {
         let provider_id = providers::upsert(
             db,
             providers::ProviderUpsertParams {
@@ -1476,7 +1484,7 @@ WHERE mode_id = ?1 AND cli_key = ?2 AND provider_id = ?3
                 limit_total_usd: None,
                 tags: None,
                 note: None,
-                source_provider_id: Some(source_provider_id),
+                source_provider_id,
                 bridge_type: Some("cx2cc".to_string()),
                 stream_idle_timeout_seconds: None,
                 extension_values: None,
@@ -1786,7 +1794,7 @@ WHERE mode_id = ?1 AND cli_key = ?2 AND provider_id = ?3
         }
     }
 
-    fn gateway_state(
+    pub(crate) fn gateway_state(
         app: tauri::AppHandle<tauri::test::MockRuntime>,
         db: db::Db,
         log_tx: tokio::sync::mpsc::Sender<request_logs::RequestLogInsert>,
@@ -1835,6 +1843,455 @@ WHERE mode_id = ?1 AND cli_key = ?2 AND provider_id = ?3
             ),
             access_control: crate::gateway::access_token::GatewayAccessControl::default(),
         }
+    }
+
+    fn internal_route_db(
+        app: &tauri::AppHandle<tauri::test::MockRuntime>,
+        home: &std::path::Path,
+    ) -> db::Db {
+        let mut settings = settings::AppSettings {
+            failover_max_attempts_per_provider: 1,
+            failover_max_providers_to_try: 3,
+            intercept_anthropic_warmup_requests: true,
+            enable_codex_session_id_completion: true,
+            ..Default::default()
+        };
+        disable_upstream_retry_policy(&mut settings);
+        settings::write(app, &settings).unwrap();
+        db::init_for_tests(&home.join("internal-route.sqlite")).unwrap()
+    }
+
+    fn internal_context(provider_id: i64, trace: &str) -> InternalGatewayRequestContext {
+        InternalGatewayRequestContext {
+            source: GatewayInternalSource::IqTest,
+            pinned_provider_id: provider_id,
+            bypass_circuit_gates: true,
+            provider_health_neutral: true,
+            preassigned_trace_id: Some(trace.to_owned()),
+            timeout_override_secs: Some(5),
+            probe_budget: None,
+        }
+    }
+
+    fn json_request(path: &str, body: &'static str) -> Request<Body> {
+        Request::builder()
+            .method(Method::POST)
+            .uri(path)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(body))
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn internal_dispatch_pins_provider_and_persists_trace_and_source() {
+        let _lock = crate::test_support::test_env_lock();
+        let home = tempfile::tempdir().unwrap();
+        let _env = isolate_app_env(home.path());
+        let app = tauri::test::mock_app();
+        let db = internal_route_db(app.handle(), home.path());
+        let (other_url, other_calls, other_task) =
+            spawn_counting_status_upstream(StatusCode::OK, r#"{"id":"other"}"#).await;
+        let (target_url, target_calls, target_task) =
+            spawn_counting_status_upstream(StatusCode::OK, r#"{"id":"pinned"}"#).await;
+        let other = insert_provider_with_priority(&db, "grok", "Higher priority", other_url, 0);
+        let target = insert_provider_with_priority(&db, "grok", "Pinned", target_url, 1);
+        let mode = insert_sort_mode_route(&db, "Cross mode", "grok", vec![target, other]);
+        set_member_cross_routing_policy(
+            &db,
+            mode,
+            "grok",
+            target,
+            &gateway_provider_uuid(&db, other),
+            "grok-target",
+            None,
+        );
+
+        let path = "/v1/responses";
+        let (log_tx, writer) = request_logs::start_buffered_writer(app.handle().clone(), db.clone());
+        let state = gateway_state(app.handle().clone(), db.clone(), log_tx);
+        let cases = [
+            (None, "internal-pinned-before-priority"),
+            (Some(mode), "internal-pinned-before-cross-route"),
+        ];
+        for (active_mode, trace) in cases {
+            crate::sort_modes::set_active(&db, "grok", active_mode).unwrap();
+            let response = dispatch_internal_gateway_request(
+                state.clone(),
+                "grok".into(),
+                path.into(),
+                json_request(path, r#"{"model":"grok-source","input":"hello","stream":false}"#),
+                internal_context(target, trace),
+            )
+            .await;
+            assert_eq!(response.status(), StatusCode::OK);
+            assert_eq!(response.headers()["x-trace-id"], trace);
+            let body = to_bytes(response.into_body(), 4096).await.unwrap();
+            let payload: Value = serde_json::from_slice(&body).unwrap();
+            assert_eq!(payload["id"], "pinned");
+        }
+        assert_eq!(target_calls.load(Ordering::SeqCst), 2);
+        assert_eq!(other_calls.load(Ordering::SeqCst), 0);
+
+        drop(state);
+        tokio::time::timeout(Duration::from_secs(2), writer).await.unwrap().unwrap();
+        for (_, trace) in cases {
+            let detail = request_logs::get_by_trace_id(&db, trace).unwrap().unwrap();
+            assert_eq!(detail.trace_id, trace);
+            assert_eq!(detail.final_provider_id, target);
+            assert_eq!(detail.status, Some(200));
+            assert_eq!(detail.internal_source.as_deref(), Some("iq_test"));
+            assert!(!detail.excluded_from_stats);
+        }
+        other_task.abort();
+        target_task.abort();
+    }
+
+    #[tokio::test]
+    async fn internal_dispatch_bypasses_open_cooldown_and_quarantine_without_mutating_health() {
+        let _lock = crate::test_support::test_env_lock();
+        let home = tempfile::tempdir().unwrap();
+        let _env = isolate_app_env(home.path());
+        let app = tauri::test::mock_app();
+        let db = internal_route_db(app.handle(), home.path());
+        let circuit = Arc::new(circuit_breaker::CircuitBreaker::new(
+            circuit_breaker::CircuitBreakerConfig {
+                failure_threshold: 1,
+                open_duration_secs: 120,
+            },
+            HashMap::new(),
+            None,
+        ));
+        let (log_tx, mut log_rx) = tokio::sync::mpsc::channel(8);
+        let state = gateway_state_with_parts(
+            app.handle().clone(),
+            db.clone(),
+            log_tx,
+            circuit.clone(),
+            Arc::new(session_manager::SessionManager::new()),
+        );
+        for (status, trace) in [
+            (StatusCode::OK, "internal-open-success"),
+            (StatusCode::INTERNAL_SERVER_ERROR, "internal-open-failure"),
+        ] {
+            let (url, calls, upstream) = spawn_counting_status_upstream(status, r#"{"id":"upstream"}"#).await;
+            let id = insert_codex_provider_with_priority(&db, trace, url, 0);
+            let now = crate::shared::time::now_unix_seconds();
+            circuit.record_failure(id, now, None);
+            let before = circuit.trigger_cooldown(id, now, 120);
+            assert_eq!(before.state, circuit_breaker::CircuitState::Open);
+            assert_eq!(before.failure_count, 1);
+            assert_eq!(before.cooldown_until, Some(now + 120));
+            state.iq_quarantine_gate.set_quarantined(id, Some(now + 120));
+
+            let path = "/v1/chat/completions";
+            let response = dispatch_internal_gateway_request(
+                state.clone(),
+                "codex".into(),
+                path.into(),
+                json_request(path, r#"{"model":"gpt-5","messages":[{"role":"user","content":"hello"}]}"#),
+                internal_context(id, trace),
+            )
+            .await;
+            assert_eq!(response.status().is_success(), status.is_success());
+            if status.is_server_error() {
+                assert!(response.status().is_server_error());
+            }
+            let _ = to_bytes(response.into_body(), 4096).await.unwrap();
+            let log = recv_terminal_request_log(&mut log_rx).await;
+            assert_eq!(log.trace_id, trace);
+            assert_eq!(log.error_code.is_none(), status.is_success());
+            let attempts: Value = serde_json::from_str(&log.attempts_json).unwrap();
+            let [attempt] = attempts.as_array().unwrap().as_slice() else {
+                panic!("expected exactly one attempt: {attempts}");
+            };
+            assert_eq!(attempt["provider_id"], id);
+            assert_eq!(calls.load(Ordering::SeqCst), 1);
+            let after = circuit.peek_allow(id, crate::shared::time::now_unix_seconds()).after;
+            assert_eq!(after.state, before.state);
+            assert_eq!(after.failure_count, before.failure_count);
+            assert_eq!(after.open_until, before.open_until);
+            assert_eq!(after.cooldown_until, before.cooldown_until);
+            assert_eq!(after.last_trigger_error_code, before.last_trigger_error_code);
+            assert_eq!(state.recent_errors.lock().unwrap().clear(), 0);
+            upstream.abort();
+        }
+    }
+
+    #[tokio::test]
+    async fn internal_dispatch_skips_claude_probe_and_warmup_interceptors() {
+        let _lock = crate::test_support::test_env_lock();
+        let home = tempfile::tempdir().unwrap();
+        let _env = isolate_app_env(home.path());
+        let app = tauri::test::mock_app();
+        let db = internal_route_db(app.handle(), home.path());
+        let (url, calls, upstream) =
+            spawn_counting_status_upstream(StatusCode::OK, r#"{"id":"upstream"}"#).await;
+        let provider = insert_provider_with_priority(&db, "claude", "Claude", url, 0);
+        let (log_tx, _log_rx) = tokio::sync::mpsc::channel(16);
+        let state = gateway_state(app.handle().clone(), db, log_tx);
+        let router = build_router(state.clone());
+        for (index, (trace, body)) in [
+            (
+                "internal-probe-shape",
+                r#"{"model":"claude-sonnet-4-6","max_tokens":20,"messages":[{"role":"user","content":"foo"}]}"#,
+            ),
+            (
+                "internal-warmup-shape",
+                r#"{"model":"claude-sonnet-4-6","max_tokens":20,"messages":[{"role":"user","content":[{"type":"text","text":"warmup","cache_control":{"type":"ephemeral"}}]}]}"#,
+            ),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let external = router.clone().oneshot(json_request("/claude/v1/messages", body)).await.unwrap();
+            assert_eq!(external.status(), StatusCode::OK);
+            assert_eq!(calls.load(Ordering::SeqCst), index);
+
+            let path = "/v1/messages";
+            let internal = dispatch_internal_gateway_request(
+                state.clone(),
+                "claude".into(),
+                path.into(),
+                json_request(path, body),
+                internal_context(provider, trace),
+            )
+            .await;
+            assert_eq!(internal.status(), StatusCode::OK);
+            let bytes = to_bytes(internal.into_body(), 4096).await.unwrap();
+            let payload: Value = serde_json::from_slice(&bytes).unwrap();
+            assert_eq!(payload["id"], "upstream");
+            assert_eq!(calls.load(Ordering::SeqCst), index + 1);
+        }
+        upstream.abort();
+    }
+
+    #[tokio::test]
+    async fn internal_dispatch_skips_recent_errors_and_codex_session_completion() {
+        let _lock = crate::test_support::test_env_lock();
+        let home = tempfile::tempdir().unwrap();
+        let _env = isolate_app_env(home.path());
+        let app = tauri::test::mock_app();
+        let db = internal_route_db(app.handle(), home.path());
+        let (url, capture, upstream) =
+            spawn_capturing_raw_upstream(r#"{"id":"upstream","object":"response","output":[]}"#).await;
+        let provider = insert_codex_provider(&db, url);
+        let (log_tx, mut log_rx) = tokio::sync::mpsc::channel(8);
+        let state = gateway_state(app.handle().clone(), db, log_tx);
+        let path = "/v1/responses";
+        let body = r#"{"model":"gpt-5","input":"hello","stream":false}"#;
+        let (key, debug) = crate::gateway::util::compute_all_providers_unavailable_fingerprint(
+            "codex", None, "POST", path,
+        );
+        let now = crate::shared::time::now_unix_seconds();
+        state.recent_errors.lock().unwrap().insert_unavailable_for_tests(now, key, &debug, 120);
+
+        let external = build_router(state.clone()).oneshot(json_request(path, body)).await.unwrap();
+        assert_eq!(external.status(), StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(external.headers()["x-trace-id"], "trace-test");
+
+        let trace = "internal-cached-codex";
+        let response = dispatch_internal_gateway_request(
+            state.clone(),
+            "codex".into(),
+            path.into(),
+            json_request(path, body),
+            internal_context(provider, trace),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(response.headers()["x-trace-id"], trace);
+        let _ = to_bytes(response.into_body(), 4096).await.unwrap();
+        let captured = tokio::time::timeout(Duration::from_secs(2), capture).await.unwrap().unwrap();
+        assert!(!captured.has_header_line("session_id:"));
+        assert!(!captured.has_header_line("x-session-id:"));
+        let payload: Value = serde_json::from_slice(&captured.body).unwrap();
+        assert!(payload.get("prompt_cache_key").is_none());
+        assert!(recv_terminal_request_log(&mut log_rx).await.session_id.is_none());
+        assert!(state.recent_errors.lock().unwrap().has_active_error_for_tests(now, key, &debug));
+        upstream.abort();
+    }
+
+    #[tokio::test]
+    async fn internal_dispatch_respects_usd_and_oauth_limits_and_persists_early_errors() {
+        let _lock = crate::test_support::test_env_lock();
+        let home = tempfile::tempdir().unwrap();
+        let mut env = isolate_app_env(home.path());
+        let app = tauri::test::mock_app();
+        let db = internal_route_db(app.handle(), home.path());
+        let (url, calls, upstream) = spawn_counting_status_upstream(StatusCode::OK, "{}").await;
+        let usd = insert_codex_provider_with_priority(&db, "USD limited", url.clone(), 0);
+        env.set_var("AIO_CODING_HUB_TEST_CODEX_OAUTH_BASE_URL", url.clone());
+        let oauth = insert_codex_oauth_provider_with_base_urls(&db, "OAuth limited", vec![url.clone()], 1);
+        insert_codex_provider_with_priority(&db, "Eligible fallback", url, 2);
+        let now = crate::shared::time::now_unix_seconds();
+        let conn = db.open_connection().unwrap();
+        conn.execute("UPDATE providers SET limit_total_usd = 0.0 WHERE id = ?1", [usd]).unwrap();
+        conn.execute("UPDATE providers SET oauth_min_remaining_percent = 20.0 WHERE id = ?1", [oauth]).unwrap();
+        conn.execute(
+            "INSERT INTO provider_oauth_limit_snapshots (
+                provider_id, limit_5h_text, limit_5h_remaining_percent, limit_5h_reset_at, checked_at, updated_at
+            ) VALUES (?1, '10%', 10.0, ?2, ?3, ?3)",
+            rusqlite::params![oauth, now + 3600, now],
+        )
+        .unwrap();
+        drop(conn);
+
+        let (log_tx, writer) = request_logs::start_buffered_writer(app.handle().clone(), db.clone());
+        let state = gateway_state(app.handle().clone(), db.clone(), log_tx);
+        let cases = [
+            (usd, "internal-usd-limited", GatewayInternalSource::IqTest),
+            (oauth, "internal-oauth-limited", GatewayInternalSource::AvailabilityProbe),
+        ];
+        let path = "/v1/responses";
+        for (id, trace, source) in cases {
+            let response = dispatch_internal_gateway_request(
+                state.clone(),
+                "codex".into(),
+                path.into(),
+                json_request(path, r#"{"model":"gpt-5","input":"hello"}"#),
+                InternalGatewayRequestContext { source, ..internal_context(id, trace) },
+            )
+            .await;
+            assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+            let body = to_bytes(response.into_body(), 4096).await.unwrap();
+            let body = std::str::from_utf8(&body).unwrap();
+            assert!(body.contains("已达消费限额或 OAuth 剩余额度不足"), "{body}");
+            assert!(body.contains(&format!("provider_id={id}")), "{body}");
+        }
+        assert_eq!(calls.load(Ordering::SeqCst), 0);
+        drop(state);
+        tokio::time::timeout(Duration::from_secs(2), writer).await.unwrap().unwrap();
+        for (_, trace, source) in cases {
+            let detail = request_logs::get_by_trace_id(&db, trace).unwrap().unwrap();
+            assert_eq!(detail.status, Some(503));
+            assert_eq!(detail.error_code.as_deref(), Some("GW_NO_ENABLED_PROVIDER"));
+            assert_eq!(detail.internal_source.as_deref(), Some(source.as_str()));
+            assert_eq!(detail.attempts_json, "[]");
+        }
+        upstream.abort();
+    }
+
+    #[tokio::test]
+    async fn internal_dispatch_drains_past_capture_limit_and_persists_success() {
+        let _lock = crate::test_support::test_env_lock();
+        let home = tempfile::tempdir().unwrap();
+        let _env = isolate_app_env(home.path());
+        let app = tauri::test::mock_app();
+        let db = internal_route_db(app.handle(), home.path());
+        let delta = concat!(
+            "event: response.output_text.delta\n",
+            "data: {\"type\":\"response.output_text.delta\",\"delta\":\"beyond capture limit\"}\n\n"
+        );
+        let completed = concat!(
+            "event: response.completed\n",
+            "data: {\"type\":\"response.completed\",\"response\":{\"id\":\"drain\",\"status\":\"completed\",\"output\":[],\"usage\":{\"input_tokens\":1,\"output_tokens\":6,\"total_tokens\":7}}}\n\n"
+        );
+        let (url, reached, release, upstream) = spawn_gated_chunked_sse_upstream(delta, completed).await;
+        let provider = insert_provider_with_priority(&db, "grok", "Drain stub", url, 0);
+        let (log_tx, writer) = request_logs::start_buffered_writer(app.handle().clone(), db.clone());
+        let trace = "internal-drain-eof";
+        let path = "/v1/responses";
+        let dispatch = dispatch_internal_gateway_request(
+            gateway_state(app.handle().clone(), db.clone(), log_tx),
+            "grok".into(),
+            path.into(),
+            json_request(path, r#"{"model":"grok-test","input":"hello","stream":true}"#),
+            internal_context(provider, trace),
+        );
+        let (response, ()) = tokio::time::timeout(Duration::from_secs(5), async {
+            tokio::join!(dispatch, async {
+                reached.await.unwrap();
+                release.send(()).unwrap();
+            })
+        })
+        .await
+        .unwrap();
+        let (status, _, bytes, truncated) = tokio::time::timeout(
+            Duration::from_secs(2),
+            crate::domain::iq_test::transport::collect_body(response, 16),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        assert_eq!(status, 200);
+        assert!(truncated);
+        assert_eq!(bytes.as_slice(), &delta.as_bytes()[..16]);
+        tokio::time::timeout(Duration::from_secs(2), upstream).await.unwrap().unwrap();
+        tokio::time::timeout(Duration::from_secs(2), writer).await.unwrap().unwrap();
+        let detail = request_logs::get_by_trace_id(&db, trace).unwrap().unwrap();
+        assert_eq!(detail.status, Some(200));
+        assert_eq!(detail.error_code, None);
+        assert_eq!(detail.total_tokens, Some(7));
+    }
+
+    #[test]
+    fn internal_dispatch_whole_site_cx2cc_uses_enabled_codex_pool() {
+        let _lock = crate::test_support::test_env_lock();
+        let home = tempfile::tempdir().unwrap();
+        let _env = isolate_app_env(home.path());
+        let app = tauri::test::mock_app();
+        let db = internal_route_db(app.handle(), home.path());
+        let clock = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let mut running = crate::gateway::runtime::GatewayRuntime::for_probe_tests(&clock);
+        clock.block_on(async {
+            let (url, capture, upstream) = spawn_capturing_raw_upstream(
+                r#"{"id":"response","object":"response","model":"source-model","status":"completed","output":[{"id":"msg","type":"message","role":"assistant","content":[{"type":"output_text","text":"bridged"}]}]}"#,
+            )
+            .await;
+            let source = insert_codex_provider(&db, url);
+            let bridge = insert_cx2cc_bridge_provider(&db, None, 0);
+            let (log_tx, mut log_rx) = tokio::sync::mpsc::channel(8);
+            let state = gateway_state(app.handle().clone(), db, log_tx);
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            running.set_test_listener(listener.local_addr().unwrap());
+            crate::app::gateway_state::install_test_gateway(app.handle(), running);
+            let router = build_router(state.clone());
+            let server = tokio::spawn(async move {
+                axum::serve(
+                    listener,
+                    router.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+                )
+                .await
+                .unwrap();
+            });
+            let path = "/v1/messages";
+            let response = dispatch_internal_gateway_request(
+                state,
+                "claude".into(),
+                path.into(),
+                json_request(path, r#"{"model":"claude-sonnet-4-6","max_tokens":100,"messages":[{"role":"user","content":"hello"}]}"#),
+                internal_context(bridge, "internal-whole-site-cx2cc"),
+            )
+            .await;
+            assert_eq!(response.status(), StatusCode::OK);
+            let bytes = to_bytes(response.into_body(), 4096).await.unwrap();
+            let payload: Value = serde_json::from_slice(&bytes).unwrap();
+            assert_eq!(payload["content"][0]["text"], "bridged");
+            let captured = tokio::time::timeout(Duration::from_secs(2), capture)
+                .await
+                .unwrap()
+                .unwrap();
+            assert!(captured.head.starts_with("POST /v1/responses "));
+            let mut bridge_logged = false;
+            let mut source_logged = false;
+            for _ in 0..2 {
+                let log = recv_terminal_request_log(&mut log_rx).await;
+                if log.trace_id == "internal-whole-site-cx2cc" {
+                    assert_single_success_attempt(&log, bridge);
+                    assert_eq!(log.internal_source.as_deref(), Some("iq_test"));
+                    bridge_logged = true;
+                } else {
+                    assert_single_success_attempt(&log, source);
+                    source_logged = true;
+                }
+            }
+            assert!(bridge_logged && source_logged);
+            server.abort();
+            upstream.abort();
+        });
     }
 
     struct GrokJsonRouteObservation {
@@ -4009,7 +4466,7 @@ WHERE mode_id = ?1 AND cli_key = ?2 AND provider_id = ?3
         } else {
             insert_codex_provider_with_priority(&db, "Transport", upstream, 0)
         };
-        let bridge = insert_cx2cc_bridge_provider(&db, source, 0);
+        let bridge = insert_cx2cc_bridge_provider(&db, Some(source), 0);
         db.open_connection()
             .unwrap()
             .execute(
@@ -6134,7 +6591,7 @@ WHERE mode_id = ?1 AND cli_key = ?2 AND provider_id = ?3
                 .await;
         let source_provider_id =
             insert_provider_with_priority(&db, "codex", "CX2CC Source Stub", upstream_base_url, 0);
-        let provider_id = insert_cx2cc_bridge_provider(&db, source_provider_id, 0);
+        let provider_id = insert_cx2cc_bridge_provider(&db, Some(source_provider_id), 0);
 
         let (log_tx, mut log_rx) = tokio::sync::mpsc::channel(4);
         let router = build_router(gateway_state(app_handle, db, log_tx));
