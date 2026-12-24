@@ -1,18 +1,19 @@
 import { useId, useMemo, useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { Check, ChevronDown, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 import { Popover, PopoverAnchor, PopoverContent } from "@/ui/shadcn/popover";
+import { providersKeys } from "../../query/keys";
 import {
   useProviderModelCatalogQuery,
   useProviderModelsRefreshMutation,
 } from "../../query/providerModels";
-import { useProvidersListQuery } from "../../query/providers";
 import {
   formatProviderModelDiscoveryError,
   formatProviderModelFeatureError,
   isCodexDirectProvider,
 } from "../../services/providers/providerModels";
-import type { ProviderSummary } from "../../services/providers/providers";
+import { providersList, type ProviderSummary } from "../../services/providers/providers";
 import { isCanonicalUuidV4 } from "../../services/providers/uuid";
 import { Button } from "../../ui/Button";
 import { Input } from "../../ui/Input";
@@ -111,7 +112,11 @@ export function ProviderModelCombobox({
     [allProviders, sourceId]
   );
   const needCodexLookup = open && sourceId != null && sourceFromAll == null;
-  const codexProvidersQuery = useProvidersListQuery("codex", { enabled: needCodexLookup });
+  const codexProvidersQuery = useQuery({
+    queryKey: providersKeys.list("codex"),
+    queryFn: () => providersList("codex"),
+    enabled: needCodexLookup,
+  });
 
   const resolvedSourceProvider = useMemo(() => {
     if (sourceId == null) return null;
@@ -126,8 +131,8 @@ export function ProviderModelCombobox({
   }, [provider, resolvedSourceProvider]);
 
   const catalogQuery = useProviderModelCatalogQuery(
-    catalogProvider?.id ?? null,
-    catalogProvider?.provider_uuid ?? null,
+    open && catalogProvider ? catalogProvider.id : null,
+    open && catalogProvider ? catalogProvider.provider_uuid : null,
     { enabled: open && catalogProvider != null }
   );
   const refreshMutation = useProviderModelsRefreshMutation();

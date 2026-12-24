@@ -241,7 +241,8 @@ pub(crate) async fn providers_preferred_overview_get(
         let Some(attempt) = item.current_attempt else {
             continue;
         };
-        if attempt.provider_id <= 0 {
+        let provider_id = attempt.observer_provider_id();
+        if provider_id <= 0 {
             continue;
         }
         let replace = active_by_cli
@@ -251,8 +252,8 @@ pub(crate) async fn providers_preferred_overview_get(
             active_by_cli.insert(
                 item.cli_key,
                 (
-                    attempt.provider_id,
-                    attempt.provider_name,
+                    provider_id,
+                    attempt.observer_provider_name().to_owned(),
                     item.created_at_ms,
                 ),
             );

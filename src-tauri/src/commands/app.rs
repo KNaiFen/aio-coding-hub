@@ -119,7 +119,7 @@ fn has_portable_marker() -> bool {
         .is_some_and(|path| path.is_file())
 }
 
-fn resolve_run_mode(bundle_type: Option<BundleType>, portable_marker: bool) -> &'static str {
+fn resolve_run_mode(bundle_type: Option<&BundleType>, portable_marker: bool) -> &'static str {
     if portable_marker {
         return "portable";
     }
@@ -144,7 +144,7 @@ fn resolve_run_mode(bundle_type: Option<BundleType>, portable_marker: bool) -> &
 #[specta::specta]
 pub(crate) fn app_about_get() -> AppAboutInfo {
     let bundle_type = tauri::utils::platform::bundle_type();
-    let run_mode = resolve_run_mode(bundle_type, has_portable_marker()).to_string();
+    let run_mode = resolve_run_mode(bundle_type.as_ref(), has_portable_marker()).to_string();
 
     AppAboutInfo {
         os: std::env::consts::OS.to_string(),
@@ -341,11 +341,14 @@ mod tests {
 
     #[test]
     fn resolve_run_mode_prioritizes_portable_marker_and_recognizes_msi() {
-        assert_eq!(resolve_run_mode(Some(BundleType::Msi), true), "portable");
-        assert_eq!(resolve_run_mode(Some(BundleType::Msi), false), "installer");
-        assert_eq!(resolve_run_mode(Some(BundleType::Nsis), false), "installer");
+        assert_eq!(resolve_run_mode(Some(&BundleType::Msi), true), "portable");
+        assert_eq!(resolve_run_mode(Some(&BundleType::Msi), false), "installer");
         assert_eq!(
-            resolve_run_mode(Some(BundleType::AppImage), false),
+            resolve_run_mode(Some(&BundleType::Nsis), false),
+            "installer"
+        );
+        assert_eq!(
+            resolve_run_mode(Some(&BundleType::AppImage), false),
             "portable"
         );
         #[cfg(windows)]
