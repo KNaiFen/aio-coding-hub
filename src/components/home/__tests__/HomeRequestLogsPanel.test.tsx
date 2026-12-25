@@ -13,6 +13,10 @@ import {
 } from "../../../services/gateway/requestLogFixtures";
 import type { TraceSession } from "../../../services/gateway/traceStore";
 import { HomeRequestLogsPanel } from "../HomeRequestLogsPanel";
+import {
+  REQUEST_LOG_COLUMN_WIDTHS_STORAGE_KEY,
+  setStoredRequestLogColumnWidths,
+} from "../requestLogColumnWidths";
 
 
 const TEST_CREATED_AT_SECONDS = 1_764_000_000;
@@ -52,6 +56,7 @@ function activeRequest(
 describe("components/home/HomeRequestLogsPanel", () => {
   afterEach(() => {
     window.localStorage?.removeItem("home_request_logs_compact");
+    setStoredRequestLogColumnWidths(null);
     vi.useRealTimers();
   });
 
@@ -2627,5 +2632,71 @@ describe("components/home/HomeRequestLogsPanel", () => {
     } finally {
       window.localStorage.removeItem("aio-show-internal-probe-logs");
     }
+  });
+
+  it("supports dragging, keyboard resizing, persisting, and double-click resetting column widths", () => {
+    const requestLogs = makeRequestLogs([
+      {
+        id: 1,
+        cli_key: "codex",
+        requested_model: "gpt-6.2-sol",
+        final_provider_name: "Primary Relay",
+        status: 200,
+      },
+    ]);
+
+    const { container } = render(
+      <MemoryRouter>
+        <HomeRequestLogsPanel
+          compactModeOverride={false}
+          traces={[]}
+          requestLogs={requestLogs}
+          requestLogsLoading={false}
+          requestLogsRefreshing={false}
+          requestLogsAvailable={true}
+          onRefreshRequestLogs={vi.fn()}
+          selectedLogId={null}
+          onSelectLogId={vi.fn()}
+        />
+      </MemoryRouter>
+    );
+
+    const gridContainer = container.querySelector(".aio-log-container") as HTMLElement;
+    expect(gridContainer).not.toBeNull();
+    expect(gridContainer.style.getPropertyValue("--aio-log-grid-columns")).toBe("");
+    expect(screen.getAllByRole("separator")).toHaveLength(7);
+
+    // Drag status | model divider +24px right -> status grows from 96px to 120px.
+    const statusHandle = screen.getByTestId("log-col-resize-status");
+    fireEvent(
+      statusHandle,
+      new MouseEvent("pointerdown", { bubbles: true, cancelable: true, button: 0, clientX: 100 })
+    );
+    fireEvent(
+      window,
+      new MouseEvent("pointermove", { bubbles: true, cancelable: true, clientX: 124 })
+    );
+    expect(gridContainer.style.getPropertyValue("--aio-log-grid-columns")).toBe(
+      "120px minmax(0, 1fr) 148px 78px 98px 78px 86px 44px"
+    );
+    fireEvent(
+      window,
+      new MouseEvent("pointerup", { bubbles: true, cancelable: true, clientX: 124 })
+    );
+    expect(
+      JSON.parse(window.localStorage.getItem(REQUEST_LOG_COLUMN_WIDTHS_STORAGE_KEY) || "{}")
+    ).toMatchObject({ status: 120, provider: 148 });
+
+    // Keyboard ArrowLeft on model | provider divider widens provider by +8px.
+    const modelHandle = screen.getByTestId("log-col-resize-model");
+    fireEvent.keyDown(modelHandle, { key: "ArrowLeft" });
+    expect(gridContainer.style.getPropertyValue("--aio-log-grid-columns")).toBe(
+      "120px minmax(0, 1fr) 156px 78px 98px 78px 86px 44px"
+    );
+
+    // Double-click any handle restores default CSS column widths and clears storage.
+    fireEvent.doubleClick(modelHandle);
+    expect(gridContainer.style.getPropertyValue("--aio-log-grid-columns")).toBe("");
+    expect(window.localStorage.getItem(REQUEST_LOG_COLUMN_WIDTHS_STORAGE_KEY)).toBeNull();
   });
 });

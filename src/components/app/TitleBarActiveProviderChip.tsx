@@ -8,10 +8,15 @@ import { providerAccountUsageKeys, providersKeys } from "../../query/keys";
 import {
   oauthLimitsQueryOptions,
   readProviderAccountUsageCache,
+  useProviderAccountUsageQuery,
   useProvidersListQuery,
   useProvidersPreferredOverviewQuery,
 } from "../../query/providers";
 import { listenDesktopEvent } from "../../services/desktop/event";
+import {
+  isProviderAccountUsageAccountCredentialsRequired,
+  isProviderAccountUsageConfigured,
+} from "../../services/providers/providerAccountUsageConfig";
 import type {
   CliKey,
   OAuthLimitsResult,
@@ -199,6 +204,11 @@ export type TitleBarActiveProviderChipProps = {
   onNavigateProvider?: (cliKey: CliKey, providerId: number | null) => void;
 };
 
+function PreferredProviderAccountUsageConsumer({ provider }: { provider: ProviderSummary }) {
+  useProviderAccountUsageQuery(provider, true);
+  return null;
+}
+
 function TitleBarActiveProviderChipContent({
   queryClient,
   onNavigateProvider,
@@ -255,6 +265,7 @@ function TitleBarActiveProviderChipContent({
   useEffect(() => {
     const cache = queryClient.getQueryCache();
     return cache.subscribe((event) => {
+      if (event.type !== "added" && event.type !== "removed" && event.type !== "updated") return;
       const rootKey = event.query.queryKey[0];
       if (rootKey === providerAccountUsageKeys.all[0]) {
         setUsageCacheVersion((current) => current + 1);
@@ -303,6 +314,24 @@ function TitleBarActiveProviderChipContent({
       }
     }
     return [...ids].sort((left, right) => left - right);
+  }, [overviewEntries, providersByCliMap]);
+
+  const accountUsageProviders = useMemo(() => {
+    const byId = new Map<number, ProviderSummary>();
+    for (const entry of overviewEntries) {
+      if (!isChipCliKey(entry.cliKey) || entry.providerId == null) continue;
+      if (entry.state !== "active" && entry.state !== "preferred") continue;
+      const provider = providersByCliMap[entry.cliKey].get(entry.providerId);
+      if (
+        provider &&
+        !isDirectOAuthProvider(provider) &&
+        isProviderAccountUsageConfigured(provider) &&
+        !isProviderAccountUsageAccountCredentialsRequired(provider)
+      ) {
+        byId.set(provider.id, provider);
+      }
+    }
+    return [...byId.values()].sort((left, right) => left.id - right.id);
   }, [overviewEntries, providersByCliMap]);
 
   const oauthQueries = useQueries({
@@ -384,6 +413,9 @@ function TitleBarActiveProviderChipContent({
       data-testid="titlebar-active-provider"
       className="hidden h-full items-center gap-2 lg:flex"
     >
+      {accountUsageProviders.map((provider) => (
+        <PreferredProviderAccountUsageConsumer key={provider.id} provider={provider} />
+      ))}
       <Popover
         open={open}
         onOpenChange={setOpen}

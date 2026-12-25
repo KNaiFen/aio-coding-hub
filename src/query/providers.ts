@@ -293,6 +293,7 @@ export function readProviderAccountUsageCache(
   const state = queryClient.getQueryState<ProviderAccountUsageResult>(
     providerAccountUsageKeys.detail(normalizedProviderId)
   );
+  if (state?.status === "error") return null;
   return state?.data ?? null;
 }
 

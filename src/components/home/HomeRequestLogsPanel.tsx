@@ -13,6 +13,9 @@ import {
   useReducer,
   useRef,
   useState,
+  type CSSProperties,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
   type ReactElement,
   type ReactNode,
   type Ref,
@@ -101,6 +104,15 @@ import {
 import { InternalSourceBadge } from "./InternalSourceBadge";
 import { RequestLogInlineDetail } from "./RequestLogInlineDetail";
 import { buildPreviewRequestLogs, buildPreviewTraces } from "./previewData";
+import {
+  formatRequestLogGridTemplate,
+  getDefaultRequestLogColumnWidths,
+  REQUEST_LOG_COLUMNS,
+  resizeRequestLogColumns,
+  resolveEffectiveRequestLogColumnWidths,
+  useRequestLogColumnWidths,
+  type RequestLogColumnWidths,
+} from "./requestLogColumnWidths";
 
 // Estimated height for each request log row (px)
 const ESTIMATED_LOG_CARD_HEIGHT = 64;
@@ -1022,8 +1034,163 @@ export function HomeRequestLogsPanel({
           ? `更新中… · 共 ${activityProjection.summaryCount} 条`
           : `共 ${activityProjection.summaryCount} 条`);
 
+  const containerRef = useRef<HTMLDivElement>(null);
+  const [containerWidth, setContainerWidth] = useState(0);
+  const { savedWidths, saveWidths, resetWidths } = useRequestLogColumnWidths();
+  const [draftWidths, setDraftWidths] = useState<RequestLogColumnWidths | null>(null);
+  const [activeDividerIndex, setActiveDividerIndex] = useState<number | null>(null);
+  const dragCleanupRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    const element = containerRef.current;
+    if (!element) return;
+    const syncWidth = () => {
+      const nextWidth = Math.round(element.getBoundingClientRect().width || element.clientWidth || 0);
+      setContainerWidth((current) => (current === nextWidth ? current : nextWidth));
+    };
+    syncWidth();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(syncWidth);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      dragCleanupRef.current?.();
+      dragCleanupRef.current = null;
+    };
+  }, []);
+
+  const effectiveWidths = useMemo(
+    () =>
+      draftWidths ??
+      resolveEffectiveRequestLogColumnWidths(savedWidths, containerWidth),
+    [containerWidth, draftWidths, savedWidths]
+  );
+
+  const gridContainerStyle = useMemo<CSSProperties | undefined>(() => {
+    if (!effectiveWidths) return undefined;
+    return {
+      "--aio-log-grid-columns": formatRequestLogGridTemplate(effectiveWidths),
+    } as CSSProperties;
+  }, [effectiveWidths]);
+
+  const handleResizePointerDown = useCallback(
+    (dividerIndex: number, event: ReactPointerEvent<HTMLDivElement>) => {
+      if (event.pointerType === "mouse" && event.button !== 0) return;
+      event.preventDefault();
+      event.stopPropagation();
+
+      dragCleanupRef.current?.();
+      const measuredWidth = Math.round(
+        containerRef.current?.getBoundingClientRect().width ||
+          containerRef.current?.clientWidth ||
+          containerWidth
+      );
+      const startWidths =
+        resolveEffectiveRequestLogColumnWidths(savedWidths, measuredWidth) ??
+        getDefaultRequestLogColumnWidths(measuredWidth);
+      const startX = event.clientX;
+      const pointerId = event.pointerId;
+      const handleElement = event.currentTarget;
+      let latestWidths = startWidths;
+      let moved = false;
+
+      setActiveDividerIndex(dividerIndex);
+      if (typeof pointerId === "number") {
+        try {
+          handleElement.setPointerCapture?.(pointerId);
+        } catch {
+          // Ignore capture failures in synthetic or unsupported environments.
+        }
+      }
+
+      const previousCursor = document.body.style.cursor;
+      const previousUserSelect = document.body.style.userSelect;
+      document.body.style.cursor = "col-resize";
+      document.body.style.userSelect = "none";
+
+      function finish(commit: boolean) {
+        window.removeEventListener("pointermove", onPointerMove);
+        window.removeEventListener("pointerup", onPointerUp);
+        window.removeEventListener("pointercancel", onPointerCancel);
+        if (typeof pointerId === "number") {
+          try {
+            if (handleElement.hasPointerCapture?.(pointerId)) {
+              handleElement.releasePointerCapture?.(pointerId);
+            }
+          } catch {
+            // Ignore release failures when element unmounted.
+          }
+        }
+        document.body.style.cursor = previousCursor;
+        document.body.style.userSelect = previousUserSelect;
+        dragCleanupRef.current = null;
+        setActiveDividerIndex(null);
+        setDraftWidths(null);
+        if (commit && moved) {
+          saveWidths(latestWidths);
+        }
+      }
+
+      function onPointerMove(moveEvent: PointerEvent) {
+        if (moveEvent.pointerId !== pointerId) return;
+        const deltaX = moveEvent.clientX - startX;
+        if (!Number.isFinite(deltaX) || (deltaX === 0 && !moved)) return;
+        moved = true;
+        latestWidths = resizeRequestLogColumns(startWidths, dividerIndex, deltaX, measuredWidth);
+        setDraftWidths(latestWidths);
+      }
+
+      function onPointerUp(upEvent: PointerEvent) {
+        if (upEvent.pointerId !== pointerId) return;
+        finish(true);
+      }
+
+      function onPointerCancel(cancelEvent: PointerEvent) {
+        if (cancelEvent.pointerId !== pointerId) return;
+        finish(false);
+      }
+
+      dragCleanupRef.current = () => finish(false);
+      window.addEventListener("pointermove", onPointerMove);
+      window.addEventListener("pointerup", onPointerUp);
+      window.addEventListener("pointercancel", onPointerCancel);
+    },
+    [containerWidth, saveWidths, savedWidths]
+  );
+
+  const handleResizeKeyDown = useCallback(
+    (dividerIndex: number, event: ReactKeyboardEvent<HTMLDivElement>) => {
+      if (event.key === "Home") {
+        event.preventDefault();
+        resetWidths();
+        return;
+      }
+      if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+      event.preventDefault();
+      const step = event.shiftKey ? 24 : 8;
+      const deltaX = event.key === "ArrowRight" ? step : -step;
+      const measuredWidth = Math.round(
+        containerRef.current?.getBoundingClientRect().width ||
+          containerRef.current?.clientWidth ||
+          containerWidth
+      );
+      const baseWidths =
+        resolveEffectiveRequestLogColumnWidths(savedWidths, measuredWidth) ??
+        getDefaultRequestLogColumnWidths(measuredWidth);
+      saveWidths(resizeRequestLogColumns(baseWidths, dividerIndex, deltaX, measuredWidth));
+    },
+    [containerWidth, resetWidths, saveWidths, savedWidths]
+  );
+
   return (
-    <div className="aio-log-container flex h-full min-h-0 flex-1 flex-col bg-background">
+    <div
+      ref={containerRef}
+      style={gridContainerStyle}
+      className="aio-log-container flex h-full min-h-0 flex-1 flex-col bg-background"
+    >
       {resolvedDisplayOptions.header !== false ? (
         <div className="flex min-h-9 shrink-0 flex-wrap items-center justify-between gap-3 border-b border-line-subtle bg-surface-inset/50 px-5 sm:px-[22px]">
           <div className="flex flex-wrap items-center gap-4">
@@ -1154,6 +1321,10 @@ export function HomeRequestLogsPanel({
           presentationResetKey={presentationResetKey}
           selectedLogId={selectedLogId}
           onSelectLogId={onSelectLogId}
+          activeDividerIndex={activeDividerIndex}
+          onResizePointerDown={handleResizePointerDown}
+          onResizeKeyDown={handleResizeKeyDown}
+          onResetColumnWidths={resetWidths}
         />
       </div>
     </div>
@@ -1179,6 +1350,10 @@ type RequestLogsListProps = {
   presentationResetKey: number;
   selectedLogId: number | null;
   onSelectLogId: (id: number | null) => void;
+  activeDividerIndex: number | null;
+  onResizePointerDown: (dividerIndex: number, event: ReactPointerEvent<HTMLDivElement>) => void;
+  onResizeKeyDown: (dividerIndex: number, event: ReactKeyboardEvent<HTMLDivElement>) => void;
+  onResetColumnWidths: () => void;
 };
 
 const RequestLogsList = memo(function RequestLogsList({
@@ -1199,6 +1374,10 @@ const RequestLogsList = memo(function RequestLogsList({
   presentationResetKey,
   selectedLogId,
   onSelectLogId,
+  activeDividerIndex,
+  onResizePointerDown,
+  onResizeKeyDown,
+  onResetColumnWidths,
 }: RequestLogsListProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const [expandedLogId, setExpandedLogId] = useState<number | null>(null);
@@ -1293,14 +1472,49 @@ const RequestLogsList = memo(function RequestLogsList({
     <>
       {showColumnHeader ? (
         <div className="aio-log-grid h-7 shrink-0 border-b border-line-subtle bg-background font-mono text-[10.5px] whitespace-nowrap text-muted-foreground select-none">
-          <span>状态</span>
-          <span>CLI / 模型 · 诊断与特征</span>
-          <span>供应商 / 路由</span>
-          <span className="text-right">输入 / 输出</span>
-          <span className="text-right">缓存读 / 写</span>
-          <span className="text-right">首字 / 耗时</span>
-          <span className="text-right">花费 / 速率</span>
-          <span className="text-right">时间</span>
+          {REQUEST_LOG_COLUMNS.map((col, colIndex) => {
+            const nextCol = REQUEST_LOG_COLUMNS[colIndex + 1];
+            const isActive = activeDividerIndex === colIndex;
+            return (
+              <div
+                key={col.key}
+                className={cn(
+                  "relative flex h-full min-w-0 items-center",
+                  col.align === "right" && "justify-end"
+                )}
+              >
+                <span className="truncate">{col.label}</span>
+                {nextCol ? (
+                  <div
+                    role="separator"
+                    aria-orientation="vertical"
+                    aria-label={`调整「${col.label}」与「${nextCol.label}」列宽`}
+                    tabIndex={0}
+                    title="拖动调整列宽，双击恢复默认"
+                    data-testid={`log-col-resize-${col.key}`}
+                    onPointerDown={(event) => onResizePointerDown(colIndex, event)}
+                    onDoubleClick={(event) => {
+                      event.preventDefault();
+                      event.stopPropagation();
+                      onResetColumnWidths();
+                    }}
+                    onKeyDown={(event) => onResizeKeyDown(colIndex, event)}
+                    className="aio-log-resize-handle group/resize absolute top-0 bottom-0 z-10 flex w-3 cursor-col-resize touch-none items-center justify-center focus-visible:outline-none"
+                  >
+                    <span
+                      aria-hidden="true"
+                      className={cn(
+                        "block rounded-full transition-all duration-100",
+                        isActive
+                          ? "h-full w-[2px] bg-primary"
+                          : "h-3 w-px bg-line-subtle/80 group-hover/resize:h-4 group-hover/resize:w-[2px] group-hover/resize:bg-primary/80 group-focus-visible/resize:h-4 group-focus-visible/resize:w-[2px] group-focus-visible/resize:bg-primary"
+                      )}
+                    />
+                  </div>
+                ) : null}
+              </div>
+            );
+          })}
         </div>
       ) : null}
       <div
