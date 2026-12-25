@@ -193,6 +193,9 @@ window.setInterval = (fn, delay = 16, ...args) => {
 };
 window.clearInterval = (id) => { virtualTimers.delete(id); };
 function syncDomAnimations(elapsedMs) {
+    if (document.documentElement) {
+        void document.documentElement.offsetHeight;
+    }
     if (typeof document.getAnimations === "function") {
         for (const anim of document.getAnimations()) {
             try {
@@ -507,8 +510,21 @@ const CAPTURE_HARNESS: &str = r##"(token, maxFrames, interval) => {
         const target = svg || canvasEl || foreign;
         if (!target) throw Error("未找到可截帧元素");
         const rect = target.getBoundingClientRect();
-        const rawW = rect.width || (target === canvasEl ? canvasEl.width : 640) || 640;
-        const rawH = rect.height || (target === canvasEl ? canvasEl.height : 480) || 480;
+        const svgBox = svg && svg.viewBox && svg.viewBox.baseVal ? svg.viewBox.baseVal : null;
+        const svgAttrW = svg ? parseFloat(svg.getAttribute("width") || "") : NaN;
+        const svgAttrH = svg ? parseFloat(svg.getAttribute("height") || "") : NaN;
+        const fallbackW = target === canvasEl
+            ? canvasEl.width
+            : (svgBox && svgBox.width > 0
+                ? svgBox.width
+                : (Number.isFinite(svgAttrW) && svgAttrW > 0 ? svgAttrW : 640));
+        const fallbackH = target === canvasEl
+            ? canvasEl.height
+            : (svgBox && svgBox.height > 0
+                ? svgBox.height
+                : (Number.isFinite(svgAttrH) && svgAttrH > 0 ? svgAttrH : 480));
+        const rawW = (rect.width > 0 ? rect.width : fallbackW) || 640;
+        const rawH = (rect.height > 0 ? rect.height : fallbackH) || 480;
         const scale = Math.min(TARGET_W / rawW, TARGET_H / rawH, 2);
         const outCanvas = document.createElement("canvas");
         outCanvas.width = Math.max(1, Math.min(TARGET_W, Math.round(rawW * scale)));
@@ -761,6 +777,8 @@ mod tests {
         assert!(document.contains("MessageChannel"));
         assert!(document.contains("visibilityState"));
         assert!(document.contains("getAnimations"));
+        assert!(document.contains("offsetHeight"));
+        assert!(document.contains("viewBox.baseVal"));
         assert!(document.contains("setCurrentTime"));
         assert!(
             document.find("__aioIqRuntimeErrors").unwrap() < document.find("__aioIqClock").unwrap()

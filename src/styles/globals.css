@@ -427,20 +427,32 @@ html.dark .tray-provider-mini-surface {
 /* Wave 2 shared Swiss tabular request-log grid */
 .aio-log-container {
   container-type: inline-size;
+  --aio-log-col-gap: 22px;
 }
 
 .aio-log-grid {
   display: grid;
-  grid-template-columns: 96px minmax(0, 1fr) 148px 78px 98px 78px 86px 44px;
-  column-gap: 22px;
+  grid-template-columns: var(
+    --aio-log-grid-columns,
+    96px minmax(0, 1fr) 148px 78px 98px 78px 86px 44px
+  );
+  column-gap: var(--aio-log-col-gap, 22px);
   padding-left: 22px;
   padding-right: 22px;
   align-items: center;
 }
 
+.aio-log-resize-handle {
+  right: calc(var(--aio-log-col-gap, 22px) * -0.5 - 6px);
+}
+
 @container (max-width: 1080px) {
   .aio-log-grid {
-    grid-template-columns: 90px minmax(0, 1fr) 136px 74px 92px 74px 82px 42px;
+    --aio-log-col-gap: 16px;
+    grid-template-columns: var(
+      --aio-log-grid-columns,
+      90px minmax(0, 1fr) 136px 74px 92px 74px 82px 42px
+    );
     column-gap: 16px;
     padding-left: 16px;
     padding-right: 16px;

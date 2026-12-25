@@ -570,7 +570,7 @@ describe("ui/TitleBar active provider chip", () => {
     expect(onNavigateProvider).toHaveBeenCalledWith("claude", 101);
     expect(screen.queryByRole("group", { name: "当前首选供应商概览" })).not.toBeInTheDocument();
 
-    // Strictly zero proactive remote fetches for account usage or OAuth limits.
+    // Strictly zero proactive remote fetches for unconfigured API key providers or OAuth limits.
     expect(tauriInvoke).not.toHaveBeenCalledWith(
       "provider_account_usage_fetch",
       expect.anything()
@@ -579,5 +579,162 @@ describe("ui/TitleBar active provider chip", () => {
       "provider_oauth_fetch_limits",
       expect.anything()
     );
+  });
+
+  it("auto-refreshes configured preferred API key balance while visible, pauses when hidden, and clears stale balance on error", async () => {
+    const codexApi = createProviderFixture({
+      id: 404,
+      cli_key: "codex",
+      name: "Codex Relay",
+      extension_values: [
+        {
+          pluginId: "core.provider-account-usage",
+          namespace: "accountUsage",
+          values: {
+            adapterKind: "newapi",
+            timedRefreshEnabled: true,
+            refreshIntervalSeconds: 60,
+          },
+          updatedAt: 1,
+        },
+      ],
+    });
+    const claudeAccountMissingCreds = createProviderFixture({
+      id: 505,
+      cli_key: "claude",
+      name: "Claude Account Incomplete",
+      newapi_account_user_id: null,
+      newapi_account_access_token_configured: false,
+      extension_values: [
+        {
+          pluginId: "core.provider-account-usage",
+          namespace: "accountUsage",
+          values: {
+            adapterKind: "newapi",
+            newApiQueryMode: "account",
+            timedRefreshEnabled: true,
+            refreshIntervalSeconds: 60,
+          },
+          updatedAt: 1,
+        },
+      ],
+    });
+
+    let accountFetchCount = 0;
+    let nextUsageResponse: ProviderAccountUsageResult | Error = createAccountUsageResult({
+      balance: 25.5,
+      unit: "USD",
+    });
+
+    tauriInvoke.mockImplementation(async (command, payload) => {
+      if (command === "providers_list") {
+        const cliKey = payload?.cliKey;
+        if (cliKey === "codex") return [codexApi];
+        if (cliKey === "claude") return [claudeAccountMissingCreds];
+        return [];
+      }
+      if (command === "providers_preferred_overview_get") {
+        return {
+          primaryCliKey: "codex",
+          entries: [
+            {
+              cliKey: "claude",
+              routeName: "默认",
+              state: "preferred",
+              providerId: 505,
+              providerName: "Claude Account Incomplete",
+              limitedReason: null,
+            },
+            {
+              cliKey: "codex",
+              routeName: "默认",
+              state: "preferred",
+              providerId: 404,
+              providerName: "Codex Relay",
+              limitedReason: null,
+            },
+            {
+              cliKey: "gemini",
+              routeName: "默认",
+              state: "none",
+              providerId: null,
+              providerName: null,
+              limitedReason: null,
+            },
+          ],
+        };
+      }
+      if (command === "provider_account_usage_fetch") {
+        accountFetchCount += 1;
+        if (nextUsageResponse instanceof Error) {
+          throw nextUsageResponse;
+        }
+        return nextUsageResponse;
+      }
+      return null;
+    });
+
+    const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+    const client = createTestQueryClient();
+    const view = render(
+      <QueryClientProvider client={client}>
+        <TitleBar
+          activeProviderSlot={<TitleBarActiveProviderChip onNavigateProvider={vi.fn()} />}
+        />
+      </QueryClientProvider>
+    );
+
+    try {
+      const chipContainer = await screen.findByTestId("titlebar-active-provider");
+      expect(await within(chipContainer).findByText("$25.50")).toBeInTheDocument();
+      expect(tauriInvoke).toHaveBeenCalledWith("provider_account_usage_fetch", {
+        providerId: 404,
+        force: false,
+      });
+      // Missing NewAPI account credentials must not issue any fetch.
+      expect(tauriInvoke).not.toHaveBeenCalledWith("provider_account_usage_fetch", {
+        providerId: 505,
+        force: false,
+      });
+
+      const query = client.getQueryCache().find({ queryKey: providerAccountUsageKeys.detail(404) });
+      expect((query?.options as { refetchInterval?: unknown }).refetchInterval).toBe(5_000);
+
+      // Hide window: heartbeat pauses cleanly.
+      const countBeforeHide = accountFetchCount;
+      await act(async () => {
+        visibility.mockReturnValue("hidden");
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+      expect((query?.options as { enabled?: unknown }).enabled).toBe(false);
+      expect((query?.options as { refetchInterval?: unknown }).refetchInterval).toBe(false);
+      expect(accountFetchCount).toBe(countBeforeHide);
+
+      // Restore visibility with a newer balance -> ordinary cached read (force: false).
+      nextUsageResponse = createAccountUsageResult({ balance: 18.75, unit: "USD" });
+      await act(async () => {
+        visibility.mockReturnValue("visible");
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+      expect(await within(chipContainer).findByText("$18.75")).toBeInTheDocument();
+      expect(accountFetchCount).toBe(countBeforeHide + 1);
+
+      // Failed refresh clears the stale balance instead of leaving $18.75 visible.
+      nextUsageResponse = new Error("query failed");
+      await act(async () => {
+        visibility.mockReturnValue("hidden");
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+      await act(async () => {
+        visibility.mockReturnValue("visible");
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+      await waitFor(() => {
+        expect(within(chipContainer).queryByText("$18.75")).not.toBeInTheDocument();
+      });
+    } finally {
+      view.unmount();
+      visibility.mockRestore();
+    }
   });
 });

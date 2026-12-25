@@ -1303,6 +1303,13 @@ impl IqTestRuntimeState {
                             frames = captured.frames;
                             contact_sheet = captured.contact_sheet;
                             avg_motion_percent = captured.avg_motion_percent;
+                        } else {
+                            tracing::warn!(
+                                provider_id,
+                                case_uuid = %case.case_uuid,
+                                reason = captured.reason.as_deref().unwrap_or("unknown"),
+                                "IQ visual capture failed, falling back to source judge"
+                            );
                         }
                         runtime_errors = captured.runtime_errors.unwrap_or_default();
                         html
@@ -1734,6 +1741,11 @@ impl IqTestRuntimeState {
         }
         let captured = self.capture_visual(app, preview, ref_html, 6).await;
         if !captured.ok || captured.frames.is_empty() {
+            tracing::warn!(
+                case_uuid = %case.case_uuid,
+                reason = captured.reason.as_deref().unwrap_or("empty frames"),
+                "IQ reference visual capture failed"
+            );
             return Vec::new();
         }
         let mut images = Vec::with_capacity(2);
@@ -1769,11 +1781,12 @@ impl IqTestRuntimeState {
         html: &str,
         max_frames: u8,
     ) -> IqVisualCaptureResult {
-        let Some(window) = app.get_webview_window("main") else {
-            return failed_capture("主窗口不可用");
-        };
-        if !matches!(window.is_visible(), Ok(true)) || !matches!(window.is_minimized(), Ok(false)) {
-            return failed_capture("主窗口当前不可见");
+        let has_main_window = app.get_webview_window("main").is_some();
+        let webview_alive = app
+            .try_state::<crate::app::heartbeat_watchdog::HeartbeatWatchdogState>()
+            .is_none_or(|state| state.is_webview_alive());
+        if let Some(reason) = main_window_capture_block_reason(has_main_window, webview_alive) {
+            return failed_capture(reason);
         }
         if let Err(error) = preview.start().await {
             tracing::warn!("IQ capture preview unavailable: {error}");
@@ -2012,6 +2025,19 @@ fn normalize_capture_image(image: InlinePngImage) -> Option<InlinePngImage> {
         mime_type: mime_type.to_owned(),
         base64: image.base64,
     })
+}
+
+fn main_window_capture_block_reason(
+    has_main_window: bool,
+    webview_alive: bool,
+) -> Option<&'static str> {
+    if !has_main_window {
+        return Some("主窗口不可用");
+    }
+    if !webview_alive {
+        return Some("主窗口 WebView 暂不可用");
+    }
+    None
 }
 
 fn failed_capture(reason: &str) -> IqVisualCaptureResult {
@@ -2305,5 +2331,18 @@ mod tests {
             base64: garbage,
         })
         .is_none());
+    }
+
+    #[test]
+    fn main_window_capture_allows_hidden_or_minimized_alive_webview_and_blocks_dead_or_missing() {
+        assert_eq!(main_window_capture_block_reason(true, true), None);
+        assert_eq!(
+            main_window_capture_block_reason(false, true),
+            Some("主窗口不可用")
+        );
+        assert_eq!(
+            main_window_capture_block_reason(true, false),
+            Some("主窗口 WebView 暂不可用")
+        );
     }
 }
