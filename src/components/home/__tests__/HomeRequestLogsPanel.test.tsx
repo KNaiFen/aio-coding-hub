@@ -2668,12 +2668,21 @@ describe("components/home/HomeRequestLogsPanel", () => {
 
     // Drag status | model divider +24px right -> status grows from 96px to 120px.
     const statusHandle = screen.getByTestId("log-col-resize-status");
-    fireEvent.pointerDown(statusHandle, { clientX: 100, button: 0, pointerId: 1 });
-    fireEvent.pointerMove(window, { clientX: 124, pointerId: 1 });
+    fireEvent(
+      statusHandle,
+      new MouseEvent("pointerdown", { bubbles: true, cancelable: true, button: 0, clientX: 100 })
+    );
+    fireEvent(
+      window,
+      new MouseEvent("pointermove", { bubbles: true, cancelable: true, clientX: 124 })
+    );
     expect(gridContainer.style.getPropertyValue("--aio-log-grid-columns")).toBe(
       "120px minmax(0, 1fr) 148px 78px 98px 78px 86px 44px"
     );
-    fireEvent.pointerUp(window, { clientX: 124, pointerId: 1 });
+    fireEvent(
+      window,
+      new MouseEvent("pointerup", { bubbles: true, cancelable: true, clientX: 124 })
+    );
     expect(
       JSON.parse(window.localStorage.getItem(REQUEST_LOG_COLUMN_WIDTHS_STORAGE_KEY) || "{}")
     ).toMatchObject({ status: 120, provider: 148 });

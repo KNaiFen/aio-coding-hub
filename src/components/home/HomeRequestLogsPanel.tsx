@@ -1137,7 +1137,7 @@ export function HomeRequestLogsPanel({
       function onPointerMove(moveEvent: PointerEvent) {
         if (moveEvent.pointerId !== pointerId) return;
         const deltaX = moveEvent.clientX - startX;
-        if (deltaX === 0 && !moved) return;
+        if (!Number.isFinite(deltaX) || (deltaX === 0 && !moved)) return;
         moved = true;
         latestWidths = resizeRequestLogColumns(startWidths, dividerIndex, deltaX, measuredWidth);
         setDraftWidths(latestWidths);
