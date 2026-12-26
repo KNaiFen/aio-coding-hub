@@ -7399,7 +7399,11 @@ WHERE mode_id = ?1 AND cli_key = ?2 AND provider_id = ?3
         let app = tauri::test::mock_app();
         let app_handle = app.handle().clone();
 
-        settings::write(&app_handle, &settings::AppSettings::default()).expect("write settings");
+        let app_settings = settings::AppSettings {
+            stream_internal_error_guard_ms: 0,
+            ..settings::AppSettings::default()
+        };
+        settings::write(&app_handle, &app_settings).expect("write settings");
 
         let db_dir = tempfile::tempdir().expect("db dir");
         let db = db::init_for_tests(
@@ -9621,7 +9625,7 @@ WHERE mode_id = ?1 AND cli_key = ?2 AND provider_id = ?3
         let router = build_router(gateway_state(app_handle, db, log_tx));
         let request = Request::builder()
             .method(Method::POST)
-            .uri("/v1/messages")
+            .uri("/claude/v1/messages")
             .header(header::CONTENT_TYPE, "application/json")
             .header("anthropic-version", "2023-06-01")
             .body(Body::from(
