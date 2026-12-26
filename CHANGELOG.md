@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.60.83](https://github.com/KNaiFen/aio-coding-hub/releases/tag/aio-coding-hub-v0.60.83) (2026-12-26)
+
+### Codex Responses 假触顶自动重试、可用性探测禁用重试与流式缓冲简化
+
+* **Codex Responses 假触顶自动重试（默认关闭）**：在「网关策略 → 整流与兼容 → Codex 网关兼容与探活」新增「Responses 假触顶自动重试」开关。仅针对外部原生 Codex Responses SSE 且满足严格安全护栏（未设小上限或 `>= 4096`、无工具调用、无已完成非推理输出项、可见正文 `<= 512` 字节且 `output_tokens <= 2048`）的上游异常早退 `max_output_tokens`，在提交前触发网关重试/切供应商，在提交后改写为 `event: response.failed`（`server_error`）交由 Codex CLI 自动重试；请求日志完整保留原始 `response.incomplete` / `max_output_tokens` 与用量并记录 `codex_responses_max_output_tokens_retry_rewrite` 留痕，真实写爆输出上限不会误触发。
+* **供应商可用性探测改为严格单次直探**：可用性探测（`AvailabilityProbe`）彻底关闭网关自动重试（同步忽略全局与供应商级重试覆写）、将单供应商尝试与切换上限锁定为 `1`、观察窗口置 `0` 并禁用被动整流器重试，确保探活如实暴露上游瞬态故障。
+* **简化流式错误缓冲机制**：移除内部测试专属的整包缓冲分支（智商测试 / 模型指纹 / 裁判与普通请求统一共用网关重试与观察窗口，不再掩盖中途断流，同时保留 `8 MiB` 智商/指纹流解析上限防止大流截断），并移除冗余的「思考期错误缓冲上限」配置项（旧配置自动平滑迁移忽略）。
+
 ## [0.60.82](https://github.com/KNaiFen/aio-coding-hub/releases/tag/aio-coding-hub-v0.60.82) (2026-12-26)
 
 ### 全协议流内部错误重试、内部测试整包缓冲与思考期错误缓冲上限

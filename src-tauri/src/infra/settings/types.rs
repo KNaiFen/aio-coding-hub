@@ -420,8 +420,6 @@ pub struct AppSettings {
     pub upstream_first_byte_timeout_seconds: u32,
     pub upstream_stream_idle_timeout_seconds: u32,
     pub stream_internal_error_guard_ms: u32,
-    #[serde(default)]
-    pub stream_internal_error_reasoning_buffer_seconds: u32,
     pub upstream_request_timeout_non_streaming_seconds: u32,
     pub update_releases_url: String,
     pub failover_max_attempts_per_provider: u32,
@@ -456,6 +454,8 @@ pub struct AppSettings {
     pub enable_codex_session_id_completion: bool,
     // Rewrite selected native Codex Responses overload errors for client retry (default disabled).
     pub enable_codex_responses_overload_error_rewrite: bool,
+    // Retry/rewrite premature Codex Responses max_output_tokens truncations (default disabled).
+    pub enable_codex_responses_max_output_tokens_retry_rewrite: bool,
     // Claude metadata.user_id injection (default enabled).
     pub enable_claude_metadata_user_id_injection: bool,
     // Cache anomaly monitor (default disabled).
@@ -529,8 +529,6 @@ impl Default for AppSettings {
             upstream_first_byte_timeout_seconds: DEFAULT_UPSTREAM_FIRST_BYTE_TIMEOUT_SECONDS,
             upstream_stream_idle_timeout_seconds: DEFAULT_UPSTREAM_STREAM_IDLE_TIMEOUT_SECONDS,
             stream_internal_error_guard_ms: DEFAULT_STREAM_INTERNAL_ERROR_GUARD_MS,
-            stream_internal_error_reasoning_buffer_seconds:
-                DEFAULT_STREAM_INTERNAL_ERROR_REASONING_BUFFER_SECONDS,
             upstream_request_timeout_non_streaming_seconds:
                 DEFAULT_UPSTREAM_REQUEST_TIMEOUT_NON_STREAMING_SECONDS,
             update_releases_url: DEFAULT_UPDATE_RELEASES_URL.to_string(),
@@ -555,6 +553,8 @@ impl Default for AppSettings {
             enable_codex_session_id_completion: DEFAULT_ENABLE_CODEX_SESSION_ID_COMPLETION,
             enable_codex_responses_overload_error_rewrite:
                 DEFAULT_ENABLE_CODEX_RESPONSES_OVERLOAD_ERROR_REWRITE,
+            enable_codex_responses_max_output_tokens_retry_rewrite:
+                DEFAULT_ENABLE_CODEX_RESPONSES_MAX_OUTPUT_TOKENS_RETRY_REWRITE,
             enable_claude_metadata_user_id_injection:
                 DEFAULT_ENABLE_CLAUDE_METADATA_USER_ID_INJECTION,
             enable_cache_anomaly_monitor: DEFAULT_ENABLE_CACHE_ANOMALY_MONITOR,

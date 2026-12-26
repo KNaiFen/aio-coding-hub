@@ -11,7 +11,7 @@ use std::future::poll_fn;
 use std::sync::LazyLock;
 
 const RESPONSE_LIMIT: usize = 256 * 1024;
-const SSE_WIRE_LIMIT: usize = crate::gateway::INTERNAL_BUFFERED_SSE_WIRE_LIMIT_BYTES;
+const SSE_WIRE_LIMIT: usize = 8 * 1024 * 1024;
 static BEARER_PATTERN: LazyLock<regex::Regex> = LazyLock::new(|| {
     regex::Regex::new(r#"(?i)\bBearer\s+[^\s,;"']+"#).expect("static bearer regex")
 });
@@ -677,7 +677,7 @@ fn append_sse_frame(
         }
     }
     if output.text.len() > SSE_WIRE_LIMIT || output.reasoning.len() > SSE_WIRE_LIMIT {
-        return Err(transport_error("upstream response exceeded 2 MiB"));
+        return Err(transport_error("upstream response exceeded its size limit"));
     }
     Ok(())
 }
@@ -873,7 +873,6 @@ pub(crate) async fn send<R: tauri::Runtime>(
             provider_health_neutral: true,
             preassigned_trace_id: request.preassigned_trace_id.clone(),
             timeout_override_secs: Some(request.timeout_secs.into()),
-            buffer_event_stream_until_complete: true,
             probe_budget: None,
         },
     )
@@ -955,10 +954,7 @@ mod tests {
                 .get("stream")
                 .is_none()
         );
-        assert_eq!(
-            SSE_WIRE_LIMIT,
-            crate::gateway::INTERNAL_BUFFERED_SSE_WIRE_LIMIT_BYTES
-        );
+        assert_eq!(SSE_WIRE_LIMIT, 8 * 1024 * 1024);
     }
 
     #[test]
@@ -1100,7 +1096,6 @@ mod tests {
                 provider_health_neutral: true,
                 preassigned_trace_id: Some("trace".into()),
                 timeout_override_secs: Some(30),
-                buffer_event_stream_until_complete: true,
                 probe_budget: None,
             },
         )

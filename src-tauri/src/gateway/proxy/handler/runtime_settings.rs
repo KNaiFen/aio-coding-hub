@@ -25,6 +25,7 @@ pub(super) struct HandlerRuntimeSettings {
     pub(super) provider_base_url_ping_cache_ttl_seconds: u32,
     pub(super) enable_codex_session_id_completion: bool,
     pub(super) enable_codex_responses_overload_error_rewrite: bool,
+    pub(super) enable_codex_responses_max_output_tokens_retry_rewrite: bool,
     pub(super) enable_claude_metadata_user_id_injection: bool,
     pub(super) max_attempts_per_provider: u32,
     pub(super) max_providers_to_try: u32,
@@ -35,7 +36,6 @@ pub(super) struct HandlerRuntimeSettings {
     pub(super) upstream_first_byte_timeout_secs: u32,
     pub(super) upstream_stream_idle_timeout_secs: u32,
     pub(super) stream_internal_error_guard_ms: u32,
-    pub(super) stream_internal_error_reasoning_buffer_seconds: u32,
     pub(super) upstream_request_timeout_non_streaming_secs: u32,
 }
 
@@ -141,6 +141,9 @@ pub(super) fn handler_runtime_settings(
         enable_codex_responses_overload_error_rewrite: settings_cfg
             .map(|cfg| cfg.enable_codex_responses_overload_error_rewrite)
             .unwrap_or(false),
+        enable_codex_responses_max_output_tokens_retry_rewrite: settings_cfg
+            .map(|cfg| cfg.enable_codex_responses_max_output_tokens_retry_rewrite)
+            .unwrap_or(false),
         enable_claude_metadata_user_id_injection: settings_cfg
             .map(|cfg| cfg.enable_claude_metadata_user_id_injection)
             .unwrap_or(true)
@@ -168,9 +171,6 @@ pub(super) fn handler_runtime_settings(
         stream_internal_error_guard_ms: settings_cfg
             .map(|cfg| cfg.stream_internal_error_guard_ms)
             .unwrap_or(settings::DEFAULT_STREAM_INTERNAL_ERROR_GUARD_MS),
-        stream_internal_error_reasoning_buffer_seconds: settings_cfg
-            .map(|cfg| cfg.stream_internal_error_reasoning_buffer_seconds)
-            .unwrap_or(settings::DEFAULT_STREAM_INTERNAL_ERROR_REASONING_BUFFER_SECONDS),
         upstream_request_timeout_non_streaming_secs: settings_cfg
             .map(|cfg| cfg.upstream_request_timeout_non_streaming_seconds)
             .unwrap_or(settings::DEFAULT_UPSTREAM_REQUEST_TIMEOUT_NON_STREAMING_SECONDS),
@@ -183,22 +183,21 @@ mod tests {
 
     #[test]
     fn codex_responses_overload_rewrite_is_fail_closed_without_settings() {
-        assert!(
-            !handler_runtime_settings(None, false, false)
-                .enable_codex_responses_overload_error_rewrite
-        );
+        let resolved = handler_runtime_settings(None, false, false);
+        assert!(!resolved.enable_codex_responses_overload_error_rewrite);
+        assert!(!resolved.enable_codex_responses_max_output_tokens_retry_rewrite);
     }
 
     #[test]
     fn codex_responses_overload_rewrite_uses_request_snapshot() {
         let settings = crate::settings::AppSettings {
             enable_codex_responses_overload_error_rewrite: true,
+            enable_codex_responses_max_output_tokens_retry_rewrite: true,
             ..Default::default()
         };
 
-        assert!(
-            handler_runtime_settings(Some(&settings), false, false)
-                .enable_codex_responses_overload_error_rewrite
-        );
+        let resolved = handler_runtime_settings(Some(&settings), false, false);
+        assert!(resolved.enable_codex_responses_overload_error_rewrite);
+        assert!(resolved.enable_codex_responses_max_output_tokens_retry_rewrite);
     }
 }

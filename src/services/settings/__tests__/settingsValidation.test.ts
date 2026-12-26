@@ -17,7 +17,6 @@ describe("services/settings/settingsValidation", () => {
         providerBaseUrlPingCacheTtlSeconds: 1,
         upstreamFirstByteTimeoutSeconds: 3600,
         upstreamStreamIdleTimeoutSeconds: 0,
-        streamInternalErrorReasoningBufferSeconds: 60,
         upstreamRequestTimeoutNonStreamingSeconds: 86400,
         failoverMaxAttemptsPerProvider: 20,
         failoverMaxProvidersToTry: 5,
@@ -27,7 +26,6 @@ describe("services/settings/settingsValidation", () => {
     ).toBeNull();
 
     expect(validateSettingsSetInput({ upstreamStreamIdleTimeoutSeconds: 60 })).toBeNull();
-    expect(validateSettingsSetInput({ streamInternalErrorReasoningBufferSeconds: 0 })).toBeNull();
   });
 
   it("accepts only the supported provider availability ranges", () => {
@@ -63,12 +61,6 @@ describe("services/settings/settingsValidation", () => {
     expect(validateSettingsSetInput({ circuitBreakerOpenDurationMinutes: 1441 })).toContain(
       "熔断打开时长必须 <= 1440"
     );
-    expect(validateSettingsSetInput({ streamInternalErrorReasoningBufferSeconds: -1 })).toContain(
-      "思考期错误缓冲上限必须 >= 0"
-    );
-    expect(validateSettingsSetInput({ streamInternalErrorReasoningBufferSeconds: 61 })).toContain(
-      "思考期错误缓冲上限必须 <= 60"
-    );
   });
 
   it("rejects fractional values and stream idle timeout values in the forbidden gap", () => {
@@ -78,9 +70,6 @@ describe("services/settings/settingsValidation", () => {
     );
     expect(validateSettingsSetInput({ upstreamStreamIdleTimeoutSeconds: 3601 })).toContain(
       "流式空闲超时必须 <= 3600"
-    );
-    expect(validateSettingsSetInput({ streamInternalErrorReasoningBufferSeconds: 1.5 })).toContain(
-      "思考期错误缓冲上限必须是整数"
     );
   });
 

@@ -410,14 +410,6 @@ pub(crate) fn validate_bounds(settings: &AppSettings) -> AppResult<()> {
         )
         .into());
     }
-    if settings.stream_internal_error_reasoning_buffer_seconds
-        > MAX_STREAM_INTERNAL_ERROR_REASONING_BUFFER_SECONDS
-    {
-        return Err(format!(
-            "SEC_INVALID_INPUT: stream_internal_error_reasoning_buffer_seconds must be <= {MAX_STREAM_INTERNAL_ERROR_REASONING_BUFFER_SECONDS}"
-        )
-        .into());
-    }
     if settings.upstream_request_timeout_non_streaming_seconds
         > MAX_UPSTREAM_REQUEST_TIMEOUT_NON_STREAMING_SECONDS
     {
@@ -1171,18 +1163,6 @@ mod tests {
 
         let err = validate_bounds(&settings).unwrap_err().to_string();
         assert!(err.contains("update_releases_url must not include credentials"));
-    }
-
-    #[test]
-    fn validate_bounds_rejects_reasoning_buffer_above_cap() {
-        let settings = AppSettings {
-            stream_internal_error_reasoning_buffer_seconds:
-                MAX_STREAM_INTERNAL_ERROR_REASONING_BUFFER_SECONDS + 1,
-            ..Default::default()
-        };
-
-        let err = validate_bounds(&settings).unwrap_err().to_string();
-        assert!(err.contains("stream_internal_error_reasoning_buffer_seconds must be <="));
     }
 
     #[test]

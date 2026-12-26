@@ -88,7 +88,6 @@ const SETTINGS_VIEW_TO_UPDATE_FIELD_MAP = {
   upstreamFirstByteTimeoutSeconds: "upstream_first_byte_timeout_seconds",
   upstreamStreamIdleTimeoutSeconds: "upstream_stream_idle_timeout_seconds",
   streamInternalErrorGuardMs: "stream_internal_error_guard_ms",
-  streamInternalErrorReasoningBufferSeconds: "stream_internal_error_reasoning_buffer_seconds",
   upstreamRequestTimeoutNonStreamingSeconds: "upstream_request_timeout_non_streaming_seconds",
   enableCacheAnomalyMonitor: "enable_cache_anomaly_monitor",
   enableDebugLog: "enable_debug_log",
@@ -105,8 +104,9 @@ const SETTINGS_VIEW_TO_UPDATE_FIELD_MAP = {
   cliPriorityOrder: "cli_priority_order",
   forwardCodexModelCatalog: "forward_codex_model_catalog",
   codexProviderTestModel: "codex_provider_test_model",
-  enableCodexResponsesOverloadErrorRewrite:
-    "enable_codex_responses_overload_error_rewrite",
+  enableCodexResponsesOverloadErrorRewrite: "enable_codex_responses_overload_error_rewrite",
+  enableCodexResponsesMaxOutputTokensRetryRewrite:
+    "enable_codex_responses_max_output_tokens_retry_rewrite",
   cx2CcFallbackModelOpus: "cx2cc_fallback_model_opus",
   cx2CcFallbackModelSonnet: "cx2cc_fallback_model_sonnet",
   cx2CcFallbackModelHaiku: "cx2cc_fallback_model_haiku",
@@ -213,8 +213,6 @@ function toGeneratedSettingsUpdate(input: SettingsSetInput): FrontendSettingsUpd
     upstreamFirstByteTimeoutSeconds: input.upstreamFirstByteTimeoutSeconds ?? null,
     upstreamStreamIdleTimeoutSeconds: input.upstreamStreamIdleTimeoutSeconds ?? null,
     streamInternalErrorGuardMs: input.streamInternalErrorGuardMs ?? null,
-    streamInternalErrorReasoningBufferSeconds:
-      input.streamInternalErrorReasoningBufferSeconds ?? null,
     upstreamRequestTimeoutNonStreamingSeconds:
       input.upstreamRequestTimeoutNonStreamingSeconds ?? null,
     enableCacheAnomalyMonitor: input.enableCacheAnomalyMonitor ?? null,
@@ -234,6 +232,8 @@ function toGeneratedSettingsUpdate(input: SettingsSetInput): FrontendSettingsUpd
     codexProviderTestModel: input.codexProviderTestModel ?? null,
     enableCodexResponsesOverloadErrorRewrite:
       input.enableCodexResponsesOverloadErrorRewrite ?? null,
+    enableCodexResponsesMaxOutputTokensRetryRewrite:
+      input.enableCodexResponsesMaxOutputTokensRetryRewrite ?? null,
     cx2CcFallbackModelOpus: input.cx2CcFallbackModelOpus ?? null,
     cx2CcFallbackModelSonnet: input.cx2CcFallbackModelSonnet ?? null,
     cx2CcFallbackModelHaiku: input.cx2CcFallbackModelHaiku ?? null,

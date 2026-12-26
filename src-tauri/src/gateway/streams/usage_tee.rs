@@ -21,7 +21,8 @@ use super::super::util::{
 use super::first_output::{FirstOutputDeadline, FirstOutputWait};
 use super::request_end::{emit_request_event_and_spawn_request_log, StreamRequestCompletion};
 use super::{
-    CodexResponsesOverloadErrorRewriter, RelayBodyStream, StreamFinalizeCtx, UpstreamOutputTiming,
+    CodexResponsesOverloadErrorRewriter, CodexResponsesStreamRewriteConfig, RelayBodyStream,
+    StreamFinalizeCtx, UpstreamOutputTiming,
 };
 
 pub(in crate::gateway) struct UpstreamModelObserverStream<S, B>
@@ -949,7 +950,7 @@ pub(in crate::gateway) fn spawn_usage_sse_relay_body<S, R>(
     ctx: StreamFinalizeCtx<R>,
     idle_timeout: Option<Duration>,
     initial_first_byte_ms: Option<u128>,
-    rewrite_codex_responses_overload_errors: bool,
+    rewrite_config: CodexResponsesStreamRewriteConfig,
 ) -> Body
 where
     S: Stream<Item = Result<Bytes, reqwest::Error>> + Unpin + Send + 'static,
@@ -973,8 +974,9 @@ where
         let mut downstream_closed = false;
         let mut upstream_ended_normally = false;
         let mut upstream_transport_error_seen = false;
-        let mut overload_rewriter =
-            rewrite_codex_responses_overload_errors.then(CodexResponsesOverloadErrorRewriter::new);
+        let mut overload_rewriter = rewrite_config
+            .is_enabled()
+            .then(|| CodexResponsesOverloadErrorRewriter::with_config(rewrite_config));
 
         let is_codex_responses = is_codex_responses_path(&tee.ctx.cli_key, &tee.ctx.path);
         let mut drain_deadline: Option<tokio::time::Instant> = None;
@@ -1099,7 +1101,23 @@ where
                             }
                             let deadline = first_output.as_ref().and_then(FirstOutputWait::deadline);
                             let chunks = match overload_rewriter.as_mut() {
-                                Some(rewriter) => rewriter.ingest(chunk),
+                                Some(rewriter) => {
+                                    let chunks = rewriter.ingest(chunk);
+                                    if rewriter.take_max_output_tokens_rewrite_recorded() {
+                                        response_fixer::push_special_setting(
+                                            &tee.ctx.special_settings,
+                                            serde_json::json!({
+                                                "type": "codex_responses_max_output_tokens_retry_rewrite",
+                                                "scope": "stream",
+                                                "original_event": "response.incomplete",
+                                                "original_reason": "max_output_tokens",
+                                                "rewritten_event": "response.failed",
+                                                "rewritten_code": "server_error",
+                                            }),
+                                        );
+                                    }
+                                    chunks
+                                }
                                 None => vec![chunk],
                             };
                             let mut send_failed = false;
@@ -1542,8 +1560,8 @@ mod tests {
         is_codex_client_abort_successish, is_codex_drop_successish, is_codex_responses_path,
         is_codex_stream_tail_error_successish, is_codex_stream_terminal_error_successish,
         next_item, spawn_touch_activity, spawn_upstream_output_timing_stream,
-        spawn_usage_sse_relay_body, RelayBodyStream, StreamFinalizeCtx,
-        UpstreamModelObserverStream, UsageSseTeeStream,
+        spawn_usage_sse_relay_body, CodexResponsesStreamRewriteConfig, RelayBodyStream,
+        StreamFinalizeCtx, UpstreamModelObserverStream, UsageSseTeeStream,
     };
     use crate::gateway::active_requests::{ActiveRequestRegistry, ActiveRequestStart};
     use crate::gateway::proxy::GatewayErrorCode;
@@ -1687,7 +1705,10 @@ mod tests {
             ctx,
             Some(budget),
             None,
-            true,
+            CodexResponsesStreamRewriteConfig {
+                rewrite_overload_errors: true,
+                ..Default::default()
+            },
         );
         tokio::task::yield_now().await;
         assert_eq!(
@@ -2448,7 +2469,7 @@ mod tests {
             ctx,
             Some(Duration::from_millis(10)),
             None,
-            false,
+            CodexResponsesStreamRewriteConfig::default(),
         );
 
         upstream_tx
@@ -2525,7 +2546,7 @@ mod tests {
             ctx,
             Some(Duration::from_millis(500)),
             None,
-            false,
+            CodexResponsesStreamRewriteConfig::default(),
         );
 
         upstream_tx
@@ -2597,7 +2618,7 @@ mod tests {
             ctx,
             Some(Duration::from_millis(500)),
             None,
-            false,
+            CodexResponsesStreamRewriteConfig::default(),
         );
 
         upstream_tx
@@ -2668,7 +2689,7 @@ mod tests {
             ctx,
             Some(Duration::from_millis(500)),
             None,
-            false,
+            CodexResponsesStreamRewriteConfig::default(),
         );
         let mut body_stream = body.into_data_stream();
 
@@ -2734,7 +2755,13 @@ mod tests {
             0,
             None,
         );
-        let body = spawn_usage_sse_relay_body(timed_upstream, ctx, None, None, false);
+        let body = spawn_usage_sse_relay_body(
+            timed_upstream,
+            ctx,
+            None,
+            None,
+            CodexResponsesStreamRewriteConfig::default(),
+        );
         let mut body_stream = body.into_data_stream();
 
         upstream_tx

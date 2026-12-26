@@ -678,7 +678,6 @@ where
                         .unwrap_or_else(crate::gateway::util::new_trace_id),
                 ),
                 timeout_override_secs: Some(timeout_secs),
-                buffer_event_stream_until_complete: false,
                 probe_budget: Some(Arc::clone(budget)),
             },
         ),

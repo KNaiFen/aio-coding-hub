@@ -1869,7 +1869,6 @@ WHERE mode_id = ?1 AND cli_key = ?2 AND provider_id = ?3
             provider_health_neutral: true,
             preassigned_trace_id: Some(trace.to_owned()),
             timeout_override_secs: Some(5),
-            buffer_event_stream_until_complete: true,
             probe_budget: None,
         }
     }
@@ -9487,7 +9486,7 @@ WHERE mode_id = ?1 AND cli_key = ?2 AND provider_id = ?3
     }
 
     #[tokio::test(flavor = "current_thread")]
-    async fn internal_buffered_iq_stream_retries_after_reasoning_past_guard_window() {
+    async fn availability_probe_disables_all_gateway_retries_including_provider_override() {
         let _env_lock = crate::test_support::test_env_lock();
         let home = tempfile::tempdir().expect("home dir");
         let _env = isolate_app_env(home.path());
@@ -9495,50 +9494,54 @@ WHERE mode_id = ?1 AND cli_key = ?2 AND provider_id = ?3
         let app_handle = app.handle().clone();
 
         let mut app_settings = settings::AppSettings::default();
-        app_settings.failover_max_attempts_per_provider = 1;
-        app_settings.failover_max_providers_to_try = 1;
+        app_settings.failover_max_attempts_per_provider = 5;
+        app_settings.failover_max_providers_to_try = 3;
         app_settings.provider_cooldown_seconds = 0;
-        app_settings.stream_internal_error_guard_ms = 10;
         app_settings.upstream_retry_policy.enabled = true;
-        app_settings.upstream_retry_policy.max_retries = 2;
+        app_settings.upstream_retry_policy.max_retries = 3;
         app_settings.upstream_retry_policy.backoff_ms = 0;
-        app_settings
-            .upstream_retry_policy
-            .stream_internal_errors
-            .enabled = true;
-        app_settings
-            .upstream_retry_policy
-            .stream_internal_errors
-            .retry_keywords = vec!["Upstream request failed".to_string()];
         settings::write(&app_handle, &app_settings).expect("write settings");
 
-        let reasoning_chunk = concat!(
-            "event: response.reasoning_summary_text.delta\n",
-            "data: {\"type\":\"response.reasoning_summary_text.delta\",\"delta\":\"thinking\"}\n\n"
-        );
-        let error_chunk = concat!(
-            "event: response.failed\n",
-            "data: {\"type\":\"response.failed\",\"response\":{\"status\":\"failed\",\"error\":{\"message\":\"Upstream request failed\"}}}\n\n"
-        );
-        let success_body = concat!(
-            "event: response.output_text.delta\n",
-            "data: {\"type\":\"response.output_text.delta\",\"delta\":\"iq-retry-ok\"}\n\n",
-            "event: response.completed\n",
-            "data: {\"type\":\"response.completed\",\"response\":{\"id\":\"resp-iq-retry-ok\",\"status\":\"completed\",\"output\":[{\"type\":\"message\",\"content\":[{\"type\":\"output_text\",\"text\":\"iq-retry-ok\"}]}],\"usage\":{\"input_tokens\":10,\"output_tokens\":2,\"total_tokens\":12}}}\n\n"
-        );
-        let (base_url, call_count, upstream_task) = spawn_retrying_chunked_sse_upstream(
-            reasoning_chunk,
-            error_chunk,
-            Duration::from_millis(40),
-            success_body,
-        )
-        .await;
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind probe 503 stub");
+        let addr = listener.local_addr().expect("probe stub addr");
+        let call_count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let task_calls = Arc::clone(&call_count);
+        let upstream_task = tokio::spawn(async move {
+            while let Ok((mut socket, _)) = listener.accept().await {
+                let _ = read_complete_http_request_bytes(&mut socket).await;
+                task_calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                let body = r#"{"error":{"message":"temporarily unavailable"}}"#;
+                let resp = format!(
+                    "HTTP/1.1 503 Service Unavailable\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}",
+                    body.len(),
+                    body
+                );
+                let _ = socket.write_all(resp.as_bytes()).await;
+                let _ = socket.shutdown().await;
+            }
+        });
 
         let db_dir = tempfile::tempdir().expect("db dir");
-        let db = db::init_for_tests(&db_dir.path().join("internal-buffered-iq-retry.sqlite"))
+        let db = db::init_for_tests(&db_dir.path().join("availability-probe-no-retry.sqlite"))
             .expect("init test db");
-        let provider_id =
-            insert_codex_provider_with_priority(&db, "IQ Buffered Retry Stub", base_url, 0);
+        let provider_id = insert_codex_provider_with_priority(
+            &db,
+            "Probe Single Shot Stub",
+            format!("http://{addr}"),
+            0,
+        );
+        let override_json = serde_json::to_string(&app_settings.upstream_retry_policy)
+            .expect("serialize retry override");
+        db.open_connection()
+            .expect("db conn")
+            .execute(
+                "UPDATE providers SET upstream_retry_policy_override_json = ?1 WHERE id = ?2",
+                rusqlite::params![override_json, provider_id],
+            )
+            .expect("set provider retry override");
+
         let (log_tx, mut log_rx) = tokio::sync::mpsc::channel(8);
         let state = gateway_state(app_handle, db, log_tx);
         let response = dispatch_internal_gateway_request(
@@ -9547,27 +9550,21 @@ WHERE mode_id = ?1 AND cli_key = ?2 AND provider_id = ?3
             "/v1/responses".into(),
             json_request(
                 "/v1/responses",
-                r#"{"model":"gpt-iq-retry","stream":true,"input":"hello"}"#,
+                r#"{"model":"gpt-5","stream":true,"input":"ping"}"#,
             ),
-            internal_context(provider_id, "trace-iq-buffered-retry"),
+            InternalGatewayRequestContext {
+                source: GatewayInternalSource::AvailabilityProbe,
+                ..internal_context(provider_id, "trace-probe-no-retry")
+            },
         )
         .await;
-        assert_eq!(response.status(), StatusCode::OK);
-        let body = to_bytes(response.into_body(), usize::MAX)
-            .await
-            .expect("response body");
-        let body = String::from_utf8_lossy(&body);
-        assert!(body.contains("iq-retry-ok"));
-        assert!(!body.contains("Upstream request failed"));
-        assert_eq!(call_count.load(std::sync::atomic::Ordering::SeqCst), 2);
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(call_count.load(std::sync::atomic::Ordering::SeqCst), 1);
 
         let log = recv_terminal_request_log(&mut log_rx).await;
-        assert_eq!(log.status, Some(200));
+        assert_eq!(log.status, Some(503));
         let attempts: Value = serde_json::from_str(&log.attempts_json).expect("attempts json");
-        let attempts = attempts.as_array().expect("attempt array");
-        assert_eq!(attempts.len(), 2);
-        assert_eq!(attempts[0]["error_code"].as_str(), Some("GW_FAKE_200"));
-        assert_eq!(attempts[1]["outcome"].as_str(), Some("success"));
+        assert_eq!(attempts.as_array().expect("attempt array").len(), 1);
 
         upstream_task.abort();
     }
@@ -9659,7 +9656,85 @@ WHERE mode_id = ?1 AND cli_key = ?2 AND provider_id = ?3
     }
 
     #[tokio::test(flavor = "current_thread")]
-    async fn codex_reasoning_buffer_retries_retryable_error_past_guard_window() {
+    async fn codex_premature_max_output_tokens_retries_before_commit_when_enabled() {
+        let _env_lock = crate::test_support::test_env_lock();
+        let home = tempfile::tempdir().expect("home dir");
+        let _env = isolate_app_env(home.path());
+        let app = tauri::test::mock_app();
+        let app_handle = app.handle().clone();
+
+        let mut app_settings = settings::AppSettings::default();
+        app_settings.failover_max_attempts_per_provider = 1;
+        app_settings.failover_max_providers_to_try = 1;
+        app_settings.provider_cooldown_seconds = 0;
+        app_settings.stream_internal_error_guard_ms = 500;
+        app_settings.enable_codex_responses_max_output_tokens_retry_rewrite = true;
+        app_settings.upstream_retry_policy.enabled = true;
+        app_settings.upstream_retry_policy.max_retries = 2;
+        app_settings.upstream_retry_policy.backoff_ms = 0;
+        app_settings
+            .upstream_retry_policy
+            .stream_internal_errors
+            .enabled = true;
+        settings::write(&app_handle, &app_settings).expect("write settings");
+
+        let first_body = concat!(
+            "event: response.created\n",
+            "data: {\"type\":\"response.created\",\"response\":{\"id\":\"resp-fake-cap\"}}\n\n",
+            "event: response.incomplete\n",
+            "data: {\"type\":\"response.incomplete\",\"response\":{\"id\":\"resp-fake-cap\",\"status\":\"incomplete\",\"incomplete_details\":{\"reason\":\"max_output_tokens\"},\"usage\":{\"input_tokens\":166282,\"output_tokens\":2,\"output_tokens_details\":{\"reasoning_tokens\":0}}}}\n\n"
+        );
+        let success_body = concat!(
+            "event: response.output_text.delta\n",
+            "data: {\"type\":\"response.output_text.delta\",\"delta\":\"premature-retry-ok\"}\n\n",
+            "event: response.completed\n",
+            "data: {\"type\":\"response.completed\",\"response\":{\"id\":\"resp-ok\",\"status\":\"completed\",\"output\":[{\"type\":\"message\",\"content\":[{\"type\":\"output_text\",\"text\":\"premature-retry-ok\"}]}],\"usage\":{\"input_tokens\":10,\"output_tokens\":3,\"total_tokens\":13}}}\n\n"
+        );
+        let (base_url, call_count, upstream_task) =
+            spawn_retrying_sse_upstream(first_body.as_bytes().to_vec(), false, success_body).await;
+
+        let db_dir = tempfile::tempdir().expect("db dir");
+        let db = db::init_for_tests(&db_dir.path().join("codex-premature-cap-pre-commit.sqlite"))
+            .expect("init test db");
+        insert_codex_provider_with_priority(&db, "Premature Cap Stub", base_url, 0);
+        let (log_tx, mut log_rx) = tokio::sync::mpsc::channel(8);
+        let router = build_router(gateway_state(app_handle, db, log_tx));
+        let request = Request::builder()
+            .method(Method::POST)
+            .uri("/v1/responses")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                r#"{"model":"gpt-6.2-sol","stream":true,"input":"hello"}"#,
+            ))
+            .expect("request");
+
+        let response = router.oneshot(request).await.expect("route response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = to_bytes(response.into_body(), usize::MAX)
+            .await
+            .expect("response body");
+        let body = String::from_utf8_lossy(&body);
+        assert!(body.contains("premature-retry-ok"));
+        assert!(!body.contains("max_output_tokens"));
+        assert_eq!(call_count.load(std::sync::atomic::Ordering::SeqCst), 2);
+
+        let log = recv_terminal_request_log(&mut log_rx).await;
+        assert_eq!(log.status, Some(200));
+        let attempts: Value = serde_json::from_str(&log.attempts_json).expect("attempts json");
+        let attempts = attempts.as_array().expect("attempt array");
+        assert_eq!(attempts.len(), 2);
+        assert_eq!(attempts[0]["error_code"].as_str(), Some("GW_FAKE_200"));
+        assert_eq!(
+            attempts[0]["stream_internal_error"]["matched_keyword"].as_str(),
+            Some("premature_max_output_tokens")
+        );
+        assert_eq!(attempts[1]["outcome"].as_str(), Some("success"));
+
+        upstream_task.abort();
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn codex_premature_max_output_tokens_after_commit_rewrites_for_client_retry() {
         let _env_lock = crate::test_support::test_env_lock();
         let home = tempfile::tempdir().expect("home dir");
         let _env = isolate_app_env(home.path());
@@ -9671,46 +9746,29 @@ WHERE mode_id = ?1 AND cli_key = ?2 AND provider_id = ?3
         app_settings.failover_max_providers_to_try = 1;
         app_settings.provider_cooldown_seconds = 0;
         app_settings.stream_internal_error_guard_ms = 10;
-        app_settings.stream_internal_error_reasoning_buffer_seconds = 5;
-        app_settings.upstream_retry_policy.enabled = true;
-        app_settings.upstream_retry_policy.max_retries = 2;
-        app_settings.upstream_retry_policy.backoff_ms = 0;
-        app_settings
-            .upstream_retry_policy
-            .stream_internal_errors
-            .enabled = true;
-        app_settings
-            .upstream_retry_policy
-            .stream_internal_errors
-            .retry_keywords = vec!["Upstream HTTP/2 stream failed".to_string()];
+        app_settings.enable_codex_responses_max_output_tokens_retry_rewrite = true;
         settings::write(&app_handle, &app_settings).expect("write settings");
 
         let reasoning_chunk = concat!(
             "event: response.reasoning_summary_text.delta\n",
             "data: {\"type\":\"response.reasoning_summary_text.delta\",\"delta\":\"thinking\"}\n\n"
         );
-        let error_chunk = concat!(
-            "event: error\n",
-            "data: {\"type\":\"error\",\"error\":{\"code\":\"upstream_http2_stream_error\",\"message\":\"Upstream HTTP/2 stream failed\"}}\n\n"
-        );
-        let success_body = concat!(
-            "event: response.output_text.delta\n",
-            "data: {\"type\":\"response.output_text.delta\",\"delta\":\"reasoning-buffer-ok\"}\n\n",
-            "event: response.completed\n",
-            "data: {\"type\":\"response.completed\",\"response\":{\"id\":\"resp-reasoning-ok\",\"status\":\"completed\",\"output\":[{\"type\":\"message\",\"content\":[{\"type\":\"output_text\",\"text\":\"reasoning-buffer-ok\"}]}],\"usage\":{\"input_tokens\":10,\"output_tokens\":2,\"total_tokens\":12}}}\n\n"
+        let incomplete_chunk = concat!(
+            "event: response.incomplete\n",
+            "data: {\"type\":\"response.incomplete\",\"response\":{\"id\":\"resp-late-cap\",\"status\":\"incomplete\",\"incomplete_details\":{\"reason\":\"max_output_tokens\"},\"usage\":{\"input_tokens\":30235,\"output_tokens\":1201,\"output_tokens_details\":{\"reasoning_tokens\":1200}}}}\n\n"
         );
         let (base_url, call_count, upstream_task) = spawn_retrying_chunked_sse_upstream(
             reasoning_chunk,
-            error_chunk,
+            incomplete_chunk,
             Duration::from_millis(40),
-            success_body,
+            "",
         )
         .await;
 
         let db_dir = tempfile::tempdir().expect("db dir");
-        let db = db::init_for_tests(&db_dir.path().join("codex-reasoning-buffer-retry.sqlite"))
+        let db = db::init_for_tests(&db_dir.path().join("codex-premature-cap-post-commit.sqlite"))
             .expect("init test db");
-        insert_codex_provider_with_priority(&db, "Reasoning Buffer Stub", base_url, 0);
+        insert_codex_provider_with_priority(&db, "Post Commit Cap Stub", base_url, 0);
         let (log_tx, mut log_rx) = tokio::sync::mpsc::channel(8);
         let router = build_router(gateway_state(app_handle, db, log_tx));
         let request = Request::builder()
@@ -9718,7 +9776,86 @@ WHERE mode_id = ?1 AND cli_key = ?2 AND provider_id = ?3
             .uri("/v1/responses")
             .header(header::CONTENT_TYPE, "application/json")
             .body(Body::from(
-                r#"{"model":"gpt-reasoning-buffer","stream":true,"input":"hello"}"#,
+                r#"{"model":"gpt-6.2-sol","stream":true,"input":"hello"}"#,
+            ))
+            .expect("request");
+
+        let response = router.oneshot(request).await.expect("route response");
+        assert_eq!(response.status(), StatusCode::OK);
+        assert!(response.headers().get(header::CONTENT_LENGTH).is_none());
+        let body = to_bytes(response.into_body(), usize::MAX)
+            .await
+            .expect("response body");
+        let body = String::from_utf8_lossy(&body);
+        assert!(body.contains("event: response.failed\n"));
+        assert!(body.contains("\"code\":\"server_error\""));
+        assert_eq!(call_count.load(std::sync::atomic::Ordering::SeqCst), 1);
+
+        let log = recv_terminal_request_log(&mut log_rx).await;
+        assert_eq!(log.status, Some(502));
+        assert_eq!(log.error_code.as_deref(), Some("GW_FAKE_200"));
+        assert_eq!(log.output_tokens, Some(1201));
+        let attempts: Value = serde_json::from_str(&log.attempts_json).expect("attempts json");
+        let attempts = attempts.as_array().expect("attempt array");
+        assert_eq!(
+            attempts[0]["stream_internal_error"]["event_type"].as_str(),
+            Some("response.incomplete")
+        );
+        assert_eq!(
+            attempts[0]["stream_internal_error"]["message"].as_str(),
+            Some("max_output_tokens")
+        );
+        let special = log
+            .special_settings_json
+            .as_deref()
+            .expect("special settings recorded");
+        assert!(special.contains("codex_responses_max_output_tokens_retry_rewrite"));
+
+        upstream_task.abort();
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn codex_genuine_large_max_output_tokens_is_not_retried_or_rewritten() {
+        let _env_lock = crate::test_support::test_env_lock();
+        let home = tempfile::tempdir().expect("home dir");
+        let _env = isolate_app_env(home.path());
+        let app = tauri::test::mock_app();
+        let app_handle = app.handle().clone();
+
+        let mut app_settings = settings::AppSettings::default();
+        app_settings.failover_max_attempts_per_provider = 1;
+        app_settings.failover_max_providers_to_try = 1;
+        app_settings.provider_cooldown_seconds = 0;
+        app_settings.stream_internal_error_guard_ms = 500;
+        app_settings.enable_codex_responses_max_output_tokens_retry_rewrite = true;
+        app_settings.upstream_retry_policy.enabled = true;
+        app_settings.upstream_retry_policy.max_retries = 2;
+        app_settings.upstream_retry_policy.backoff_ms = 0;
+        app_settings
+            .upstream_retry_policy
+            .stream_internal_errors
+            .enabled = true;
+        settings::write(&app_handle, &app_settings).expect("write settings");
+
+        let genuine_body = concat!(
+            "event: response.incomplete\n",
+            "data: {\"type\":\"response.incomplete\",\"response\":{\"id\":\"resp-genuine\",\"status\":\"incomplete\",\"incomplete_details\":{\"reason\":\"max_output_tokens\"},\"usage\":{\"input_tokens\":50000,\"output_tokens\":47903,\"output_tokens_details\":{\"reasoning_tokens\":0}}}}\n\n"
+        );
+        let (base_url, call_count, upstream_task) =
+            spawn_retrying_sse_upstream(genuine_body.as_bytes().to_vec(), false, "").await;
+
+        let db_dir = tempfile::tempdir().expect("db dir");
+        let db = db::init_for_tests(&db_dir.path().join("codex-genuine-cap-no-retry.sqlite"))
+            .expect("init test db");
+        insert_codex_provider_with_priority(&db, "Genuine Cap Stub", base_url, 0);
+        let (log_tx, mut log_rx) = tokio::sync::mpsc::channel(8);
+        let router = build_router(gateway_state(app_handle, db, log_tx));
+        let request = Request::builder()
+            .method(Method::POST)
+            .uri("/v1/responses")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                r#"{"model":"gpt-6.2-sol","stream":true,"input":"hello"}"#,
             ))
             .expect("request");
 
@@ -9728,17 +9865,19 @@ WHERE mode_id = ?1 AND cli_key = ?2 AND provider_id = ?3
             .await
             .expect("response body");
         let body = String::from_utf8_lossy(&body);
-        assert!(body.contains("reasoning-buffer-ok"));
-        assert!(!body.contains("Upstream HTTP/2 stream failed"));
-        assert_eq!(call_count.load(std::sync::atomic::Ordering::SeqCst), 2);
+        assert!(body.contains("event: response.incomplete\n"));
+        assert!(body.contains("max_output_tokens"));
+        assert!(!body.contains("event: response.failed"));
+        assert_eq!(call_count.load(std::sync::atomic::Ordering::SeqCst), 1);
 
         let log = recv_terminal_request_log(&mut log_rx).await;
-        assert_eq!(log.status, Some(200));
-        let attempts: Value = serde_json::from_str(&log.attempts_json).expect("attempts json");
-        let attempts = attempts.as_array().expect("attempt array");
-        assert_eq!(attempts.len(), 2);
-        assert_eq!(attempts[0]["error_code"].as_str(), Some("GW_FAKE_200"));
-        assert_eq!(attempts[1]["outcome"].as_str(), Some("success"));
+        assert_eq!(log.output_tokens, Some(47_903));
+        assert!(log
+            .special_settings_json
+            .as_deref()
+            .is_none_or(|json| {
+                !json.contains("codex_responses_max_output_tokens_retry_rewrite")
+            }));
 
         upstream_task.abort();
     }
