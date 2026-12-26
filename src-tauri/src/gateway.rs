@@ -122,4 +122,5 @@ pub(crate) use proxy::protocol_bridge::probe::{
 };
 pub(crate) use proxy::{
     dispatch_internal_gateway_request, GatewayInternalSource, InternalGatewayRequestContext,
+    INTERNAL_BUFFERED_SSE_WIRE_LIMIT_BYTES,
 };

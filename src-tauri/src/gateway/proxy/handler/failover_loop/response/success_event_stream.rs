@@ -151,30 +151,6 @@ fn is_completion_sse_frame(event_name: &str, data: &serde_json::Value) -> bool {
             .is_some_and(|status| matches!(status, "done" | "completed" | "success"))
 }
 
-fn is_terminal_error_sse_frame(event_name: &str, data: &serde_json::Value) -> bool {
-    matches!(
-        event_name,
-        "error" | "response.error" | "response.failed" | "response.incomplete"
-    ) || data
-        .get("type")
-        .and_then(serde_json::Value::as_str)
-        .is_some_and(|event_type| {
-            matches!(
-                event_type,
-                "error" | "response.error" | "response.failed" | "response.incomplete"
-            ) || event_type.ends_with(".error")
-        })
-        || data
-            .get("status")
-            .and_then(serde_json::Value::as_str)
-            .is_some_and(|status| matches!(status, "error" | "failed" | "incomplete"))
-        || data
-            .get("response")
-            .and_then(|response| response.get("status"))
-            .and_then(serde_json::Value::as_str)
-            .is_some_and(|status| matches!(status, "error" | "failed" | "incomplete"))
-}
-
 enum BufferedStreamPrefixDecision {
     NeedMore,
     StartStreaming {
@@ -190,7 +166,9 @@ enum BufferedStreamPrefixDecision {
 #[derive(Default)]
 struct BufferedStreamPrefixState {
     cursor: usize,
-    meaningful_output_started_at: Option<Instant>,
+    reasoning_output_started_at: Option<Instant>,
+    visible_output_started_at: Option<Instant>,
+    any_output_seen: bool,
     first_output_satisfied_at: Option<tokio::time::Instant>,
     output_delta_started_at: Option<Instant>,
     output_delta_last_seen_at: Option<Instant>,
@@ -200,9 +178,35 @@ struct BufferedStreamPrefixState {
 }
 
 impl BufferedStreamPrefixState {
-    fn guard_remaining(&self, guard: Duration) -> Option<Duration> {
-        let started = self.meaningful_output_started_at?;
-        Some(guard.saturating_sub(started.elapsed()))
+    fn commit_wait_remaining(
+        &self,
+        guard: Duration,
+        reasoning_buffer: Duration,
+        buffer_until_complete: bool,
+    ) -> Option<Duration> {
+        if buffer_until_complete {
+            return None;
+        }
+        if let Some(started) = self.visible_output_started_at {
+            return Some(guard.saturating_sub(started.elapsed()));
+        }
+        self.reasoning_output_started_at.map(|started| {
+            if reasoning_buffer.is_zero() {
+                guard.saturating_sub(started.elapsed())
+            } else {
+                reasoning_buffer.saturating_sub(started.elapsed())
+            }
+        })
+    }
+
+    fn should_commit_now(
+        &self,
+        guard: Duration,
+        reasoning_buffer: Duration,
+        buffer_until_complete: bool,
+    ) -> bool {
+        self.commit_wait_remaining(guard, reasoning_buffer, buffer_until_complete)
+            .is_some_and(|remaining| remaining.is_zero())
     }
 
     fn output_timing_ms(&self, attempt_started: Instant) -> (Option<u128>, Option<u128>) {
@@ -230,6 +234,127 @@ struct BufferedStreamPrefixConfig<'a> {
     provider_bridged: bool,
     retry_policy: &'a crate::settings::UpstreamRetryPolicy,
     guard: Duration,
+    buffer_event_stream_until_complete: bool,
+    reasoning_buffer: Duration,
+}
+
+fn is_protocol_completion_sse_frame(
+    protocol_key: &str,
+    event_name: &str,
+    data: &serde_json::Value,
+) -> bool {
+    match protocol_key {
+        "openai_responses" | "codex" | "grok" => is_completion_sse_frame(event_name, data),
+        "anthropic_messages" | "claude" => {
+            event_name == "message_stop" || data["type"] == "message_stop"
+        }
+        "openai_chat" => data["choices"].as_array().is_some_and(|choices| {
+            choices.iter().any(|choice| {
+                choice
+                    .get("finish_reason")
+                    .and_then(serde_json::Value::as_str)
+                    .is_some_and(|value| !value.trim().is_empty())
+            })
+        }),
+        "gemini_generate_content" | "gemini" => data.get("response").unwrap_or(data)["candidates"]
+            .as_array()
+            .is_some_and(|items| {
+                items.iter().any(|candidate| {
+                    candidate
+                        .get("finishReason")
+                        .and_then(serde_json::Value::as_str)
+                        .is_some_and(|value| !value.trim().is_empty())
+                })
+            }),
+        _ => false,
+    }
+}
+
+fn inspect_single_sse_frame(
+    config: &BufferedStreamPrefixConfig<'_>,
+    state: &mut BufferedStreamPrefixState,
+    frame: &str,
+) -> Option<BufferedStreamPrefixDecision> {
+    if crate::gateway::proxy::sse::sse_frame_has_done_data(frame) {
+        if matches!(
+            config.upstream_protocol_key,
+            "openai_chat" | "openai_responses" | "codex" | "grok"
+        ) {
+            state.completion_seen = true;
+        }
+        return None;
+    }
+    let (event_name, data) = crate::gateway::proxy::sse::parse_sse_frame(frame)?;
+    let observed_at = Instant::now();
+    state.response_semantics.observe_prefix_frame(
+        config.upstream_protocol_key,
+        &event_name,
+        &data,
+    );
+    if usage::has_stream_output_delta(config.upstream_protocol_key, &data) {
+        state.output_delta_started_at.get_or_insert(observed_at);
+        state.output_delta_last_seen_at = Some(observed_at);
+        state.output_delta_event_count = state.output_delta_event_count.saturating_add(1);
+    }
+    let native_codex = is_native_codex_responses_event_stream_path(
+        config.cli_key,
+        config.path,
+        config.active_bridge_type,
+        config.provider_bridged,
+    );
+    if native_codex
+        && state.first_output_satisfied_at.is_none()
+        && (is_protocol_completion_sse_frame(config.upstream_protocol_key, &event_name, &data)
+            || has_codex_first_output(&data))
+    {
+        state.first_output_satisfied_at = Some(tokio::time::Instant::now());
+    }
+    if let Some(evidence) = usage::classify_stream_internal_error(
+        config.upstream_protocol_key,
+        &event_name,
+        &data,
+        config.retry_policy.enabled && config.retry_policy.stream_internal_errors.enabled,
+        &config.retry_policy.stream_internal_errors.retry_keywords,
+        &config
+            .retry_policy
+            .stream_internal_errors
+            .non_retry_keywords,
+        "buffered_before_commit",
+    ) {
+        if native_codex {
+            state
+                .first_output_satisfied_at
+                .get_or_insert_with(tokio::time::Instant::now);
+        }
+        if evidence.is_retryable() {
+            return Some(BufferedStreamPrefixDecision::ProviderFailure {
+                error_code: GatewayErrorCode::Fake200.as_str(),
+                evidence: Some(evidence),
+            });
+        }
+        if native_codex || config.buffer_event_stream_until_complete || state.any_output_seen {
+            return Some(BufferedStreamPrefixDecision::StartStreaming {
+                guard_cap_reached: false,
+            });
+        }
+        return Some(BufferedStreamPrefixDecision::FinalizeAsEmptyBody(
+            GatewayErrorCode::Fake200.as_str(),
+        ));
+    }
+    match usage::classify_stream_prefix_output(config.upstream_protocol_key, &data) {
+        usage::StreamPrefixOutputKind::Visible => {
+            state.any_output_seen = true;
+            state.visible_output_started_at.get_or_insert(observed_at);
+        }
+        usage::StreamPrefixOutputKind::ReasoningOnly => {
+            state.any_output_seen = true;
+            state.reasoning_output_started_at.get_or_insert(observed_at);
+        }
+        usage::StreamPrefixOutputKind::None => {}
+    }
+    state.completion_seen |=
+        is_protocol_completion_sse_frame(config.upstream_protocol_key, &event_name, &data);
+    None
 }
 
 fn inspect_buffered_event_stream_prefix(
@@ -243,18 +368,17 @@ fn inspect_buffered_event_stream_prefix(
         config.active_bridge_type,
         config.provider_bridged,
     );
-    let buffer_cap_reached = if inspect_empty_success {
-        raw.len() >= MAX_STREAM_INTERNAL_ERROR_GUARD_BYTES
+    let buffer_cap = if config.buffer_event_stream_until_complete {
+        crate::gateway::proxy::INTERNAL_BUFFERED_SSE_WIRE_LIMIT_BYTES
     } else {
-        raw.len() > MAX_NON_SSE_BODY_BYTES
+        MAX_STREAM_INTERNAL_ERROR_GUARD_BYTES
     };
+    let buffer_cap_reached = raw.len() >= buffer_cap;
     if buffer_cap_reached {
         return BufferedStreamPrefixDecision::StartStreaming {
-            guard_cap_reached: inspect_empty_success,
+            guard_cap_reached: true,
         };
     }
-
-    let mut saw_non_error_frame = false;
 
     while let Some(relative_end) =
         crate::gateway::proxy::sse::find_sse_event_end(&raw[state.cursor..])
@@ -270,68 +394,65 @@ fn inspect_buffered_event_stream_prefix(
         };
         state.cursor = event_end;
 
-        let Some((event_name, data)) = crate::gateway::proxy::sse::parse_sse_frame(frame) else {
-            continue;
-        };
-        state.response_semantics.observe_prefix_frame(
-            config.upstream_protocol_key,
-            &event_name,
-            &data,
-        );
-        let observed_at = Instant::now();
-        if usage::has_stream_output_delta(config.upstream_protocol_key, &data) {
-            state.output_delta_started_at.get_or_insert(observed_at);
-            state.output_delta_last_seen_at = Some(observed_at);
-            state.output_delta_event_count = state.output_delta_event_count.saturating_add(1);
+        if let Some(decision) = inspect_single_sse_frame(config, state, frame) {
+            return decision;
         }
-        if inspect_empty_success {
-            if state.first_output_satisfied_at.is_none()
-                && (is_completion_sse_frame(&event_name, &data) || has_codex_first_output(&data))
-            {
-                state.first_output_satisfied_at = Some(tokio::time::Instant::now());
-            }
-            if let Some(evidence) = usage::classify_codex_stream_internal_error(
-                &event_name,
-                &data,
-                config.retry_policy.enabled && config.retry_policy.stream_internal_errors.enabled,
-                &config.retry_policy.stream_internal_errors.retry_keywords,
-                &config
-                    .retry_policy
-                    .stream_internal_errors
-                    .non_retry_keywords,
-                "buffered_before_commit",
-            ) {
-                state
-                    .first_output_satisfied_at
-                    .get_or_insert_with(tokio::time::Instant::now);
-                if evidence.is_retryable() {
-                    return BufferedStreamPrefixDecision::ProviderFailure {
-                        error_code: GatewayErrorCode::Fake200.as_str(),
-                        evidence: Some(evidence),
-                    };
-                }
-                return BufferedStreamPrefixDecision::StartStreaming {
-                    guard_cap_reached: false,
-                };
-            }
-            if usage::has_codex_meaningful_output(&data) {
-                state
-                    .meaningful_output_started_at
-                    .get_or_insert(observed_at);
-            }
-            state.completion_seen |= is_completion_sse_frame(&event_name, &data);
-        } else if is_terminal_error_sse_frame(&event_name, &data) {
-            return {
-                BufferedStreamPrefixDecision::FinalizeAsEmptyBody(
-                    GatewayErrorCode::Fake200.as_str(),
-                )
-            };
-        }
-
-        saw_non_error_frame = true;
     }
 
-    if inspect_empty_success && state.completion_seen {
+    if state.completion_seen {
+        if inspect_empty_success {
+            let mut tracker = usage::SseUsageTracker::new(config.cli_key);
+            tracker.ingest_chunk(raw);
+            let usage = tracker.finalize();
+            if tracker.is_empty_success(config.path, config.status, usage.as_ref()) {
+                return BufferedStreamPrefixDecision::ProviderFailure {
+                    error_code: GatewayErrorCode::EmptyResponse.as_str(),
+                    evidence: None,
+                };
+            }
+        }
+        return BufferedStreamPrefixDecision::StartStreaming {
+            guard_cap_reached: false,
+        };
+    }
+
+    if state.should_commit_now(
+        config.guard,
+        config.reasoning_buffer,
+        config.buffer_event_stream_until_complete,
+    ) {
+        return BufferedStreamPrefixDecision::StartStreaming {
+            guard_cap_reached: false,
+        };
+    }
+
+    BufferedStreamPrefixDecision::NeedMore
+}
+
+fn inspect_buffered_event_stream_eof(
+    config: &BufferedStreamPrefixConfig<'_>,
+    state: &mut BufferedStreamPrefixState,
+    raw: &[u8],
+) -> BufferedStreamPrefixDecision {
+    if raw.len() > state.cursor {
+        let tail = &raw[state.cursor..];
+        let Ok(frame) = std::str::from_utf8(tail) else {
+            return BufferedStreamPrefixDecision::StartStreaming {
+                guard_cap_reached: false,
+            };
+        };
+        state.cursor = raw.len();
+        if let Some(decision) = inspect_single_sse_frame(config, state, frame) {
+            return decision;
+        }
+    }
+    if is_native_codex_responses_event_stream_path(
+        config.cli_key,
+        config.path,
+        config.active_bridge_type,
+        config.provider_bridged,
+    ) && state.completion_seen
+    {
         let mut tracker = usage::SseUsageTracker::new(config.cli_key);
         tracker.ingest_chunk(raw);
         let usage = tracker.finalize();
@@ -341,27 +462,10 @@ fn inspect_buffered_event_stream_prefix(
                 evidence: None,
             };
         }
-        return BufferedStreamPrefixDecision::StartStreaming {
-            guard_cap_reached: false,
-        };
     }
-
-    if inspect_empty_success {
-        if state
-            .meaningful_output_started_at
-            .is_some_and(|started| started.elapsed() >= config.guard)
-        {
-            return BufferedStreamPrefixDecision::StartStreaming {
-                guard_cap_reached: false,
-            };
-        }
-    } else if saw_non_error_frame {
-        return BufferedStreamPrefixDecision::StartStreaming {
-            guard_cap_reached: false,
-        };
+    BufferedStreamPrefixDecision::StartStreaming {
+        guard_cap_reached: false,
     }
-
-    BufferedStreamPrefixDecision::NeedMore
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1016,7 +1120,7 @@ where
             response_headers.remove(header::CONTENT_ENCODING);
             response_headers.remove(header::CONTENT_LENGTH);
         }
-        let decode_gzip_before_guard = should_gunzip && native_codex_responses;
+        let decode_gzip_before_guard = should_gunzip;
         let mut upstream = decode_event_stream(
             meter_response(
                 resp,
@@ -1257,6 +1361,13 @@ where
 
         let upstream_protocol_key = match active_bridge_type.and_then(protocol_bridge::get_bridge) {
             Some(bridge) => bridge.outbound.protocol(),
+            None if common
+                .forwarded_path
+                .trim_end_matches('/')
+                .ends_with("/chat/completions") =>
+            {
+                "openai_chat"
+            }
             None => common.cli_key.as_str(),
         };
         let mut buffered_prefix = first_chunk
@@ -1273,6 +1384,8 @@ where
             provider_bridged: provider_ctx_owned.provider_bridged,
             retry_policy: &provider_ctx_owned.upstream_retry_policy,
             guard: common.stream_internal_error_guard,
+            buffer_event_stream_until_complete: common.buffer_event_stream_until_complete,
+            reasoning_buffer: common.stream_internal_error_reasoning_buffer,
         };
         let expired_first_output = loop {
             if let Some(output) = first_output.filter(|output| output.expired()) {
@@ -1323,11 +1436,16 @@ where
                 }
                 BufferedStreamPrefixDecision::StartStreaming { guard_cap_reached } => {
                     if guard_cap_reached {
+                        let buffer_cap = if common.buffer_event_stream_until_complete {
+                            crate::gateway::proxy::INTERNAL_BUFFERED_SSE_WIRE_LIMIT_BYTES
+                        } else {
+                            MAX_STREAM_INTERNAL_ERROR_GUARD_BYTES
+                        };
                         tracing::warn!(
                             trace_id = %common.trace_id,
                             provider_id,
                             buffered_bytes = buffered_prefix.len(),
-                            cap_bytes = MAX_STREAM_INTERNAL_ERROR_GUARD_BYTES,
+                            cap_bytes = buffer_cap,
                             "stream-internal-error guard reached its buffer cap; committing response"
                         );
                         response_fixer::push_special_setting(
@@ -1336,7 +1454,7 @@ where
                                 "type": "stream_internal_error_guard",
                                 "reason": "buffer_cap_reached",
                                 "buffered_bytes": buffered_prefix.len(),
-                                "cap_bytes": MAX_STREAM_INTERNAL_ERROR_GUARD_BYTES,
+                                "cap_bytes": buffer_cap,
                             }),
                         );
                     }
@@ -1368,7 +1486,15 @@ where
                 BufferedStreamPrefixDecision::NeedMore => {}
             }
 
-            let guard_remaining = prefix_state.guard_remaining(common.stream_internal_error_guard);
+            let guard_remaining = if common.buffer_event_stream_until_complete {
+                None
+            } else {
+                prefix_state.commit_wait_remaining(
+                    common.stream_internal_error_guard,
+                    common.stream_internal_error_reasoning_buffer,
+                    false,
+                )
+            };
             let wait = match (upstream_stream_idle_timeout, guard_remaining) {
                 (Some(idle), Some(guard)) => Some((idle.min(guard), guard <= idle)),
                 (Some(idle), None) => Some((idle, false)),
@@ -1514,11 +1640,82 @@ where
             };
 
             let Some(chunk) = next_chunk else {
+                match inspect_buffered_event_stream_eof(
+                    &prefix_config,
+                    &mut prefix_state,
+                    &buffered_prefix,
+                ) {
+                    BufferedStreamPrefixDecision::ProviderFailure {
+                        error_code,
+                        evidence,
+                    } => {
+                        return record_buffered_provider_failure(
+                            ctx,
+                            provider_ctx,
+                            attempt_ctx,
+                            LoopState {
+                                attempts,
+                                failed_provider_ids,
+                                last_outcome,
+                                active_requested_model,
+                                circuit_snapshot,
+                                abort_guard,
+                            },
+                            status,
+                            buffered_prefix.as_slice(),
+                            error_code,
+                            evidence,
+                            retry_state,
+                        )
+                        .await;
+                    }
+                    BufferedStreamPrefixDecision::FinalizeAsEmptyBody(error_code) => {
+                        return finalize_buffered_stream_error_response(
+                            ctx,
+                            provider_ctx,
+                            attempt_ctx,
+                            LoopState {
+                                attempts,
+                                failed_provider_ids,
+                                last_outcome,
+                                active_requested_model,
+                                circuit_snapshot,
+                                abort_guard,
+                            },
+                            status,
+                            response_headers,
+                            buffered_prefix.as_slice(),
+                            initial_first_byte_ms,
+                            error_code,
+                        )
+                        .await;
+                    }
+                    _ => {}
+                }
                 first_chunk = (!buffered_prefix.is_empty()).then(|| Bytes::from(buffered_prefix));
                 break None;
             };
             if initial_first_byte_ms.is_none() {
                 initial_first_byte_ms = Some(attempt_started.elapsed().as_millis());
+            }
+            let buffer_cap = if common.buffer_event_stream_until_complete {
+                crate::gateway::proxy::INTERNAL_BUFFERED_SSE_WIRE_LIMIT_BYTES
+            } else {
+                MAX_STREAM_INTERNAL_ERROR_GUARD_BYTES
+            };
+            if buffered_prefix.len().saturating_add(chunk.len()) >= buffer_cap {
+                buffered_prefix.extend_from_slice(chunk.as_ref());
+                response_fixer::push_special_setting(
+                    &common.special_settings,
+                    serde_json::json!({
+                        "type": "stream_internal_error_guard",
+                        "reason": "buffer_cap_reached",
+                        "buffered_bytes": buffered_prefix.len(),
+                        "cap_bytes": buffer_cap,
+                    }),
+                );
+                first_chunk = (!buffered_prefix.is_empty()).then(|| Bytes::from(buffered_prefix));
+                break None;
             }
             buffered_prefix.extend_from_slice(chunk.as_ref());
         };
@@ -1609,7 +1806,7 @@ where
             attempts.as_slice(),
             status.as_u16(),
             attempt_ctx,
-            native_codex_responses,
+            true,
         );
         ctx.first_output_deadline = first_output;
         ctx.upstream_output_timing = upstream_output_timing.clone();
@@ -1760,6 +1957,29 @@ mod tests {
             provider_bridged: false,
             retry_policy,
             guard,
+            buffer_event_stream_until_complete: false,
+            reasoning_buffer: Duration::ZERO,
+        }
+    }
+
+    fn protocol_prefix_config<'a>(
+        cli_key: &'a str,
+        protocol: &'a str,
+        retry_policy: &'a crate::settings::UpstreamRetryPolicy,
+        buffer_until_complete: bool,
+        reasoning_buffer: Duration,
+    ) -> BufferedStreamPrefixConfig<'a> {
+        BufferedStreamPrefixConfig {
+            cli_key,
+            upstream_protocol_key: protocol,
+            path: "/v1/messages",
+            status: 200,
+            active_bridge_type: None,
+            provider_bridged: false,
+            retry_policy,
+            guard: Duration::from_secs(60),
+            buffer_event_stream_until_complete: buffer_until_complete,
+            reasoning_buffer,
         }
     }
 
@@ -1822,7 +2042,7 @@ mod tests {
     }
 
     #[test]
-    fn stream_internal_error_detection_is_native_codex_responses_only() {
+    fn empty_response_detection_is_native_codex_only_and_error_detection_is_protocol_wide() {
         assert!(is_native_codex_responses_event_stream_path(
             "codex",
             "/v1/responses",
@@ -1999,10 +2219,10 @@ mod tests {
     }
 
     #[test]
-    fn custom_tool_progress_ends_first_output_wait_without_starting_the_guard() {
+    fn custom_tool_progress_ends_first_output_wait_and_starts_visible_guard() {
         let mut state = BufferedStreamPrefixState::default();
         let policy = crate::settings::UpstreamRetryPolicy::default();
-        let config = native_prefix_config(&policy, Duration::ZERO);
+        let config = native_prefix_config(&policy, Duration::from_secs(30));
         assert!(matches!(
             inspect_buffered_event_stream_prefix(
                 &config,
@@ -2012,7 +2232,231 @@ mod tests {
             BufferedStreamPrefixDecision::NeedMore
         ));
         assert!(state.first_output_satisfied_at.is_some());
-        assert!(state.meaningful_output_started_at.is_none());
+        assert!(state.visible_output_started_at.is_some());
+    }
+
+    #[test]
+    fn protocol_metadata_waits_for_output_and_protocol_errors_retry_before_commit() {
+        let mut policy = crate::settings::UpstreamRetryPolicy::default();
+        policy.stream_internal_errors.retry_keywords =
+            vec!["overloaded_error".to_string(), "503".to_string()];
+
+        let mut claude_state = BufferedStreamPrefixState::default();
+        assert!(matches!(
+            inspect_buffered_event_stream_prefix(
+                &protocol_prefix_config(
+                    "claude",
+                    "anthropic_messages",
+                    &policy,
+                    false,
+                    Duration::ZERO,
+                ),
+                &mut claude_state,
+                b"event: message_start\ndata: {\"type\":\"message_start\"}\n\nevent: ping\ndata: {\"type\":\"ping\"}\n\n",
+            ),
+            BufferedStreamPrefixDecision::NeedMore
+        ));
+
+        let mut error_state = BufferedStreamPrefixState::default();
+        assert!(matches!(
+            inspect_buffered_event_stream_prefix(
+                &protocol_prefix_config(
+                    "claude",
+                    "anthropic_messages",
+                    &policy,
+                    false,
+                    Duration::ZERO,
+                ),
+                &mut error_state,
+                b"event: error\ndata: {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\"overloaded_error\"}}\n\n",
+            ),
+            BufferedStreamPrefixDecision::ProviderFailure { .. }
+        ));
+
+        let mut non_retryable_claude_state = BufferedStreamPrefixState::default();
+        assert!(matches!(
+            inspect_buffered_event_stream_prefix(
+                &protocol_prefix_config(
+                    "claude",
+                    "anthropic_messages",
+                    &policy,
+                    false,
+                    Duration::ZERO,
+                ),
+                &mut non_retryable_claude_state,
+                b"event: error\ndata: {\"type\":\"error\",\"error\":{\"type\":\"invalid_request_error\",\"message\":\"bad\"}}\n\n",
+            ),
+            BufferedStreamPrefixDecision::FinalizeAsEmptyBody("GW_FAKE_200")
+        ));
+
+        let mut after_output_claude_state = BufferedStreamPrefixState::default();
+        assert!(matches!(
+            inspect_buffered_event_stream_prefix(
+                &protocol_prefix_config(
+                    "claude",
+                    "anthropic_messages",
+                    &policy,
+                    false,
+                    Duration::ZERO,
+                ),
+                &mut after_output_claude_state,
+                concat!(
+                    "event: content_block_delta\n",
+                    "data: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"hi\"}}\n\n",
+                    "event: error\n",
+                    "data: {\"type\":\"error\",\"error\":{\"type\":\"invalid_request_error\",\"message\":\"bad\"}}\n\n",
+                )
+                .as_bytes(),
+            ),
+            BufferedStreamPrefixDecision::StartStreaming {
+                guard_cap_reached: false
+            }
+        ));
+
+        let mut chat_state = BufferedStreamPrefixState::default();
+        assert!(matches!(
+            inspect_buffered_event_stream_prefix(
+                &protocol_prefix_config("openai_chat", "openai_chat", &policy, false, Duration::ZERO),
+                &mut chat_state,
+                b"data: {\"choices\":[{\"delta\":{\"role\":\"assistant\"}}]}\n\n",
+            ),
+            BufferedStreamPrefixDecision::NeedMore
+        ));
+        let mut done_state = BufferedStreamPrefixState::default();
+        assert!(matches!(
+            inspect_buffered_event_stream_prefix(
+                &protocol_prefix_config("openai_chat", "openai_chat", &policy, false, Duration::ZERO),
+                &mut done_state,
+                b"data: [DONE]\n\n",
+            ),
+            BufferedStreamPrefixDecision::StartStreaming { .. }
+        ));
+        assert!(done_state.completion_seen);
+
+        let mut gemini_state = BufferedStreamPrefixState::default();
+        assert!(matches!(
+            inspect_buffered_event_stream_prefix(
+                &protocol_prefix_config(
+                    "gemini",
+                    "gemini_generate_content",
+                    &policy,
+                    false,
+                    Duration::ZERO,
+                ),
+                &mut gemini_state,
+                b"data: {\"response\":{\"error\":{\"status\":\"UNAVAILABLE\",\"code\":503,\"message\":\"upstream down\"}}}\n\n",
+            ),
+            BufferedStreamPrefixDecision::ProviderFailure { .. }
+        ));
+
+        let mut bridged_config = protocol_prefix_config(
+            "claude",
+            "openai_responses",
+            &policy,
+            false,
+            Duration::ZERO,
+        );
+        bridged_config.active_bridge_type = Some("cx2cc");
+        bridged_config.provider_bridged = true;
+        let mut bridged_state = BufferedStreamPrefixState::default();
+        assert!(matches!(
+            inspect_buffered_event_stream_prefix(
+                &bridged_config,
+                &mut bridged_state,
+                b"event: response.failed\ndata: {\"type\":\"response.failed\",\"error\":{\"message\":\"overloaded_error\"}}\n\n",
+            ),
+            BufferedStreamPrefixDecision::ProviderFailure { .. }
+        ));
+    }
+
+    #[test]
+    fn internal_buffered_stream_handles_eof_tail_frames_and_passes_through_non_retryable_errors() {
+        let mut policy = crate::settings::UpstreamRetryPolicy::default();
+        policy.stream_internal_errors.retry_keywords = vec!["Upstream".to_string()];
+        let mut config = native_prefix_config(&policy, Duration::ZERO);
+        config.buffer_event_stream_until_complete = true;
+
+        let mut retryable_eof_state = BufferedStreamPrefixState::default();
+        let raw_retryable_tail = concat!(
+            "event: response.reasoning_summary_text.delta\n",
+            "data: {\"type\":\"response.reasoning_summary_text.delta\",\"delta\":\"thinking\"}\n\n",
+            "event: response.failed\n",
+            "data: {\"type\":\"response.failed\",\"error\":{\"message\":\"Upstream request failed\"}}"
+        )
+        .as_bytes();
+        assert!(matches!(
+            inspect_buffered_event_stream_prefix(&config, &mut retryable_eof_state, raw_retryable_tail),
+            BufferedStreamPrefixDecision::NeedMore
+        ));
+        assert!(matches!(
+            inspect_buffered_event_stream_eof(&config, &mut retryable_eof_state, raw_retryable_tail),
+            BufferedStreamPrefixDecision::ProviderFailure {
+                error_code: "GW_FAKE_200",
+                evidence: Some(_),
+            }
+        ));
+
+        let mut incomplete_state = BufferedStreamPrefixState::default();
+        let raw_incomplete = concat!(
+            "event: response.output_text.delta\n",
+            "data: {\"type\":\"response.output_text.delta\",\"delta\":\"partial\"}\n\n",
+            "event: response.incomplete\n",
+            "data: {\"type\":\"response.incomplete\",\"response\":{\"incomplete_details\":{\"reason\":\"max_output_tokens\"}}}\n\n"
+        )
+        .as_bytes();
+        assert!(matches!(
+            inspect_buffered_event_stream_prefix(&config, &mut incomplete_state, raw_incomplete),
+            BufferedStreamPrefixDecision::StartStreaming {
+                guard_cap_reached: false
+            }
+        ));
+    }
+
+    #[test]
+    fn reasoning_buffer_uses_its_own_deadline_then_visible_output_uses_guard() {
+        let policy = crate::settings::UpstreamRetryPolicy::default();
+        let mut reasoning_config = native_prefix_config(&policy, Duration::ZERO);
+        reasoning_config.reasoning_buffer = Duration::from_secs(15);
+        let mut prefix_state = BufferedStreamPrefixState::default();
+        assert!(matches!(
+            inspect_buffered_event_stream_prefix(
+                &reasoning_config,
+                &mut prefix_state,
+                b"event: response.reasoning_summary_text.delta\ndata: {\"type\":\"response.reasoning_summary_text.delta\",\"delta\":\"thinking\"}\n\n",
+            ),
+            BufferedStreamPrefixDecision::NeedMore
+        ));
+        assert!(prefix_state.first_output_satisfied_at.is_some());
+        assert!(prefix_state.reasoning_output_started_at.is_some());
+        assert!(prefix_state.visible_output_started_at.is_none());
+
+        let mut state = BufferedStreamPrefixState::default();
+        state.reasoning_output_started_at =
+            std::time::Instant::now().checked_sub(Duration::from_secs(8));
+        if state.reasoning_output_started_at.is_some() {
+            let guard_only = state
+                .commit_wait_remaining(Duration::from_secs(60), Duration::ZERO, false)
+                .expect("guard remaining");
+            assert!(guard_only > Duration::from_secs(50) && guard_only <= Duration::from_secs(52));
+            assert_eq!(
+                state.commit_wait_remaining(Duration::from_secs(60), Duration::from_secs(5), false),
+                Some(Duration::ZERO)
+            );
+        }
+        state.visible_output_started_at =
+            std::time::Instant::now().checked_sub(Duration::from_secs(3));
+        if state.visible_output_started_at.is_some() {
+            let visible_guard = state
+                .commit_wait_remaining(Duration::from_secs(20), Duration::from_secs(60), false)
+                .expect("visible guard remaining");
+            assert!(
+                visible_guard > Duration::from_secs(15) && visible_guard <= Duration::from_secs(17)
+            );
+        }
+        assert_eq!(
+            state.commit_wait_remaining(Duration::from_secs(20), Duration::from_secs(60), true),
+            None
+        );
     }
 
     #[test]

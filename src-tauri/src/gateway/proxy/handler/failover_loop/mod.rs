@@ -401,6 +401,8 @@ where
             .and_then(|internal| internal.timeout_override_secs)
             .is_some(),
         stream_internal_error_guard: input.stream_internal_error_guard,
+        buffer_event_stream_until_complete: input.buffer_event_stream_until_complete,
+        stream_internal_error_reasoning_buffer: input.stream_internal_error_reasoning_buffer,
         upstream_request_timeout_non_streaming: input.upstream_request_timeout_non_streaming,
         verbose_provider_error: input.verbose_provider_error,
         enable_debug_log: input.enable_debug_log,

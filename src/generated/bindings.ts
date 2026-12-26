@@ -3213,6 +3213,7 @@ export type SettingsUpdate = {
   upstreamFirstByteTimeoutSeconds: number | null;
   upstreamStreamIdleTimeoutSeconds: number | null;
   streamInternalErrorGuardMs: number | null;
+  streamInternalErrorReasoningBufferSeconds: number | null;
   upstreamRequestTimeoutNonStreamingSeconds: number | null;
   enableCacheAnomalyMonitor: boolean | null;
   enableDebugLog: boolean | null;
@@ -3264,6 +3265,7 @@ export type SettingsView = {
   upstream_first_byte_timeout_seconds: number;
   upstream_stream_idle_timeout_seconds: number;
   stream_internal_error_guard_ms: number;
+  stream_internal_error_reasoning_buffer_seconds: number;
   upstream_request_timeout_non_streaming_seconds: number;
   update_releases_url: string;
   failover_max_attempts_per_provider: number;

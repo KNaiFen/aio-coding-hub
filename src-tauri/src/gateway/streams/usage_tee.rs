@@ -480,6 +480,15 @@ where
         initial_first_byte_ms: Option<u128>,
     ) -> Self {
         let tracker = usage::SseUsageTracker::new(&ctx.cli_key);
+        let tracker = if ctx
+            .path
+            .trim_end_matches('/')
+            .ends_with("/chat/completions")
+        {
+            tracker.with_protocol_key("openai_chat")
+        } else {
+            tracker
+        };
         let tracker = if ctx.detect_stream_internal_errors {
             tracker.with_stream_internal_error_classifier(
                 ctx.upstream_retry_policy.enabled

@@ -185,6 +185,12 @@ impl<R: tauri::Runtime> ProxyContext<R> {
             upstream_stream_idle_timeout_secs: timeout_override_secs
                 .unwrap_or(rs.upstream_stream_idle_timeout_secs),
             stream_internal_error_guard_ms: rs.stream_internal_error_guard_ms,
+            stream_internal_error_reasoning_buffer_seconds:
+                rs.stream_internal_error_reasoning_buffer_seconds,
+            buffer_event_stream_until_complete: self
+                .internal_context
+                .as_ref()
+                .is_some_and(|internal| internal.buffer_event_stream_until_complete),
             upstream_request_timeout_non_streaming_secs: timeout_override_secs
                 .unwrap_or(rs.upstream_request_timeout_non_streaming_secs),
             fingerprint_key: self.fingerprint_key,

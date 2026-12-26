@@ -88,6 +88,7 @@ const SETTINGS_VIEW_TO_UPDATE_FIELD_MAP = {
   upstreamFirstByteTimeoutSeconds: "upstream_first_byte_timeout_seconds",
   upstreamStreamIdleTimeoutSeconds: "upstream_stream_idle_timeout_seconds",
   streamInternalErrorGuardMs: "stream_internal_error_guard_ms",
+  streamInternalErrorReasoningBufferSeconds: "stream_internal_error_reasoning_buffer_seconds",
   upstreamRequestTimeoutNonStreamingSeconds: "upstream_request_timeout_non_streaming_seconds",
   enableCacheAnomalyMonitor: "enable_cache_anomaly_monitor",
   enableDebugLog: "enable_debug_log",
@@ -212,6 +213,8 @@ function toGeneratedSettingsUpdate(input: SettingsSetInput): FrontendSettingsUpd
     upstreamFirstByteTimeoutSeconds: input.upstreamFirstByteTimeoutSeconds ?? null,
     upstreamStreamIdleTimeoutSeconds: input.upstreamStreamIdleTimeoutSeconds ?? null,
     streamInternalErrorGuardMs: input.streamInternalErrorGuardMs ?? null,
+    streamInternalErrorReasoningBufferSeconds:
+      input.streamInternalErrorReasoningBufferSeconds ?? null,
     upstreamRequestTimeoutNonStreamingSeconds:
       input.upstreamRequestTimeoutNonStreamingSeconds ?? null,
     enableCacheAnomalyMonitor: input.enableCacheAnomalyMonitor ?? null,

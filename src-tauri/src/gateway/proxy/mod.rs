@@ -23,7 +23,7 @@ mod request_body;
 mod request_context;
 mod request_end;
 mod sse;
-pub(in crate::gateway) use sse::{find_sse_event_end, parse_sse_frame};
+pub(in crate::gateway) use sse::{find_sse_event_end, parse_sse_frame, sse_frame_has_done_data};
 pub(in crate::gateway) mod status_override;
 pub(super) mod telemetry;
 mod types;
@@ -37,6 +37,8 @@ pub(in crate::gateway) use logging::spawn_enqueue_request_log_with_backpressure;
 pub(super) use types::ErrorCategory;
 
 pub(super) use handler::proxy_impl;
+
+pub(crate) const INTERNAL_BUFFERED_SSE_WIRE_LIMIT_BYTES: usize = 8 * 1024 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum GatewayInternalSource {
@@ -65,6 +67,7 @@ pub(crate) struct InternalGatewayRequestContext {
     pub(crate) provider_health_neutral: bool,
     pub(crate) preassigned_trace_id: Option<String>,
     pub(crate) timeout_override_secs: Option<u32>,
+    pub(crate) buffer_event_stream_until_complete: bool,
     pub(crate) probe_budget:
         Option<std::sync::Arc<crate::domain::provider_availability::ProbeBudget>>,
 }

@@ -166,7 +166,7 @@ fn upsert_output_item(output: &mut Vec<Value>, item: Value) {
     output.push(item);
 }
 
-fn sse_frame_has_done_data(frame: &str) -> bool {
+pub(in crate::gateway) fn sse_frame_has_done_data(frame: &str) -> bool {
     frame.lines().any(|line| {
         line.trim_end_matches('\r')
             .strip_prefix("data:")
