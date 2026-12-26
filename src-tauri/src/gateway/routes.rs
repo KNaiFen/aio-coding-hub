@@ -9537,7 +9537,7 @@ WHERE mode_id = ?1 AND cli_key = ?2 AND provider_id = ?3
         db.open_connection()
             .expect("db conn")
             .execute(
-                "UPDATE providers SET upstream_retry_policy_override_json = ?1 WHERE id = ?2",
+                "UPDATE providers SET upstream_retry_policy_json = ?1 WHERE id = ?2",
                 rusqlite::params![override_json, provider_id],
             )
             .expect("set provider retry override");
