@@ -202,8 +202,10 @@ fn responses_output_kind(data: &Value) -> StreamPrefixOutputKind {
             | "response.function_call_arguments.delta"
             | "response.custom_tool_call_input.delta"
     ) && non_empty_value(data.get("delta")))
-        || (matches!(event_type, "response.output_text.done" | "response.refusal.done")
-            && (non_empty_value(data.get("text")) || non_empty_value(data.get("refusal"))))
+        || (matches!(
+            event_type,
+            "response.output_text.done" | "response.refusal.done"
+        ) && (non_empty_value(data.get("text")) || non_empty_value(data.get("refusal"))))
         || (event_type == "response.custom_tool_call_input.done"
             && non_empty_value(data.get("input")))
     {
@@ -221,7 +223,12 @@ fn responses_output_kind(data: &Value) -> StreamPrefixOutputKind {
     for item in data
         .get("item")
         .into_iter()
-        .chain(data.get("output").and_then(Value::as_array).into_iter().flatten())
+        .chain(
+            data.get("output")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten(),
+        )
         .chain(
             data.get("response")
                 .and_then(|response| response.get("output"))
@@ -264,9 +271,7 @@ pub(crate) fn classify_stream_prefix_output(
                     {
                         StreamPrefixOutputKind::Visible
                     }
-                    Some("thinking_delta")
-                        if non_empty_value(data.pointer("/delta/thinking")) =>
-                    {
+                    Some("thinking_delta") if non_empty_value(data.pointer("/delta/thinking")) => {
                         StreamPrefixOutputKind::ReasoningOnly
                     }
                     _ => StreamPrefixOutputKind::None,
@@ -514,6 +519,7 @@ pub fn classify_stream_internal_error(
     })
 }
 
+#[cfg(test)]
 pub fn classify_codex_stream_internal_error(
     event_name: &str,
     data: &Value,

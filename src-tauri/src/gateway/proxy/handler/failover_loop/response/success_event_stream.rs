@@ -286,11 +286,9 @@ fn inspect_single_sse_frame(
     }
     let (event_name, data) = crate::gateway::proxy::sse::parse_sse_frame(frame)?;
     let observed_at = Instant::now();
-    state.response_semantics.observe_prefix_frame(
-        config.upstream_protocol_key,
-        &event_name,
-        &data,
-    );
+    state
+        .response_semantics
+        .observe_prefix_frame(config.upstream_protocol_key, &event_name, &data);
     if usage::has_stream_output_delta(config.upstream_protocol_key, &data) {
         state.output_delta_started_at.get_or_insert(observed_at);
         state.output_delta_last_seen_at = Some(observed_at);
@@ -2316,7 +2314,13 @@ mod tests {
         let mut chat_state = BufferedStreamPrefixState::default();
         assert!(matches!(
             inspect_buffered_event_stream_prefix(
-                &protocol_prefix_config("openai_chat", "openai_chat", &policy, false, Duration::ZERO),
+                &protocol_prefix_config(
+                    "openai_chat",
+                    "openai_chat",
+                    &policy,
+                    false,
+                    Duration::ZERO
+                ),
                 &mut chat_state,
                 b"data: {\"choices\":[{\"delta\":{\"role\":\"assistant\"}}]}\n\n",
             ),
@@ -2325,7 +2329,13 @@ mod tests {
         let mut done_state = BufferedStreamPrefixState::default();
         assert!(matches!(
             inspect_buffered_event_stream_prefix(
-                &protocol_prefix_config("openai_chat", "openai_chat", &policy, false, Duration::ZERO),
+                &protocol_prefix_config(
+                    "openai_chat",
+                    "openai_chat",
+                    &policy,
+                    false,
+                    Duration::ZERO
+                ),
                 &mut done_state,
                 b"data: [DONE]\n\n",
             ),
@@ -2349,13 +2359,8 @@ mod tests {
             BufferedStreamPrefixDecision::ProviderFailure { .. }
         ));
 
-        let mut bridged_config = protocol_prefix_config(
-            "claude",
-            "openai_responses",
-            &policy,
-            false,
-            Duration::ZERO,
-        );
+        let mut bridged_config =
+            protocol_prefix_config("claude", "openai_responses", &policy, false, Duration::ZERO);
         bridged_config.active_bridge_type = Some("cx2cc");
         bridged_config.provider_bridged = true;
         let mut bridged_state = BufferedStreamPrefixState::default();
@@ -2385,11 +2390,19 @@ mod tests {
         )
         .as_bytes();
         assert!(matches!(
-            inspect_buffered_event_stream_prefix(&config, &mut retryable_eof_state, raw_retryable_tail),
+            inspect_buffered_event_stream_prefix(
+                &config,
+                &mut retryable_eof_state,
+                raw_retryable_tail
+            ),
             BufferedStreamPrefixDecision::NeedMore
         ));
         assert!(matches!(
-            inspect_buffered_event_stream_eof(&config, &mut retryable_eof_state, raw_retryable_tail),
+            inspect_buffered_event_stream_eof(
+                &config,
+                &mut retryable_eof_state,
+                raw_retryable_tail
+            ),
             BufferedStreamPrefixDecision::ProviderFailure {
                 error_code: "GW_FAKE_200",
                 evidence: Some(_),

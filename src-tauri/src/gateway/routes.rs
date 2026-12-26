@@ -9498,7 +9498,10 @@ WHERE mode_id = ?1 AND cli_key = ?2 AND provider_id = ?3
         app_settings.upstream_retry_policy.enabled = true;
         app_settings.upstream_retry_policy.max_retries = 2;
         app_settings.upstream_retry_policy.backoff_ms = 0;
-        app_settings.upstream_retry_policy.stream_internal_errors.enabled = true;
+        app_settings
+            .upstream_retry_policy
+            .stream_internal_errors
+            .enabled = true;
         app_settings
             .upstream_retry_policy
             .stream_internal_errors
@@ -9580,7 +9583,10 @@ WHERE mode_id = ?1 AND cli_key = ?2 AND provider_id = ?3
         app_settings.upstream_retry_policy.enabled = true;
         app_settings.upstream_retry_policy.max_retries = 2;
         app_settings.upstream_retry_policy.backoff_ms = 0;
-        app_settings.upstream_retry_policy.stream_internal_errors.enabled = true;
+        app_settings
+            .upstream_retry_policy
+            .stream_internal_errors
+            .enabled = true;
         app_settings
             .upstream_retry_policy
             .stream_internal_errors
@@ -9665,7 +9671,10 @@ WHERE mode_id = ?1 AND cli_key = ?2 AND provider_id = ?3
         app_settings.upstream_retry_policy.enabled = true;
         app_settings.upstream_retry_policy.max_retries = 2;
         app_settings.upstream_retry_policy.backoff_ms = 0;
-        app_settings.upstream_retry_policy.stream_internal_errors.enabled = true;
+        app_settings
+            .upstream_retry_policy
+            .stream_internal_errors
+            .enabled = true;
         app_settings
             .upstream_retry_policy
             .stream_internal_errors

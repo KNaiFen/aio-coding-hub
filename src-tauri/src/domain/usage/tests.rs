@@ -180,12 +180,18 @@ fn sse_usage_tracker_records_forwarded_protocol_errors_without_normal_stream_fal
         assert!(tracker.fake_200_detected());
     }
     for (cli, raw) in [
-        ("claude", "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n"),
+        (
+            "claude",
+            "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n",
+        ),
         (
             "openai_chat",
             "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"},\"finish_reason\":\"stop\"}]}\n\n",
         ),
-        ("gemini", "data: {\"candidates\":[{\"finishReason\":\"STOP\"}]}\n\n"),
+        (
+            "gemini",
+            "data: {\"candidates\":[{\"finishReason\":\"STOP\"}]}\n\n",
+        ),
     ] {
         let mut tracker =
             SseUsageTracker::new(cli).with_stream_internal_error_classifier(true, &retries, &[]);
