@@ -2443,9 +2443,11 @@ mod tests {
         assert!(prefix_state.reasoning_output_started_at.is_some());
         assert!(prefix_state.visible_output_started_at.is_none());
 
-        let mut state = BufferedStreamPrefixState::default();
-        state.reasoning_output_started_at =
-            std::time::Instant::now().checked_sub(Duration::from_secs(8));
+        let reasoning_at = std::time::Instant::now().checked_sub(Duration::from_secs(8));
+        let mut state = BufferedStreamPrefixState {
+            reasoning_output_started_at: reasoning_at,
+            ..Default::default()
+        };
         if state.reasoning_output_started_at.is_some() {
             let guard_only = state
                 .commit_wait_remaining(Duration::from_secs(60), Duration::ZERO, false)
