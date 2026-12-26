@@ -9872,12 +9872,9 @@ WHERE mode_id = ?1 AND cli_key = ?2 AND provider_id = ?3
 
         let log = recv_terminal_request_log(&mut log_rx).await;
         assert_eq!(log.output_tokens, Some(47_903));
-        assert!(log
-            .special_settings_json
-            .as_deref()
-            .is_none_or(|json| {
-                !json.contains("codex_responses_max_output_tokens_retry_rewrite")
-            }));
+        assert!(log.special_settings_json.as_deref().is_none_or(|json| {
+            !json.contains("codex_responses_max_output_tokens_retry_rewrite")
+        }));
 
         upstream_task.abort();
     }

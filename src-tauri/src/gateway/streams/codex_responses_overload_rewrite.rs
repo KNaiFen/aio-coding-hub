@@ -105,7 +105,10 @@ impl PrematureMaxOutputTokensObserver {
         frame_bytes: usize,
     ) {
         self.observed_frame_bytes = self.observed_frame_bytes.saturating_add(frame_bytes);
-        let kind = data.get("type").and_then(Value::as_str).unwrap_or(event_name);
+        let kind = data
+            .get("type")
+            .and_then(Value::as_str)
+            .unwrap_or(event_name);
         match kind {
             "response.output_text.delta" | "response.refusal.delta" => {
                 if let Some(delta) = data.get("delta").and_then(Value::as_str) {
@@ -372,10 +375,7 @@ impl CodexResponsesOverloadErrorRewriter {
             return Bytes::copy_from_slice(frame);
         }
 
-        let Some(code) = data
-            .pointer("/response/error/code")
-            .and_then(Value::as_str)
-        else {
+        let Some(code) = data.pointer("/response/error/code").and_then(Value::as_str) else {
             return Bytes::copy_from_slice(frame);
         };
         if !TARGET_ERROR_CODES.contains(&code) {
@@ -700,8 +700,7 @@ mod tests {
         // Tool call appeared before incomplete.
         let tool_prefix = "event: response.output_item.added\ndata: {\"type\":\"response.output_item.added\",\"item\":{\"type\":\"function_call\",\"id\":\"fc_1\"}}\n\n";
         let tool_stream = format!("{tool_prefix}{premature}");
-        let (output, recorded) =
-            rewrite_chunks_with_config(base_config, &[tool_stream.as_bytes()]);
+        let (output, recorded) = rewrite_chunks_with_config(base_config, &[tool_stream.as_bytes()]);
         assert!(!recorded);
         assert_eq!(output, tool_stream.as_bytes());
 

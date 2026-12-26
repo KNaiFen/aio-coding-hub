@@ -2842,7 +2842,10 @@ mod tests {
             schema_version: SCHEMA_VERSION_ADD_STREAM_INTERNAL_ERROR_REASONING_BUFFER,
             ..Default::default()
         };
-        assert!(migrate_add_codex_responses_max_output_tokens_retry_rewrite(&mut settings, true));
+        assert!(migrate_add_codex_responses_max_output_tokens_retry_rewrite(
+            &mut settings,
+            true
+        ));
         assert_eq!(
             settings.schema_version,
             SCHEMA_VERSION_ADD_CODEX_RESPONSES_MAX_OUTPUT_TOKENS_RETRY_REWRITE

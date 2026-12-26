@@ -28,7 +28,6 @@ describe("services/settings/settings", () => {
       providerBaseUrlPingCacheTtlSeconds: 60,
       upstreamFirstByteTimeoutSeconds: 0,
       upstreamStreamIdleTimeoutSeconds: 0,
-      streamInternalErrorReasoningBufferSeconds: 15,
       upstreamRequestTimeoutNonStreamingSeconds: 0,
       failoverMaxAttemptsPerProvider: 5,
       failoverMaxProvidersToTry: 5,
@@ -46,7 +45,6 @@ describe("services/settings/settings", () => {
           homeUsagePeriod: "last7",
           cliPriorityOrder: ["codex", "claude", "gemini"],
           autoStart: false,
-          streamInternalErrorReasoningBufferSeconds: 15,
         }),
       })
     );

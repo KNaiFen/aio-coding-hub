@@ -341,7 +341,9 @@ fn inspect_single_sse_frame(
         usage::StreamPrefixOutputKind::None
     ) {
         state.any_output_seen = true;
-        state.meaningful_output_started_at.get_or_insert(observed_at);
+        state
+            .meaningful_output_started_at
+            .get_or_insert(observed_at);
     }
     state.completion_seen |=
         is_protocol_completion_sse_frame(config.upstream_protocol_key, &event_name, &data);
@@ -1075,10 +1077,10 @@ where
             });
         let rewrite_codex_responses_overload_errors =
             common.enable_codex_responses_overload_error_rewrite && native_codex_responses;
-        let rewrite_codex_responses_max_output_tokens =
-            common.enable_codex_responses_max_output_tokens_retry_rewrite
-                && native_codex_responses
-                && common.internal_source.is_none();
+        let rewrite_codex_responses_max_output_tokens = common
+            .enable_codex_responses_max_output_tokens_retry_rewrite
+            && native_codex_responses
+            && common.internal_source.is_none();
         let requested_max_output_tokens = if rewrite_codex_responses_max_output_tokens {
             extract_requested_max_output_tokens(common.introspection_body.as_slice())
         } else {
