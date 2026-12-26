@@ -286,7 +286,12 @@ export function RetryPolicyFields({
 
       <div className="space-y-3 border-y border-line-subtle py-4">
         <div className="flex items-center justify-between gap-3">
-          <div className="text-xs font-medium text-muted-foreground">流内部错误</div>
+          <div>
+            <div className="text-xs font-medium text-muted-foreground">流内部错误</div>
+            <div className="mt-0.5 text-[11px] text-muted-foreground">
+              仅在响应提交给客户端前匹配，适用于所有支持的流式协议。
+            </div>
+          </div>
           <Switch
             checked={policy.stream_internal_errors.enabled}
             aria-label="启用流内部错误重试"

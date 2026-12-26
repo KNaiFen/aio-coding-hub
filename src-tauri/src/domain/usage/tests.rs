@@ -1,6 +1,207 @@
 use super::*;
 
 #[test]
+fn stream_internal_error_classification_covers_protocols_and_redacts_secrets() {
+    let retries = vec!["overloaded_error".to_string(), "503".to_string()];
+    let no_non_retry = Vec::new();
+    let cases = [
+        (
+            "codex",
+            "response.failed",
+            json!({"type":"response.failed","error":{"message":"overloaded_error"}}),
+        ),
+        (
+            "claude",
+            "error",
+            json!({"type":"error","error":{"type":"overloaded_error","message":"Bearer secret-token overloaded_error"}}),
+        ),
+        (
+            "openai_chat",
+            "",
+            json!({"error":{"code":503,"message":"upstream unavailable"}}),
+        ),
+        (
+            "gemini",
+            "",
+            json!({"response":{"error":{"status":"UNAVAILABLE","code":503,"message":"upstream unavailable"}}}),
+        ),
+    ];
+    for (protocol, event, data) in cases {
+        let evidence = classify_stream_internal_error(
+            protocol,
+            event,
+            &data,
+            true,
+            &retries,
+            &no_non_retry,
+            "test",
+        )
+        .unwrap();
+        assert!(evidence.is_retryable(), "{protocol}");
+        assert_eq!(evidence.disposition, "test");
+        if protocol == "claude" {
+            assert!(!evidence.message.unwrap().contains("secret-token"));
+        }
+    }
+    assert!(classify_stream_internal_error(
+        "gemini",
+        "message",
+        &json!({"error": null, "candidates": []}),
+        true,
+        &retries,
+        &no_non_retry,
+        "test",
+    )
+    .is_none());
+    assert!(classify_stream_internal_error(
+        "unknown",
+        "message",
+        &json!({"message":"normal"}),
+        true,
+        &retries,
+        &no_non_retry,
+        "test",
+    )
+    .is_none());
+    assert!(classify_stream_internal_error(
+        "unknown",
+        "error",
+        &json!({"message":"normal"}),
+        true,
+        &retries,
+        &no_non_retry,
+        "test",
+    )
+    .is_some());
+}
+
+#[test]
+fn stream_prefix_output_classification_separates_reasoning_and_visible_output() {
+    assert_eq!(
+        classify_stream_prefix_output("claude", &json!({"type":"ping"})),
+        StreamPrefixOutputKind::None
+    );
+    assert_eq!(
+        classify_stream_prefix_output(
+            "claude",
+            &json!({"type":"content_block_delta","delta":{"type":"thinking_delta","thinking":"hmm"}}),
+        ),
+        StreamPrefixOutputKind::ReasoningOnly
+    );
+    assert_eq!(
+        classify_stream_prefix_output(
+            "claude",
+            &json!({"type":"content_block_delta","delta":{"type":"text_delta","text":"hello"}}),
+        ),
+        StreamPrefixOutputKind::Visible
+    );
+    assert_eq!(
+        classify_stream_prefix_output(
+            "openai_chat",
+            &json!({"choices":[{"delta":{"reasoning_content":"hmm"}}]}),
+        ),
+        StreamPrefixOutputKind::ReasoningOnly
+    );
+    assert_eq!(
+        classify_stream_prefix_output(
+            "openai_chat",
+            &json!({"choices":[{"delta":{"content":"hello","reasoning":"hmm"}}]}),
+        ),
+        StreamPrefixOutputKind::Visible
+    );
+    assert_eq!(
+        classify_stream_prefix_output(
+            "gemini",
+            &json!({"candidates":[{"content":{"parts":[{"text":"hmm","thought":true}]}}]}),
+        ),
+        StreamPrefixOutputKind::ReasoningOnly
+    );
+    assert_eq!(
+        classify_stream_prefix_output(
+            "gemini",
+            &json!({"candidates":[{"content":{"parts":[{"functionCall":{"name":"f"}}]}}]}),
+        ),
+        StreamPrefixOutputKind::Visible
+    );
+    assert_eq!(
+        classify_stream_prefix_output(
+            "codex",
+            &json!({"type":"response.reasoning_text.delta","delta":"hmm"}),
+        ),
+        StreamPrefixOutputKind::ReasoningOnly
+    );
+    assert_eq!(
+        classify_stream_prefix_output(
+            "codex",
+            &json!({"type":"response.output_text.delta","delta":"hello"}),
+        ),
+        StreamPrefixOutputKind::Visible
+    );
+    assert_eq!(
+        classify_stream_prefix_output(
+            "codex",
+            &json!({"type":"response.output_item.done","item":{"type":"message","content":[{"type":"output_text","text":"done"}]}}),
+        ),
+        StreamPrefixOutputKind::Visible
+    );
+}
+
+#[test]
+fn sse_usage_tracker_records_forwarded_protocol_errors_without_normal_stream_false_positives() {
+    let retries = vec!["overloaded_error".to_string(), "503".to_string()];
+    for (cli, protocol_override, raw) in [
+        (
+            "claude",
+            None,
+            "event: error\ndata: {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\"overloaded_error\"}}\n\n",
+        ),
+        (
+            "codex",
+            Some("openai_chat"),
+            "data: {\"error\":{\"code\":503,\"message\":\"upstream unavailable\"}}\n\n",
+        ),
+        (
+            "gemini",
+            None,
+            "data: {\"response\":{\"error\":{\"code\":503,\"message\":\"upstream unavailable\"}}}\n\n",
+        ),
+    ] {
+        let mut tracker = SseUsageTracker::new(cli);
+        if let Some(protocol) = protocol_override {
+            tracker = tracker.with_protocol_key(protocol);
+        }
+        let mut tracker = tracker.with_stream_internal_error_classifier(true, &retries, &[]);
+        tracker.ingest_chunk(raw.as_bytes());
+        assert_eq!(
+            tracker.stream_internal_error_evidence().unwrap().disposition,
+            "forwarded_after_commit"
+        );
+        assert!(tracker.terminal_error_seen());
+        assert!(tracker.fake_200_detected());
+    }
+    for (cli, raw) in [
+        (
+            "claude",
+            "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n",
+        ),
+        (
+            "openai_chat",
+            "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"},\"finish_reason\":\"stop\"}]}\n\n",
+        ),
+        (
+            "gemini",
+            "data: {\"candidates\":[{\"finishReason\":\"STOP\"}]}\n\n",
+        ),
+    ] {
+        let mut tracker =
+            SseUsageTracker::new(cli).with_stream_internal_error_classifier(true, &retries, &[]);
+        tracker.ingest_chunk(raw.as_bytes());
+        assert!(tracker.stream_internal_error_evidence().is_none());
+        assert!(!tracker.fake_200_detected());
+    }
+}
+
+#[test]
 fn response_semantics_from_json_are_independent_of_usage() {
     let cases = [
         (

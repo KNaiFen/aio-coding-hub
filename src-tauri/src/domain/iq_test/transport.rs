@@ -11,7 +11,7 @@ use std::future::poll_fn;
 use std::sync::LazyLock;
 
 const RESPONSE_LIMIT: usize = 256 * 1024;
-const SSE_WIRE_LIMIT: usize = 2 * 1024 * 1024;
+const SSE_WIRE_LIMIT: usize = crate::gateway::INTERNAL_BUFFERED_SSE_WIRE_LIMIT_BYTES;
 static BEARER_PATTERN: LazyLock<regex::Regex> = LazyLock::new(|| {
     regex::Regex::new(r#"(?i)\bBearer\s+[^\s,;"']+"#).expect("static bearer regex")
 });
@@ -873,6 +873,7 @@ pub(crate) async fn send<R: tauri::Runtime>(
             provider_health_neutral: true,
             preassigned_trace_id: request.preassigned_trace_id.clone(),
             timeout_override_secs: Some(request.timeout_secs.into()),
+            buffer_event_stream_until_complete: true,
             probe_budget: None,
         },
     )
@@ -953,6 +954,10 @@ mod tests {
             build_request_body(&request, IqTransportProtocol::GeminiGenerateContent)
                 .get("stream")
                 .is_none()
+        );
+        assert_eq!(
+            SSE_WIRE_LIMIT,
+            crate::gateway::INTERNAL_BUFFERED_SSE_WIRE_LIMIT_BYTES
         );
     }
 
@@ -1095,6 +1100,7 @@ mod tests {
                 provider_health_neutral: true,
                 preassigned_trace_id: Some("trace".into()),
                 timeout_override_secs: Some(30),
+                buffer_event_stream_until_complete: true,
                 probe_budget: None,
             },
         )

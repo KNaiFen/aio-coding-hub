@@ -35,6 +35,7 @@ pub(super) struct HandlerRuntimeSettings {
     pub(super) upstream_first_byte_timeout_secs: u32,
     pub(super) upstream_stream_idle_timeout_secs: u32,
     pub(super) stream_internal_error_guard_ms: u32,
+    pub(super) stream_internal_error_reasoning_buffer_seconds: u32,
     pub(super) upstream_request_timeout_non_streaming_secs: u32,
 }
 
@@ -167,6 +168,9 @@ pub(super) fn handler_runtime_settings(
         stream_internal_error_guard_ms: settings_cfg
             .map(|cfg| cfg.stream_internal_error_guard_ms)
             .unwrap_or(settings::DEFAULT_STREAM_INTERNAL_ERROR_GUARD_MS),
+        stream_internal_error_reasoning_buffer_seconds: settings_cfg
+            .map(|cfg| cfg.stream_internal_error_reasoning_buffer_seconds)
+            .unwrap_or(settings::DEFAULT_STREAM_INTERNAL_ERROR_REASONING_BUFFER_SECONDS),
         upstream_request_timeout_non_streaming_secs: settings_cfg
             .map(|cfg| cfg.upstream_request_timeout_non_streaming_seconds)
             .unwrap_or(settings::DEFAULT_UPSTREAM_REQUEST_TIMEOUT_NON_STREAMING_SECONDS),

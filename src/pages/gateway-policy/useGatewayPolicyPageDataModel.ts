@@ -176,6 +176,10 @@ export function useGatewayPolicyPageDataModel() {
   const [upstreamStreamIdleTimeoutSeconds, setUpstreamStreamIdleTimeoutSeconds] =
     useState<number>(0);
   const [streamInternalErrorGuardMs, setStreamInternalErrorGuardMs] = useState<number>(500);
+  const [
+    streamInternalErrorReasoningBufferSeconds,
+    setStreamInternalErrorReasoningBufferSeconds,
+  ] = useState<number>(0);
   const [upstreamRequestTimeoutNonStreamingSeconds, setUpstreamRequestTimeoutNonStreamingSeconds] =
     useState<number>(0);
   const [providerCooldownSeconds, setProviderCooldownSeconds] = useState<number>(30);
@@ -207,6 +211,9 @@ export function useGatewayPolicyPageDataModel() {
     setUpstreamFirstByteTimeoutSeconds(appSettings.upstream_first_byte_timeout_seconds);
     setUpstreamStreamIdleTimeoutSeconds(appSettings.upstream_stream_idle_timeout_seconds);
     setStreamInternalErrorGuardMs(appSettings.stream_internal_error_guard_ms);
+    setStreamInternalErrorReasoningBufferSeconds(
+      appSettings.stream_internal_error_reasoning_buffer_seconds
+    );
     setUpstreamRequestTimeoutNonStreamingSeconds(
       appSettings.upstream_request_timeout_non_streaming_seconds
     );
@@ -358,6 +365,9 @@ export function useGatewayPolicyPageDataModel() {
 
       if (!updated) {
         setStreamInternalErrorGuardMs(prev.stream_internal_error_guard_ms);
+        setStreamInternalErrorReasoningBufferSeconds(
+          prev.stream_internal_error_reasoning_buffer_seconds
+        );
         return null;
       }
       const updatedSettings = updated.settings;
@@ -365,6 +375,9 @@ export function useGatewayPolicyPageDataModel() {
       setUpstreamFirstByteTimeoutSeconds(updatedSettings.upstream_first_byte_timeout_seconds);
       setUpstreamStreamIdleTimeoutSeconds(updatedSettings.upstream_stream_idle_timeout_seconds);
       setStreamInternalErrorGuardMs(updatedSettings.stream_internal_error_guard_ms);
+      setStreamInternalErrorReasoningBufferSeconds(
+        updatedSettings.stream_internal_error_reasoning_buffer_seconds
+      );
       setUpstreamRequestTimeoutNonStreamingSeconds(
         updatedSettings.upstream_request_timeout_non_streaming_seconds
       );
@@ -388,6 +401,9 @@ export function useGatewayPolicyPageDataModel() {
       setUpstreamFirstByteTimeoutSeconds(prev.upstream_first_byte_timeout_seconds);
       setUpstreamStreamIdleTimeoutSeconds(prev.upstream_stream_idle_timeout_seconds);
       setStreamInternalErrorGuardMs(prev.stream_internal_error_guard_ms);
+      setStreamInternalErrorReasoningBufferSeconds(
+        prev.stream_internal_error_reasoning_buffer_seconds
+      );
       setUpstreamRequestTimeoutNonStreamingSeconds(
         prev.upstream_request_timeout_non_streaming_seconds
       );
@@ -462,6 +478,10 @@ export function useGatewayPolicyPageDataModel() {
         streamErrorGuard: {
           value: streamInternalErrorGuardMs,
           setValue: setStreamInternalErrorGuardMs,
+        },
+        streamReasoningBuffer: {
+          value: streamInternalErrorReasoningBufferSeconds,
+          setValue: setStreamInternalErrorReasoningBufferSeconds,
         },
         streamIdle: {
           value: upstreamStreamIdleTimeoutSeconds,

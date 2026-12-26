@@ -115,6 +115,7 @@ function createDefaultTabProps(overrides: DefaultPropsOverrides = {}): GatewayPo
     timeouts: {
       firstByte: { value: 0, setValue: vi.fn() },
       streamErrorGuard: { value: 500, setValue: vi.fn() },
+      streamReasoningBuffer: { value: 0, setValue: vi.fn() },
       streamIdle: { value: 0, setValue: vi.fn() },
       nonStreaming: { value: 0, setValue: vi.fn() },
     },
@@ -273,6 +274,7 @@ describe("cli-manager/GeneralTab", () => {
     const setUpstreamFirstByteTimeoutSeconds = vi.fn();
     const setUpstreamStreamIdleTimeoutSeconds = vi.fn();
     const setStreamInternalErrorGuardMs = vi.fn();
+    const setStreamInternalErrorReasoningBufferSeconds = vi.fn();
     const setUpstreamRequestTimeoutNonStreamingSeconds = vi.fn();
     const setProviderCooldownSeconds = vi.fn();
     const setProviderBaseUrlPingCacheTtlSeconds = vi.fn();
@@ -314,6 +316,10 @@ describe("cli-manager/GeneralTab", () => {
         streamErrorGuard: {
           ...baseProps.timeouts.streamErrorGuard,
           setValue: setStreamInternalErrorGuardMs,
+        },
+        streamReasoningBuffer: {
+          ...baseProps.timeouts.streamReasoningBuffer,
+          setValue: setStreamInternalErrorReasoningBufferSeconds,
         },
         streamIdle: {
           ...baseProps.timeouts.streamIdle,
@@ -387,8 +393,12 @@ describe("cli-manager/GeneralTab", () => {
     expect(
       screen.getByText(/Codex Responses SSE.*心跳和空状态事件不会延长等待/)
     ).toBeInTheDocument();
+    expect(screen.getByText("思考期错误缓冲上限（0=禁用）")).toBeInTheDocument();
+    expect(
+      screen.getByText(/1 MiB 缓存上限.*0 表示禁用（不增加首字延迟）/)
+    ).toBeInTheDocument();
     const timeoutInputs = screen.getAllByRole("spinbutton");
-    expect(timeoutInputs).toHaveLength(4);
+    expect(timeoutInputs).toHaveLength(5);
 
     fireEvent.keyDown(timeoutInputs[0], { key: "Enter" });
     expect(blurOnEnter).toHaveBeenCalled();
@@ -411,13 +421,37 @@ describe("cli-manager/GeneralTab", () => {
     expect(toast).toHaveBeenCalledWith("流内部错误观察窗口必须为 0-5000 毫秒");
     expect(setStreamInternalErrorGuardMs).toHaveBeenCalledWith(500);
 
+    fireEvent.change(timeoutInputs[2], { target: { value: "15" } });
+    fireEvent.blur(timeoutInputs[2], { target: { value: "15" } });
+    expect(setStreamInternalErrorReasoningBufferSeconds).toHaveBeenCalledWith(15);
+    expect(onPersistCommonSettings).toHaveBeenCalledWith({
+      stream_internal_error_reasoning_buffer_seconds: 15,
+    });
+    setStreamInternalErrorReasoningBufferSeconds.mockClear();
+    fireEvent.change(timeoutInputs[2], { target: { value: "61" } });
+    fireEvent.blur(timeoutInputs[2], { target: { value: "61" } });
+    expect(toast).toHaveBeenCalledWith("思考期错误缓冲上限必须为 0-60 秒");
+    expect(setStreamInternalErrorReasoningBufferSeconds).toHaveBeenLastCalledWith(0);
+    expect(onPersistCommonSettings).not.toHaveBeenCalledWith({
+      stream_internal_error_reasoning_buffer_seconds: 61,
+    });
+    setStreamInternalErrorReasoningBufferSeconds.mockClear();
+    vi.mocked(toast).mockClear();
     fireEvent.change(timeoutInputs[2], { target: { value: "-1" } });
     fireEvent.blur(timeoutInputs[2], { target: { value: "-1" } });
+    expect(toast).toHaveBeenCalledWith("思考期错误缓冲上限必须为 0-60 秒");
+    expect(setStreamInternalErrorReasoningBufferSeconds).toHaveBeenLastCalledWith(0);
+    expect(onPersistCommonSettings).not.toHaveBeenCalledWith({
+      stream_internal_error_reasoning_buffer_seconds: -1,
+    });
+
+    fireEvent.change(timeoutInputs[3], { target: { value: "-1" } });
+    fireEvent.blur(timeoutInputs[3], { target: { value: "-1" } });
     expect(toast).toHaveBeenCalledWith("上游流式空闲超时必须为 0（禁用）或 60-3600 秒");
     expect(setUpstreamStreamIdleTimeoutSeconds).toHaveBeenCalled();
 
-    fireEvent.change(timeoutInputs[3], { target: { value: "10" } });
-    fireEvent.blur(timeoutInputs[3], { target: { value: "10" } });
+    fireEvent.change(timeoutInputs[4], { target: { value: "10" } });
+    fireEvent.blur(timeoutInputs[4], { target: { value: "10" } });
     expect(setUpstreamRequestTimeoutNonStreamingSeconds).toHaveBeenCalled();
     expect(onPersistCommonSettings).toHaveBeenCalledWith({
       upstream_request_timeout_non_streaming_seconds: 10,

@@ -420,6 +420,8 @@ pub struct AppSettings {
     pub upstream_first_byte_timeout_seconds: u32,
     pub upstream_stream_idle_timeout_seconds: u32,
     pub stream_internal_error_guard_ms: u32,
+    #[serde(default)]
+    pub stream_internal_error_reasoning_buffer_seconds: u32,
     pub upstream_request_timeout_non_streaming_seconds: u32,
     pub update_releases_url: String,
     pub failover_max_attempts_per_provider: u32,
@@ -527,6 +529,8 @@ impl Default for AppSettings {
             upstream_first_byte_timeout_seconds: DEFAULT_UPSTREAM_FIRST_BYTE_TIMEOUT_SECONDS,
             upstream_stream_idle_timeout_seconds: DEFAULT_UPSTREAM_STREAM_IDLE_TIMEOUT_SECONDS,
             stream_internal_error_guard_ms: DEFAULT_STREAM_INTERNAL_ERROR_GUARD_MS,
+            stream_internal_error_reasoning_buffer_seconds:
+                DEFAULT_STREAM_INTERNAL_ERROR_REASONING_BUFFER_SECONDS,
             upstream_request_timeout_non_streaming_seconds:
                 DEFAULT_UPSTREAM_REQUEST_TIMEOUT_NON_STREAMING_SECONDS,
             update_releases_url: DEFAULT_UPDATE_RELEASES_URL.to_string(),

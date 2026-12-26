@@ -132,7 +132,251 @@ fn stream_error_message(data: &Value) -> Option<&str> {
     })
 }
 
-pub fn classify_codex_stream_internal_error(
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum StreamPrefixOutputKind {
+    None,
+    ReasoningOnly,
+    Visible,
+}
+
+fn non_empty_value(value: Option<&Value>) -> bool {
+    value
+        .and_then(Value::as_str)
+        .is_some_and(|text| !text.trim().is_empty())
+}
+
+fn responses_item_has_visible_output(item: &Value) -> bool {
+    let Some(obj) = item.as_object() else {
+        return false;
+    };
+    match obj.get("type").and_then(Value::as_str) {
+        Some(kind) if kind.contains("reasoning") => return false,
+        Some("custom_tool_call") => {
+            return non_empty_value(obj.get("input"))
+                || (non_empty_value(obj.get("name")) && non_empty_value(obj.get("call_id")));
+        }
+        Some("function_call" | "function_call_output" | "tool_call" | "tool_result") => {
+            return true;
+        }
+        Some("output_text" | "text") => {
+            return non_empty_value(obj.get("text"));
+        }
+        Some("refusal") => {
+            return non_empty_value(obj.get("refusal"));
+        }
+        Some(_) | None => {}
+    }
+    if non_empty_value(obj.get("output_text"))
+        || non_empty_value(obj.get("text"))
+        || non_empty_value(obj.get("refusal"))
+    {
+        return true;
+    }
+    obj.get("content")
+        .and_then(Value::as_array)
+        .is_some_and(|content| content.iter().any(responses_item_has_visible_output))
+}
+
+fn responses_item_has_reasoning_output(item: &Value) -> bool {
+    let Some(obj) = item.as_object() else {
+        return false;
+    };
+    let is_reasoning_item = obj
+        .get("type")
+        .and_then(Value::as_str)
+        .is_some_and(|kind| kind.contains("reasoning"));
+    if is_reasoning_item && non_empty_value(obj.get("reasoning")) {
+        return true;
+    }
+    obj.get("summary")
+        .and_then(Value::as_array)
+        .is_some_and(|parts| parts.iter().any(|part| non_empty_value(part.get("text"))))
+}
+
+fn responses_output_kind(data: &Value) -> StreamPrefixOutputKind {
+    let event_type = data.get("type").and_then(Value::as_str).unwrap_or_default();
+    if (matches!(
+        event_type,
+        "response.output_text.delta"
+            | "response.refusal.delta"
+            | "response.function_call_arguments.delta"
+            | "response.custom_tool_call_input.delta"
+    ) && non_empty_value(data.get("delta")))
+        || (matches!(
+            event_type,
+            "response.output_text.done" | "response.refusal.done"
+        ) && (non_empty_value(data.get("text")) || non_empty_value(data.get("refusal"))))
+        || (event_type == "response.custom_tool_call_input.done"
+            && non_empty_value(data.get("input")))
+    {
+        return StreamPrefixOutputKind::Visible;
+    }
+    let mut reasoning = (matches!(
+        event_type,
+        "response.reasoning_summary_text.delta" | "response.reasoning_text.delta"
+    ) && non_empty_value(data.get("delta")))
+        || (matches!(
+            event_type,
+            "response.reasoning_summary_text.done" | "response.reasoning_text.done"
+        ) && non_empty_value(data.get("text")));
+    let mut visible = false;
+    for item in data
+        .get("item")
+        .into_iter()
+        .chain(
+            data.get("output")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten(),
+        )
+        .chain(
+            data.get("response")
+                .and_then(|response| response.get("output"))
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten(),
+        )
+    {
+        if responses_item_has_visible_output(item) {
+            visible = true;
+        }
+        if responses_item_has_reasoning_output(item) {
+            reasoning = true;
+        }
+    }
+    if visible {
+        StreamPrefixOutputKind::Visible
+    } else if reasoning {
+        StreamPrefixOutputKind::ReasoningOnly
+    } else {
+        StreamPrefixOutputKind::None
+    }
+}
+
+pub(crate) fn classify_stream_prefix_output(
+    protocol_key: &str,
+    data: &Value,
+) -> StreamPrefixOutputKind {
+    match protocol_key {
+        "openai_responses" | "codex" | "grok" => responses_output_kind(data),
+        "anthropic_messages" | "claude" => {
+            let kind = data.get("type").and_then(Value::as_str).unwrap_or_default();
+            match kind {
+                "content_block_delta" => match data["delta"]["type"].as_str() {
+                    Some("text_delta") if non_empty_value(data.pointer("/delta/text")) => {
+                        StreamPrefixOutputKind::Visible
+                    }
+                    Some("input_json_delta")
+                        if non_empty_value(data.pointer("/delta/partial_json")) =>
+                    {
+                        StreamPrefixOutputKind::Visible
+                    }
+                    Some("thinking_delta") if non_empty_value(data.pointer("/delta/thinking")) => {
+                        StreamPrefixOutputKind::ReasoningOnly
+                    }
+                    _ => StreamPrefixOutputKind::None,
+                },
+                "content_block_start" if data["content_block"]["type"] == "tool_use" => {
+                    StreamPrefixOutputKind::Visible
+                }
+                "content_block_start"
+                    if data["content_block"]["type"] == "text"
+                        && non_empty_value(data.pointer("/content_block/text")) =>
+                {
+                    StreamPrefixOutputKind::Visible
+                }
+                "content_block_start"
+                    if data["content_block"]["type"] == "thinking"
+                        && non_empty_value(data.pointer("/content_block/thinking")) =>
+                {
+                    StreamPrefixOutputKind::ReasoningOnly
+                }
+                _ => StreamPrefixOutputKind::None,
+            }
+        }
+        "openai_chat" => {
+            let choices = data.get("choices").and_then(Value::as_array);
+            let mut reasoning = false;
+            for choice in choices.into_iter().flatten() {
+                let delta = &choice["delta"];
+                if non_empty_value(delta.get("content"))
+                    || delta
+                        .get("tool_calls")
+                        .and_then(Value::as_array)
+                        .is_some_and(|calls| !calls.is_empty())
+                    || delta
+                        .get("function_call")
+                        .and_then(Value::as_object)
+                        .is_some_and(|call| !call.is_empty())
+                    || non_empty_value(delta.get("refusal"))
+                {
+                    return StreamPrefixOutputKind::Visible;
+                }
+                reasoning |= non_empty_value(delta.get("reasoning_content"))
+                    || non_empty_value(delta.get("reasoning"));
+            }
+            if reasoning {
+                StreamPrefixOutputKind::ReasoningOnly
+            } else {
+                StreamPrefixOutputKind::None
+            }
+        }
+        "gemini_generate_content" | "gemini" => {
+            let value = data.get("response").unwrap_or(data);
+            let mut reasoning = false;
+            for part in value
+                .pointer("/candidates")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .flat_map(|candidate| {
+                    candidate
+                        .pointer("/content/parts")
+                        .and_then(Value::as_array)
+                        .into_iter()
+                        .flatten()
+                })
+            {
+                if value_has_generated_content(part.get("functionCall"))
+                    || value_has_generated_content(part.get("inlineData"))
+                {
+                    return StreamPrefixOutputKind::Visible;
+                }
+                if non_empty_value(part.get("text")) {
+                    if part.get("thought").and_then(Value::as_bool) == Some(true) {
+                        reasoning = true;
+                    } else {
+                        return StreamPrefixOutputKind::Visible;
+                    }
+                }
+            }
+            if reasoning {
+                StreamPrefixOutputKind::ReasoningOnly
+            } else {
+                StreamPrefixOutputKind::None
+            }
+        }
+        _ => StreamPrefixOutputKind::None,
+    }
+}
+
+fn error_value_text(error: &Value, key: &str) -> Option<String> {
+    error.get(key).and_then(|value| {
+        value
+            .as_str()
+            .map(str::to_owned)
+            .or_else(|| value.as_i64().map(|number| number.to_string()))
+            .or_else(|| value.as_u64().map(|number| number.to_string()))
+    })
+}
+
+fn non_empty_error_object(value: Option<&Value>) -> Option<&Value> {
+    value.filter(|entry| entry.as_object().is_some_and(|object| !object.is_empty()))
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn classify_stream_internal_error(
+    protocol_key: &str,
     event_name: &str,
     data: &Value,
     enabled: bool,
@@ -140,24 +384,81 @@ pub fn classify_codex_stream_internal_error(
     non_retry_keywords: &[String],
     disposition: &str,
 ) -> Option<StreamInternalErrorEvidence> {
-    let event_type = stream_terminal_type(event_name, data)?;
-    let raw_error_type = stream_error_field(data, "type");
-    let raw_error_code = stream_error_field(data, "code");
-    let raw_message = stream_error_message(data);
+    let (event_type, error_type, error_code, message) = match protocol_key {
+        "openai_responses" | "codex" | "grok" => {
+            let event_type = stream_terminal_type(event_name, data)?;
+            (
+                event_type,
+                stream_error_field(data, "type").map(str::to_owned),
+                stream_error_field(data, "code").map(str::to_owned),
+                stream_error_message(data).map(str::to_owned),
+            )
+        }
+        "anthropic_messages" | "claude" | "openai_chat" => {
+            let error = non_empty_error_object(data.get("error"));
+            if event_name != "error"
+                && data.get("type").and_then(Value::as_str) != Some("error")
+                && error.is_none()
+            {
+                return None;
+            }
+            (
+                if event_name == "error" {
+                    event_name.to_owned()
+                } else {
+                    "error".to_owned()
+                },
+                error.and_then(|value| error_value_text(value, "type")),
+                error.and_then(|value| error_value_text(value, "code")),
+                error.and_then(|value| error_value_text(value, "message")),
+            )
+        }
+        "gemini_generate_content" | "gemini" => {
+            let root = data.get("response").unwrap_or(data);
+            let error = non_empty_error_object(data.get("error"))
+                .or_else(|| non_empty_error_object(root.get("error")));
+            if event_name != "error" && error.is_none() {
+                return None;
+            }
+            (
+                if event_name == "error" {
+                    event_name.to_owned()
+                } else {
+                    "error".to_owned()
+                },
+                error
+                    .and_then(|value| error_value_text(value, "status"))
+                    .or_else(|| error.and_then(|value| error_value_text(value, "type"))),
+                error.and_then(|value| error_value_text(value, "code")),
+                error.and_then(|value| error_value_text(value, "message")),
+            )
+        }
+        _ => {
+            if event_name != "error" && data.get("type").and_then(Value::as_str) != Some("error") {
+                return None;
+            }
+            (
+                "error".to_owned(),
+                stream_error_field(data, "type").map(str::to_owned),
+                stream_error_field(data, "code").map(str::to_owned),
+                stream_error_message(data).map(str::to_owned),
+            )
+        }
+    };
     let raw_data_type = data.get("type").and_then(Value::as_str);
     let searchable = [
         Some(event_name),
         raw_data_type,
-        raw_error_type,
-        raw_error_code,
-        raw_message,
+        Some(event_type.as_str()),
+        error_type.as_deref(),
+        error_code.as_deref(),
+        message.as_deref(),
     ]
     .into_iter()
     .flatten()
     .collect::<Vec<_>>()
     .join("\n")
     .to_lowercase();
-
     let retry_match = retry_keywords
         .iter()
         .find(|keyword| !keyword.trim().is_empty() && searchable.contains(&keyword.to_lowercase()));
@@ -173,42 +474,39 @@ pub fn classify_codex_stream_internal_error(
     } else {
         ("unknown", None)
     };
-
     let mut truncated = false;
-    let bounded_optional = |value: Option<&str>, max_chars: usize, truncated: &mut bool| {
+    let bound = |value: Option<&str>, max: usize, truncated: &mut bool| {
         value.map(|value| {
-            let (value, field_truncated) = bounded_stream_error_text(value, max_chars);
-            *truncated |= field_truncated;
+            let (value, was_truncated) = bounded_stream_error_text(value, max);
+            *truncated |= was_truncated;
             value
         })
     };
-    let (event_type, event_truncated) =
+    let (event_type, was_truncated) =
         bounded_stream_error_text(&event_type, STREAM_INTERNAL_ERROR_SHORT_FIELD_MAX_CHARS);
-    truncated |= event_truncated;
-    let error_type = bounded_optional(
-        raw_error_type,
+    truncated |= was_truncated;
+    let error_type = bound(
+        error_type.as_deref(),
         STREAM_INTERNAL_ERROR_SHORT_FIELD_MAX_CHARS,
         &mut truncated,
     );
-    let error_code = bounded_optional(
-        raw_error_code,
+    let error_code = bound(
+        error_code.as_deref(),
         STREAM_INTERNAL_ERROR_SHORT_FIELD_MAX_CHARS,
         &mut truncated,
     );
-    let message = bounded_optional(
-        raw_message,
+    let message = bound(
+        message.as_deref(),
         STREAM_INTERNAL_ERROR_MESSAGE_MAX_CHARS,
         &mut truncated,
     );
-    let matched_keyword = bounded_optional(
+    let matched_keyword = bound(
         matched_keyword,
         STREAM_INTERNAL_ERROR_SHORT_FIELD_MAX_CHARS,
         &mut truncated,
     );
-    let (disposition, disposition_truncated) =
+    let (disposition, was_truncated) =
         bounded_stream_error_text(disposition, STREAM_INTERNAL_ERROR_SHORT_FIELD_MAX_CHARS);
-    truncated |= disposition_truncated;
-
     Some(StreamInternalErrorEvidence {
         event_type,
         error_type,
@@ -217,8 +515,28 @@ pub fn classify_codex_stream_internal_error(
         classification: classification.to_string(),
         matched_keyword,
         disposition,
-        truncated,
+        truncated: truncated || was_truncated,
     })
+}
+
+#[cfg(test)]
+pub fn classify_codex_stream_internal_error(
+    event_name: &str,
+    data: &Value,
+    enabled: bool,
+    retry_keywords: &[String],
+    non_retry_keywords: &[String],
+    disposition: &str,
+) -> Option<StreamInternalErrorEvidence> {
+    classify_stream_internal_error(
+        "openai_responses",
+        event_name,
+        data,
+        enabled,
+        retry_keywords,
+        non_retry_keywords,
+        disposition,
+    )
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1040,6 +1358,7 @@ pub struct SseUsageTracker {
     quota_failure: crate::domain::provider_oauth_limits::QuotaFailure,
     quota_frame_discarded: bool,
     semantics: UsageSemantics,
+    protocol_key: String,
     response_semantics: Option<SseResponseSemantics>,
     buffer: Vec<u8>,
     current_event: Vec<u8>,
@@ -1358,6 +1677,13 @@ impl SseUsageTracker {
     pub fn new(cli_key: &str) -> Self {
         Self {
             semantics: UsageSemantics::from_cli_key(cli_key),
+            protocol_key: match cli_key {
+                "anthropic_messages" | "claude" => "anthropic_messages".to_string(),
+                "gemini_generate_content" | "gemini" => "gemini_generate_content".to_string(),
+                "openai_chat" => "openai_chat".to_string(),
+                "openai_responses" | "codex" | "grok" => "openai_responses".to_string(),
+                _ => cli_key.to_string(),
+            },
             response_semantics: None,
             buffer: Vec::new(),
             current_event: Vec::new(),
@@ -1386,6 +1712,11 @@ impl SseUsageTracker {
 
     pub fn completion_seen(&self) -> bool {
         self.completion_seen
+    }
+
+    pub(crate) fn with_protocol_key(mut self, protocol_key: &str) -> Self {
+        self.protocol_key = protocol_key.to_string();
+        self
     }
 
     pub(crate) fn with_response_semantics(mut self) -> Self {
@@ -1668,7 +1999,8 @@ impl SseUsageTracker {
                 self.stream_internal_error_classifier.as_ref(),
                 std::str::from_utf8(event),
             ) {
-                self.stream_internal_error_evidence = classify_codex_stream_internal_error(
+                self.stream_internal_error_evidence = classify_stream_internal_error(
+                    &self.protocol_key,
                     event_name,
                     data,
                     classifier.enabled,
@@ -1678,9 +2010,7 @@ impl SseUsageTracker {
                 );
             }
         }
-        if self.stream_internal_error_classifier.is_some()
-            && stream_terminal_type(std::str::from_utf8(event).unwrap_or_default(), data).is_some()
-        {
+        if self.stream_internal_error_evidence.is_some() {
             self.terminal_error_seen = true;
             self.fake_200_detected = true;
         }

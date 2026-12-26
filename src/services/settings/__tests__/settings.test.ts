@@ -28,6 +28,7 @@ describe("services/settings/settings", () => {
       providerBaseUrlPingCacheTtlSeconds: 60,
       upstreamFirstByteTimeoutSeconds: 0,
       upstreamStreamIdleTimeoutSeconds: 0,
+      streamInternalErrorReasoningBufferSeconds: 15,
       upstreamRequestTimeoutNonStreamingSeconds: 0,
       failoverMaxAttemptsPerProvider: 5,
       failoverMaxProvidersToTry: 5,
@@ -45,6 +46,7 @@ describe("services/settings/settings", () => {
           homeUsagePeriod: "last7",
           cliPriorityOrder: ["codex", "claude", "gemini"],
           autoStart: false,
+          streamInternalErrorReasoningBufferSeconds: 15,
         }),
       })
     );
@@ -92,6 +94,7 @@ describe("services/settings/settings", () => {
     const input = createSettingsSetInput(createTestAppSettings(), {
       forward_codex_model_catalog: false,
       enable_codex_responses_overload_error_rewrite: true,
+      stream_internal_error_reasoning_buffer_seconds: 12,
       upstream_error_response_rules: [
         {
           id: "8ca12e7b-4f19-45f7-9185-cc6fbd951c51",
@@ -115,6 +118,7 @@ describe("services/settings/settings", () => {
       gatewayListenMode: "localhost",
       forwardCodexModelCatalog: false,
       enableCodexResponsesOverloadErrorRewrite: true,
+      streamInternalErrorReasoningBufferSeconds: 12,
       cx2CcFallbackModelMain: "gpt-5.4",
       upstreamErrorResponseRules: [expect.objectContaining({ name: "限额响应" })],
     });
@@ -208,6 +212,27 @@ describe("services/settings/settings", () => {
         circuitBreakerOpenDurationMinutes: 1441,
       } as any)
     ).rejects.toThrow("熔断打开时长必须 <= 1440");
+
+    await expect(
+      settingsSet({
+        ...required,
+        streamInternalErrorReasoningBufferSeconds: -1,
+      } as any)
+    ).rejects.toThrow("思考期错误缓冲上限必须 >= 0");
+
+    await expect(
+      settingsSet({
+        ...required,
+        streamInternalErrorReasoningBufferSeconds: 61,
+      } as any)
+    ).rejects.toThrow("思考期错误缓冲上限必须 <= 60");
+
+    await expect(
+      settingsSet({
+        ...required,
+        streamInternalErrorReasoningBufferSeconds: 1.5,
+      } as any)
+    ).rejects.toThrow("思考期错误缓冲上限必须是整数");
 
     expect(tauriInvoke).not.toHaveBeenCalled();
   });

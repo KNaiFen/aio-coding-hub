@@ -47,6 +47,7 @@ export const MAX_UPSTREAM_FIRST_BYTE_TIMEOUT_SECONDS = 60 * 60;
 export const MIN_UPSTREAM_STREAM_IDLE_TIMEOUT_SECONDS = 60;
 export const MAX_UPSTREAM_STREAM_IDLE_TIMEOUT_SECONDS = 60 * 60;
 export const MAX_STREAM_INTERNAL_ERROR_GUARD_MS = 5_000;
+export const MAX_STREAM_INTERNAL_ERROR_REASONING_BUFFER_SECONDS = 60;
 export const MAX_UPSTREAM_REQUEST_TIMEOUT_NON_STREAMING_SECONDS = 24 * 60 * 60;
 export const MIN_FAILOVER_MAX_ATTEMPTS_PER_PROVIDER = 1;
 export const MAX_FAILOVER_MAX_ATTEMPTS_PER_PROVIDER = 20;
@@ -81,6 +82,7 @@ export const SETTINGS_VALIDATION_LIMITS = {
   MIN_UPSTREAM_STREAM_IDLE_TIMEOUT_SECONDS,
   MAX_UPSTREAM_STREAM_IDLE_TIMEOUT_SECONDS,
   MAX_STREAM_INTERNAL_ERROR_GUARD_MS,
+  MAX_STREAM_INTERNAL_ERROR_REASONING_BUFFER_SECONDS,
   MAX_UPSTREAM_REQUEST_TIMEOUT_NON_STREAMING_SECONDS,
   MIN_FAILOVER_MAX_ATTEMPTS_PER_PROVIDER,
   MAX_FAILOVER_MAX_ATTEMPTS_PER_PROVIDER,
@@ -290,6 +292,7 @@ export type SettingsSetValidationInput = {
   upstreamFirstByteTimeoutSeconds?: number | null;
   upstreamStreamIdleTimeoutSeconds?: number | null;
   streamInternalErrorGuardMs?: number | null;
+  streamInternalErrorReasoningBufferSeconds?: number | null;
   upstreamRequestTimeoutNonStreamingSeconds?: number | null;
   failoverMaxAttemptsPerProvider?: number | null;
   failoverMaxProvidersToTry?: number | null;
@@ -347,6 +350,12 @@ export function validateSettingsSetInput(input: SettingsSetValidationInput): str
       MAX_UPSTREAM_REQUEST_TIMEOUT_NON_STREAMING_SECONDS,
     ],
     ["流内部错误保护窗", input.streamInternalErrorGuardMs, 0, MAX_STREAM_INTERNAL_ERROR_GUARD_MS],
+    [
+      "思考期错误缓冲上限",
+      input.streamInternalErrorReasoningBufferSeconds,
+      0,
+      MAX_STREAM_INTERNAL_ERROR_REASONING_BUFFER_SECONDS,
+    ],
     [
       "单 Provider 最大重试次数",
       input.failoverMaxAttemptsPerProvider,

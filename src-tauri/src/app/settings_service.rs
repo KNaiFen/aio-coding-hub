@@ -50,6 +50,7 @@ pub(crate) struct SettingsUpdate {
     pub upstream_first_byte_timeout_seconds: Option<u32>,
     pub upstream_stream_idle_timeout_seconds: Option<u32>,
     pub stream_internal_error_guard_ms: Option<u32>,
+    pub stream_internal_error_reasoning_buffer_seconds: Option<u32>,
     pub upstream_request_timeout_non_streaming_seconds: Option<u32>,
     pub enable_cache_anomaly_monitor: Option<bool>,
     pub enable_debug_log: Option<bool>,
@@ -121,6 +122,7 @@ struct SettingsServiceOwnedToken {
     upstream_first_byte_timeout_seconds: u32,
     upstream_stream_idle_timeout_seconds: u32,
     stream_internal_error_guard_ms: u32,
+    stream_internal_error_reasoning_buffer_seconds: u32,
     upstream_request_timeout_non_streaming_seconds: u32,
     enable_cache_anomaly_monitor: bool,
     enable_debug_log: bool,
@@ -171,6 +173,8 @@ impl SettingsServiceOwnedToken {
             upstream_first_byte_timeout_seconds: settings.upstream_first_byte_timeout_seconds,
             upstream_stream_idle_timeout_seconds: settings.upstream_stream_idle_timeout_seconds,
             stream_internal_error_guard_ms: settings.stream_internal_error_guard_ms,
+            stream_internal_error_reasoning_buffer_seconds: settings
+                .stream_internal_error_reasoning_buffer_seconds,
             upstream_request_timeout_non_streaming_seconds: settings
                 .upstream_request_timeout_non_streaming_seconds,
             enable_cache_anomaly_monitor: settings.enable_cache_anomaly_monitor,
@@ -229,6 +233,8 @@ impl SettingsServiceOwnedToken {
         settings.upstream_first_byte_timeout_seconds = self.upstream_first_byte_timeout_seconds;
         settings.upstream_stream_idle_timeout_seconds = self.upstream_stream_idle_timeout_seconds;
         settings.stream_internal_error_guard_ms = self.stream_internal_error_guard_ms;
+        settings.stream_internal_error_reasoning_buffer_seconds =
+            self.stream_internal_error_reasoning_buffer_seconds;
         settings.upstream_request_timeout_non_streaming_seconds =
             self.upstream_request_timeout_non_streaming_seconds;
         settings.enable_cache_anomaly_monitor = self.enable_cache_anomaly_monitor;
@@ -285,6 +291,7 @@ pub(crate) struct SettingsView {
     pub upstream_first_byte_timeout_seconds: u32,
     pub upstream_stream_idle_timeout_seconds: u32,
     pub stream_internal_error_guard_ms: u32,
+    pub stream_internal_error_reasoning_buffer_seconds: u32,
     pub upstream_request_timeout_non_streaming_seconds: u32,
     pub update_releases_url: String,
     pub failover_max_attempts_per_provider: u32,
@@ -405,6 +412,8 @@ impl From<&settings::AppSettings> for SettingsView {
             upstream_first_byte_timeout_seconds: value.upstream_first_byte_timeout_seconds,
             upstream_stream_idle_timeout_seconds: value.upstream_stream_idle_timeout_seconds,
             stream_internal_error_guard_ms: value.stream_internal_error_guard_ms,
+            stream_internal_error_reasoning_buffer_seconds: value
+                .stream_internal_error_reasoning_buffer_seconds,
             upstream_request_timeout_non_streaming_seconds: value
                 .upstream_request_timeout_non_streaming_seconds,
             update_releases_url: value.update_releases_url.clone(),
@@ -745,6 +754,9 @@ fn apply_settings_update_owned_patch(
     let stream_internal_error_guard_ms = update
         .stream_internal_error_guard_ms
         .unwrap_or(previous_token.stream_internal_error_guard_ms);
+    let stream_internal_error_reasoning_buffer_seconds = update
+        .stream_internal_error_reasoning_buffer_seconds
+        .unwrap_or(previous_token.stream_internal_error_reasoning_buffer_seconds);
     let upstream_request_timeout_non_streaming_seconds = update
         .upstream_request_timeout_non_streaming_seconds
         .unwrap_or(previous_token.upstream_request_timeout_non_streaming_seconds);
@@ -801,6 +813,7 @@ fn apply_settings_update_owned_patch(
         upstream_first_byte_timeout_seconds,
         upstream_stream_idle_timeout_seconds,
         stream_internal_error_guard_ms,
+        stream_internal_error_reasoning_buffer_seconds,
         upstream_request_timeout_non_streaming_seconds,
         enable_cache_anomaly_monitor,
         enable_debug_log,
@@ -2037,6 +2050,9 @@ mod tests {
                 settings.upstream_stream_idle_timeout_seconds,
             ),
             stream_internal_error_guard_ms: Some(settings.stream_internal_error_guard_ms),
+            stream_internal_error_reasoning_buffer_seconds: Some(
+                settings.stream_internal_error_reasoning_buffer_seconds,
+            ),
             upstream_request_timeout_non_streaming_seconds: Some(
                 settings.upstream_request_timeout_non_streaming_seconds,
             ),
@@ -2222,6 +2238,34 @@ mod tests {
                 .expect("rolled back settings")
                 .enable_codex_responses_overload_error_rewrite
         );
+    }
+
+    #[test]
+    fn stream_internal_error_reasoning_buffer_patch_participates_in_owned_rollback() {
+        let _env = SettingsTestEnv::new();
+        let app = tauri::test::mock_app();
+        let handle = app.handle().clone();
+        let previous = settings::read(&handle).expect("previous");
+        assert_eq!(previous.stream_internal_error_reasoning_buffer_seconds, 0);
+
+        let mut update = ordinary_update_from_settings(&previous, previous.auto_start, None);
+        update.auto_start = None;
+        update.stream_internal_error_reasoning_buffer_seconds = Some(15);
+        let (_, committed, previous_token, committed_token, auto_start_token) =
+            commit_settings_update_owned(&handle, update).expect("ordinary settings commit");
+        assert_eq!(committed.stream_internal_error_reasoning_buffer_seconds, 15);
+        assert!(auto_start_token.is_none());
+
+        let rollback = tauri::async_runtime::block_on(rollback_settings_service_owned_fields(
+            &handle,
+            &previous_token,
+            &committed_token,
+            None,
+        ));
+
+        assert!(matches!(rollback, OwnedSettingsRollback::Restored));
+        let restored = settings::read(&handle).expect("restored");
+        assert_eq!(restored.stream_internal_error_reasoning_buffer_seconds, 0);
     }
 
     #[test]
