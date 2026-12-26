@@ -924,11 +924,8 @@ impl IqTestRuntimeState {
                     trigger_source: None,
                 },
             );
-            let config_has_explicit_observation_intent = config.enabled
-                && config
-                    .case_uuids
-                    .iter()
-                    .any(|uuid| uuid == &case.case_uuid);
+            let config_has_explicit_observation_intent =
+                config.enabled && config.case_uuids.iter().any(|uuid| uuid == &case.case_uuid);
             let result = self
                 .run_case(
                     CaseRunContext {

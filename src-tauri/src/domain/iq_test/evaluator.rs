@@ -715,7 +715,10 @@ fn target_matches_model(
         if let Some(models) = reference_models {
             if let Some(matched) = match_reference_model(tested, models) {
                 return matched.family.trim().eq_ignore_ascii_case(&value_lower)
-                    || matched.family_name.trim().eq_ignore_ascii_case(&value_lower);
+                    || matched
+                        .family_name
+                        .trim()
+                        .eq_ignore_ascii_case(&value_lower);
             }
             if let Some(family) = match_reference_family(tested, models) {
                 return family.eq_ignore_ascii_case(&value_lower);
@@ -731,7 +734,10 @@ fn target_matches_model(
     if let Some(models) = reference_models {
         if let Some(matched) = match_reference_model(tested, models) {
             return matched.id.trim().eq_ignore_ascii_case(&value_lower)
-                || matched.display_name.trim().eq_ignore_ascii_case(&value_lower);
+                || matched
+                    .display_name
+                    .trim()
+                    .eq_ignore_ascii_case(&value_lower);
         }
     }
     false
@@ -1331,15 +1337,17 @@ mod tests {
         );
 
         // Ad-hoc custom fingerprint run on a provider without scheduled fingerprint config aligns automatically.
-        let adhoc =
-            resolve_manual_fingerprint_expected_target(ManualFingerprintTargetResolution {
-                tested_model: "gpt-6.3-astra",
-                configured_model: "gpt-6.3-astra",
-                model_override: None,
-                config_expected_target: None,
-                config_has_explicit_observation_intent: false,
-                reference_models: Some(&models),
-            });
-        assert_eq!(adhoc.expected_target.as_deref(), Some("model:gpt-6.3-astra"));
+        let adhoc = resolve_manual_fingerprint_expected_target(ManualFingerprintTargetResolution {
+            tested_model: "gpt-6.3-astra",
+            configured_model: "gpt-6.3-astra",
+            model_override: None,
+            config_expected_target: None,
+            config_has_explicit_observation_intent: false,
+            reference_models: Some(&models),
+        });
+        assert_eq!(
+            adhoc.expected_target.as_deref(),
+            Some("model:gpt-6.3-astra")
+        );
     }
 }
