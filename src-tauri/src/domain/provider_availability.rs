@@ -598,17 +598,28 @@ where
     {
         return Err(("PROBE_PREPARATION".into(), None));
     }
+    let session_id = crate::shared::uuid::new_uuid_v4();
     let (path, protocol, body) = match provider.cli_key.as_str() {
-        "claude" => (
-            "/v1/messages".to_string(),
-            crate::gateway::ProbeProtocol::Anthropic,
-            serde_json::json!({
-                "model": model,
-                "max_tokens": 100,
-                "stream": true,
-                "messages": [{"role": "user", "content": prompt}],
-            }),
-        ),
+        "claude" => {
+            let claude_device_id = format!(
+                "{}{}",
+                crate::shared::uuid::new_uuid_v4().replace('-', ""),
+                crate::shared::uuid::new_uuid_v4().replace('-', "")
+            );
+            (
+                "/v1/messages".to_string(),
+                crate::gateway::ProbeProtocol::Anthropic,
+                serde_json::json!({
+                    "model": model,
+                    "max_tokens": 100,
+                    "stream": true,
+                    "messages": [{"role": "user", "content": prompt}],
+                    "metadata": {
+                        "user_id": format!("user_{claude_device_id}_account__session_{session_id}")
+                    },
+                }),
+            )
+        }
         "gemini" => (
             format!("/v1beta/models/{model}:streamGenerateContent?alt=sse"),
             crate::gateway::ProbeProtocol::Gemini,
@@ -627,17 +638,25 @@ where
                 "messages": [{"role": "user", "content": prompt}],
             }),
         ),
-        "codex" | "grok" => (
+        "codex" => (
             "/v1/responses".to_string(),
             crate::gateway::ProbeProtocol::Responses,
             serde_json::json!({
                 "model": model,
                 "max_output_tokens": 100,
-                "input": if provider.cli_key == "grok" {
-                    serde_json::json!(prompt)
-                } else {
-                    serde_json::json!([{"role": "user", "content": prompt}])
-                },
+                "input": [{"role": "user", "content": prompt}],
+                "prompt_cache_key": session_id,
+                "store": false,
+                "stream": true,
+            }),
+        ),
+        "grok" => (
+            "/v1/responses".to_string(),
+            crate::gateway::ProbeProtocol::Responses,
+            serde_json::json!({
+                "model": model,
+                "max_output_tokens": 100,
+                "input": prompt,
                 "store": false,
                 "stream": true,
             }),
@@ -650,7 +669,11 @@ where
         .method("POST")
         .uri(path.as_str())
         .header(header::CONTENT_TYPE, "application/json")
-        .header(header::ACCEPT, "text/event-stream");
+        .header(header::ACCEPT, "text/event-stream")
+        .header("x-session-id", session_id.as_str());
+    if provider.cli_key == "codex" {
+        request = request.header("session_id", session_id.as_str());
+    }
     if protocol == crate::gateway::ProbeProtocol::Anthropic {
         request = request.header("anthropic-version", "2023-06-01");
     }
@@ -2183,6 +2206,33 @@ mod tests {
         for request in [&requests[0], &requests[1], &requests[3], &requests[4]] {
             assert!(request.contains("\"stream\":true"));
         }
+        assert!(requests[0].contains("_account__session_"));
+        assert!(requests[1].contains("\"prompt_cache_key\":\""));
+        assert!(requests[3].contains("\"prompt_cache_key\":\""));
+        assert!(requests[4].contains("\"prompt_cache_key\":\""));
+        let extract_header = |raw: &str, name: &str| {
+            raw.split("\r\n\r\n")
+                .next()
+                .unwrap_or(raw)
+                .lines()
+                .find_map(|line| {
+                    let (key, value) = line.split_once(':')?;
+                    key.trim()
+                        .eq_ignore_ascii_case(name)
+                        .then(|| value.trim().to_string())
+                })
+                .expect("expected probe session header")
+        };
+        let codex_sessions: HashSet<String> = [&requests[1], &requests[3], &requests[4]]
+            .into_iter()
+            .map(|req| extract_header(req, "session_id"))
+            .collect();
+        assert_eq!(codex_sessions.len(), 3);
+        let all_x_sessions: HashSet<String> = requests
+            .iter()
+            .map(|req| extract_header(req, "x-session-id"))
+            .collect();
+        assert_eq!(all_x_sessions.len(), 5);
         drop(log_writer);
     }
 

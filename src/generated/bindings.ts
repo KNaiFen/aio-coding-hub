@@ -755,7 +755,8 @@ export const commands = {
   async iqTestCaseSetReference(
     caseUuid: string,
     referenceArtifactHtml: string | null,
-    referenceScore: number | null
+    referenceScore: number | null,
+    referenceRole: string | null
   ): Promise<Result<IqTestCase, string>> {
     try {
       return {
@@ -764,6 +765,7 @@ export const commands = {
           caseUuid,
           referenceArtifactHtml,
           referenceScore,
+          referenceRole,
         }),
       };
     } catch (e) {
@@ -2274,6 +2276,8 @@ export type IqTestCase = {
   sortOrder: number;
   referenceArtifactHtml?: string | null;
   referenceScore?: number | null;
+  lowReferenceArtifactHtml?: string | null;
+  lowReferenceScore?: number | null;
   captureFrameCount?: number;
   hasDefaultReference?: boolean;
   createdAt: number;
@@ -2294,8 +2298,11 @@ export type IqTestCaseUpsertInput = {
   sortOrder: number;
   referenceArtifactHtml?: string | null;
   referenceScore?: number | null;
+  lowReferenceArtifactHtml?: string | null;
+  lowReferenceScore?: number | null;
   captureFrameCount?: number;
   resetReferenceToDefault?: boolean;
+  resetLowReferenceToDefault?: boolean;
 };
 export type IqTestUpdatedEvent = {
   providerId: number;

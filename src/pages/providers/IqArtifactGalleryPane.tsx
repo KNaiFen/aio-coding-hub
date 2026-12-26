@@ -1,5 +1,15 @@
 import { useEffect, useMemo, useState } from "react";
-import { BookmarkCheck, Code2, Columns2, Eye, Film, Lock, LockOpen, RotateCcw } from "lucide-react";
+import {
+  AlertTriangle,
+  BookmarkCheck,
+  Code2,
+  Columns2,
+  Eye,
+  Film,
+  Lock,
+  LockOpen,
+  RotateCcw,
+} from "lucide-react";
 import { toast } from "sonner";
 import { IQ_JUDGE_MODE_LABELS, IQ_VERDICT_LABELS } from "../../constants/iqTest";
 import {
@@ -135,19 +145,29 @@ export function IqArtifactGalleryPane({
     }
   };
 
-  const handleSetAsReference = async (artifact: ProviderIqArtifactView) => {
+  const handleSetAsReference = async (
+    artifact: ProviderIqArtifactView,
+    role: "high" | "low" = "high"
+  ) => {
     if (setReferenceMutation.isPending) return;
-    const referenceScore = artifact.judgeScore ?? 95;
+    const referenceScore = artifact.judgeScore ?? (role === "low" ? 30 : 95);
     setPendingReferenceId(artifact.id);
     try {
       await setReferenceMutation.mutateAsync({
         caseUuid: artifact.caseUuid,
         referenceArtifactHtml: artifact.contentText,
         referenceScore,
+        referenceRole: role,
       });
-      toast(`已设为「${artifact.caseName}」的参考答案（标杆分 ${referenceScore}）`);
+      toast(
+        role === "low"
+          ? `已设为「${artifact.caseName}」的低分反例（标杆分 ${referenceScore}）`
+          : `已设为「${artifact.caseName}」的高分参考（标杆分 ${referenceScore}）`
+      );
     } catch (error) {
-      toast(`设为参考答案失败：${formatUnknownError(error)}`);
+      toast(
+        `${role === "low" ? "设为低分反例" : "设为高分参考"}失败：${formatUnknownError(error)}`
+      );
     } finally {
       setPendingReferenceId(null);
     }
@@ -186,7 +206,7 @@ export function IqArtifactGalleryPane({
                     <img
                       src={thumbUrl}
                       alt={`${item.caseName} 缩略图`}
-                      className="h-9 w-12 shrink-0 rounded-[3px] border border-line-subtle bg-white object-cover"
+                      className="h-9 w-12 shrink-0 rounded-[3px] border border-line-subtle bg-white object-contain"
                     />
                   ) : null}
                   <div className="min-w-0 flex-1">
@@ -296,10 +316,23 @@ export function IqArtifactGalleryPane({
               disabled={
                 setReferenceMutation.isPending && pendingReferenceId === selectedArtifact.id
               }
-              onClick={() => void handleSetAsReference(selectedArtifact)}
+              onClick={() => void handleSetAsReference(selectedArtifact, "high")}
             >
               <BookmarkCheck className="h-3.5 w-3.5" aria-hidden="true" />
-              设为参考答案
+              设为高分参考
+            </Button>
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              className="whitespace-nowrap"
+              disabled={
+                setReferenceMutation.isPending && pendingReferenceId === selectedArtifact.id
+              }
+              onClick={() => void handleSetAsReference(selectedArtifact, "low")}
+            >
+              <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
+              设为低分反例
             </Button>
             <Button
               type="button"

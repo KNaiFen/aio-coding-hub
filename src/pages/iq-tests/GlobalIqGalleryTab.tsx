@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQueries } from "@tanstack/react-query";
 import {
+  AlertTriangle,
   BookmarkCheck,
   Code2,
   Columns2,
@@ -221,19 +222,29 @@ export function GlobalIqGalleryTab({
     }
   };
 
-  const handleSetAsReference = async (artifact: ProviderIqArtifactView) => {
+  const handleSetAsReference = async (
+    artifact: ProviderIqArtifactView,
+    role: "high" | "low" = "high"
+  ) => {
     if (setReferenceMutation.isPending) return;
-    const referenceScore = artifact.judgeScore ?? 95;
+    const referenceScore = artifact.judgeScore ?? (role === "low" ? 30 : 95);
     setPendingReferenceId(artifact.id);
     try {
       await setReferenceMutation.mutateAsync({
         caseUuid: artifact.caseUuid,
         referenceArtifactHtml: artifact.contentText,
         referenceScore,
+        referenceRole: role,
       });
-      toast(`已设为「${artifact.caseName}」的参考答案（标杆分 ${referenceScore}）`);
+      toast(
+        role === "low"
+          ? `已设为「${artifact.caseName}」的低分反例（标杆分 ${referenceScore}）`
+          : `已设为「${artifact.caseName}」的高分参考（标杆分 ${referenceScore}）`
+      );
     } catch (error) {
-      toast(`设为参考答案失败：${formatUnknownError(error)}`);
+      toast(
+        `${role === "low" ? "设为低分反例" : "设为高分参考"}失败：${formatUnknownError(error)}`
+      );
     } finally {
       setPendingReferenceId(null);
     }
@@ -423,8 +434,12 @@ export function GlobalIqGalleryTab({
                 setReferencePending={
                   setReferenceMutation.isPending && pendingReferenceId === leftEntry.artifact.id
                 }
-                onSetAsReference={(artifact) => void handleSetAsReference(artifact)}
-                stageHeightClassName="h-[340px] sm:h-[420px]"
+                onSetAsReference={(artifact) => void handleSetAsReference(artifact, "high")}
+                showSetLowReferenceAction
+                setLowReferencePending={
+                  setReferenceMutation.isPending && pendingReferenceId === leftEntry.artifact.id
+                }
+                onSetAsLowReference={(artifact) => void handleSetAsReference(artifact, "low")}
               />
 
               <IqArtifactStage
@@ -445,8 +460,12 @@ export function GlobalIqGalleryTab({
                 setReferencePending={
                   setReferenceMutation.isPending && pendingReferenceId === rightEntry.artifact.id
                 }
-                onSetAsReference={(artifact) => void handleSetAsReference(artifact)}
-                stageHeightClassName="h-[340px] sm:h-[420px]"
+                onSetAsReference={(artifact) => void handleSetAsReference(artifact, "high")}
+                showSetLowReferenceAction
+                setLowReferencePending={
+                  setReferenceMutation.isPending && pendingReferenceId === rightEntry.artifact.id
+                }
+                onSetAsLowReference={(artifact) => void handleSetAsReference(artifact, "low")}
               />
             </div>
           </div>
@@ -517,10 +536,24 @@ export function GlobalIqGalleryTab({
                       setReferenceMutation.isPending &&
                       pendingReferenceId === selectedEntry.artifact.id
                     }
-                    onClick={() => void handleSetAsReference(selectedEntry.artifact)}
+                    onClick={() => void handleSetAsReference(selectedEntry.artifact, "high")}
                   >
                     <BookmarkCheck className="h-3.5 w-3.5" aria-hidden="true" />
-                    设为参考答案
+                    设为高分参考
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    className="whitespace-nowrap"
+                    disabled={
+                      setReferenceMutation.isPending &&
+                      pendingReferenceId === selectedEntry.artifact.id
+                    }
+                    onClick={() => void handleSetAsReference(selectedEntry.artifact, "low")}
+                  >
+                    <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
+                    设为低分反例
                   </Button>
                   <Button
                     type="button"
@@ -551,7 +584,6 @@ export function GlobalIqGalleryTab({
                 providerBadge={formatEntryBadge(selectedEntry)}
                 viewMode={singleViewMode}
                 replayVersion={singleReplayVersion}
-                stageHeightClassName="h-[340px] sm:h-[420px]"
               />
             </section>
 
@@ -575,45 +607,46 @@ export function GlobalIqGalleryTab({
                       aria-pressed={active}
                       onClick={() => setSelectedId(entry.artifact.id)}
                       className={cn(
-                        "group flex min-w-0 flex-col overflow-hidden rounded-md border text-left transition-colors",
+                        "group relative aspect-[4/3] w-full min-w-0 overflow-hidden rounded-md border bg-surface-inset text-left transition-colors",
                         "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/35",
                         active
-                          ? "border-primary bg-state-selected"
-                          : "border-line-subtle bg-surface-panel hover:border-line hover:bg-state-hover/55"
+                          ? "border-primary ring-1 ring-primary/30"
+                          : "border-line-subtle hover:border-line"
                       )}
                     >
-                      <div className="relative flex h-32 w-full items-center justify-center overflow-hidden border-b border-line-subtle bg-surface-inset">
-                        {thumbUrl ? (
-                          <img
-                            src={thumbUrl}
-                            alt={`${entry.providerName} ${entry.artifact.caseName} 缩略图`}
-                            className="h-full w-full bg-white object-cover"
-                          />
-                        ) : (
+                      {thumbUrl ? (
+                        <img
+                          src={thumbUrl}
+                          alt={`${entry.providerName} ${entry.artifact.caseName} 缩略图`}
+                          className="block h-full w-full bg-white object-contain"
+                        />
+                      ) : (
+                        <div className="flex h-full w-full items-center justify-center pb-10">
                           <ImageIcon
                             className="h-5 w-5 text-muted-foreground/50"
                             aria-hidden="true"
                           />
-                        )}
-                        {entry.artifact.isProtected ? (
-                          <span
-                            aria-label="已保护"
-                            className="absolute right-2 top-2 inline-flex items-center rounded border border-amber-500/35 bg-background/85 px-1 py-0.5 text-amber-600 backdrop-blur-sm dark:text-amber-400"
-                          >
-                            <Lock className="h-3 w-3" aria-hidden="true" />
-                          </span>
-                        ) : null}
-                      </div>
-
-                      <div className="space-y-1 p-2.5">
-                        <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
-                          <span className="shrink-0 whitespace-nowrap font-mono">
-                            [{cliShortLabel(entry.cliKey)}]
-                          </span>
-                          <span className="min-w-0 truncate">{entry.providerName}</span>
                         </div>
+                      )}
 
-                        <div className="flex items-center justify-between gap-2 text-xs">
+                      {entry.artifact.isProtected ? (
+                        <span
+                          aria-label="已保护"
+                          className="absolute right-2 top-2 inline-flex items-center rounded border border-amber-500/35 bg-background/80 px-1 py-0.5 text-amber-600 backdrop-blur-sm dark:text-amber-400"
+                        >
+                          <Lock className="h-3 w-3" aria-hidden="true" />
+                        </span>
+                      ) : null}
+
+                      <div
+                        className={cn(
+                          "absolute inset-x-0 bottom-0 space-y-0.5 border-t border-line-subtle/60 px-2.5 py-1.5 backdrop-blur-md transition-colors",
+                          active
+                            ? "bg-state-selected/80 text-state-selected-foreground"
+                            : "bg-surface-panel/72 group-hover:bg-surface-panel/82"
+                        )}
+                      >
+                        <div className="flex items-center justify-between gap-2 text-xs leading-tight">
                           <span className="inline-flex min-w-0 items-center gap-1.5 font-medium text-foreground">
                             <span
                               aria-hidden="true"
@@ -626,7 +659,7 @@ export function GlobalIqGalleryTab({
                           </span>
                           <span
                             className={cn(
-                              "shrink-0 font-mono text-[11px] font-semibold tabular-nums",
+                              "shrink-0 whitespace-nowrap font-mono text-[11px] font-semibold tabular-nums",
                               verdictTextClass(entry.artifact.judgeVerdict)
                             )}
                           >
@@ -636,8 +669,16 @@ export function GlobalIqGalleryTab({
                           </span>
                         </div>
 
-                        <div className="font-mono text-[10.5px] tabular-nums text-muted-foreground">
-                          {formatIqRunTime(entry.artifact.createdAtMs)}
+                        <div className="flex items-center justify-between gap-2 text-[10.5px] leading-tight text-muted-foreground">
+                          <span className="inline-flex min-w-0 items-center gap-1">
+                            <span className="shrink-0 whitespace-nowrap font-mono">
+                              [{cliShortLabel(entry.cliKey)}]
+                            </span>
+                            <span className="min-w-0 truncate">{entry.providerName}</span>
+                          </span>
+                          <span className="shrink-0 whitespace-nowrap font-mono tabular-nums">
+                            {formatIqRunTime(entry.artifact.createdAtMs)}
+                          </span>
                         </div>
                       </div>
                     </button>

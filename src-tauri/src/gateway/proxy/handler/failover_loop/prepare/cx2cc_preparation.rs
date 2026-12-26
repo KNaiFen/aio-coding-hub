@@ -255,6 +255,7 @@ pub(super) async fn prepare<R: tauri::Runtime>(args: Cx2ccPreparationInput<'_, R
         codex_session_id_completion::ApplyCodexSessionIdCompletionInput {
             ctx: args.ctx,
             enabled: args.input.enable_codex_session_id_completion,
+            use_fingerprint_cache: args.input.internal_context.is_none(),
             source_cli_key: &source_cli_key,
             session_id: args.input.session_id.as_deref(),
             base_headers: &args.input.base_headers,

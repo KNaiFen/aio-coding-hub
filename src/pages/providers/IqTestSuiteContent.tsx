@@ -68,6 +68,8 @@ type CaseDraft = {
   sortOrder: number;
   referenceArtifactHtml: string;
   referenceScore: string;
+  lowReferenceArtifactHtml: string;
+  lowReferenceScore: string;
   captureFrameCount: number;
 };
 
@@ -87,6 +89,8 @@ function createNewCaseDraft(sortOrder: number): CaseDraft {
     sortOrder,
     referenceArtifactHtml: "",
     referenceScore: "95",
+    lowReferenceArtifactHtml: "",
+    lowReferenceScore: "30",
     captureFrameCount: 6,
   };
 }
@@ -109,6 +113,8 @@ function caseToDraft(item: IqTestCase): { draft: CaseDraft; parseError: string |
       sortOrder: item.sortOrder,
       referenceArtifactHtml: item.referenceArtifactHtml ?? "",
       referenceScore: item.referenceScore != null ? String(item.referenceScore) : "",
+      lowReferenceArtifactHtml: item.lowReferenceArtifactHtml ?? "",
+      lowReferenceScore: item.lowReferenceScore != null ? String(item.lowReferenceScore) : "",
       captureFrameCount: item.captureFrameCount ?? 6,
     },
     parseError: parsed.parseError,
@@ -150,7 +156,7 @@ function validateVisualReferenceFields(draft: CaseDraft): string | null {
   if (draft.caseKind !== "visual_html") return null;
   const html = draft.referenceArtifactHtml.trim();
   if (html && new TextEncoder().encode(html).length > MAX_REFERENCE_HTML_BYTES) {
-    return "视觉参考答案不能超过 128 KiB";
+    return "高分视觉参考答案不能超过 128 KiB";
   }
   const rawScore = draft.referenceScore.trim();
   if (rawScore) {
@@ -160,7 +166,22 @@ function validateVisualReferenceFields(draft: CaseDraft): string | null {
       IQ_TEST_LIMITS.referenceScore.max
     );
     if (score == null) {
-      return `参考标杆分必须为 ${IQ_TEST_LIMITS.referenceScore.min}–${IQ_TEST_LIMITS.referenceScore.max} 的整数`;
+      return `高分参考标杆分必须为 ${IQ_TEST_LIMITS.referenceScore.min}–${IQ_TEST_LIMITS.referenceScore.max} 的整数`;
+    }
+  }
+  const lowHtml = draft.lowReferenceArtifactHtml.trim();
+  if (lowHtml && new TextEncoder().encode(lowHtml).length > MAX_REFERENCE_HTML_BYTES) {
+    return "低分反例源码不能超过 128 KiB";
+  }
+  const rawLowScore = draft.lowReferenceScore.trim();
+  if (rawLowScore) {
+    const lowScore = parseIntInRange(
+      rawLowScore,
+      IQ_TEST_LIMITS.referenceScore.min,
+      IQ_TEST_LIMITS.referenceScore.max
+    );
+    if (lowScore == null) {
+      return `低分反例标杆分必须为 ${IQ_TEST_LIMITS.referenceScore.min}–${IQ_TEST_LIMITS.referenceScore.max} 的整数`;
     }
   }
   return null;
@@ -271,6 +292,7 @@ export function IqTestSuiteContent({ active = true, onBusyChange }: IqTestSuiteC
   const [hideDisabled, setHideDisabled] = useState(false);
   const [togglingCaseUuid, setTogglingCaseUuid] = useState<string | null>(null);
   const referenceFileInputRef = useRef<HTMLInputElement>(null);
+  const importReferenceRoleRef = useRef<"high" | "low">("high");
 
   const disabledCount = useMemo(
     () => cases.filter((item) => !item.enabled).length,
@@ -451,6 +473,8 @@ export function IqTestSuiteContent({ active = true, onBusyChange }: IqTestSuiteC
         sortOrder: item.sortOrder,
         referenceArtifactHtml: item.referenceArtifactHtml,
         referenceScore: item.referenceScore,
+        lowReferenceArtifactHtml: item.lowReferenceArtifactHtml,
+        lowReferenceScore: item.lowReferenceScore,
         captureFrameCount: item.captureFrameCount,
       });
       if (!isCreating && selectedCaseUuid === saved.caseUuid) {
@@ -464,9 +488,9 @@ export function IqTestSuiteContent({ active = true, onBusyChange }: IqTestSuiteC
     }
   };
 
-  const handleSaveBuiltinVisualSettings = async (resetToDefault = false) => {
+  const handleSaveBuiltinVisualSettings = async (resetTarget: "none" | "high" | "low" = "none") => {
     if (!selectedCase || !caseDraft || upsertCaseMutation.isPending) return;
-    if (!resetToDefault && builtinVisualValidationError) return;
+    if (resetTarget === "none" && builtinVisualValidationError) return;
     const html = caseDraft.referenceArtifactHtml.trim();
     const scoreRaw = caseDraft.referenceScore.trim();
     const parsedScore = scoreRaw
@@ -477,6 +501,17 @@ export function IqTestSuiteContent({ active = true, onBusyChange }: IqTestSuiteC
         )
       : html
         ? 95
+        : null;
+    const lowHtml = caseDraft.lowReferenceArtifactHtml.trim();
+    const lowScoreRaw = caseDraft.lowReferenceScore.trim();
+    const parsedLowScore = lowScoreRaw
+      ? parseIntInRange(
+          lowScoreRaw,
+          IQ_TEST_LIMITS.referenceScore.min,
+          IQ_TEST_LIMITS.referenceScore.max
+        )
+      : lowHtml
+        ? 30
         : null;
     try {
       const saved = await upsertCaseMutation.mutateAsync({
@@ -492,16 +527,30 @@ export function IqTestSuiteContent({ active = true, onBusyChange }: IqTestSuiteC
         temperature: selectedCase.temperature,
         enabled: caseDraft.enabled,
         sortOrder: selectedCase.sortOrder,
-        referenceArtifactHtml: resetToDefault ? null : html || null,
-        referenceScore: resetToDefault ? null : parsedScore,
+        referenceArtifactHtml: resetTarget === "high" ? null : html || null,
+        referenceScore: resetTarget === "high" ? null : parsedScore,
+        lowReferenceArtifactHtml: resetTarget === "low" ? null : lowHtml || null,
+        lowReferenceScore: resetTarget === "low" ? null : parsedLowScore,
         captureFrameCount: caseDraft.captureFrameCount,
-        resetReferenceToDefault: resetToDefault,
+        resetReferenceToDefault: resetTarget === "high",
+        resetLowReferenceToDefault: resetTarget === "low",
       });
       selectCase(saved);
-      toast(resetToDefault ? "已恢复内置默认参考答案（6.2Sol · 95 分）" : "已保存画图参考与截帧设置");
+      toast(
+        resetTarget === "high"
+          ? "已恢复内置高分参考标杆（6.2Sol · 95 分）"
+          : resetTarget === "low"
+            ? "已恢复内置低分反例标杆（30 分）"
+            : "已保存画图双标杆参考与截帧设置"
+      );
     } catch (error) {
       toast(`保存参考设置失败：${formatUnknownError(error)}`);
     }
+  };
+
+  const triggerImportReferenceFile = (role: "high" | "low") => {
+    importReferenceRoleRef.current = role;
+    referenceFileInputRef.current?.click();
   };
 
   const handleImportReferenceFile = async (event: ChangeEvent<HTMLInputElement>) => {
@@ -512,18 +561,25 @@ export function IqTestSuiteContent({ active = true, onBusyChange }: IqTestSuiteC
       toast("参考文件不能超过 128 KiB");
       return;
     }
+    const role = importReferenceRoleRef.current;
     try {
       const text = await file.text();
       setCaseDraft((prev) =>
         prev
-          ? {
-              ...prev,
-              referenceArtifactHtml: text,
-              referenceScore: prev.referenceScore.trim() || "95",
-            }
+          ? role === "low"
+            ? {
+                ...prev,
+                lowReferenceArtifactHtml: text,
+                lowReferenceScore: prev.lowReferenceScore.trim() || "30",
+              }
+            : {
+                ...prev,
+                referenceArtifactHtml: text,
+                referenceScore: prev.referenceScore.trim() || "95",
+              }
           : prev
       );
-      toast(`已载入参考文件：${file.name}`);
+      toast(`已载入${role === "low" ? "低分反例" : "高分参考"}文件：${file.name}`);
     } catch (error) {
       toast(`读取文件失败：${formatUnknownError(error)}`);
     }
@@ -556,6 +612,23 @@ export function IqTestSuiteContent({ active = true, onBusyChange }: IqTestSuiteC
             ? 95
             : null
         : null;
+    const lowRefHtml =
+      caseDraft.caseKind === "visual_html"
+        ? caseDraft.lowReferenceArtifactHtml.trim() || null
+        : null;
+    const lowRefScoreRaw = caseDraft.lowReferenceScore.trim();
+    const lowRefScore =
+      caseDraft.caseKind === "visual_html"
+        ? lowRefScoreRaw
+          ? parseIntInRange(
+              lowRefScoreRaw,
+              IQ_TEST_LIMITS.referenceScore.min,
+              IQ_TEST_LIMITS.referenceScore.max
+            )
+          : lowRefHtml
+            ? 30
+            : null
+        : null;
 
     try {
       const saved = await upsertCaseMutation.mutateAsync({
@@ -573,6 +646,8 @@ export function IqTestSuiteContent({ active = true, onBusyChange }: IqTestSuiteC
         sortOrder: caseDraft.sortOrder,
         referenceArtifactHtml: refHtml,
         referenceScore: refScore,
+        lowReferenceArtifactHtml: lowRefHtml,
+        lowReferenceScore: lowRefScore,
         captureFrameCount: caseDraft.caseKind === "visual_html" ? caseDraft.captureFrameCount : 6,
       });
       selectCase(saved);
@@ -613,6 +688,9 @@ export function IqTestSuiteContent({ active = true, onBusyChange }: IqTestSuiteC
       ((selectedCase.referenceArtifactHtml ?? "").trim() !==
         caseDraft.referenceArtifactHtml.trim() ||
         String(selectedCase.referenceScore ?? "") !== caseDraft.referenceScore.trim() ||
+        (selectedCase.lowReferenceArtifactHtml ?? "").trim() !==
+          caseDraft.lowReferenceArtifactHtml.trim() ||
+        String(selectedCase.lowReferenceScore ?? "") !== caseDraft.lowReferenceScore.trim() ||
         (selectedCase.captureFrameCount ?? 6) !== caseDraft.captureFrameCount)
   );
 
@@ -767,11 +845,12 @@ export function IqTestSuiteContent({ active = true, onBusyChange }: IqTestSuiteC
                       htmlFor="iq-global-fingerprint-concurrency"
                       className="whitespace-nowrap text-muted-foreground"
                     >
-                      指纹默认并发
+                      测试并发数
                     </label>
                     <Select
                       id="iq-global-fingerprint-concurrency"
-                      aria-label="指纹默认并发数"
+                      aria-label="测试并发数"
+                      title="同一供应商测试时，全部题目与指纹采样共享的并发槽位"
                       value={globalDraft.fingerprintConcurrency}
                       disabled={saveGlobalMutation.isPending}
                       onChange={(event) => {
@@ -1031,45 +1110,17 @@ export function IqTestSuiteContent({ active = true, onBusyChange }: IqTestSuiteC
                 </div>
 
                 {selectedCase.caseKind === "visual_html" ? (
-                  <div className="space-y-3 border-b border-line-subtle pb-4">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div>
-                        <div className="text-[13px] font-semibold tracking-[-0.01em] text-foreground">
-                          视觉参考标杆与截帧设置
-                        </div>
-                        <p className="mt-0.5 text-[11.5px] text-muted-foreground">
-                          裁判会将候选作品的连续多帧实拍与参考标杆画面并排对比打分（仅校准质量水准，不因画风不同扣分）。
-                        </p>
+                  <div className="space-y-4 border-b border-line-subtle pb-4">
+                    <div>
+                      <div className="text-[13px] font-semibold tracking-[-0.01em] text-foreground">
+                        视觉双标杆校准与截帧设置
                       </div>
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <Button
-                          type="button"
-                          variant="secondary"
-                          size="sm"
-                          className="h-8 whitespace-nowrap text-xs"
-                          disabled={upsertCaseMutation.isPending}
-                          onClick={() => referenceFileInputRef.current?.click()}
-                        >
-                          <Upload className="h-3 w-3" aria-hidden="true" />
-                          导入 HTML/SVG
-                        </Button>
-                        {selectedCase.hasDefaultReference ? (
-                          <Button
-                            type="button"
-                            variant="secondary"
-                            size="sm"
-                            className="h-8 whitespace-nowrap text-xs"
-                            disabled={upsertCaseMutation.isPending}
-                            onClick={() => void handleSaveBuiltinVisualSettings(true)}
-                          >
-                            <RotateCcw className="h-3 w-3" aria-hidden="true" />
-                            恢复默认（6.2Sol · 95分）
-                          </Button>
-                        ) : null}
-                      </div>
+                      <p className="mt-0.5 text-[11.5px] text-muted-foreground">
+                        支持同时提供高分标杆与低分反例，裁判会将候选多帧实拍与两极标尺对比打分（仅校准质量水准，不因画风不同扣分）。
+                      </p>
                     </div>
 
-                    <div className="grid gap-3 sm:grid-cols-2">
+                    <div className="grid gap-3 sm:grid-cols-3">
                       <FormField label="截帧数量" hint="自动生成多帧切片供裁判评判动画">
                         {(id, hintId) => (
                           <Select
@@ -1094,7 +1145,7 @@ export function IqTestSuiteContent({ active = true, onBusyChange }: IqTestSuiteC
                         )}
                       </FormField>
 
-                      <FormField label="参考标杆分（0–100）" hint="锚定参考作品代表的分数基准">
+                      <FormField label="高分标杆分（0–100）" hint="锚定高分参考作品基准">
                         {(id, hintId) => (
                           <Input
                             id={id}
@@ -1117,35 +1168,193 @@ export function IqTestSuiteContent({ active = true, onBusyChange }: IqTestSuiteC
                           />
                         )}
                       </FormField>
+
+                      <FormField label="低分反例分（0–100）" hint="锚定典型低分反例基准">
+                        {(id, hintId) => (
+                          <Input
+                            id={id}
+                            aria-label="低分反例标杆分"
+                            aria-describedby={hintId}
+                            type="number"
+                            min={IQ_TEST_LIMITS.referenceScore.min}
+                            max={IQ_TEST_LIMITS.referenceScore.max}
+                            step={1}
+                            className="tabular-nums"
+                            placeholder="30"
+                            value={caseDraft.lowReferenceScore}
+                            disabled={upsertCaseMutation.isPending}
+                            onChange={(event) => {
+                              const value = event.currentTarget.value;
+                              setCaseDraft((prev) =>
+                                prev ? { ...prev, lowReferenceScore: value } : prev
+                              );
+                            }}
+                          />
+                        )}
+                      </FormField>
                     </div>
 
-                    <FormField
-                      label="参考答案源码（HTML / SVG，可选，≤128 KiB）"
-                      hint={
-                        caseDraft.referenceArtifactHtml.trim()
-                          ? `已填写 ${(new TextEncoder().encode(caseDraft.referenceArtifactHtml.trim()).length / 1024).toFixed(1)} KiB`
-                          : "留空则不使用参考图对比"
-                      }
-                    >
-                      {(id, hintId) => (
-                        <Textarea
-                          id={id}
-                          aria-label="参考答案源码"
-                          aria-describedby={hintId}
-                          rows={5}
-                          className="font-mono text-[11px]"
-                          placeholder="粘贴完整自包含 HTML 或 SVG，或点击上方「导入 HTML/SVG」"
-                          value={caseDraft.referenceArtifactHtml}
-                          disabled={upsertCaseMutation.isPending}
-                          onChange={(event) => {
-                            const value = event.currentTarget.value;
-                            setCaseDraft((prev) =>
-                              prev ? { ...prev, referenceArtifactHtml: value } : prev
-                            );
-                          }}
-                        />
-                      )}
-                    </FormField>
+                    <div className="space-y-2 border-t border-line-subtle/70 pt-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-xs font-medium text-foreground">高分参考标杆</span>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            size="sm"
+                            className="h-7 whitespace-nowrap text-xs"
+                            disabled={upsertCaseMutation.isPending}
+                            onClick={() => triggerImportReferenceFile("high")}
+                          >
+                            <Upload className="h-3 w-3" aria-hidden="true" />
+                            导入高分 HTML/SVG
+                          </Button>
+                          {selectedCase.hasDefaultReference ? (
+                            <Button
+                              type="button"
+                              variant="secondary"
+                              size="sm"
+                              className="h-7 whitespace-nowrap text-xs"
+                              disabled={upsertCaseMutation.isPending}
+                              onClick={() => void handleSaveBuiltinVisualSettings("high")}
+                            >
+                              <RotateCcw className="h-3 w-3" aria-hidden="true" />
+                              恢复默认（6.2Sol · 95分）
+                            </Button>
+                          ) : null}
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            className="h-7 whitespace-nowrap text-xs text-muted-foreground"
+                            disabled={
+                              upsertCaseMutation.isPending ||
+                              !caseDraft.referenceArtifactHtml.trim()
+                            }
+                            onClick={() =>
+                              setCaseDraft((prev) =>
+                                prev
+                                  ? { ...prev, referenceArtifactHtml: "", referenceScore: "" }
+                                  : prev
+                              )
+                            }
+                          >
+                            清空高分
+                          </Button>
+                        </div>
+                      </div>
+
+                      <FormField
+                        label="高分参考源码（HTML / SVG，可选，≤128 KiB）"
+                        hint={
+                          caseDraft.referenceArtifactHtml.trim()
+                            ? `已填写 ${(new TextEncoder().encode(caseDraft.referenceArtifactHtml.trim()).length / 1024).toFixed(1)} KiB`
+                            : "留空则不使用高分参考图对比"
+                        }
+                      >
+                        {(id, hintId) => (
+                          <Textarea
+                            id={id}
+                            aria-label="参考答案源码"
+                            aria-describedby={hintId}
+                            rows={4}
+                            className="font-mono text-[11px]"
+                            placeholder="粘贴完整自包含高分 HTML 或 SVG，或点击上方「导入高分 HTML/SVG」"
+                            value={caseDraft.referenceArtifactHtml}
+                            disabled={upsertCaseMutation.isPending}
+                            onChange={(event) => {
+                              const value = event.currentTarget.value;
+                              setCaseDraft((prev) =>
+                                prev ? { ...prev, referenceArtifactHtml: value } : prev
+                              );
+                            }}
+                          />
+                        )}
+                      </FormField>
+                    </div>
+
+                    <div className="space-y-2 border-t border-line-subtle/70 pt-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-xs font-medium text-foreground">低分反例标杆</span>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            size="sm"
+                            className="h-7 whitespace-nowrap text-xs"
+                            disabled={upsertCaseMutation.isPending}
+                            onClick={() => triggerImportReferenceFile("low")}
+                          >
+                            <Upload className="h-3 w-3" aria-hidden="true" />
+                            导入低分 HTML/SVG
+                          </Button>
+                          {selectedCase.hasDefaultReference ? (
+                            <Button
+                              type="button"
+                              variant="secondary"
+                              size="sm"
+                              className="h-7 whitespace-nowrap text-xs"
+                              disabled={upsertCaseMutation.isPending}
+                              onClick={() => void handleSaveBuiltinVisualSettings("low")}
+                            >
+                              <RotateCcw className="h-3 w-3" aria-hidden="true" />
+                              恢复默认低分反例（30分）
+                            </Button>
+                          ) : null}
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            className="h-7 whitespace-nowrap text-xs text-muted-foreground"
+                            disabled={
+                              upsertCaseMutation.isPending ||
+                              !caseDraft.lowReferenceArtifactHtml.trim()
+                            }
+                            onClick={() =>
+                              setCaseDraft((prev) =>
+                                prev
+                                  ? {
+                                      ...prev,
+                                      lowReferenceArtifactHtml: "",
+                                      lowReferenceScore: "",
+                                    }
+                                  : prev
+                              )
+                            }
+                          >
+                            清空低分
+                          </Button>
+                        </div>
+                      </div>
+
+                      <FormField
+                        label="低分反例源码（HTML / SVG，可选，≤128 KiB）"
+                        hint={
+                          caseDraft.lowReferenceArtifactHtml.trim()
+                            ? `已填写 ${(new TextEncoder().encode(caseDraft.lowReferenceArtifactHtml.trim()).length / 1024).toFixed(1)} KiB`
+                            : "留空则不使用低分反例对比"
+                        }
+                      >
+                        {(id, hintId) => (
+                          <Textarea
+                            id={id}
+                            aria-label="低分反例源码"
+                            aria-describedby={hintId}
+                            rows={4}
+                            className="font-mono text-[11px]"
+                            placeholder="粘贴典型低分反例 HTML 或 SVG，或从画图画廊一键设为低分反例"
+                            value={caseDraft.lowReferenceArtifactHtml}
+                            disabled={upsertCaseMutation.isPending}
+                            onChange={(event) => {
+                              const value = event.currentTarget.value;
+                              setCaseDraft((prev) =>
+                                prev ? { ...prev, lowReferenceArtifactHtml: value } : prev
+                              );
+                            }}
+                          />
+                        )}
+                      </FormField>
+                    </div>
 
                     {builtinVisualValidationError ? (
                       <p role="alert" className="text-xs text-rose-600 dark:text-rose-400">
@@ -1153,23 +1362,7 @@ export function IqTestSuiteContent({ active = true, onBusyChange }: IqTestSuiteC
                       </p>
                     ) : null}
 
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        className="h-7 whitespace-nowrap text-xs text-muted-foreground"
-                        disabled={
-                          upsertCaseMutation.isPending || !caseDraft.referenceArtifactHtml.trim()
-                        }
-                        onClick={() =>
-                          setCaseDraft((prev) =>
-                            prev ? { ...prev, referenceArtifactHtml: "", referenceScore: "" } : prev
-                          )
-                        }
-                      >
-                        清空参考答案
-                      </Button>
+                    <div className="flex flex-wrap items-center justify-end gap-2">
                       <Button
                         type="button"
                         variant="primary"
@@ -1180,7 +1373,7 @@ export function IqTestSuiteContent({ active = true, onBusyChange }: IqTestSuiteC
                           Boolean(builtinVisualValidationError) ||
                           upsertCaseMutation.isPending
                         }
-                        onClick={() => void handleSaveBuiltinVisualSettings(false)}
+                        onClick={() => void handleSaveBuiltinVisualSettings("none")}
                       >
                         {upsertCaseMutation.isPending ? "保存中…" : "保存参考设置"}
                       </Button>
@@ -1677,19 +1870,30 @@ export function IqTestSuiteContent({ active = true, onBusyChange }: IqTestSuiteC
                     <div className="space-y-3 rounded-md border border-line-subtle bg-surface-inset/35 p-3.5">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="text-xs font-semibold text-foreground">
-                          视觉参考标杆与截帧设置（可选）
+                          视觉双标杆参考与截帧设置（可选）
                         </div>
-                        <div className="flex items-center gap-1.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
                           <Button
                             type="button"
                             variant="secondary"
                             size="sm"
                             className="h-7 whitespace-nowrap text-xs"
                             disabled={upsertCaseMutation.isPending}
-                            onClick={() => referenceFileInputRef.current?.click()}
+                            onClick={() => triggerImportReferenceFile("high")}
                           >
                             <Upload className="h-3 w-3" aria-hidden="true" />
-                            导入 HTML/SVG
+                            导入高分
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            size="sm"
+                            className="h-7 whitespace-nowrap text-xs"
+                            disabled={upsertCaseMutation.isPending}
+                            onClick={() => triggerImportReferenceFile("low")}
+                          >
+                            <Upload className="h-3 w-3" aria-hidden="true" />
+                            导入低分
                           </Button>
                           {caseDraft.referenceArtifactHtml.trim() ? (
                             <Button
@@ -1706,13 +1910,35 @@ export function IqTestSuiteContent({ active = true, onBusyChange }: IqTestSuiteC
                                 )
                               }
                             >
-                              清空
+                              清空高分
+                            </Button>
+                          ) : null}
+                          {caseDraft.lowReferenceArtifactHtml.trim() ? (
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              className="h-7 whitespace-nowrap text-xs text-muted-foreground"
+                              disabled={upsertCaseMutation.isPending}
+                              onClick={() =>
+                                setCaseDraft((prev) =>
+                                  prev
+                                    ? {
+                                        ...prev,
+                                        lowReferenceArtifactHtml: "",
+                                        lowReferenceScore: "",
+                                      }
+                                    : prev
+                                )
+                              }
+                            >
+                              清空低分
                             </Button>
                           ) : null}
                         </div>
                       </div>
 
-                      <div className="grid gap-3 sm:grid-cols-2">
+                      <div className="grid gap-3 sm:grid-cols-3">
                         <FormField label="截帧数量">
                           {(id) => (
                             <Select
@@ -1736,7 +1962,7 @@ export function IqTestSuiteContent({ active = true, onBusyChange }: IqTestSuiteC
                           )}
                         </FormField>
 
-                        <FormField label="参考标杆分（0–100）">
+                        <FormField label="高分标杆分（0–100）">
                           {(id) => (
                             <Input
                               id={id}
@@ -1758,22 +1984,65 @@ export function IqTestSuiteContent({ active = true, onBusyChange }: IqTestSuiteC
                             />
                           )}
                         </FormField>
+
+                        <FormField label="低分反例分（0–100）">
+                          {(id) => (
+                            <Input
+                              id={id}
+                              aria-label="低分反例标杆分"
+                              type="number"
+                              min={IQ_TEST_LIMITS.referenceScore.min}
+                              max={IQ_TEST_LIMITS.referenceScore.max}
+                              step={1}
+                              className="tabular-nums"
+                              placeholder="30"
+                              value={caseDraft.lowReferenceScore}
+                              disabled={upsertCaseMutation.isPending}
+                              onChange={(event) => {
+                                const value = event.currentTarget.value;
+                                setCaseDraft((prev) =>
+                                  prev ? { ...prev, lowReferenceScore: value } : prev
+                                );
+                              }}
+                            />
+                          )}
+                        </FormField>
                       </div>
 
-                      <FormField label="参考答案源码（HTML / SVG，可选，≤128 KiB）">
+                      <FormField label="高分参考源码（HTML / SVG，可选，≤128 KiB）">
                         {(id) => (
                           <Textarea
                             id={id}
                             aria-label="参考答案源码"
-                            rows={4}
+                            rows={3}
                             className="font-mono text-[11px]"
-                            placeholder="粘贴优秀参考 HTML/SVG，或从画廊一键设为本题参考答案"
+                            placeholder="粘贴优秀高分参考 HTML/SVG，或从画廊一键设为高分参考"
                             value={caseDraft.referenceArtifactHtml}
                             disabled={upsertCaseMutation.isPending}
                             onChange={(event) => {
                               const value = event.currentTarget.value;
                               setCaseDraft((prev) =>
                                 prev ? { ...prev, referenceArtifactHtml: value } : prev
+                              );
+                            }}
+                          />
+                        )}
+                      </FormField>
+
+                      <FormField label="低分反例源码（HTML / SVG，可选，≤128 KiB）">
+                        {(id) => (
+                          <Textarea
+                            id={id}
+                            aria-label="低分反例源码"
+                            rows={3}
+                            className="font-mono text-[11px]"
+                            placeholder="粘贴典型低分反例 HTML/SVG，或从画廊一键设为低分反例"
+                            value={caseDraft.lowReferenceArtifactHtml}
+                            disabled={upsertCaseMutation.isPending}
+                            onChange={(event) => {
+                              const value = event.currentTarget.value;
+                              setCaseDraft((prev) =>
+                                prev ? { ...prev, lowReferenceArtifactHtml: value } : prev
                               );
                             }}
                           />

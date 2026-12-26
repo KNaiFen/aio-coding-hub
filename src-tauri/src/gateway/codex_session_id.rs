@@ -425,6 +425,31 @@ pub(super) fn complete_codex_session_identifiers(
     headers: &mut HeaderMap,
     request_body: Option<&mut Value>,
 ) -> CodexSessionCompletionResult {
+    complete_codex_session_identifiers_inner(
+        Some(cache),
+        now_unix,
+        now_unix_ms,
+        headers,
+        request_body,
+    )
+}
+
+pub(super) fn complete_codex_session_identifiers_without_cache(
+    now_unix: i64,
+    now_unix_ms: i64,
+    headers: &mut HeaderMap,
+    request_body: Option<&mut Value>,
+) -> CodexSessionCompletionResult {
+    complete_codex_session_identifiers_inner(None, now_unix, now_unix_ms, headers, request_body)
+}
+
+fn complete_codex_session_identifiers_inner(
+    cache: Option<&mut CodexSessionIdCache>,
+    now_unix: i64,
+    now_unix_ms: i64,
+    headers: &mut HeaderMap,
+    request_body: Option<&mut Value>,
+) -> CodexSessionCompletionResult {
     let header_session_id =
         normalize_codex_session_id(header_string(headers, "session_id").as_deref());
     let header_x_session_id =
@@ -481,7 +506,7 @@ pub(super) fn complete_codex_session_identifiers(
 
     let (mut session_id, mut source, mut action) = if let Some((value, src)) = existing.clone() {
         (value, src, "none")
-    } else {
+    } else if let Some(cache) = cache {
         let (value, src, act) = get_or_create_from_fingerprint(
             cache,
             now_unix,
@@ -490,6 +515,12 @@ pub(super) fn complete_codex_session_identifiers(
             request_body.as_deref(),
         );
         (value, src, act)
+    } else {
+        (
+            generate_uuid_v7_like(now_unix_ms),
+            "generated_uuid_v7",
+            "generated_uuid_v7",
+        )
     };
 
     // If both required fields present (session_id + prompt_cache_key), keep as-is (idempotent).

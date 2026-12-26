@@ -9,6 +9,7 @@ use serde_json::Value;
 pub(super) struct ApplyCodexSessionIdCompletionInput<'a, R: tauri::Runtime = tauri::Wry> {
     pub(super) ctx: CommonCtx<'a, R>,
     pub(super) enabled: bool,
+    pub(super) use_fingerprint_cache: bool,
     pub(super) source_cli_key: &'a str,
     pub(super) session_id: Option<&'a str>,
     pub(super) base_headers: &'a HeaderMap,
@@ -27,6 +28,7 @@ pub(super) fn apply_if_needed<R: tauri::Runtime>(
     let ApplyCodexSessionIdCompletionInput {
         ctx,
         enabled,
+        use_fingerprint_cache,
         source_cli_key,
         session_id,
         base_headers,
@@ -38,10 +40,19 @@ pub(super) fn apply_if_needed<R: tauri::Runtime>(
         return None;
     }
 
-    let completion = {
+    let completion = if use_fingerprint_cache {
         let mut cache = ctx.state.codex_session_cache.lock_or_recover();
         complete_translated_codex_request(
-            &mut cache,
+            Some(&mut cache),
+            ctx.created_at,
+            ctx.created_at_ms,
+            base_headers,
+            session_id,
+            upstream_body_bytes.as_ref(),
+        )
+    } else {
+        complete_translated_codex_request(
+            None,
             ctx.created_at,
             ctx.created_at_ms,
             base_headers,
@@ -117,7 +128,7 @@ pub(super) fn inject_session_headers_if_needed(headers: &mut HeaderMap, session_
 }
 
 fn complete_translated_codex_request(
-    cache: &mut CodexSessionIdCache,
+    cache: Option<&mut CodexSessionIdCache>,
     now_unix: i64,
     now_unix_ms: i64,
     base_headers: &HeaderMap,
@@ -128,13 +139,21 @@ fn complete_translated_codex_request(
     inject_session_headers_if_needed(&mut headers, session_id);
 
     let mut request_body = serde_json::from_slice::<Value>(upstream_body_bytes).ok()?;
-    let result = codex_session_id::complete_codex_session_identifiers(
-        cache,
-        now_unix,
-        now_unix_ms,
-        &mut headers,
-        Some(&mut request_body),
-    );
+    let result = match cache {
+        Some(cache) => codex_session_id::complete_codex_session_identifiers(
+            cache,
+            now_unix,
+            now_unix_ms,
+            &mut headers,
+            Some(&mut request_body),
+        ),
+        None => codex_session_id::complete_codex_session_identifiers_without_cache(
+            now_unix,
+            now_unix_ms,
+            &mut headers,
+            Some(&mut request_body),
+        ),
+    };
     let body_bytes = if result.changed_body {
         serde_json::to_vec(&request_body).ok()
     } else {
@@ -164,7 +183,7 @@ mod tests {
         let encoded = serde_json::to_vec(&body).expect("serialize");
 
         let completion = complete_translated_codex_request(
-            &mut cache,
+            Some(&mut cache),
             1_710_000_000,
             1_710_000_000_123,
             &HeaderMap::new(),
@@ -193,7 +212,7 @@ mod tests {
         let encoded = serde_json::to_vec(&body).expect("serialize");
 
         let first = complete_translated_codex_request(
-            &mut cache,
+            Some(&mut cache),
             1_710_000_000,
             1_710_000_000_123,
             &HeaderMap::new(),
@@ -202,7 +221,7 @@ mod tests {
         )
         .expect("first completion");
         let second = complete_translated_codex_request(
-            &mut cache,
+            Some(&mut cache),
             1_710_000_100,
             1_710_000_100_456,
             &HeaderMap::new(),
@@ -214,6 +233,39 @@ mod tests {
         assert_eq!(first.result.session_id, second.result.session_id);
         assert_eq!(first.result.action, "generated_uuid_v7");
         assert_eq!(second.result.action, "reused_fingerprint_cache");
+    }
+
+    #[test]
+    fn translated_codex_request_without_cache_generates_distinct_session_ids() {
+        let body = json!({
+            "model": "gpt-4.1",
+            "input": [{"role": "user", "content": [{"type": "input_text", "text": "same"}]}],
+            "stream": true
+        });
+        let encoded = serde_json::to_vec(&body).expect("serialize");
+
+        let first = complete_translated_codex_request(
+            None,
+            1_710_000_000,
+            1_710_000_000_123,
+            &HeaderMap::new(),
+            None,
+            &encoded,
+        )
+        .expect("first completion");
+        let second = complete_translated_codex_request(
+            None,
+            1_710_000_100,
+            1_710_000_100_456,
+            &HeaderMap::new(),
+            None,
+            &encoded,
+        )
+        .expect("second completion");
+
+        assert_ne!(first.result.session_id, second.result.session_id);
+        assert_eq!(first.result.action, "generated_uuid_v7");
+        assert_eq!(second.result.action, "generated_uuid_v7");
     }
 
     #[test]

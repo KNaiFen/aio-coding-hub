@@ -226,11 +226,13 @@ export function useIqTestCaseSetReferenceMutation() {
       caseUuid: string;
       referenceArtifactHtml: string | null;
       referenceScore: number | null;
+      referenceRole?: "high" | "low" | null;
     }) =>
       iqTestCaseSetReference(
         input.caseUuid,
         input.referenceArtifactHtml,
-        input.referenceScore
+        input.referenceScore,
+        input.referenceRole ?? null
       ),
     onSuccess: () => client.invalidateQueries({ queryKey: iqTestKeys.cases() }),
   });

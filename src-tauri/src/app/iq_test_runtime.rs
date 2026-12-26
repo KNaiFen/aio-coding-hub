@@ -25,6 +25,7 @@ pub(crate) struct IqTestRuntimeState {
 struct RuntimeShared {
     providers: AsyncMutex<HashMap<i64, ProviderSchedule>>,
     captures: Mutex<HashMap<String, oneshot::Sender<IqVisualCaptureResult>>>,
+    capture_lock: AsyncMutex<()>,
     active_runs: Mutex<HashMap<i64, ActiveIqRunSnapshot>>,
     permits: Semaphore,
     scheduler_started: AtomicBool,
@@ -46,6 +47,7 @@ impl Default for IqTestRuntimeState {
             shared: Arc::new(RuntimeShared {
                 providers: AsyncMutex::new(HashMap::new()),
                 captures: Mutex::new(HashMap::new()),
+                capture_lock: AsyncMutex::new(()),
                 active_runs: Mutex::new(HashMap::new()),
                 permits: Semaphore::new(2),
                 scheduler_started: AtomicBool::new(false),
@@ -82,28 +84,154 @@ struct ScheduleTransition {
     should_quarantine: bool,
 }
 
-struct CaseRunContext<'a> {
-    app: &'a tauri::AppHandle,
-    db: &'a db::Db,
-    preview: &'a crate::app::iq_preview_server::IqPreviewServer,
+struct RunProgressTracker {
+    concurrency: usize,
+    step_total: u16,
+    completed_cases: u16,
+    completed_tokens: u64,
+    active_entries: Vec<(usize, String)>,
+    in_flight_traces: Vec<String>,
+}
+
+impl RunProgressTracker {
+    fn new(concurrency: usize, step_total: u16) -> Self {
+        Self {
+            concurrency,
+            step_total,
+            completed_cases: 0,
+            completed_tokens: 0,
+            active_entries: Vec::new(),
+            in_flight_traces: Vec::new(),
+        }
+    }
+
+    fn set_activity(&mut self, case_index: usize, label: String) {
+        if let Some(entry) = self
+            .active_entries
+            .iter_mut()
+            .find(|(idx, _)| *idx == case_index)
+        {
+            entry.1 = label;
+        } else {
+            self.active_entries.push((case_index, label));
+            self.active_entries.sort_by_key(|(idx, _)| *idx);
+        }
+    }
+
+    fn start_trace(&mut self, trace_id: String) {
+        if !self
+            .in_flight_traces
+            .iter()
+            .any(|existing| existing == &trace_id)
+        {
+            self.in_flight_traces.push(trace_id);
+        }
+    }
+
+    fn finish_trace(&mut self, trace_id: &str) {
+        self.in_flight_traces
+            .retain(|existing| existing != trace_id);
+    }
+
+    fn add_tokens(&mut self, delta: u64) -> u64 {
+        self.completed_tokens = self.completed_tokens.saturating_add(delta);
+        self.completed_tokens
+    }
+
+    fn complete_case(&mut self, case_index: usize) -> u64 {
+        self.active_entries.retain(|(idx, _)| *idx != case_index);
+        self.completed_cases = self.completed_cases.saturating_add(1);
+        self.completed_tokens
+    }
+
+    fn step_index(&self) -> u16 {
+        if self.active_entries.is_empty() {
+            self.completed_cases.min(self.step_total)
+        } else {
+            self.completed_cases.saturating_add(1).min(self.step_total)
+        }
+    }
+
+    fn step_label(&self) -> String {
+        if self.active_entries.is_empty() {
+            return format!("已完成 {}/{} 题", self.completed_cases, self.step_total);
+        }
+        if self.step_total == 1 {
+            return format!("第 1/1 题 · {}", self.active_entries[0].1);
+        }
+        if self.concurrency <= 1 {
+            let (idx, label) = &self.active_entries[0];
+            return format!("第 {}/{} 题 · {label}", idx + 1, self.step_total);
+        }
+        let active = self
+            .active_entries
+            .iter()
+            .map(|(_, label)| label.as_str())
+            .collect::<Vec<_>>()
+            .join(" / ");
+        format!(
+            "并发 {} · 已完成 {}/{} 题 · {active}",
+            self.concurrency, self.completed_cases, self.step_total
+        )
+    }
+
+    fn snapshot_event(
+        &self,
+        provider_id: i64,
+        phase: &str,
+        started_at_ms: i64,
+    ) -> IqRunProgressEvent {
+        IqRunProgressEvent {
+            provider_id,
+            kind: "iq_run".into(),
+            phase: phase.into(),
+            step_index: self.step_index(),
+            step_total: self.step_total,
+            step_label: self.step_label(),
+            started_at_ms,
+            active_trace_id: self.in_flight_traces.first().cloned(),
+            completed_tokens: self.completed_tokens,
+            done: false,
+            trigger_source: None,
+        }
+    }
+}
+
+struct SharedRunEnv {
+    app: tauri::AppHandle,
+    db: db::Db,
+    preview: crate::app::iq_preview_server::IqPreviewServer,
     provider_id: i64,
-    model: &'a str,
-    configured_model: &'a str,
-    model_override: Option<&'a str>,
+    model: Arc<str>,
+    configured_model: Arc<str>,
+    model_override: Option<Arc<str>>,
     is_retest: bool,
-    config_has_explicit_observation_intent: bool,
-    judge_target: Option<&'a judge::JudgeTarget>,
-    reasoning_effort: Option<&'a str>,
+    judge_target: Option<Arc<judge::JudgeTarget>>,
+    reasoning_effort: Option<Arc<str>>,
     client_simulation_mode: IqClientSimulationMode,
     trigger: IqTriggerSource,
     progress_started_at_ms: i64,
-    step_index: u16,
-    step_total: u16,
-    completed_tokens: u64,
-    trace_id: String,
     fingerprint_expected_target: Option<String>,
     fingerprint_min_confidence: u8,
-    fingerprint_concurrency: u8,
+    provider_semaphore: Arc<Semaphore>,
+    progress: Arc<Mutex<RunProgressTracker>>,
+}
+
+fn order_case_indices_for_dispatch(cases: &[IqTestCase], concurrency: usize) -> Vec<usize> {
+    if concurrency <= 1 || cases.len() <= 1 {
+        return (0..cases.len()).collect();
+    }
+    let mut non_fingerprint = Vec::with_capacity(cases.len());
+    let mut fingerprint = Vec::new();
+    for (index, case) in cases.iter().enumerate() {
+        if case.case_kind == IqCaseKind::Fingerprint {
+            fingerprint.push(index);
+        } else {
+            non_fingerprint.push(index);
+        }
+    }
+    non_fingerprint.extend(fingerprint);
+    non_fingerprint
 }
 
 const REFERENCE_PREVIEW_CACHE_VERSION: u8 = 2;
@@ -878,121 +1006,125 @@ impl IqTestRuntimeState {
         };
         let started_at_ms = crate::shared::time::now_unix_millis();
         let trace_id = crate::shared::uuid::new_uuid_v4();
-        let mut case_results = Vec::with_capacity(cases.len());
-        let mut artifacts = Vec::new();
-        let mut completed_tokens = 0_u64;
         let initial_fingerprint_expected_target = conditions.map_or_else(
             || config.fingerprint_expected_target.clone(),
             |value| value.fingerprint_expected_target.clone(),
         );
-        let mut effective_fingerprint_expected_target = initial_fingerprint_expected_target.clone();
-        for (index, case) in cases.into_iter().enumerate() {
-            let case_trace_id = crate::shared::uuid::new_uuid_v4();
-            if case.case_kind == IqCaseKind::Fingerprint {
-                self.emit_run_progress(
-                    &app,
-                    request.trigger,
-                    IqRunProgressEvent {
-                        provider_id,
-                        kind: "fingerprint".into(),
-                        phase: "preparing".into(),
-                        step_index: 0,
-                        step_total: 3,
-                        step_label: format!("第 {}/{} 题 · 准备指纹参考库", index + 1, step_total),
-                        started_at_ms: progress_started,
-                        active_trace_id: None,
-                        completed_tokens,
-                        done: false,
-                        trigger_source: None,
-                    },
-                );
-            }
-            self.emit_run_progress(
-                &app,
-                request.trigger,
-                IqRunProgressEvent {
+        let fingerprint_min_confidence =
+            conditions.map_or(config.fingerprint_min_confidence, |value| {
+                value
+                    .fingerprint_min_confidence
+                    .unwrap_or(config.fingerprint_min_confidence)
+            });
+        let concurrency = usize::from(global.fingerprint_concurrency.clamp(1, 3));
+        let run_env = Arc::new(SharedRunEnv {
+            app: app.clone(),
+            db: db.clone(),
+            preview: preview.clone(),
+            provider_id: request.provider_id,
+            model: Arc::from(model.as_str()),
+            configured_model: Arc::from(configured_model.as_str()),
+            model_override: manual_model_override.map(Arc::from),
+            is_retest: conditions.is_some(),
+            judge_target: judge_target.map(Arc::new),
+            reasoning_effort: reasoning_effort.as_deref().map(Arc::from),
+            client_simulation_mode,
+            trigger: request.trigger,
+            progress_started_at_ms: progress_started,
+            fingerprint_expected_target: initial_fingerprint_expected_target.clone(),
+            fingerprint_min_confidence,
+            provider_semaphore: Arc::new(Semaphore::new(concurrency)),
+            progress: Arc::new(Mutex::new(RunProgressTracker::new(concurrency, step_total))),
+        });
+
+        let dispatch_order = order_case_indices_for_dispatch(&cases, concurrency);
+        let explicit_obs_flags: Vec<bool> = cases
+            .iter()
+            .map(|case| {
+                config.enabled && config.case_uuids.iter().any(|uuid| uuid == &case.case_uuid)
+            })
+            .collect();
+        let mut completed_slots: Vec<(usize, IqCaseResult, Option<ProviderIqArtifactView>)> =
+            Vec::with_capacity(cases.len());
+
+        if concurrency <= 1 || cases.len() <= 1 {
+            for (case_index, case) in cases.into_iter().enumerate() {
+                let explicit_obs = explicit_obs_flags[case_index];
+                let (case_result, artifact) = self
+                    .run_case(Arc::clone(&run_env), case_index, &case, explicit_obs)
+                    .await;
+                let (completed_tokens, event) = {
+                    let mut tracker = run_env.progress.lock_or_recover();
+                    let tokens = tracker.complete_case(case_index);
+                    let event =
+                        tracker.snapshot_event(provider_id, "running_case", progress_started);
+                    (tokens, event)
+                };
+                self.push_active_run_case_result(
                     provider_id,
-                    kind: "iq_run".into(),
-                    phase: "running_case".into(),
-                    step_index: index as u16 + 1,
-                    step_total,
-                    step_label: format!("第 {}/{} 题 · {}", index + 1, step_total, case.name),
-                    started_at_ms: progress_started,
-                    active_trace_id: Some(case_trace_id.clone()),
+                    case_result.clone(),
                     completed_tokens,
-                    done: false,
-                    trigger_source: None,
-                },
-            );
-            let config_has_explicit_observation_intent =
-                config.enabled && config.case_uuids.iter().any(|uuid| uuid == &case.case_uuid);
-            let result = self
-                .run_case(
-                    CaseRunContext {
-                        app: &app,
-                        db: &db,
-                        preview: &preview,
-                        provider_id: request.provider_id,
-                        model: &model,
-                        configured_model: &configured_model,
-                        model_override: manual_model_override,
-                        is_retest: conditions.is_some(),
-                        config_has_explicit_observation_intent,
-                        judge_target: judge_target.as_ref(),
-                        reasoning_effort: reasoning_effort.as_deref(),
-                        client_simulation_mode,
-                        trigger: request.trigger,
-                        progress_started_at_ms: progress_started,
-                        step_index: index as u16 + 1,
-                        step_total,
-                        completed_tokens,
-                        trace_id: case_trace_id,
-                        fingerprint_expected_target: initial_fingerprint_expected_target.clone(),
-                        fingerprint_min_confidence: conditions.map_or(
-                            config.fingerprint_min_confidence,
-                            |value| {
-                                value
-                                    .fingerprint_min_confidence
-                                    .unwrap_or(config.fingerprint_min_confidence)
-                            },
-                        ),
-                        fingerprint_concurrency: global.fingerprint_concurrency.clamp(1, 3),
-                    },
-                    &case,
-                )
-                .await;
-            if let Some(fingerprint) = &result.0.fingerprint {
+                );
+                self.emit_run_progress(&app, request.trigger, event);
+                completed_slots.push((case_index, case_result, artifact));
+            }
+        } else {
+            let mut case_map: HashMap<usize, IqTestCase> = cases.into_iter().enumerate().collect();
+            let mut join_set = tokio::task::JoinSet::new();
+            for case_index in dispatch_order {
+                let Some(case) = case_map.remove(&case_index) else {
+                    continue;
+                };
+                let explicit_obs = explicit_obs_flags[case_index];
+                let runtime = self.clone();
+                let task_env = Arc::clone(&run_env);
+                join_set.spawn(async move {
+                    let (case_result, artifact) = runtime
+                        .run_case(task_env, case_index, &case, explicit_obs)
+                        .await;
+                    (case_index, case_result, artifact)
+                });
+            }
+            while let Some(joined) = join_set.join_next().await {
+                match joined {
+                    Ok((case_index, case_result, artifact)) => {
+                        let (completed_tokens, event) = {
+                            let mut tracker = run_env.progress.lock_or_recover();
+                            let tokens = tracker.complete_case(case_index);
+                            let event = tracker.snapshot_event(
+                                provider_id,
+                                "running_case",
+                                progress_started,
+                            );
+                            (tokens, event)
+                        };
+                        self.push_active_run_case_result(
+                            provider_id,
+                            case_result.clone(),
+                            completed_tokens,
+                        );
+                        self.emit_run_progress(&app, request.trigger, event);
+                        completed_slots.push((case_index, case_result, artifact));
+                    }
+                    Err(error) => {
+                        tracing::warn!(provider_id, "IQ-test concurrent case task failed: {error}");
+                    }
+                }
+            }
+        }
+
+        completed_slots.sort_by_key(|(case_index, _, _)| *case_index);
+        let mut case_results = Vec::with_capacity(completed_slots.len());
+        let mut artifacts = Vec::new();
+        let mut effective_fingerprint_expected_target = initial_fingerprint_expected_target;
+        for (_, case_result, artifact) in completed_slots {
+            if let Some(fingerprint) = &case_result.fingerprint {
                 effective_fingerprint_expected_target.clone_from(&fingerprint.expected_target);
             }
-            completed_tokens = completed_tokens.saturating_add(
-                result
-                    .0
-                    .usage
-                    .as_ref()
-                    .map_or(0, |usage| usage.total_tokens),
-            );
-            if let Some(artifact) = result.1 {
+            if let Some(artifact) = artifact {
                 artifacts.push(artifact);
             }
-            case_results.push(result.0.clone());
-            self.push_active_run_case_result(provider_id, result.0, completed_tokens);
-            self.emit_run_progress(
-                &app,
-                request.trigger,
-                IqRunProgressEvent {
-                    provider_id,
-                    kind: "iq_run".into(),
-                    phase: "running_case".into(),
-                    step_index: index as u16 + 1,
-                    step_total,
-                    step_label: format!("第 {}/{} 题 · 已完成", index + 1, step_total),
-                    started_at_ms: progress_started,
-                    active_trace_id: None,
-                    completed_tokens,
-                    done: false,
-                    trigger_source: None,
-                },
-            );
+            case_results.push(case_result);
         }
         let verdicts: Vec<IqVerdict> = case_results.iter().map(|result| result.verdict).collect();
         let overall_verdict = iq_test::evaluator::aggregate_verdict(&verdicts);
@@ -1166,76 +1298,95 @@ impl IqTestRuntimeState {
 
     async fn run_case(
         &self,
-        context: CaseRunContext<'_>,
+        env: Arc<SharedRunEnv>,
+        case_index: usize,
         case: &IqTestCase,
+        config_has_explicit_observation_intent: bool,
     ) -> (IqCaseResult, Option<ProviderIqArtifactView>) {
         if case.case_kind == IqCaseKind::Fingerprint {
-            return self.run_fingerprint_case(context, case).await;
+            return self
+                .run_fingerprint_case(
+                    env,
+                    case_index,
+                    case,
+                    config_has_explicit_observation_intent,
+                )
+                .await;
         }
-        let CaseRunContext {
-            app,
-            db,
-            preview,
-            provider_id,
-            model,
-            judge_target,
-            reasoning_effort,
-            client_simulation_mode,
-            trigger,
-            progress_started_at_ms,
-            step_index,
-            step_total,
-            completed_tokens,
-            trace_id,
-            ..
-        } = context;
+        let app = &env.app;
+        let db = &env.db;
+        let preview = &env.preview;
+        let provider_id = env.provider_id;
+        let trigger = env.trigger;
+        let progress_started_at_ms = env.progress_started_at_ms;
+        let case_trace_id = crate::shared::uuid::new_uuid_v4();
+
+        let Ok(permit) = env.provider_semaphore.clone().acquire_owned().await else {
+            return (
+                case_error(
+                    case,
+                    IqVerdict::TransportError,
+                    "并发测试信号量已关闭".into(),
+                ),
+                None,
+            );
+        };
+        {
+            let event = {
+                let mut tracker = env.progress.lock_or_recover();
+                tracker.set_activity(case_index, case.name.clone());
+                tracker.start_trace(case_trace_id.clone());
+                tracker.snapshot_event(provider_id, "running_case", progress_started_at_ms)
+            };
+            self.emit_run_progress(app, trigger, event);
+        }
         let request = IqTransportRequest {
             provider_id,
             source: crate::gateway::GatewayInternalSource::IqTest,
-            preassigned_trace_id: Some(trace_id.clone()),
-            model: model.to_owned(),
+            preassigned_trace_id: Some(case_trace_id.clone()),
+            model: env.model.to_string(),
             prompt: case.prompt.clone(),
             system_prompt: None,
             max_tokens: case.max_tokens,
             timeout_secs: case.timeout_secs,
             temperature: case.temperature,
             images: Vec::new(),
-            reasoning_effort: reasoning_effort.map(str::to_owned),
-            client_simulation_mode,
+            reasoning_effort: env.reasoning_effort.as_deref().map(str::to_owned),
+            client_simulation_mode: env.client_simulation_mode,
         };
-        let response = match transport::send(app, db.clone(), &request).await {
+        let transport_result = transport::send(app, db.clone(), &request).await;
+        // Release provider concurrency slot immediately so other queued cases or fingerprint
+        // probes can start while this case runs local capture or external AI judging.
+        drop(permit);
+        let response = match transport_result {
             Ok(response) => response,
             Err(error) => {
+                let event = {
+                    let mut tracker = env.progress.lock_or_recover();
+                    tracker.finish_trace(&case_trace_id);
+                    tracker.snapshot_event(provider_id, "running_case", progress_started_at_ms)
+                };
+                self.emit_run_progress(app, trigger, event);
                 return (
                     case_error(case, IqVerdict::TransportError, error.message),
                     None,
-                )
+                );
             }
         };
         let answer = response.text;
-        let completed_tokens = completed_tokens.saturating_add(
-            response
-                .usage
-                .as_ref()
-                .map_or(0, |usage| usage.total_tokens),
-        );
-        self.emit_run_progress(
-            app,
-            trigger,
-            IqRunProgressEvent {
-                provider_id,
-                kind: "iq_run".into(),
-                phase: "running_case".into(),
-                step_index,
-                step_total,
-                step_label: format!("第 {step_index}/{step_total} 题 · {}", case.name),
-                started_at_ms: progress_started_at_ms,
-                active_trace_id: None,
-                completed_tokens,
-                done: false,
-                trigger_source: None,
-            },
-        );
+        let token_delta = response
+            .usage
+            .as_ref()
+            .map_or(0, |usage| usage.total_tokens);
+        {
+            let event = {
+                let mut tracker = env.progress.lock_or_recover();
+                tracker.finish_trace(&case_trace_id);
+                tracker.add_tokens(token_delta);
+                tracker.snapshot_event(provider_id, "running_case", progress_started_at_ms)
+            };
+            self.emit_run_progress(app, trigger, event);
+        }
         let is_visual = case.case_kind == IqCaseKind::VisualHtml;
         let artifact_html = is_visual
             .then(|| iq_test::evaluator::extract_html_or_svg(&answer))
@@ -1297,7 +1448,7 @@ impl IqTestRuntimeState {
         } else if is_visual && artifact_html.is_none() {
             (IqVerdict::Fail, "未输出可渲染的 HTML/SVG 代码".into())
         } else {
-            match (rule, judge_target) {
+            match (rule, env.judge_target.as_deref()) {
                 (Some(Err(error)), _) => (IqVerdict::JudgeError, error),
                 (Some(Ok(verdict)), _)
                     if verdict != IqVerdict::Pass || case.eval_mode != IqEvalMode::Hybrid =>
@@ -1311,23 +1462,16 @@ impl IqTestRuntimeState {
                 }
                 (_, Some(target)) => {
                     if is_visual {
-                        self.emit_run_progress(
-                            app,
-                            trigger,
-                            IqRunProgressEvent {
+                        let event = {
+                            let mut tracker = env.progress.lock_or_recover();
+                            tracker.set_activity(case_index, format!("{} · 抓取画面", case.name));
+                            tracker.snapshot_event(
                                 provider_id,
-                                kind: "iq_run".into(),
-                                phase: "capturing_visual".into(),
-                                step_index,
-                                step_total,
-                                step_label: format!("第 {step_index}/{step_total} 题 · 抓取画面"),
-                                started_at_ms: progress_started_at_ms,
-                                active_trace_id: None,
-                                completed_tokens,
-                                done: false,
-                                trigger_source: None,
-                            },
-                        );
+                                "capturing_visual",
+                                progress_started_at_ms,
+                            )
+                        };
+                        self.emit_run_progress(app, trigger, event);
                     }
                     let response = if let Some(html) = artifact_html.as_deref() {
                         let captured = self
@@ -1351,7 +1495,13 @@ impl IqTestRuntimeState {
                         &answer
                     };
                     let reference_images = if is_visual && !frames.is_empty() {
-                        self.load_or_capture_reference_images(app, db, preview, case)
+                        self.load_or_capture_reference_images(app, db, preview, case, false)
+                            .await
+                    } else {
+                        Vec::new()
+                    };
+                    let low_reference_images = if is_visual && !frames.is_empty() {
+                        self.load_or_capture_reference_images(app, db, preview, case, true)
                             .await
                     } else {
                         Vec::new()
@@ -1360,6 +1510,9 @@ impl IqTestRuntimeState {
                     if let Some(ref_primary) = reference_images.first() {
                         fallback_images.push(ref_primary.clone());
                     }
+                    if let Some(low_ref_primary) = low_reference_images.first() {
+                        fallback_images.push(low_ref_primary.clone());
+                    }
                     if let Some(candidate_primary) = frames.first() {
                         fallback_images.push(candidate_primary.clone());
                     }
@@ -1367,23 +1520,15 @@ impl IqTestRuntimeState {
                         fallback_images.push(sheet.clone());
                     }
                     let judge_trace_id = crate::shared::uuid::new_uuid_v4();
-                    self.emit_run_progress(
-                        app,
-                        trigger,
-                        IqRunProgressEvent {
-                            provider_id,
-                            kind: "iq_run".into(),
-                            phase: "judging".into(),
-                            step_index,
-                            step_total,
-                            step_label: format!("第 {step_index}/{step_total} 题 · AI 裁判"),
-                            started_at_ms: progress_started_at_ms,
-                            active_trace_id: Some(judge_trace_id.clone()),
-                            completed_tokens,
-                            done: false,
-                            trigger_source: None,
-                        },
-                    );
+                    {
+                        let event = {
+                            let mut tracker = env.progress.lock_or_recover();
+                            tracker.set_activity(case_index, format!("{} · AI 裁判", case.name));
+                            tracker.start_trace(judge_trace_id.clone());
+                            tracker.snapshot_event(provider_id, "judging", progress_started_at_ms)
+                        };
+                        self.emit_run_progress(app, trigger, event);
+                    }
                     let judged = judge::judge(
                         app,
                         db.clone(),
@@ -1397,13 +1542,16 @@ impl IqTestRuntimeState {
                             images: frames.clone(),
                             reference_images,
                             reference_score: case.reference_score,
+                            low_reference_images,
+                            low_reference_score: case.low_reference_score,
                             fallback_images,
                             avg_motion_percent,
                             runtime_errors: &runtime_errors,
-                            preassigned_trace_id: Some(judge_trace_id),
+                            preassigned_trace_id: Some(judge_trace_id.clone()),
                         },
                     )
                     .await;
+                    env.progress.lock_or_recover().finish_trace(&judge_trace_id);
                     score = judged.score;
                     judge_mode = judged.mode;
                     (judged.verdict, judged.reason)
@@ -1467,32 +1615,25 @@ impl IqTestRuntimeState {
 
     async fn run_fingerprint_case(
         &self,
-        context: CaseRunContext<'_>,
+        env: Arc<SharedRunEnv>,
+        case_index: usize,
         case: &IqTestCase,
+        config_has_explicit_observation_intent: bool,
     ) -> (IqCaseResult, Option<ProviderIqArtifactView>) {
-        let CaseRunContext {
-            app,
-            db,
-            provider_id,
-            model,
-            configured_model,
-            model_override,
-            is_retest,
-            config_has_explicit_observation_intent,
-            reasoning_effort,
-            client_simulation_mode,
-            trigger,
-            progress_started_at_ms,
-            step_index,
-            step_total,
-            completed_tokens,
-            fingerprint_expected_target,
-            fingerprint_min_confidence,
-            fingerprint_concurrency,
-            trace_id,
-            ..
-        } = context;
+        let app = &env.app;
+        let db = &env.db;
+        let provider_id = env.provider_id;
+        let trigger = env.trigger;
+        let progress_started_at_ms = env.progress_started_at_ms;
         let manual = trigger == IqTriggerSource::Manual;
+        {
+            let event = {
+                let mut tracker = env.progress.lock_or_recover();
+                tracker.set_activity(case_index, "准备指纹参考库".into());
+                tracker.snapshot_event(provider_id, "preparing", progress_started_at_ms)
+            };
+            self.emit_run_progress(app, trigger, event);
+        }
         let mut reference = match crate::domain::iq_test::fingerprint::bank::load_cached(app).await
         {
             Ok(reference) => reference,
@@ -1507,20 +1648,20 @@ impl IqTestRuntimeState {
                 Err(error) => tracing::warn!("IQ fingerprint bank sync failed: {error}"),
             }
         }
-        let resolved_target = if manual && !is_retest {
+        let resolved_target = if manual && !env.is_retest {
             iq_test::evaluator::resolve_manual_fingerprint_expected_target(
                 iq_test::evaluator::ManualFingerprintTargetResolution {
-                    tested_model: model,
-                    configured_model,
-                    model_override,
-                    config_expected_target: fingerprint_expected_target.as_deref(),
+                    tested_model: &env.model,
+                    configured_model: &env.configured_model,
+                    model_override: env.model_override.as_deref(),
+                    config_expected_target: env.fingerprint_expected_target.as_deref(),
                     config_has_explicit_observation_intent,
                     reference_models: reference.as_ref().map(|data| data.models.as_slice()),
                 },
             )
         } else {
             iq_test::evaluator::ResolvedFingerprintTarget {
-                expected_target: fingerprint_expected_target,
+                expected_target: env.fingerprint_expected_target.clone(),
                 auto_aligned_missing_in_bank: false,
             }
         };
@@ -1532,7 +1673,7 @@ impl IqTestRuntimeState {
                     decision: crate::domain::iq_test::fingerprint::ProviderIqFingerprintDecision::Error,
                     top_k: &[],
                     expected_target: effective_expected_target.as_deref(),
-                    min_confidence: fingerprint_min_confidence,
+                    min_confidence: env.fingerprint_min_confidence,
                     valid_samples: 0,
                     transport_failed: false,
                     truncated: false,
@@ -1561,7 +1702,6 @@ impl IqTestRuntimeState {
         }
         let challenges = crate::domain::iq_test::fingerprint::generate_case_challenges();
         let counts = challenges.each_ref().map(|challenge| challenge.1);
-        let concurrency = usize::from(fingerprint_concurrency.clamp(1, 3));
         let mut texts = [String::new(), String::new(), String::new()];
         let mut sample_errors = 0_u8;
         let mut valid_samples = 0_u8;
@@ -1569,59 +1709,58 @@ impl IqTestRuntimeState {
         let mut response_model = None;
         let mut finish_reason = None;
         let mut usage = IqTokenUsage::default();
-        let mut tokens = completed_tokens;
-        self.emit_run_progress(
-            app,
-            trigger,
-            IqRunProgressEvent {
-                provider_id,
-                kind: "fingerprint".into(),
-                phase: "sampling_fingerprint".into(),
-                step_index: 0,
-                step_total: 3,
-                step_label: format!(
-                    "第 {step_index}/{step_total} 题 · 已完成 0/3（并发 {concurrency}）· 模型指纹"
-                ),
-                started_at_ms: progress_started_at_ms,
-                active_trace_id: Some(trace_id.clone()),
-                completed_tokens: tokens,
-                done: false,
-                trigger_source: None,
-            },
-        );
-        let semaphore = Arc::new(Semaphore::new(concurrency));
+        {
+            let event = {
+                let mut tracker = env.progress.lock_or_recover();
+                tracker.set_activity(case_index, "模型指纹 0/3".into());
+                tracker.snapshot_event(provider_id, "sampling_fingerprint", progress_started_at_ms)
+            };
+            self.emit_run_progress(app, trigger, event);
+        }
         let mut join_set = tokio::task::JoinSet::new();
         for (index, (prompt, expected_count)) in challenges.into_iter().enumerate() {
-            let sample_trace_id = if index == 0 {
-                trace_id.clone()
-            } else {
-                crate::shared::uuid::new_uuid_v4()
-            };
-            let task_semaphore = Arc::clone(&semaphore);
+            let sample_trace_id = crate::shared::uuid::new_uuid_v4();
+            let task_semaphore = Arc::clone(&env.provider_semaphore);
+            let task_progress = Arc::clone(&env.progress);
+            let task_runtime = self.clone();
             let task_app = app.clone();
             let task_db = db.clone();
-            let task_model = model.to_owned();
-            let task_effort = reasoning_effort.map(str::to_owned);
+            let task_model = env.model.to_string();
+            let task_effort = env.reasoning_effort.as_deref().map(str::to_owned);
+            let client_simulation_mode = env.client_simulation_mode;
             let max_tokens = case.max_tokens;
             let timeout_secs = case.timeout_secs;
             let temperature = case.temperature;
             join_set.spawn(async move {
-                let Ok(_permit) = task_semaphore.acquire_owned().await else {
+                let Ok(permit) = task_semaphore.acquire_owned().await else {
                     return (
                         index,
                         expected_count,
+                        sample_trace_id,
                         Err(IqTransportError {
                             message: "并发采样信号量已关闭".into(),
                         }),
                     );
                 };
+                {
+                    let event = {
+                        let mut tracker = task_progress.lock_or_recover();
+                        tracker.start_trace(sample_trace_id.clone());
+                        tracker.snapshot_event(
+                            provider_id,
+                            "sampling_fingerprint",
+                            progress_started_at_ms,
+                        )
+                    };
+                    task_runtime.emit_run_progress(&task_app, trigger, event);
+                }
                 let response = transport::send(
                     &task_app,
                     task_db,
                     &IqTransportRequest {
                         provider_id,
                         source: crate::gateway::GatewayInternalSource::IqFingerprint,
-                        preassigned_trace_id: Some(sample_trace_id),
+                        preassigned_trace_id: Some(sample_trace_id.clone()),
                         model: task_model,
                         prompt,
                         system_prompt: None,
@@ -1634,14 +1773,18 @@ impl IqTestRuntimeState {
                     },
                 )
                 .await;
-                (index, expected_count, response)
+                drop(permit);
+                (index, expected_count, sample_trace_id, response)
             });
         }
         let mut completed_samples = 0_u16;
         while let Some(joined) = join_set.join_next().await {
             completed_samples = completed_samples.saturating_add(1);
+            let mut sample_tokens = 0_u64;
+            let mut finished_trace = None;
             match joined {
-                Ok((index, expected_count, Ok(response))) => {
+                Ok((index, expected_count, sample_trace_id, Ok(response))) => {
+                    finished_trace = Some(sample_trace_id);
                     if crate::domain::iq_test::fingerprint::is_valid_case_sample(
                         &response.text,
                         expected_count,
@@ -1658,7 +1801,7 @@ impl IqTestRuntimeState {
                         finish_reason = response.finish_reason;
                     }
                     if let Some(sample_usage) = response.usage {
-                        tokens = tokens.saturating_add(sample_usage.total_tokens);
+                        sample_tokens = sample_usage.total_tokens;
                         usage.input_tokens =
                             usage.input_tokens.saturating_add(sample_usage.input_tokens);
                         usage.output_tokens = usage
@@ -1675,7 +1818,8 @@ impl IqTestRuntimeState {
                     }
                     texts[index] = response.text;
                 }
-                Ok((_, _, Err(error))) => {
+                Ok((_, _, sample_trace_id, Err(error))) => {
+                    finished_trace = Some(sample_trace_id);
                     sample_errors += 1;
                     tracing::warn!(
                         provider_id,
@@ -1688,25 +1832,18 @@ impl IqTestRuntimeState {
                     tracing::warn!(provider_id, "IQ fingerprint sample join failed: {error}");
                 }
             }
-            self.emit_run_progress(
-                app,
-                trigger,
-                IqRunProgressEvent {
-                    provider_id,
-                    kind: "fingerprint".into(),
-                    phase: "sampling_fingerprint".into(),
-                    step_index: completed_samples,
-                    step_total: 3,
-                    step_label: format!(
-                        "第 {step_index}/{step_total} 题 · 已完成 {completed_samples}/3（并发 {concurrency}）· 模型指纹"
-                    ),
-                    started_at_ms: progress_started_at_ms,
-                    active_trace_id: None,
-                    completed_tokens: tokens,
-                    done: false,
-                    trigger_source: None,
-                },
-            );
+            let event = {
+                let mut tracker = env.progress.lock_or_recover();
+                if let Some(trace) = finished_trace.as_deref() {
+                    tracker.finish_trace(trace);
+                }
+                if sample_tokens > 0 {
+                    tracker.add_tokens(sample_tokens);
+                }
+                tracker.set_activity(case_index, format!("模型指纹 {completed_samples}/3"));
+                tracker.snapshot_event(provider_id, "sampling_fingerprint", progress_started_at_ms)
+            };
+            self.emit_run_progress(app, trigger, event);
         }
         let (decision, top_k) = match reference.as_ref() {
             Some(data) => crate::domain::iq_test::fingerprint::analyze_case_samples(
@@ -1733,7 +1870,7 @@ impl IqTestRuntimeState {
                     decision,
                     top_k: &top_k,
                     expected_target: effective_expected_target.as_deref(),
-                    min_confidence: fingerprint_min_confidence,
+                    min_confidence: env.fingerprint_min_confidence,
                     valid_samples,
                     transport_failed: sample_errors == 3,
                     truncated: saw_truncation,
@@ -1745,7 +1882,10 @@ impl IqTestRuntimeState {
             && sample_errors < 3
             && !(valid_samples < 3 && saw_truncation)
         {
-            reason = format!("手动测试模型「{model}」未在参考指纹库中匹配到基线，本次仅观测待复核");
+            reason = format!(
+                "手动测试模型「{}」未在参考指纹库中匹配到基线，本次仅观测待复核",
+                env.model
+            );
         }
         let result = IqCaseResult {
             case_uuid: case.case_uuid.clone(),
@@ -1776,13 +1916,14 @@ impl IqTestRuntimeState {
         db: &db::Db,
         preview: &crate::app::iq_preview_server::IqPreviewServer,
         case: &IqTestCase,
+        is_low: bool,
     ) -> Vec<InlinePngImage> {
-        let Some(ref_html) = case
-            .reference_artifact_html
-            .as_deref()
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
-        else {
+        let raw_html = if is_low {
+            case.low_reference_artifact_html.as_deref()
+        } else {
+            case.reference_artifact_html.as_deref()
+        };
+        let Some(ref_html) = raw_html.map(str::trim).filter(|value| !value.is_empty()) else {
             return Vec::new();
         };
         let expected_hash = sha256_hex(ref_html);
@@ -1790,7 +1931,7 @@ impl IqTestRuntimeState {
         let case_uuid = case.case_uuid.clone();
         if let Ok(Some(raw_json)) = blocking::run("iq_test_ref_preview_load", move || {
             let conn = cache_db.open_connection()?;
-            store::get_case_reference_preview_frames(&conn, &case_uuid)
+            store::get_case_reference_preview_frames(&conn, &case_uuid, is_low)
         })
         .await
         {
@@ -1807,6 +1948,7 @@ impl IqTestRuntimeState {
         if !captured.ok || captured.frames.is_empty() {
             tracing::warn!(
                 case_uuid = %case.case_uuid,
+                is_low,
                 reason = captured.reason.as_deref().unwrap_or("empty frames"),
                 "IQ reference visual capture failed"
             );
@@ -1828,7 +1970,12 @@ impl IqTestRuntimeState {
             let save_case_uuid = case.case_uuid.clone();
             if let Err(error) = blocking::run("iq_test_ref_preview_save", move || {
                 let conn = save_db.open_connection()?;
-                store::set_case_reference_preview_frames(&conn, &save_case_uuid, Some(&serialized))
+                store::set_case_reference_preview_frames(
+                    &conn,
+                    &save_case_uuid,
+                    Some(&serialized),
+                    is_low,
+                )
             })
             .await
             {
@@ -1845,6 +1992,7 @@ impl IqTestRuntimeState {
         html: &str,
         max_frames: u8,
     ) -> IqVisualCaptureResult {
+        let _capture_guard = self.shared.capture_lock.lock().await;
         let has_main_window = app.get_webview_window("main").is_some();
         let webview_alive = app
             .try_state::<crate::app::heartbeat_watchdog::HeartbeatWatchdogState>()
@@ -2408,5 +2556,170 @@ mod tests {
             main_window_capture_block_reason(true, false),
             Some("主窗口 WebView 暂不可用")
         );
+    }
+
+    #[test]
+    fn dispatch_order_prioritizes_non_fingerprint_cases_only_when_concurrent() {
+        let make_case = |uuid: &str, kind: IqCaseKind| IqTestCase {
+            case_uuid: uuid.into(),
+            name: uuid.into(),
+            description: String::new(),
+            case_kind: kind,
+            prompt: "p".into(),
+            eval_mode: if kind == IqCaseKind::Fingerprint {
+                IqEvalMode::Fingerprint
+            } else {
+                IqEvalMode::LlmJudge
+            },
+            eval_config_json: "{}".into(),
+            max_tokens: 0,
+            timeout_secs: 90,
+            temperature: None,
+            is_builtin: false,
+            enabled: true,
+            sort_order: 0,
+            reference_artifact_html: None,
+            reference_score: None,
+            low_reference_artifact_html: None,
+            low_reference_score: None,
+            capture_frame_count: 6,
+            has_default_reference: false,
+            created_at: 0,
+            updated_at: 0,
+        };
+        let cases = vec![
+            make_case("fp", IqCaseKind::Fingerprint),
+            make_case("pelican", IqCaseKind::VisualHtml),
+            make_case("candy", IqCaseKind::Text),
+        ];
+        assert_eq!(order_case_indices_for_dispatch(&cases, 1), vec![0, 1, 2]);
+        assert_eq!(order_case_indices_for_dispatch(&cases, 3), vec![1, 2, 0]);
+    }
+
+    #[test]
+    fn run_progress_tracker_formats_concurrent_activities_and_tracks_tokens() {
+        let mut tracker = RunProgressTracker::new(3, 2);
+        tracker.set_activity(0, "鹈鹕骑自行车".into());
+        tracker.start_trace("trace-pelican".into());
+        tracker.set_activity(1, "模型指纹 0/3".into());
+        tracker.start_trace("trace-fp-1".into());
+        let event = tracker.snapshot_event(7, "running_case", 100);
+        assert_eq!(event.step_index, 1);
+        assert_eq!(event.step_total, 2);
+        assert_eq!(
+            event.step_label,
+            "并发 3 · 已完成 0/2 题 · 鹈鹕骑自行车 / 模型指纹 0/3"
+        );
+        assert_eq!(event.active_trace_id.as_deref(), Some("trace-pelican"));
+
+        tracker.finish_trace("trace-pelican");
+        tracker.add_tokens(320);
+        tracker.set_activity(1, "模型指纹 2/3".into());
+        let mid = tracker.snapshot_event(7, "sampling_fingerprint", 100);
+        assert_eq!(mid.active_trace_id.as_deref(), Some("trace-fp-1"));
+        assert_eq!(mid.completed_tokens, 320);
+        assert_eq!(
+            mid.step_label,
+            "并发 3 · 已完成 0/2 题 · 鹈鹕骑自行车 / 模型指纹 2/3"
+        );
+
+        tracker.complete_case(1);
+        tracker.set_activity(0, "鹈鹕骑自行车 · AI 裁判".into());
+        let after_fp = tracker.snapshot_event(7, "judging", 100);
+        assert_eq!(after_fp.step_index, 2);
+        assert_eq!(
+            after_fp.step_label,
+            "并发 3 · 已完成 1/2 题 · 鹈鹕骑自行车 · AI 裁判"
+        );
+    }
+
+    #[tokio::test]
+    async fn shared_provider_semaphore_runs_pelican_and_two_probes_then_backfills_freed_slot() {
+        use std::sync::atomic::AtomicUsize;
+
+        let sem = Arc::new(Semaphore::new(3));
+        let in_flight = Arc::new(AtomicUsize::new(0));
+        let peak_in_flight = Arc::new(AtomicUsize::new(0));
+        let pelican_running = Arc::new(AtomicBool::new(false));
+        let probe3_started_while_pelican_running = Arc::new(AtomicBool::new(false));
+
+        let pelican_started = Arc::new(Notify::new());
+        let pelican_release = Arc::new(Notify::new());
+        let two_probes_started = Arc::new(tokio::sync::Barrier::new(3));
+        let probe0_release = Arc::new(Notify::new());
+        let probe1_release = Arc::new(Notify::new());
+
+        // 1. Pelican grabs slot 1 and stays in-flight.
+        let pelican = {
+            let sem = Arc::clone(&sem);
+            let in_flight = Arc::clone(&in_flight);
+            let peak = Arc::clone(&peak_in_flight);
+            let running = Arc::clone(&pelican_running);
+            let started = Arc::clone(&pelican_started);
+            let release = Arc::clone(&pelican_release);
+            tokio::spawn(async move {
+                let permit = sem.acquire_owned().await.unwrap();
+                running.store(true, Ordering::SeqCst);
+                let cur = in_flight.fetch_add(1, Ordering::SeqCst) + 1;
+                peak.fetch_max(cur, Ordering::SeqCst);
+                started.notify_one();
+                release.notified().await;
+                in_flight.fetch_sub(1, Ordering::SeqCst);
+                running.store(false, Ordering::SeqCst);
+                drop(permit);
+            })
+        };
+        pelican_started.notified().await;
+
+        // 2. First two fingerprint probes fill slots 2 and 3.
+        let mut probes = tokio::task::JoinSet::new();
+        for release in [Arc::clone(&probe0_release), Arc::clone(&probe1_release)] {
+            let sem = Arc::clone(&sem);
+            let in_flight = Arc::clone(&in_flight);
+            let peak = Arc::clone(&peak_in_flight);
+            let barrier = Arc::clone(&two_probes_started);
+            probes.spawn(async move {
+                let permit = sem.acquire_owned().await.unwrap();
+                let cur = in_flight.fetch_add(1, Ordering::SeqCst) + 1;
+                peak.fetch_max(cur, Ordering::SeqCst);
+                barrier.wait().await;
+                release.notified().await;
+                in_flight.fetch_sub(1, Ordering::SeqCst);
+                drop(permit);
+            });
+        }
+        two_probes_started.wait().await;
+        assert_eq!(in_flight.load(Ordering::SeqCst), 3);
+        assert_eq!(sem.available_permits(), 0);
+
+        // 3. Third fingerprint probe queues behind the full 3-slot pool.
+        {
+            let sem = Arc::clone(&sem);
+            let in_flight = Arc::clone(&in_flight);
+            let peak = Arc::clone(&peak_in_flight);
+            let pelican_running = Arc::clone(&pelican_running);
+            let started_flag = Arc::clone(&probe3_started_while_pelican_running);
+            probes.spawn(async move {
+                let permit = sem.acquire_owned().await.unwrap();
+                let cur = in_flight.fetch_add(1, Ordering::SeqCst) + 1;
+                peak.fetch_max(cur, Ordering::SeqCst);
+                if pelican_running.load(Ordering::SeqCst) {
+                    started_flag.store(true, Ordering::SeqCst);
+                }
+                in_flight.fetch_sub(1, Ordering::SeqCst);
+                drop(permit);
+            });
+        }
+
+        // 4. Releasing probe 0 frees 1 slot -> probe 3 runs immediately while Pelican & probe 1 continue.
+        probe0_release.notify_one();
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        assert!(probe3_started_while_pelican_running.load(Ordering::SeqCst));
+        assert_eq!(peak_in_flight.load(Ordering::SeqCst), 3);
+
+        probe1_release.notify_one();
+        while probes.join_next().await.is_some() {}
+        pelican_release.notify_one();
+        pelican.await.unwrap();
     }
 }

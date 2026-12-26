@@ -195,11 +195,11 @@ function InlineCaseArtifactPreview({ artifact }: { artifact: ProviderIqArtifactV
     <IqArtifactStage
       artifact={artifact}
       embedded
+      autoFitHeight
       viewMode={viewMode}
       replayVersion={replayVersion}
       onReplayStage={() => setReplayVersion((version) => version + 1)}
       onViewModeChange={setViewMode}
-      stageHeightClassName="h-[300px] sm:h-[360px]"
     />
   );
 }

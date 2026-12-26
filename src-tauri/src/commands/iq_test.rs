@@ -82,6 +82,7 @@ pub(crate) async fn iq_test_case_set_reference(
     case_uuid: String,
     reference_artifact_html: Option<String>,
     reference_score: Option<u8>,
+    reference_role: Option<String>,
 ) -> Result<IqTestCase, String> {
     let db = ensure_db_ready(app.clone(), db_state.inner())
         .await
@@ -95,6 +96,7 @@ pub(crate) async fn iq_test_case_set_reference(
             &case_uuid,
             reference_artifact_html.as_deref(),
             reference_score,
+            reference_role.as_deref(),
         )
     })
     .await

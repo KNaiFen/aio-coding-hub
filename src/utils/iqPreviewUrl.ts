@@ -15,15 +15,34 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+export type IqPreviewDiagnosticMessage =
+  | { kind: "error" | "ready"; message: string }
+  | { kind: "resize"; height: number };
+
+const MIN_PREVIEW_HEIGHT = 1;
+const MAX_PREVIEW_HEIGHT = 4096;
+
 export function parseIqPreviewDiagnosticMessage(
   data: unknown,
   expectedToken: string
-): { kind: "error" | "ready"; message: string } | null {
+): IqPreviewDiagnosticMessage | null {
   if (!isRecord(data)) return null;
-  const { type, token, kind, message } = data;
+  const { type, token, kind, message, height } = data;
+  if (type !== "aio-iq-preview-diag" || token !== expectedToken) {
+    return null;
+  }
+  if (kind === "resize") {
+    if (
+      typeof height !== "number" ||
+      !Number.isFinite(height) ||
+      height < MIN_PREVIEW_HEIGHT ||
+      height > MAX_PREVIEW_HEIGHT
+    ) {
+      return null;
+    }
+    return { kind: "resize", height };
+  }
   if (
-    type !== "aio-iq-preview-diag" ||
-    token !== expectedToken ||
     (kind !== "error" && kind !== "ready") ||
     typeof message !== "string" ||
     message.length > MAX_DIAGNOSTIC_MESSAGE_LENGTH

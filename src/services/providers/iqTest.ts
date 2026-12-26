@@ -101,10 +101,13 @@ export function iqTestCaseDelete(caseUuid: string) {
   });
 }
 
+export type IqReferenceRole = "high" | "low";
+
 export function iqTestCaseSetReference(
   caseUuid: string,
   referenceArtifactHtml: string | null,
-  referenceScore: number | null
+  referenceScore: number | null,
+  referenceRole: IqReferenceRole | null = null
 ) {
   return invokeGeneratedIpc<IqTestCase>({
     title: "更新画图参考答案失败",
@@ -113,7 +116,8 @@ export function iqTestCaseSetReference(
       commands.iqTestCaseSetReference(
         caseUuid,
         normalizeOptionalText(referenceArtifactHtml),
-        referenceScore
+        referenceScore,
+        referenceRole
       ),
   });
 }
