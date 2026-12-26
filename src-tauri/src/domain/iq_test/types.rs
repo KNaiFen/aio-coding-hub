@@ -14,6 +14,10 @@ pub(crate) fn default_fingerprint_concurrency() -> u8 {
     3
 }
 
+pub(crate) fn is_valid_reasoning_effort(value: &str) -> bool {
+    matches!(value, "none" | "low" | "medium" | "high" | "xhigh")
+}
+
 pub(crate) fn default_capture_frame_count() -> u8 {
     super::presets::DEFAULT_VISUAL_CAPTURE_FRAME_COUNT
 }
@@ -525,6 +529,9 @@ pub(crate) struct ProviderIqRunDetail {
     pub summary: ProviderIqRunSummary,
     pub case_results: Vec<IqCaseResult>,
     pub artifacts: Vec<ProviderIqArtifactView>,
+    #[serde(default)]
+    #[specta(optional)]
+    pub reasoning_effort: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]

@@ -76,6 +76,9 @@ pub(crate) struct ProviderIqFingerprintRunInput {
     #[serde(default)]
     #[specta(optional)]
     pub concurrency_override: Option<u8>,
+    #[serde(default)]
+    #[specta(optional)]
+    pub reasoning_effort_override: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]

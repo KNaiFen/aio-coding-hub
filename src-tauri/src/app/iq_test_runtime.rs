@@ -60,6 +60,7 @@ pub(crate) struct IqRunRequest {
     pub provider_id: i64,
     pub case_uuids: Option<Vec<String>>,
     pub model_override: Option<String>,
+    pub reasoning_effort_override: Option<String>,
     pub trigger: IqTriggerSource,
     pub conditions: Option<IqRunConditions>,
 }
@@ -87,6 +88,10 @@ struct CaseRunContext<'a> {
     preview: &'a crate::app::iq_preview_server::IqPreviewServer,
     provider_id: i64,
     model: &'a str,
+    configured_model: &'a str,
+    model_override: Option<&'a str>,
+    is_retest: bool,
+    config_has_explicit_observation_intent: bool,
     judge_target: Option<&'a judge::JudgeTarget>,
     reasoning_effort: Option<&'a str>,
     client_simulation_mode: IqClientSimulationMode,
@@ -318,6 +323,15 @@ impl IqTestRuntimeState {
                 "手动测试须选择 1 至 100 道题",
             ));
         }
+        if request
+            .reasoning_effort_override
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .is_some_and(|value| !is_valid_reasoning_effort(value))
+        {
+            return Err(AppError::new("SEC_INVALID_INPUT", "思考强度参数无效"));
+        }
         let writes = self.lock_writes().await;
         let is_seeded = self
             .shared
@@ -409,6 +423,7 @@ impl IqTestRuntimeState {
                 provider_id,
                 case_uuids: Some(std::mem::take(&mut conditions.case_uuids)),
                 model_override: conditions.tested_model.take(),
+                reasoning_effort_override: None,
                 trigger: IqTriggerSource::Manual,
                 conditions: Some(conditions),
             },
@@ -583,6 +598,7 @@ impl IqTestRuntimeState {
                 provider_id: scheduled.provider_id,
                 case_uuids: None,
                 model_override: None,
+                reasoning_effort_override: None,
                 trigger: if abnormal {
                     IqTriggerSource::AbnormalRetry
                 } else {
@@ -735,17 +751,21 @@ impl IqTestRuntimeState {
             })
             .await?;
         let conditions = request.conditions.as_ref();
-        let model = [
-            request.model_override.as_deref(),
-            config.test_model.as_deref(),
-            default_model.as_deref(),
-        ]
-        .into_iter()
-        .flatten()
-        .map(str::trim)
-        .find(|value| !value.is_empty())
-        .map(str::to_owned)
-        .unwrap_or_else(|| iq_test::default_test_model(&target_cli_key).to_owned());
+        let configured_model = [config.test_model.as_deref(), default_model.as_deref()]
+            .into_iter()
+            .flatten()
+            .map(str::trim)
+            .find(|value| !value.is_empty())
+            .map(str::to_owned)
+            .unwrap_or_else(|| iq_test::default_test_model(&target_cli_key).to_owned());
+        let manual_model_override = request
+            .model_override
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty());
+        let model = manual_model_override
+            .map(str::to_owned)
+            .unwrap_or_else(|| configured_model.clone());
         let cases_db = db.clone();
         let configured_case_ids = request.case_uuids.as_deref().unwrap_or(&config.case_uuids);
         let cursor = config.round_robin_cursor;
@@ -779,8 +799,14 @@ impl IqTestRuntimeState {
             .iter()
             .map(|case| case.case_uuid.clone())
             .collect::<Vec<_>>();
+        let reasoning_effort_override = request
+            .reasoning_effort_override
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_owned);
         let reasoning_effort = conditions.map_or_else(
-            || config.reasoning_effort.clone(),
+            || reasoning_effort_override.or_else(|| config.reasoning_effort.clone()),
             |value| value.reasoning_effort.clone(),
         );
         let client_simulation_mode = conditions.map_or(config.client_simulation_mode, |value| {
@@ -855,6 +881,11 @@ impl IqTestRuntimeState {
         let mut case_results = Vec::with_capacity(cases.len());
         let mut artifacts = Vec::new();
         let mut completed_tokens = 0_u64;
+        let initial_fingerprint_expected_target = conditions.map_or_else(
+            || config.fingerprint_expected_target.clone(),
+            |value| value.fingerprint_expected_target.clone(),
+        );
+        let mut effective_fingerprint_expected_target = initial_fingerprint_expected_target.clone();
         for (index, case) in cases.into_iter().enumerate() {
             let case_trace_id = crate::shared::uuid::new_uuid_v4();
             if case.case_kind == IqCaseKind::Fingerprint {
@@ -893,6 +924,11 @@ impl IqTestRuntimeState {
                     trigger_source: None,
                 },
             );
+            let config_has_explicit_observation_intent = config.enabled
+                && config
+                    .case_uuids
+                    .iter()
+                    .any(|uuid| uuid == &case.case_uuid);
             let result = self
                 .run_case(
                     CaseRunContext {
@@ -901,6 +937,10 @@ impl IqTestRuntimeState {
                         preview: &preview,
                         provider_id: request.provider_id,
                         model: &model,
+                        configured_model: &configured_model,
+                        model_override: manual_model_override,
+                        is_retest: conditions.is_some(),
+                        config_has_explicit_observation_intent,
                         judge_target: judge_target.as_ref(),
                         reasoning_effort: reasoning_effort.as_deref(),
                         client_simulation_mode,
@@ -910,10 +950,7 @@ impl IqTestRuntimeState {
                         step_total,
                         completed_tokens,
                         trace_id: case_trace_id,
-                        fingerprint_expected_target: conditions.map_or_else(
-                            || config.fingerprint_expected_target.clone(),
-                            |value| value.fingerprint_expected_target.clone(),
-                        ),
+                        fingerprint_expected_target: initial_fingerprint_expected_target.clone(),
                         fingerprint_min_confidence: conditions.map_or(
                             config.fingerprint_min_confidence,
                             |value| {
@@ -927,6 +964,9 @@ impl IqTestRuntimeState {
                     &case,
                 )
                 .await;
+            if let Some(fingerprint) = &result.0.fingerprint {
+                effective_fingerprint_expected_target.clone_from(&fingerprint.expected_target);
+            }
             completed_tokens = completed_tokens.saturating_add(
                 result
                     .0
@@ -997,10 +1037,7 @@ impl IqTestRuntimeState {
         };
         let run_conditions = IqRunConditions {
             tested_model: Some(model.clone()),
-            fingerprint_expected_target: conditions.map_or_else(
-                || config.fingerprint_expected_target.clone(),
-                |value| value.fingerprint_expected_target.clone(),
-            ),
+            fingerprint_expected_target: effective_fingerprint_expected_target,
             fingerprint_min_confidence: Some(conditions.map_or(
                 config.fingerprint_min_confidence,
                 |value| {
@@ -1441,6 +1478,10 @@ impl IqTestRuntimeState {
             db,
             provider_id,
             model,
+            configured_model,
+            model_override,
+            is_retest,
+            config_has_explicit_observation_intent,
             reasoning_effort,
             client_simulation_mode,
             trigger,
@@ -1469,13 +1510,31 @@ impl IqTestRuntimeState {
                 Err(error) => tracing::warn!("IQ fingerprint bank sync failed: {error}"),
             }
         }
+        let resolved_target = if manual && !is_retest {
+            iq_test::evaluator::resolve_manual_fingerprint_expected_target(
+                iq_test::evaluator::ManualFingerprintTargetResolution {
+                    tested_model: model,
+                    configured_model,
+                    model_override,
+                    config_expected_target: fingerprint_expected_target.as_deref(),
+                    config_has_explicit_observation_intent,
+                    reference_models: reference.as_ref().map(|data| data.models.as_slice()),
+                },
+            )
+        } else {
+            iq_test::evaluator::ResolvedFingerprintTarget {
+                expected_target: fingerprint_expected_target,
+                auto_aligned_missing_in_bank: false,
+            }
+        };
+        let effective_expected_target = resolved_target.expected_target;
         if reference.is_none() {
             let (verdict, score, reason, fingerprint) = iq_test::evaluator::evaluate_fingerprint_case(
                 iq_test::evaluator::FingerprintCaseEvaluation {
                     trigger,
                     decision: crate::domain::iq_test::fingerprint::ProviderIqFingerprintDecision::Error,
                     top_k: &[],
-                    expected_target: fingerprint_expected_target.as_deref(),
+                    expected_target: effective_expected_target.as_deref(),
                     min_confidence: fingerprint_min_confidence,
                     valid_samples: 0,
                     transport_failed: false,
@@ -1670,19 +1729,27 @@ impl IqTestRuntimeState {
                 Vec::new(),
             ),
         };
-        let (verdict, score, reason, fingerprint) = iq_test::evaluator::evaluate_fingerprint_case(
-            iq_test::evaluator::FingerprintCaseEvaluation {
-                trigger,
-                decision,
-                top_k: &top_k,
-                expected_target: fingerprint_expected_target.as_deref(),
-                min_confidence: fingerprint_min_confidence,
-                valid_samples,
-                transport_failed: sample_errors == 3,
-                truncated: saw_truncation,
-                bank_version: reference.as_ref().map(|data| data.built_at.clone()),
-            },
-        );
+        let (verdict, score, mut reason, fingerprint) =
+            iq_test::evaluator::evaluate_fingerprint_case(
+                iq_test::evaluator::FingerprintCaseEvaluation {
+                    trigger,
+                    decision,
+                    top_k: &top_k,
+                    expected_target: effective_expected_target.as_deref(),
+                    min_confidence: fingerprint_min_confidence,
+                    valid_samples,
+                    transport_failed: sample_errors == 3,
+                    truncated: saw_truncation,
+                    bank_version: reference.as_ref().map(|data| data.built_at.clone()),
+                },
+            );
+        if resolved_target.auto_aligned_missing_in_bank
+            && verdict == IqVerdict::Review
+            && sample_errors < 3
+            && !(valid_samples < 3 && saw_truncation)
+        {
+            reason = format!("手动测试模型「{model}」未在参考指纹库中匹配到基线，本次仅观测待复核");
+        }
         let result = IqCaseResult {
             case_uuid: case.case_uuid.clone(),
             case_name: case.name.clone(),

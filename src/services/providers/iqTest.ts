@@ -168,13 +168,19 @@ export function providerIqConfigSet(input: ProviderIqConfigInput) {
 export function providerIqRunNow(
   providerId: number,
   caseUuids: string[] | null = null,
-  modelOverride: string | null = null
+  modelOverride: string | null = null,
+  reasoningEffortOverride: string | null = null
 ) {
   return invokeGeneratedIpc<ProviderIqRunDetail>({
     title: "运行智商测试失败",
     cmd: "provider_iq_run_now",
     invoke: () =>
-      commands.providerIqRunNow(providerId, caseUuids, normalizeOptionalText(modelOverride)),
+      commands.providerIqRunNow(
+        providerId,
+        caseUuids,
+        normalizeOptionalText(modelOverride),
+        normalizeOptionalText(reasoningEffortOverride)
+      ),
   });
 }
 
@@ -351,7 +357,13 @@ export async function iqFingerprintBankSync(force: boolean | null = null) {
 
 export async function providerIqFingerprintRun(input: ProviderIqFingerprintRunInput) {
   requireIqDesktopRuntime();
-  const normalized = { ...input, modelOverride: normalizeOptionalText(input.modelOverride) };
+  const normalized: ProviderIqFingerprintRunInput = {
+    ...input,
+    modelOverride: normalizeOptionalText(input.modelOverride),
+    ...(input.reasoningEffortOverride !== undefined
+      ? { reasoningEffortOverride: normalizeOptionalText(input.reasoningEffortOverride) }
+      : {}),
+  };
   return invokeGeneratedIpc<ProviderIqFingerprintRunDetail>({
     title: "运行模型指纹检测失败",
     cmd: "provider_iq_fingerprint_run",

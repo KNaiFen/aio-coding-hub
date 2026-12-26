@@ -21,6 +21,7 @@ import { IqLiveProgressBanner } from "./IqLiveProgressBanner";
 import {
   IQ_TRIGGER_LABELS,
   finishReasonBadge,
+  formatIqReasoningEffortWithKey,
   formatIqRunTime,
   formatIqTokenCount,
   hasIqTokenBreakdown,
@@ -417,6 +418,7 @@ export function IqRunDetailView({
   onJumpToGallery,
 }: IqRunDetailViewProps) {
   const { summary } = detail;
+  const reasoningEffortLabel = formatIqReasoningEffortWithKey(detail.reasoningEffort);
   const activeRunUsage: IqTokenUsage = {
     inputTokens: summary.inputTokens,
     outputTokens: summary.outputTokens,
@@ -482,6 +484,14 @@ export function IqRunDetailView({
                     ·
                   </span>
                   <span>模型 {summary.testedModel}</span>
+                </>
+              ) : null}
+              {reasoningEffortLabel ? (
+                <>
+                  <span aria-hidden="true" className="text-line-strong">
+                    ·
+                  </span>
+                  <span>思考 {reasoningEffortLabel}</span>
                 </>
               ) : null}
               {hasIqTokenBreakdown(activeRunUsage) ? (

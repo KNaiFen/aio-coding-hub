@@ -196,6 +196,13 @@ describe("generated/bindings.ts contract", () => {
 
   it.each([
     [
+      "providerIqRunNow",
+      "providerId: number, caseUuids: string[] | null, modelOverride: string | null, reasoningEffortOverride: string | null",
+      "provider_iq_run_now",
+      "providerId,caseUuids,modelOverride,reasoningEffortOverride",
+      "ProviderIqRunDetail",
+    ],
+    [
       "iqRunsListAll",
       "cliKey: string | null, providerId: number | null, verdictFilter: string | null, limit: number | null",
       "iq_runs_list_all",
@@ -336,7 +343,16 @@ describe("generated/bindings.ts contract", () => {
     for (const [dto, fields] of [
       ["ProviderIqUsageSummary", ["todayIqUsage: IqTokenUsage", "last7DaysFingerprintTokens: number"]],
       ["IqFingerprintBankStatus", ["ready: boolean", "modelCount: number", "builtAt: string | null", "sha256: string | null"]],
-      ["ProviderIqFingerprintRunInput", ["providerId: number", "modelOverride: string | null"]],
+      [
+        "ProviderIqFingerprintRunInput",
+        [
+          "providerId: number",
+          "modelOverride: string | null",
+          "concurrencyOverride?: number | null",
+          "reasoningEffortOverride?: string | null",
+        ],
+      ],
+      ["ProviderIqRunDetail", ["reasoningEffort?: string | null"]],
       ["ProviderIqFingerprintCandidate", ["modelId: string", "familyId: string", "score: number", "probability: number | null"]],
       ["ProviderIqFingerprintSample", ["expectedCount: number", "accepted: boolean", "responseModel: string | null", "usage: IqTokenUsage | null", "error: string | null"]],
       ["ProviderIqFingerprintRunDetail", ["decision: ProviderIqFingerprintDecision", "topK: ProviderIqFingerprintCandidate[]", "samples: ProviderIqFingerprintSample[]", "isProtected: boolean"]],

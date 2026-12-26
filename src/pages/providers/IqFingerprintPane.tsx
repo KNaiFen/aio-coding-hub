@@ -40,6 +40,7 @@ import { cn } from "../../utils/cn";
 import { formatUnknownError } from "../../utils/errors";
 import { useIqRunProgress } from "../../hooks/useIqRunProgress";
 import { IqLiveProgressBanner } from "./IqLiveProgressBanner";
+import { formatIqReasoningEffort } from "./iqPresentation";
 import { getConfiguredProbeModel, validateProbeOverride } from "./providerProbeDefaults";
 
 const FINGERPRINT_HISTORY_LIMIT = 50;
@@ -53,20 +54,6 @@ const RUN_TIME_FORMATTER = new Intl.DateTimeFormat("zh-CN", {
   second: "2-digit",
   hour12: false,
 });
-
-const REASONING_EFFORT_SET = new Set<string>(IQ_TEST_LIMITS.reasoningEfforts);
-
-function isKnownReasoningEffort(
-  value: string
-): value is (typeof IQ_TEST_LIMITS.reasoningEfforts)[number] {
-  return REASONING_EFFORT_SET.has(value);
-}
-
-function formatReasoningEffort(value: string | null | undefined): string {
-  const trimmed = value?.trim() ?? "";
-  if (!trimmed) return "默认";
-  return isKnownReasoningEffort(trimmed) ? IQ_REASONING_EFFORT_LABELS[trimmed] : trimmed;
-}
 
 function formatTokenCount(count: number): string {
   return Number.isFinite(count) ? count.toLocaleString("zh-CN") : "0";
@@ -229,6 +216,7 @@ function sampleStatusInfo(sample: ProviderIqFingerprintSample): {
 export function IqFingerprintPane({ provider }: { provider: ProviderSummary }) {
   const [modelOverride, setModelOverride] = useState("");
   const [concurrencyOverride, setConcurrencyOverride] = useState<number | null>(null);
+  const [reasoningEffortOverride, setReasoningEffortOverride] = useState("");
   const [runError, setRunError] = useState<string | null>(null);
   const [selectedRunId, setSelectedRunId] = useState<number | null>(null);
   const [createdRunFallback, setCreatedRunFallback] =
@@ -282,6 +270,7 @@ export function IqFingerprintPane({ provider }: { provider: ProviderSummary }) {
 
   useEffect(() => {
     setModelOverride("");
+    setReasoningEffortOverride("");
     setRunError(null);
     setSelectedRunId(null);
     setCreatedRunFallback(null);
@@ -342,6 +331,7 @@ export function IqFingerprintPane({ provider }: { provider: ProviderSummary }) {
         providerId: provider.id,
         modelOverride: modelOverride.trim() || null,
         concurrencyOverride: effectiveConcurrency,
+        reasoningEffortOverride: reasoningEffortOverride.trim() || null,
       });
       setCreatedRunFallback(created);
       setSelectedRunId(created.id);
@@ -406,7 +396,7 @@ export function IqFingerprintPane({ provider }: { provider: ProviderSummary }) {
       : "标准 API";
   const reasoningLabel = configQuery.isLoading
     ? "读取中…"
-    : formatReasoningEffort(configQuery.data?.reasoningEffort);
+    : formatIqReasoningEffort(configQuery.data?.reasoningEffort);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto md:overflow-hidden">
@@ -536,15 +526,37 @@ export function IqFingerprintPane({ provider }: { provider: ProviderSummary }) {
             )}
           </FormField>
 
+          <FormField label="思考强度" hint="留空沿用供应商配置" className="w-full sm:w-36">
+            {(id, hintId) => (
+              <Select
+                id={id}
+                aria-label="指纹检测思考强度"
+                aria-describedby={hintId}
+                value={reasoningEffortOverride}
+                disabled={isDesktopUnavailable || runMutation.isPending}
+                onChange={(event) => setReasoningEffortOverride(event.currentTarget.value)}
+              >
+                <option value="">
+                  {configQuery.isLoading
+                    ? "沿用配置（读取中…）"
+                    : configQuery.data?.reasoningEffort?.trim()
+                      ? `沿用配置（${reasoningLabel}）`
+                      : "沿用配置（默认）"}
+                </option>
+                {IQ_TEST_LIMITS.reasoningEfforts.map((effort) => (
+                  <option key={effort} value={effort}>
+                    {effort}（{IQ_REASONING_EFFORT_LABELS[effort]}）
+                  </option>
+                ))}
+              </Select>
+            )}
+          </FormField>
+
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2 sm:pb-0.5">
             <dl className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11.5px] text-muted-foreground">
               <div className="inline-flex items-center gap-1 whitespace-nowrap">
                 <dt>模拟</dt>
                 <dd className="font-medium text-foreground">{clientModeLabel}</dd>
-              </div>
-              <div className="inline-flex items-center gap-1 whitespace-nowrap">
-                <dt>思考</dt>
-                <dd className="font-medium text-foreground">{reasoningLabel}</dd>
               </div>
             </dl>
 

@@ -1,4 +1,5 @@
 import * as PopoverPrimitive from "@radix-ui/react-popover";
+import { useDialogPortalContainer } from "@/ui/shadcn/dialog";
 import { cn } from "@/ui/shadcn/utils";
 
 export const Popover = PopoverPrimitive.Root;
@@ -10,11 +11,15 @@ export function PopoverContent({
   align = "end",
   sideOffset = 8,
   portalled = true,
+  container,
   ref,
   ...props
 }: React.ComponentPropsWithRef<typeof PopoverPrimitive.Content> & {
   portalled?: boolean;
+  container?: HTMLElement | null;
 }) {
+  const dialogPortalContainer = useDialogPortalContainer();
+  const resolvedContainer = container === undefined ? dialogPortalContainer : container;
   const content = (
     <PopoverPrimitive.Content
       ref={ref}
@@ -28,5 +33,11 @@ export function PopoverContent({
     />
   );
 
-  return portalled ? <PopoverPrimitive.Portal>{content}</PopoverPrimitive.Portal> : content;
+  return portalled ? (
+    <PopoverPrimitive.Portal container={resolvedContainer ?? undefined}>
+      {content}
+    </PopoverPrimitive.Portal>
+  ) : (
+    content
+  );
 }
