@@ -23,7 +23,7 @@ mod request_body;
 mod request_context;
 mod request_end;
 mod sse;
-pub(in crate::gateway) use sse::{find_sse_event_end, parse_sse_frame, sse_frame_has_done_data};
+pub(in crate::gateway) use sse::{find_sse_event_end, parse_sse_frame};
 pub(in crate::gateway) mod status_override;
 pub(super) mod telemetry;
 mod types;

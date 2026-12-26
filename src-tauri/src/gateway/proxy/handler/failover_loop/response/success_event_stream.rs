@@ -1937,10 +1937,10 @@ where
 #[cfg(test)]
 mod tests {
     use super::{
-        inspect_buffered_event_stream_prefix, is_native_codex_responses_event_stream_path,
-        resolve_effective_stream_idle_timeout, resolve_requested_model_for_log,
-        BufferedStreamPrefixConfig, BufferedStreamPrefixDecision, BufferedStreamPrefixState,
-        MAX_STREAM_INTERNAL_ERROR_GUARD_BYTES,
+        inspect_buffered_event_stream_eof, inspect_buffered_event_stream_prefix,
+        is_native_codex_responses_event_stream_path, resolve_effective_stream_idle_timeout,
+        resolve_requested_model_for_log, BufferedStreamPrefixConfig, BufferedStreamPrefixDecision,
+        BufferedStreamPrefixState, MAX_STREAM_INTERNAL_ERROR_GUARD_BYTES,
     };
     use std::time::Duration;
 
