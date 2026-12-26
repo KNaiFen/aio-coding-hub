@@ -488,7 +488,7 @@ fn strip_date_suffix(value: &str) -> Option<&str> {
     if value.len() > 11 {
         let split = value.len() - 11;
         if value.is_char_boundary(split) {
-            let bytes = value[split..].as_bytes();
+            let bytes = &value.as_bytes()[split..];
             if bytes[0] == b'-'
                 && bytes[1..5].iter().all(u8::is_ascii_digit)
                 && bytes[5] == b'-'
@@ -503,7 +503,7 @@ fn strip_date_suffix(value: &str) -> Option<&str> {
     if value.len() > 9 {
         let split = value.len() - 9;
         if value.is_char_boundary(split) {
-            let bytes = value[split..].as_bytes();
+            let bytes = &value.as_bytes()[split..];
             if bytes[0] == b'-' && bytes[1..9].iter().all(u8::is_ascii_digit) {
                 return Some(&value[..split]);
             }
@@ -578,10 +578,10 @@ fn expand_model_aliases(model: &FingerprintReferenceModel) -> Vec<String> {
     aliases
 }
 
-fn find_unique_model<'a>(
-    models: &'a [FingerprintReferenceModel],
+fn find_unique_model(
+    models: &[FingerprintReferenceModel],
     predicate: impl Fn(&FingerprintReferenceModel) -> bool,
-) -> Option<&'a FingerprintReferenceModel> {
+) -> Option<&FingerprintReferenceModel> {
     let mut found = None;
     for model in models {
         if predicate(model) {
