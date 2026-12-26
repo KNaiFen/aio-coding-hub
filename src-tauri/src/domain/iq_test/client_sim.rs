@@ -102,8 +102,8 @@ pub(crate) fn apply_session_isolation(
         IqTransportProtocol::AnthropicMessages => {
             insert_claude_metadata_user_id_if_missing(body, mode, &session);
         }
-        IqTransportProtocol::GeminiGenerateContent
-        | IqTransportProtocol::OpenAiChatCompletions => {}
+        IqTransportProtocol::GeminiGenerateContent | IqTransportProtocol::OpenAiChatCompletions => {
+        }
     }
 }
 
@@ -386,8 +386,12 @@ mod tests {
             &mut claude_body_b,
         );
 
-        let claude_session_a = claude_headers_a["x-claude-code-session-id"].to_str().unwrap();
-        let claude_session_b = claude_headers_b["x-claude-code-session-id"].to_str().unwrap();
+        let claude_session_a = claude_headers_a["x-claude-code-session-id"]
+            .to_str()
+            .unwrap();
+        let claude_session_b = claude_headers_b["x-claude-code-session-id"]
+            .to_str()
+            .unwrap();
         assert_ne!(claude_session_a, claude_session_b);
         assert_eq!(claude_headers_a["x-session-id"], claude_session_a);
         let parsed_user_id_a: Value =
