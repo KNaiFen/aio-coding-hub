@@ -38,8 +38,6 @@ pub(super) use types::ErrorCategory;
 
 pub(super) use handler::proxy_impl;
 
-pub(crate) const INTERNAL_BUFFERED_SSE_WIRE_LIMIT_BYTES: usize = 8 * 1024 * 1024;
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum GatewayInternalSource {
     AvailabilityProbe,
@@ -67,7 +65,6 @@ pub(crate) struct InternalGatewayRequestContext {
     pub(crate) provider_health_neutral: bool,
     pub(crate) preassigned_trace_id: Option<String>,
     pub(crate) timeout_override_secs: Option<u32>,
-    pub(crate) buffer_event_stream_until_complete: bool,
     pub(crate) probe_budget:
         Option<std::sync::Arc<crate::domain::provider_availability::ProbeBudget>>,
 }

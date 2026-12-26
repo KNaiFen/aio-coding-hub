@@ -955,17 +955,6 @@ pub(super) fn sanitize_stream_internal_error_guard(settings: &mut AppSettings) -
     false
 }
 
-pub(super) fn sanitize_stream_internal_error_reasoning_buffer(settings: &mut AppSettings) -> bool {
-    if settings.stream_internal_error_reasoning_buffer_seconds
-        > MAX_STREAM_INTERNAL_ERROR_REASONING_BUFFER_SECONDS
-    {
-        settings.stream_internal_error_reasoning_buffer_seconds =
-            MAX_STREAM_INTERNAL_ERROR_REASONING_BUFFER_SECONDS;
-        return true;
-    }
-    false
-}
-
 pub(super) fn sanitize_response_fixer_limits(settings: &mut AppSettings) -> bool {
     let mut changed = false;
 
@@ -1601,6 +1590,17 @@ fn migrate_add_stream_internal_error_reasoning_buffer(
     )
 }
 
+fn migrate_add_codex_responses_max_output_tokens_retry_rewrite(
+    settings: &mut AppSettings,
+    schema_version_present: bool,
+) -> bool {
+    migrate_bump_schema_version(
+        settings,
+        schema_version_present,
+        SCHEMA_VERSION_ADD_CODEX_RESPONSES_MAX_OUTPUT_TOKENS_RETRY_REWRITE,
+    )
+}
+
 type SettingsMigration = fn(&mut AppSettings, bool) -> bool;
 
 const SETTINGS_MIGRATIONS: &[SettingsMigration] = &[
@@ -1644,6 +1644,7 @@ const SETTINGS_MIGRATIONS: &[SettingsMigration] = &[
     migrate_add_codex_responses_overload_error_rewrite,
     migrate_add_codex_model_catalog_forwarding,
     migrate_add_stream_internal_error_reasoning_buffer,
+    migrate_add_codex_responses_max_output_tokens_retry_rewrite,
 ];
 
 fn apply_settings_migrations(settings: &mut AppSettings, schema_version_present: bool) -> bool {
@@ -1672,7 +1673,6 @@ pub(super) fn repair_settings(
     repaired |= sanitize_provider_base_url_ping_cache_ttl_seconds(settings);
     repaired |= sanitize_upstream_timeouts(settings);
     repaired |= sanitize_stream_internal_error_guard(settings);
-    repaired |= sanitize_stream_internal_error_reasoning_buffer(settings);
     repaired |= sanitize_response_fixer_limits(settings);
     repaired |= sanitize_codex_provider_test_model(settings);
     repaired |= sanitize_cli_priority_order(settings);
@@ -2837,29 +2837,29 @@ mod tests {
     }
 
     #[test]
-    fn reasoning_buffer_v63_migration_defaults_to_zero_and_sanitizes_to_sixty() {
+    fn codex_max_output_tokens_retry_rewrite_v64_migration_defaults_off() {
         let mut settings = AppSettings {
-            schema_version: SCHEMA_VERSION_ADD_CODEX_MODEL_CATALOG_FORWARDING,
+            schema_version: SCHEMA_VERSION_ADD_STREAM_INTERNAL_ERROR_REASONING_BUFFER,
             ..Default::default()
         };
-        assert!(migrate_add_stream_internal_error_reasoning_buffer(
+        assert!(migrate_add_codex_responses_max_output_tokens_retry_rewrite(
             &mut settings,
             true
         ));
         assert_eq!(
             settings.schema_version,
-            SCHEMA_VERSION_ADD_STREAM_INTERNAL_ERROR_REASONING_BUFFER
+            SCHEMA_VERSION_ADD_CODEX_RESPONSES_MAX_OUTPUT_TOKENS_RETRY_REWRITE
         );
-        assert_eq!(settings.stream_internal_error_reasoning_buffer_seconds, 0);
+        assert!(!settings.enable_codex_responses_max_output_tokens_retry_rewrite);
 
-        settings.stream_internal_error_reasoning_buffer_seconds =
-            MAX_STREAM_INTERNAL_ERROR_REASONING_BUFFER_SECONDS + 1;
-        assert!(sanitize_stream_internal_error_reasoning_buffer(
-            &mut settings
-        ));
-        assert_eq!(
-            settings.stream_internal_error_reasoning_buffer_seconds,
-            MAX_STREAM_INTERNAL_ERROR_REASONING_BUFFER_SECONDS
+        let mut json = serde_json::to_value(AppSettings::default()).expect("settings json");
+        let object = json.as_object_mut().expect("settings object");
+        object.remove("enable_codex_responses_max_output_tokens_retry_rewrite");
+        object.insert(
+            "stream_internal_error_reasoning_buffer_seconds".to_string(),
+            serde_json::json!(15),
         );
+        let parsed: AppSettings = serde_json::from_value(json).expect("legacy settings");
+        assert!(!parsed.enable_codex_responses_max_output_tokens_retry_rewrite);
     }
 }

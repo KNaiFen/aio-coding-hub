@@ -50,7 +50,6 @@ pub(crate) struct SettingsUpdate {
     pub upstream_first_byte_timeout_seconds: Option<u32>,
     pub upstream_stream_idle_timeout_seconds: Option<u32>,
     pub stream_internal_error_guard_ms: Option<u32>,
-    pub stream_internal_error_reasoning_buffer_seconds: Option<u32>,
     pub upstream_request_timeout_non_streaming_seconds: Option<u32>,
     pub enable_cache_anomaly_monitor: Option<bool>,
     pub enable_debug_log: Option<bool>,
@@ -68,6 +67,7 @@ pub(crate) struct SettingsUpdate {
     pub forward_codex_model_catalog: Option<bool>,
     pub codex_provider_test_model: Option<String>,
     pub enable_codex_responses_overload_error_rewrite: Option<bool>,
+    pub enable_codex_responses_max_output_tokens_retry_rewrite: Option<bool>,
     #[serde(rename = "cx2CcFallbackModelOpus")]
     #[specta(rename = "cx2CcFallbackModelOpus")]
     pub cx2cc_fallback_model_opus: Option<String>,
@@ -122,7 +122,6 @@ struct SettingsServiceOwnedToken {
     upstream_first_byte_timeout_seconds: u32,
     upstream_stream_idle_timeout_seconds: u32,
     stream_internal_error_guard_ms: u32,
-    stream_internal_error_reasoning_buffer_seconds: u32,
     upstream_request_timeout_non_streaming_seconds: u32,
     enable_cache_anomaly_monitor: bool,
     enable_debug_log: bool,
@@ -140,6 +139,7 @@ struct SettingsServiceOwnedToken {
     forward_codex_model_catalog: bool,
     codex_provider_test_model: String,
     enable_codex_responses_overload_error_rewrite: bool,
+    enable_codex_responses_max_output_tokens_retry_rewrite: bool,
     cx2cc_fallback_model_opus: String,
     cx2cc_fallback_model_sonnet: String,
     cx2cc_fallback_model_haiku: String,
@@ -173,8 +173,6 @@ impl SettingsServiceOwnedToken {
             upstream_first_byte_timeout_seconds: settings.upstream_first_byte_timeout_seconds,
             upstream_stream_idle_timeout_seconds: settings.upstream_stream_idle_timeout_seconds,
             stream_internal_error_guard_ms: settings.stream_internal_error_guard_ms,
-            stream_internal_error_reasoning_buffer_seconds: settings
-                .stream_internal_error_reasoning_buffer_seconds,
             upstream_request_timeout_non_streaming_seconds: settings
                 .upstream_request_timeout_non_streaming_seconds,
             enable_cache_anomaly_monitor: settings.enable_cache_anomaly_monitor,
@@ -194,6 +192,8 @@ impl SettingsServiceOwnedToken {
             codex_provider_test_model: settings.codex_provider_test_model.clone(),
             enable_codex_responses_overload_error_rewrite: settings
                 .enable_codex_responses_overload_error_rewrite,
+            enable_codex_responses_max_output_tokens_retry_rewrite: settings
+                .enable_codex_responses_max_output_tokens_retry_rewrite,
             cx2cc_fallback_model_opus: settings.cx2cc_fallback_model_opus.clone(),
             cx2cc_fallback_model_sonnet: settings.cx2cc_fallback_model_sonnet.clone(),
             cx2cc_fallback_model_haiku: settings.cx2cc_fallback_model_haiku.clone(),
@@ -233,8 +233,6 @@ impl SettingsServiceOwnedToken {
         settings.upstream_first_byte_timeout_seconds = self.upstream_first_byte_timeout_seconds;
         settings.upstream_stream_idle_timeout_seconds = self.upstream_stream_idle_timeout_seconds;
         settings.stream_internal_error_guard_ms = self.stream_internal_error_guard_ms;
-        settings.stream_internal_error_reasoning_buffer_seconds =
-            self.stream_internal_error_reasoning_buffer_seconds;
         settings.upstream_request_timeout_non_streaming_seconds =
             self.upstream_request_timeout_non_streaming_seconds;
         settings.enable_cache_anomaly_monitor = self.enable_cache_anomaly_monitor;
@@ -254,6 +252,8 @@ impl SettingsServiceOwnedToken {
         settings.codex_provider_test_model = self.codex_provider_test_model.clone();
         settings.enable_codex_responses_overload_error_rewrite =
             self.enable_codex_responses_overload_error_rewrite;
+        settings.enable_codex_responses_max_output_tokens_retry_rewrite =
+            self.enable_codex_responses_max_output_tokens_retry_rewrite;
         settings.cx2cc_fallback_model_opus = self.cx2cc_fallback_model_opus.clone();
         settings.cx2cc_fallback_model_sonnet = self.cx2cc_fallback_model_sonnet.clone();
         settings.cx2cc_fallback_model_haiku = self.cx2cc_fallback_model_haiku.clone();
@@ -291,7 +291,6 @@ pub(crate) struct SettingsView {
     pub upstream_first_byte_timeout_seconds: u32,
     pub upstream_stream_idle_timeout_seconds: u32,
     pub stream_internal_error_guard_ms: u32,
-    pub stream_internal_error_reasoning_buffer_seconds: u32,
     pub upstream_request_timeout_non_streaming_seconds: u32,
     pub update_releases_url: String,
     pub failover_max_attempts_per_provider: u32,
@@ -313,6 +312,7 @@ pub(crate) struct SettingsView {
     pub enable_session_reuse: bool,
     pub enable_codex_session_id_completion: bool,
     pub enable_codex_responses_overload_error_rewrite: bool,
+    pub enable_codex_responses_max_output_tokens_retry_rewrite: bool,
     pub enable_claude_metadata_user_id_injection: bool,
     pub enable_cache_anomaly_monitor: bool,
     pub enable_debug_log: bool,
@@ -412,8 +412,6 @@ impl From<&settings::AppSettings> for SettingsView {
             upstream_first_byte_timeout_seconds: value.upstream_first_byte_timeout_seconds,
             upstream_stream_idle_timeout_seconds: value.upstream_stream_idle_timeout_seconds,
             stream_internal_error_guard_ms: value.stream_internal_error_guard_ms,
-            stream_internal_error_reasoning_buffer_seconds: value
-                .stream_internal_error_reasoning_buffer_seconds,
             upstream_request_timeout_non_streaming_seconds: value
                 .upstream_request_timeout_non_streaming_seconds,
             update_releases_url: value.update_releases_url.clone(),
@@ -438,6 +436,8 @@ impl From<&settings::AppSettings> for SettingsView {
             enable_codex_session_id_completion: value.enable_codex_session_id_completion,
             enable_codex_responses_overload_error_rewrite: value
                 .enable_codex_responses_overload_error_rewrite,
+            enable_codex_responses_max_output_tokens_retry_rewrite: value
+                .enable_codex_responses_max_output_tokens_retry_rewrite,
             enable_claude_metadata_user_id_injection: value
                 .enable_claude_metadata_user_id_injection,
             enable_cache_anomaly_monitor: value.enable_cache_anomaly_monitor,
@@ -682,6 +682,9 @@ fn apply_settings_update_owned_patch(
     let enable_codex_responses_overload_error_rewrite = update
         .enable_codex_responses_overload_error_rewrite
         .unwrap_or(previous_token.enable_codex_responses_overload_error_rewrite);
+    let enable_codex_responses_max_output_tokens_retry_rewrite = update
+        .enable_codex_responses_max_output_tokens_retry_rewrite
+        .unwrap_or(previous_token.enable_codex_responses_max_output_tokens_retry_rewrite);
 
     let cx2cc_fallback_model_opus = update
         .cx2cc_fallback_model_opus
@@ -754,9 +757,6 @@ fn apply_settings_update_owned_patch(
     let stream_internal_error_guard_ms = update
         .stream_internal_error_guard_ms
         .unwrap_or(previous_token.stream_internal_error_guard_ms);
-    let stream_internal_error_reasoning_buffer_seconds = update
-        .stream_internal_error_reasoning_buffer_seconds
-        .unwrap_or(previous_token.stream_internal_error_reasoning_buffer_seconds);
     let upstream_request_timeout_non_streaming_seconds = update
         .upstream_request_timeout_non_streaming_seconds
         .unwrap_or(previous_token.upstream_request_timeout_non_streaming_seconds);
@@ -813,7 +813,6 @@ fn apply_settings_update_owned_patch(
         upstream_first_byte_timeout_seconds,
         upstream_stream_idle_timeout_seconds,
         stream_internal_error_guard_ms,
-        stream_internal_error_reasoning_buffer_seconds,
         upstream_request_timeout_non_streaming_seconds,
         enable_cache_anomaly_monitor,
         enable_debug_log,
@@ -831,6 +830,7 @@ fn apply_settings_update_owned_patch(
         forward_codex_model_catalog,
         codex_provider_test_model,
         enable_codex_responses_overload_error_rewrite,
+        enable_codex_responses_max_output_tokens_retry_rewrite,
         cx2cc_fallback_model_opus,
         cx2cc_fallback_model_sonnet,
         cx2cc_fallback_model_haiku,
@@ -2050,9 +2050,6 @@ mod tests {
                 settings.upstream_stream_idle_timeout_seconds,
             ),
             stream_internal_error_guard_ms: Some(settings.stream_internal_error_guard_ms),
-            stream_internal_error_reasoning_buffer_seconds: Some(
-                settings.stream_internal_error_reasoning_buffer_seconds,
-            ),
             upstream_request_timeout_non_streaming_seconds: Some(
                 settings.upstream_request_timeout_non_streaming_seconds,
             ),
@@ -2075,6 +2072,9 @@ mod tests {
             codex_provider_test_model: Some(settings.codex_provider_test_model.clone()),
             enable_codex_responses_overload_error_rewrite: Some(
                 settings.enable_codex_responses_overload_error_rewrite,
+            ),
+            enable_codex_responses_max_output_tokens_retry_rewrite: Some(
+                settings.enable_codex_responses_max_output_tokens_retry_rewrite,
             ),
             cx2cc_fallback_model_opus: Some(settings.cx2cc_fallback_model_opus.clone()),
             cx2cc_fallback_model_sonnet: Some(settings.cx2cc_fallback_model_sonnet.clone()),
@@ -2241,19 +2241,19 @@ mod tests {
     }
 
     #[test]
-    fn stream_internal_error_reasoning_buffer_patch_participates_in_owned_rollback() {
+    fn codex_responses_max_output_tokens_retry_rewrite_patch_participates_in_owned_rollback() {
         let _env = SettingsTestEnv::new();
         let app = tauri::test::mock_app();
         let handle = app.handle().clone();
         let previous = settings::read(&handle).expect("previous");
-        assert_eq!(previous.stream_internal_error_reasoning_buffer_seconds, 0);
+        assert!(!previous.enable_codex_responses_max_output_tokens_retry_rewrite);
 
         let mut update = ordinary_update_from_settings(&previous, previous.auto_start, None);
         update.auto_start = None;
-        update.stream_internal_error_reasoning_buffer_seconds = Some(15);
+        update.enable_codex_responses_max_output_tokens_retry_rewrite = Some(true);
         let (_, committed, previous_token, committed_token, auto_start_token) =
             commit_settings_update_owned(&handle, update).expect("ordinary settings commit");
-        assert_eq!(committed.stream_internal_error_reasoning_buffer_seconds, 15);
+        assert!(committed.enable_codex_responses_max_output_tokens_retry_rewrite);
         assert!(auto_start_token.is_none());
 
         let rollback = tauri::async_runtime::block_on(rollback_settings_service_owned_fields(
@@ -2264,8 +2264,11 @@ mod tests {
         ));
 
         assert!(matches!(rollback, OwnedSettingsRollback::Restored));
-        let restored = settings::read(&handle).expect("restored");
-        assert_eq!(restored.stream_internal_error_reasoning_buffer_seconds, 0);
+        assert!(
+            !settings::read(&handle)
+                .expect("rolled back settings")
+                .enable_codex_responses_max_output_tokens_retry_rewrite
+        );
     }
 
     #[test]

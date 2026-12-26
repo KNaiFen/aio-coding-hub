@@ -15,7 +15,10 @@ mod gunzip;
 pub(super) use gunzip::GunzipStream;
 
 mod codex_responses_overload_rewrite;
-pub(super) use codex_responses_overload_rewrite::CodexResponsesOverloadErrorRewriter;
+pub(super) use codex_responses_overload_rewrite::{
+    extract_requested_max_output_tokens, CodexResponsesOverloadErrorRewriter,
+    CodexResponsesStreamRewriteConfig, PrematureMaxOutputTokensObserver,
+};
 
 mod usage_tee;
 pub(super) use usage_tee::{

@@ -306,6 +306,9 @@ describe("pages/GatewayPolicyPage", () => {
     persist
       .mockResolvedValueOnce(createSettingsMutationResult({ forward_codex_model_catalog: false }))
       .mockResolvedValueOnce(createSettingsMutationResult({ enable_codex_responses_overload_error_rewrite: true }))
+      .mockResolvedValueOnce(
+        createSettingsMutationResult({ enable_codex_responses_max_output_tokens_retry_rewrite: true })
+      )
       .mockResolvedValueOnce(null)
       .mockResolvedValueOnce(createSettingsMutationResult({ codex_provider_test_model: "gpt-5.4-mini" }));
     renderWithProviders(<GatewayPolicyPage />);
@@ -316,19 +319,26 @@ describe("pages/GatewayPolicyPage", () => {
     await act(async () => {
       fireEvent.click(screen.getByRole("switch", { name: "Responses 过载错误自动重试" }));
     });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("switch", { name: "Responses 假触顶自动重试" }));
+    });
     expect(persist).toHaveBeenNthCalledWith(1, expect.objectContaining({ forward_codex_model_catalog: false }));
     expect(persist).toHaveBeenNthCalledWith(2, expect.objectContaining({ enable_codex_responses_overload_error_rewrite: true }));
+    expect(persist).toHaveBeenNthCalledWith(
+      3,
+      expect.objectContaining({ enable_codex_responses_max_output_tokens_retry_rewrite: true })
+    );
 
     const model = screen.getByRole("textbox", { name: "Codex 默认探活模型" });
     fireEvent.change(model, { target: { value: "  candidate-model  " } });
     fireEvent.blur(model);
-    expect(persist).toHaveBeenNthCalledWith(3, expect.objectContaining({ codex_provider_test_model: "candidate-model" }));
+    expect(persist).toHaveBeenNthCalledWith(4, expect.objectContaining({ codex_provider_test_model: "candidate-model" }));
     await waitFor(() => expect(model).toHaveValue("previous-model"));
 
     model.focus();
     fireEvent.change(model, { target: { value: "  " } });
     fireEvent.keyDown(model, { key: "Enter" });
-    expect(persist).toHaveBeenNthCalledWith(4, expect.objectContaining({ codex_provider_test_model: "gpt-5.4-mini" }));
+    expect(persist).toHaveBeenNthCalledWith(5, expect.objectContaining({ codex_provider_test_model: "gpt-5.4-mini" }));
     await waitFor(() => expect(model).toHaveValue("gpt-5.4-mini"));
   });
 

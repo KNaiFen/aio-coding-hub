@@ -125,10 +125,8 @@ impl<R: tauri::Runtime> ProxyContext<R> {
             .internal_context
             .as_ref()
             .and_then(|internal| internal.timeout_override_secs.filter(|secs| *secs > 0));
-        let buffer_event_stream_until_complete = self
-            .internal_context
-            .as_ref()
-            .is_some_and(|internal| internal.buffer_event_stream_until_complete);
+        let is_availability_probe =
+            self.internal_source == Some(super::super::GatewayInternalSource::AvailabilityProbe);
 
         RequestContextParts {
             state: self.state,
@@ -171,9 +169,26 @@ impl<R: tauri::Runtime> ProxyContext<R> {
             enable_codex_session_id_completion: rs.enable_codex_session_id_completion,
             enable_codex_responses_overload_error_rewrite: rs
                 .enable_codex_responses_overload_error_rewrite,
-            max_attempts_per_provider: rs.max_attempts_per_provider,
-            max_providers_to_try: rs.max_providers_to_try,
-            upstream_retry_policy: rs.upstream_retry_policy,
+            enable_codex_responses_max_output_tokens_retry_rewrite: rs
+                .enable_codex_responses_max_output_tokens_retry_rewrite,
+            max_attempts_per_provider: if is_availability_probe {
+                1
+            } else {
+                rs.max_attempts_per_provider
+            },
+            max_providers_to_try: if is_availability_probe {
+                1
+            } else {
+                rs.max_providers_to_try
+            },
+            upstream_retry_policy: if is_availability_probe {
+                crate::settings::UpstreamRetryPolicy {
+                    enabled: false,
+                    ..Default::default()
+                }
+            } else {
+                rs.upstream_retry_policy
+            },
             model_routing_policy: rs.model_routing_policy,
             upstream_error_response_rules: rs.upstream_error_response_rules,
             provider_cooldown_secs: rs.provider_cooldown_secs,
@@ -188,21 +203,26 @@ impl<R: tauri::Runtime> ProxyContext<R> {
             }),
             upstream_stream_idle_timeout_secs: timeout_override_secs
                 .unwrap_or(rs.upstream_stream_idle_timeout_secs),
-            stream_internal_error_guard_ms: rs.stream_internal_error_guard_ms,
-            stream_internal_error_reasoning_buffer_seconds: rs
-                .stream_internal_error_reasoning_buffer_seconds,
-            buffer_event_stream_until_complete,
+            stream_internal_error_guard_ms: if is_availability_probe {
+                0
+            } else {
+                rs.stream_internal_error_guard_ms
+            },
             upstream_request_timeout_non_streaming_secs: timeout_override_secs
                 .unwrap_or(rs.upstream_request_timeout_non_streaming_secs),
             fingerprint_key: self.fingerprint_key,
             fingerprint_debug: self.fingerprint_debug,
             unavailable_fingerprint_key: self.unavailable_fingerprint_key,
             unavailable_fingerprint_debug: self.unavailable_fingerprint_debug,
-            enable_thinking_signature_rectifier: rs.enable_thinking_signature_rectifier,
-            enable_thinking_budget_rectifier: rs.enable_thinking_budget_rectifier,
+            enable_thinking_signature_rectifier: !is_availability_probe
+                && rs.enable_thinking_signature_rectifier,
+            enable_thinking_budget_rectifier: !is_availability_probe
+                && rs.enable_thinking_budget_rectifier,
             enable_billing_header_rectifier: rs.enable_billing_header_rectifier,
-            enable_thinking_effort_conflict_rectifier: rs.enable_thinking_effort_conflict_rectifier,
-            enable_gemini_function_id_rectifier: rs.enable_gemini_function_id_rectifier,
+            enable_thinking_effort_conflict_rectifier: !is_availability_probe
+                && rs.enable_thinking_effort_conflict_rectifier,
+            enable_gemini_function_id_rectifier: !is_availability_probe
+                && rs.enable_gemini_function_id_rectifier,
             enable_claude_metadata_user_id_injection: rs.enable_claude_metadata_user_id_injection,
             cx2cc_settings: rs.cx2cc_settings,
             enable_response_fixer: rs.enable_response_fixer,

@@ -9,10 +9,7 @@ import type {
   UpstreamRetryPolicy,
 } from "../../../services/settings/settings";
 import type { GatewayRectifierSettingsPatch } from "../../../services/settings/settingsGatewayRectifier";
-import {
-  MAX_STREAM_INTERNAL_ERROR_GUARD_MS,
-  MAX_STREAM_INTERNAL_ERROR_REASONING_BUFFER_SECONDS,
-} from "../../../services/settings/settingsValidation";
+import { MAX_STREAM_INTERNAL_ERROR_GUARD_MS } from "../../../services/settings/settingsValidation";
 import {
   cloneUpstreamRetryPolicy,
   validateUpstreamRetryPolicy,
@@ -49,7 +46,6 @@ type NumberDraft = {
 type NumberSettingKey =
   | "upstream_first_byte_timeout_seconds"
   | "stream_internal_error_guard_ms"
-  | "stream_internal_error_reasoning_buffer_seconds"
   | "upstream_stream_idle_timeout_seconds"
   | "upstream_request_timeout_non_streaming_seconds"
   | "provider_cooldown_seconds"
@@ -89,7 +85,6 @@ export type GatewayPolicyGeneralTabProps = {
   timeouts: {
     firstByte: NumberDraft;
     streamErrorGuard: NumberDraft;
-    streamReasoningBuffer: NumberDraft;
     streamIdle: NumberDraft;
     nonStreaming: NumberDraft;
   };
@@ -527,7 +522,7 @@ export function GatewayPolicyGeneralTab({
             {appSettings ? (
               <PolicySectionBlock
                 title="Codex 网关兼容与探活"
-                description="配置 Codex 模型目录转发、Responses 流过载改写与默认探活模型。"
+                description="配置 Codex 模型目录转发、Responses 流错误改写与默认探活模型。"
               >
                 <div className="divide-y divide-line-subtle/65">
                   <SettingsRow
@@ -555,6 +550,21 @@ export function GatewayPolicyGeneralTab({
                       onCheckedChange={(checked) =>
                         void onPersistCommonSettings({
                           enable_codex_responses_overload_error_rewrite: checked,
+                        })
+                      }
+                      disabled={commonSettingsDisabled}
+                    />
+                  </SettingsRow>
+                  <SettingsRow
+                    label="Responses 假触顶自动重试"
+                    subtitle="转发原生 Codex Responses 流时，若上游在极少输出且未完成正文或工具调用时异常返回 max_output_tokens，将在提交前触发网关重试，或在提交后改写为 server_error 交由客户端重试。"
+                  >
+                    <Switch
+                      aria-label="Responses 假触顶自动重试"
+                      checked={appSettings.enable_codex_responses_max_output_tokens_retry_rewrite}
+                      onCheckedChange={(checked) =>
+                        void onPersistCommonSettings({
+                          enable_codex_responses_max_output_tokens_retry_rewrite: checked,
                         })
                       }
                       disabled={commonSettingsDisabled}
@@ -629,24 +639,11 @@ export function GatewayPolicyGeneralTab({
                 {renderNumberSetting("stream_internal_error_guard_ms", timeouts.streamErrorGuard, {
                   label: "流内部错误观察窗口",
                   subtitle:
-                    "从首个有效输出开始短暂暂存响应，以便在提交给客户端前识别并重试流内部错误（适用于所有支持的流式协议）。开启下方思考期缓冲后，思考阶段将先按缓冲上限暂存，待出现首个可见正文或工具调用后再按本窗口提交；0 表示不额外等待。",
+                    "从首个有效输出开始短暂暂存响应，以便在提交给客户端前识别并重试流内部错误（适用于所有支持的流式协议）；0 表示不额外等待。",
                   max: MAX_STREAM_INTERNAL_ERROR_GUARD_MS,
                   unit: "毫秒",
                   error: `流内部错误观察窗口必须为 0-${MAX_STREAM_INTERNAL_ERROR_GUARD_MS} 毫秒`,
                 })}
-
-                {renderNumberSetting(
-                  "stream_internal_error_reasoning_buffer_seconds",
-                  timeouts.streamReasoningBuffer,
-                  {
-                    label: "思考期错误缓冲上限（0=禁用）",
-                    subtitle:
-                      "仅在尚未收到可见正文或工具调用、只收到思考内容时生效，最多额外暂存该秒数。超过上限、收到首个可见输出或达到 1 MiB 缓存上限后立即进入常规观察窗口/提交；0 表示禁用（不增加首字延迟）。",
-                    max: MAX_STREAM_INTERNAL_ERROR_REASONING_BUFFER_SECONDS,
-                    unit: "秒",
-                    error: `思考期错误缓冲上限必须为 0-${MAX_STREAM_INTERNAL_ERROR_REASONING_BUFFER_SECONDS} 秒`,
-                  }
-                )}
 
                 {renderNumberSetting("upstream_stream_idle_timeout_seconds", timeouts.streamIdle, {
                   label: "流式空闲超时（0=禁用，启用时最小60秒）",

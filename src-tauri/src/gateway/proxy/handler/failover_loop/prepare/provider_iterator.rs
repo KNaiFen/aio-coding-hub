@@ -189,10 +189,20 @@ pub(super) async fn prepare_provider<R: tauri::Runtime>(
         }
     };
 
-    let upstream_retry_policy = effective_upstream_retry_policy(
-        &input.upstream_retry_policy,
-        provider.upstream_retry_policy_override.as_ref(),
-    );
+    let is_availability_probe =
+        input.internal_source == Some(crate::gateway::GatewayInternalSource::AvailabilityProbe);
+    let upstream_retry_policy = if is_availability_probe {
+        crate::settings::UpstreamRetryPolicy {
+            enabled: false,
+            ..Default::default()
+        }
+    } else {
+        effective_upstream_retry_policy(
+            &input.upstream_retry_policy,
+            provider.upstream_retry_policy_override.as_ref(),
+        )
+    };
+    let strict_configured_limit = input.is_codex_model_discovery || is_availability_probe;
 
     let needs_oauth_reactive_refresh_retry = provider.auth_mode == "oauth";
     let needs_codex_previous_response_id_retry = codex_request_has_previous_response_id(input);
@@ -201,14 +211,14 @@ pub(super) async fn prepare_provider<R: tauri::Runtime>(
         needs_oauth_reactive_refresh_retry,
         needs_codex_previous_response_id_retry,
         0,
-        input.is_codex_model_discovery,
+        strict_configured_limit,
     );
     let provider_max_attempts = provider_max_attempts_for_request(
         input.max_attempts_per_provider,
         needs_oauth_reactive_refresh_retry,
         needs_codex_previous_response_id_retry,
         configured_transient_retry_budget(&upstream_retry_policy),
-        input.is_codex_model_discovery,
+        strict_configured_limit,
     );
 
     let mut provider_base_url_base = match provider_checks::resolve_base_url(

@@ -3213,7 +3213,6 @@ export type SettingsUpdate = {
   upstreamFirstByteTimeoutSeconds: number | null;
   upstreamStreamIdleTimeoutSeconds: number | null;
   streamInternalErrorGuardMs: number | null;
-  streamInternalErrorReasoningBufferSeconds: number | null;
   upstreamRequestTimeoutNonStreamingSeconds: number | null;
   enableCacheAnomalyMonitor: boolean | null;
   enableDebugLog: boolean | null;
@@ -3231,6 +3230,7 @@ export type SettingsUpdate = {
   forwardCodexModelCatalog: boolean | null;
   codexProviderTestModel: string | null;
   enableCodexResponsesOverloadErrorRewrite: boolean | null;
+  enableCodexResponsesMaxOutputTokensRetryRewrite: boolean | null;
   cx2CcFallbackModelOpus: string | null;
   cx2CcFallbackModelSonnet: string | null;
   cx2CcFallbackModelHaiku: string | null;
@@ -3265,7 +3265,6 @@ export type SettingsView = {
   upstream_first_byte_timeout_seconds: number;
   upstream_stream_idle_timeout_seconds: number;
   stream_internal_error_guard_ms: number;
-  stream_internal_error_reasoning_buffer_seconds: number;
   upstream_request_timeout_non_streaming_seconds: number;
   update_releases_url: string;
   failover_max_attempts_per_provider: number;
@@ -3287,6 +3286,7 @@ export type SettingsView = {
   enable_session_reuse: boolean;
   enable_codex_session_id_completion: boolean;
   enable_codex_responses_overload_error_rewrite: boolean;
+  enable_codex_responses_max_output_tokens_retry_rewrite: boolean;
   enable_claude_metadata_user_id_injection: boolean;
   enable_cache_anomaly_monitor: boolean;
   enable_debug_log: boolean;
