@@ -1,4 +1,27 @@
+import { IQ_REASONING_EFFORT_LABELS, IQ_TEST_LIMITS } from "../../constants/iqTest";
 import type { IqTokenUsage, IqTriggerSource, IqVerdict } from "../../services/providers/iqTest";
+
+const REASONING_EFFORT_SET = new Set<string>(IQ_TEST_LIMITS.reasoningEfforts);
+
+function isKnownReasoningEffort(
+  value: string
+): value is (typeof IQ_TEST_LIMITS.reasoningEfforts)[number] {
+  return REASONING_EFFORT_SET.has(value);
+}
+
+export function formatIqReasoningEffort(value: string | null | undefined): string {
+  const trimmed = value?.trim() ?? "";
+  if (!trimmed) return "默认";
+  return isKnownReasoningEffort(trimmed) ? IQ_REASONING_EFFORT_LABELS[trimmed] : trimmed;
+}
+
+export function formatIqReasoningEffortWithKey(value: string | null | undefined): string | null {
+  const trimmed = value?.trim() ?? "";
+  if (!trimmed) return null;
+  return isKnownReasoningEffort(trimmed)
+    ? `${trimmed}（${IQ_REASONING_EFFORT_LABELS[trimmed]}）`
+    : trimmed;
+}
 
 export const IQ_TRIGGER_LABELS: Record<IqTriggerSource, string> = {
   scheduled: "定时",

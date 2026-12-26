@@ -18,6 +18,7 @@ import {
   providerIqFingerprintRun,
   providerIqFingerprintRunsList,
   providerIqFingerprintRunSetProtected,
+  providerIqRunNow,
   providerIqRunRetest,
   providerIqRunSetProtected,
   providerIqTimelinesGet,
@@ -60,6 +61,29 @@ describe("IQ test IPC", () => {
 
     await expect(providerIqConfigSet(input)).resolves.toEqual(saved);
     expect(tauriInvoke).toHaveBeenCalledWith("provider_iq_config_set", { input: normalized });
+  });
+
+  it("forwards manual IQ run overrides with normalized model and reasoning effort", async () => {
+    const detail = { summary: { id: 1 }, caseResults: [], artifacts: [] };
+    tauriInvoke.mockResolvedValueOnce(detail).mockResolvedValueOnce(detail);
+
+    await expect(
+      providerIqRunNow(7, ["builtin-model-fingerprint"], "  gpt-6.3-astra  ", "  high  ")
+    ).resolves.toEqual(detail);
+    expect(tauriInvoke).toHaveBeenNthCalledWith(1, "provider_iq_run_now", {
+      providerId: 7,
+      caseUuids: ["builtin-model-fingerprint"],
+      modelOverride: "gpt-6.3-astra",
+      reasoningEffortOverride: "high",
+    });
+
+    await expect(providerIqRunNow(7, null, "   ", "   ")).resolves.toEqual(detail);
+    expect(tauriInvoke).toHaveBeenNthCalledWith(2, "provider_iq_run_now", {
+      providerId: 7,
+      caseUuids: null,
+      modelOverride: null,
+      reasoningEffortOverride: null,
+    });
   });
 
   it("forwards reference artifact updates with trimmed optional html", async () => {
@@ -157,6 +181,7 @@ describe("IQ test IPC", () => {
         .mockResolvedValueOnce(bank)
         .mockResolvedValueOnce(bank)
         .mockResolvedValueOnce(run)
+        .mockResolvedValueOnce(run)
         .mockResolvedValueOnce([run])
         .mockResolvedValueOnce(true);
 
@@ -169,6 +194,14 @@ describe("IQ test IPC", () => {
       await expect(
         providerIqFingerprintRun({ providerId: 7, modelOverride: "  " })
       ).resolves.toEqual(run);
+      await expect(
+        providerIqFingerprintRun({
+          providerId: 7,
+          modelOverride: " gpt-6.3-astra ",
+          concurrencyOverride: 2,
+          reasoningEffortOverride: "  high  ",
+        })
+      ).resolves.toEqual(run);
       await expect(providerIqFingerprintRunsList(7)).resolves.toEqual([run]);
       await expect(providerIqFingerprintRunSetProtected(12, true)).resolves.toBe(true);
 
@@ -180,6 +213,17 @@ describe("IQ test IPC", () => {
         ["iq_fingerprint_bank_status_get"],
         ["iq_fingerprint_bank_sync", { force: true }],
         ["provider_iq_fingerprint_run", { input: { providerId: 7, modelOverride: null } }],
+        [
+          "provider_iq_fingerprint_run",
+          {
+            input: {
+              providerId: 7,
+              modelOverride: "gpt-6.3-astra",
+              concurrencyOverride: 2,
+              reasoningEffortOverride: "high",
+            },
+          },
+        ],
         ["provider_iq_fingerprint_runs_list", { providerId: 7, limit: null }],
         ["provider_iq_fingerprint_run_set_protected", { runId: 12, protected: true }],
       ]);

@@ -650,7 +650,7 @@ pub(crate) fn set_provider_config(
         || input
             .reasoning_effort
             .as_deref()
-            .is_some_and(|value| !matches!(value, "none" | "low" | "medium" | "high" | "xhigh"))
+            .is_some_and(|value| !is_valid_reasoning_effort(value))
         || (input.enabled && input.case_uuids.is_empty())
         || input.case_uuids.len() > 100
         || input
@@ -1068,15 +1068,21 @@ pub(crate) fn get_run_detail(conn: &Connection, run_id: i64) -> AppResult<Provid
     }
     let summary = conn.query_row("SELECT r.id, r.provider_id, r.trace_id, r.trigger_source, r.started_at_ms, r.finished_at_ms, r.tested_model, r.overall_verdict, r.overall_score, r.summary, EXISTS(SELECT 1 FROM provider_iq_artifacts a WHERE a.run_id = r.id), r.input_tokens, r.output_tokens, r.reasoning_tokens, r.cache_read_tokens, r.total_tokens, r.is_protected FROM provider_iq_runs r WHERE r.id = ?1", [run_id], decode_run_summary)
         .map_err(|error| db_err!("failed to read IQ-test run detail: {error}"))?;
-    let case_results = conn
+    let (case_results, run_conditions_json): (String, Option<String>) = conn
         .query_row(
-            "SELECT case_results_json FROM provider_iq_runs WHERE id = ?1",
+            "SELECT case_results_json, run_conditions_json FROM provider_iq_runs WHERE id = ?1",
             [run_id],
-            |row| row.get::<_, String>(0),
+            |row| Ok((row.get(0)?, row.get(1)?)),
         )
         .map_err(|error| db_err!("failed to read IQ-test case results: {error}"))?;
     let case_results: Vec<IqCaseResult> = serde_json::from_str(&case_results)
         .map_err(|error| db_err!("invalid stored IQ-test results: {error}"))?;
+    let reasoning_effort = run_conditions_json
+        .as_deref()
+        .and_then(|json| serde_json::from_str::<IqRunConditions>(json).ok())
+        .and_then(|conditions| conditions.reasoning_effort)
+        .map(|value| value.trim().to_owned())
+        .filter(|value| !value.is_empty());
     let mut statement = conn.prepare("SELECT id, run_id, provider_id, case_uuid, case_name, created_at_ms, artifact_kind, content_text, preview_frame_png_base64, judge_mode, judge_verdict, judge_score, judge_reason, runtime_errors_json, is_protected, preview_sheet_base64 FROM provider_iq_artifacts WHERE run_id = ?1 ORDER BY id")
         .map_err(|error| db_err!("failed to prepare IQ-test run artifacts: {error}"))?;
     let artifacts = statement
@@ -1088,6 +1094,7 @@ pub(crate) fn get_run_detail(conn: &Connection, run_id: i64) -> AppResult<Provid
         summary,
         case_results,
         artifacts,
+        reasoning_effort,
     })
 }
 
@@ -2038,7 +2045,7 @@ mod tests {
             provider_id: 1, trace_id: "trace", trigger: IqTriggerSource::Manual, started_at_ms: 10,
             finished_at_ms: 20, tested_model: Some("model"), verdict: IqVerdict::Truncated,
             score: None, summary: "截断", case_results: &case_results, usage: &usage,
-            run_conditions_json: r#"{"testedModel":"model","caseUuids":["case"],"reasoningEffort":null,"clientSimulationMode":"match_cli"}"#,
+            run_conditions_json: r#"{"testedModel":"model","caseUuids":["case"],"reasoningEffort":"high","clientSimulationMode":"match_cli"}"#,
         }).unwrap();
         insert_artifact(
             &conn,
@@ -2071,5 +2078,6 @@ mod tests {
         );
         assert_eq!(detail.artifacts[0].runtime_errors, vec!["TypeError"]);
         assert_eq!(detail.artifacts[0].judge_verdict, IqVerdict::Review);
+        assert_eq!(detail.reasoning_effort.as_deref(), Some("high"));
     }
 }

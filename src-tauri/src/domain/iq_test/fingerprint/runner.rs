@@ -7,7 +7,9 @@ use super::{
     ProviderIqFingerprintRunInput, ProviderIqFingerprintSample,
 };
 use crate::db;
-use crate::domain::iq_test::types::{IqTransportRequest, IqTriggerSource};
+use crate::domain::iq_test::types::{
+    is_valid_reasoning_effort, IqTransportRequest, IqTriggerSource,
+};
 use crate::domain::iq_test::{self, store, transport};
 use crate::shared::error::{AppError, AppResult};
 use std::sync::Arc;
@@ -80,6 +82,21 @@ fn emit_progress(
     );
 }
 
+fn resolve_reasoning_effort(
+    override_value: Option<&str>,
+    config_value: Option<&str>,
+) -> AppResult<Option<String>> {
+    let trimmed_override = override_value
+        .map(str::trim)
+        .filter(|value| !value.is_empty());
+    if trimmed_override.is_some_and(|effort| !is_valid_reasoning_effort(effort)) {
+        return Err(AppError::new("SEC_INVALID_INPUT", "模型指纹检测参数无效"));
+    }
+    Ok(trimmed_override
+        .map(str::to_owned)
+        .or_else(|| config_value.map(str::to_owned)))
+}
+
 async fn run_inner(
     app: &tauri::AppHandle,
     db: db::Db,
@@ -92,6 +109,8 @@ async fn run_inner(
         .as_deref()
         .map(str::trim)
         .filter(|model| !model.is_empty());
+    let reasoning_effort_override =
+        resolve_reasoning_effort(input.reasoning_effort_override.as_deref(), None)?;
     if input.provider_id <= 0
         || model_override
             .is_some_and(|model| model.len() > 256 || model.chars().any(char::is_control))
@@ -148,6 +167,11 @@ async fn run_inner(
         started_at_ms,
     );
 
+    let effective_reasoning_effort = resolve_reasoning_effort(
+        reasoning_effort_override.as_deref(),
+        config.reasoning_effort.as_deref(),
+    )?;
+
     let semaphore = Arc::new(Semaphore::new(usize::from(concurrency)));
     let mut join_set = JoinSet::new();
     for (index, challenge) in challenges.into_iter().enumerate() {
@@ -155,7 +179,7 @@ async fn run_inner(
         let task_app = app.clone();
         let task_db = db.clone();
         let task_model = model.clone();
-        let reasoning_effort = config.reasoning_effort.clone();
+        let reasoning_effort = effective_reasoning_effort.clone();
         let client_simulation_mode = config.client_simulation_mode;
         let trace_id = crate::shared::uuid::new_uuid_v4();
         join_set.spawn(async move {
@@ -293,4 +317,23 @@ async fn run_inner(
         store::insert_fingerprint_run(&conn, detail)
     })
     .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::resolve_reasoning_effort;
+
+    #[test]
+    fn resolve_reasoning_effort_prefers_valid_override_and_rejects_invalid_values() {
+        assert_eq!(
+            resolve_reasoning_effort(Some("  high "), Some("medium")).unwrap(),
+            Some("high".into())
+        );
+        assert_eq!(
+            resolve_reasoning_effort(Some("   "), Some("medium")).unwrap(),
+            Some("medium".into())
+        );
+        assert_eq!(resolve_reasoning_effort(None, None).unwrap(), None);
+        assert!(resolve_reasoning_effort(Some("extreme"), Some("medium")).is_err());
+    }
 }

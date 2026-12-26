@@ -11,6 +11,8 @@ import {
 import {
   IQ_CASE_KIND_LABELS,
   IQ_JUDGE_MODE_LABELS,
+  IQ_REASONING_EFFORT_LABELS,
+  IQ_TEST_LIMITS,
   IQ_VERDICT_LABELS,
 } from "../../constants/iqTest";
 import {
@@ -41,6 +43,7 @@ import { ProviderModelCombobox } from "../../components/providers/ProviderModelC
 import { EmptyState } from "../../ui/EmptyState";
 import { FormField } from "../../ui/FormField";
 import { Input } from "../../ui/Input";
+import { Select } from "../../ui/Select";
 import { Spinner } from "../../ui/Spinner";
 import { TabList } from "../../ui/TabList";
 import { cn } from "../../utils/cn";
@@ -58,6 +61,8 @@ import {
   findCompletedRunAfterActive,
   formatIqActiveElapsed,
   formatIqActiveStepCounter,
+  formatIqReasoningEffort,
+  formatIqReasoningEffortWithKey,
   formatIqRunTime,
   formatIqTokenCount,
   verdictDotClass,
@@ -150,6 +155,7 @@ export function ProviderTestPanelDialog({
   const [iqRunMode, setIqRunMode] = useState<IqRunMode>("bound");
   const [selectedCaseUuids, setSelectedCaseUuids] = useState<string[]>([]);
   const [iqModelOverride, setIqModelOverride] = useState("");
+  const [iqReasoningEffortOverride, setIqReasoningEffortOverride] = useState("");
   const [iqRunResult, setIqRunResult] = useState<ProviderIqRunDetail | null>(null);
   const [iqRunError, setIqRunError] = useState<string | null>(null);
   const iqModelError = validateProbeOverride(iqModelOverride, 256);
@@ -243,6 +249,24 @@ export function ProviderTestPanelDialog({
     [casesQuery.data]
   );
 
+  const fingerprintCaseUuidSet = useMemo(
+    () =>
+      new Set(
+        (casesQuery.data ?? [])
+          .filter((item) => item.caseKind === "fingerprint")
+          .map((item) => item.caseUuid)
+      ),
+    [casesQuery.data]
+  );
+
+  const activeIqCaseUuids =
+    iqRunMode === "custom" ? selectedCaseUuids : (providerConfigQuery.data?.caseUuids ?? []);
+  const activeIqIncludesFingerprint = activeIqCaseUuids.some((uuid) =>
+    fingerprintCaseUuidSet.has(uuid)
+  );
+  const configuredReasoningEffort = providerConfigQuery.data?.reasoningEffort?.trim() || null;
+  const configuredReasoningLabel = formatIqReasoningEffort(configuredReasoningEffort);
+
   const selectedActiveRun: ActiveIqRunSnapshot | null = useMemo(
     () =>
       selectedActiveProviderId != null
@@ -276,6 +300,7 @@ export function ProviderTestPanelDialog({
     setSelectedActiveProviderId(null);
     setSelectedRunId(initialRunId);
     setGalleryFocusRunId(initialRunId);
+    setIqReasoningEffortOverride("");
     setRetestError(null);
     setIqProgressSlot(null);
     setUnretestableRunIds(new Set());
@@ -467,6 +492,7 @@ export function ProviderTestPanelDialog({
         providerId: provider.id,
         caseUuids: iqRunMode === "custom" ? selectedCaseUuids : null,
         modelOverride: iqModelOverride.trim() || null,
+        reasoningEffortOverride: iqReasoningEffortOverride.trim() || null,
       });
       setIqRunResult(result);
       succeeded = true;
@@ -886,21 +912,62 @@ export function ProviderTestPanelDialog({
                   </div>
                 )}
 
-                <FormField label="临时覆盖模型" hint={iqModelError ?? "留空使用配置或默认模型"}>
-                  {(id, hintId) => (
-                    <ProviderModelCombobox
-                      id={id}
-                      ariaDescribedBy={hintId}
-                      ariaInvalid={Boolean(iqModelError)}
-                      provider={provider}
-                      extraSuggestedModels={[providerConfigQuery.data?.testModel, configuredModel]}
-                      value={iqModelOverride}
-                      onChange={setIqModelOverride}
-                      placeholder="留空沿用供应商智商测试模型"
-                      disabled={runNowMutation.isPending}
-                    />
-                  )}
-                </FormField>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_172px]">
+                  <FormField
+                    label="临时覆盖模型"
+                    hint={
+                      iqModelError ??
+                      (activeIqIncludesFingerprint && iqModelOverride.trim()
+                        ? "含指纹题，将自动按覆盖模型对齐预期目标"
+                        : "留空使用配置或默认模型")
+                    }
+                  >
+                    {(id, hintId) => (
+                      <ProviderModelCombobox
+                        id={id}
+                        ariaDescribedBy={hintId}
+                        ariaInvalid={Boolean(iqModelError)}
+                        provider={provider}
+                        extraSuggestedModels={[providerConfigQuery.data?.testModel, configuredModel]}
+                        value={iqModelOverride}
+                        onChange={setIqModelOverride}
+                        placeholder="留空沿用供应商智商测试模型"
+                        disabled={runNowMutation.isPending}
+                      />
+                    )}
+                  </FormField>
+
+                  <FormField
+                    label="思考强度"
+                    hint={
+                      configuredReasoningEffort
+                        ? `默认沿用配置（${configuredReasoningLabel}）`
+                        : "默认跟随模型设置"
+                    }
+                  >
+                    {(id, hintId) => (
+                      <Select
+                        id={id}
+                        aria-label="智商测试思考强度"
+                        aria-describedby={hintId}
+                        value={iqReasoningEffortOverride}
+                        disabled={runNowMutation.isPending}
+                        onChange={(event) => setIqReasoningEffortOverride(event.currentTarget.value)}
+                      >
+                        <option value="">
+                          {configuredReasoningEffort
+                            ? `沿用配置（${configuredReasoningLabel}）`
+                            : "跟随默认"}
+                        </option>
+                        {IQ_TEST_LIMITS.reasoningEfforts.map((effort) => (
+                          <option key={effort} value={effort}>
+                            {effort}（{IQ_REASONING_EFFORT_LABELS[effort]}）
+                          </option>
+                        ))}
+                      </Select>
+                    )}
+                  </FormField>
+                </div>
 
                 <div className="flex flex-wrap items-center gap-2">
                   <Button
@@ -960,6 +1027,11 @@ export function ProviderTestPanelDialog({
                         {iqRunResult.summary.overallScore != null ? (
                           <span className="font-mono font-medium tabular-nums text-foreground">
                             {iqRunResult.summary.overallScore} 分
+                          </span>
+                        ) : null}
+                        {formatIqReasoningEffortWithKey(iqRunResult.reasoningEffort) ? (
+                          <span className="font-mono text-[11px] text-muted-foreground">
+                            · 思考 {formatIqReasoningEffortWithKey(iqRunResult.reasoningEffort)}
                           </span>
                         ) : null}
                       </span>

@@ -205,6 +205,7 @@ pub(crate) async fn provider_iq_run_now(
     provider_id: i64,
     case_uuids: Option<Vec<String>>,
     model_override: Option<String>,
+    reasoning_effort_override: Option<String>,
 ) -> Result<ProviderIqRunDetail, String> {
     let db = ensure_db_ready(app.clone(), db_state.inner())
         .await
@@ -223,6 +224,7 @@ pub(crate) async fn provider_iq_run_now(
                 provider_id,
                 case_uuids,
                 model_override,
+                reasoning_effort_override,
                 trigger: IqTriggerSource::Manual,
                 conditions: None,
             },

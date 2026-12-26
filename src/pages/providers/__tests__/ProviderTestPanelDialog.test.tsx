@@ -426,6 +426,7 @@ describe("pages/providers/ProviderTestPanelDialog", () => {
         providerId: 7,
         caseUuids: null,
         modelOverride: "claude-opus-4",
+        reasoningEffortOverride: null,
       })
     );
     expect(await screen.findByText("智商测试通过")).toBeInTheDocument();
@@ -964,6 +965,112 @@ describe("pages/providers/ProviderTestPanelDialog", () => {
       focusManager.setFocused(undefined);
       vi.useRealTimers();
     }
+  });
+
+  it("supports selecting manual reasoning effort override, hints fingerprint auto-alignment, and displays detail reasoning effort", async () => {
+    const runMutate = vi.fn().mockResolvedValue({
+      ...RUN_DETAIL,
+      reasoningEffort: "xhigh",
+    });
+    vi.mocked(useProviderIqRunNowMutation).mockReturnValue({
+      isPending: false,
+      mutateAsync: runMutate,
+    } as unknown as ReturnType<typeof useProviderIqRunNowMutation>);
+    vi.mocked(useIqTestCasesQuery).mockReturnValue({
+      data: [
+        {
+          caseUuid: "builtin-model-fingerprint",
+          name: "模型指纹验真",
+          description: "fingerprint",
+          caseKind: "fingerprint",
+          prompt: "sample",
+          evalMode: "fingerprint",
+          evalConfigJson: "{}",
+          maxTokens: 16384,
+          timeoutSecs: 120,
+          temperature: null,
+          isBuiltin: true,
+          enabled: true,
+          sortOrder: 1,
+          referenceArtifactHtml: null,
+          referenceScore: null,
+          captureFrameCount: 6,
+          hasDefaultReference: false,
+          createdAt: 1,
+          updatedAt: 1,
+        },
+      ],
+      isLoading: false,
+      isError: false,
+      error: null,
+      refetch: vi.fn(),
+    } as unknown as ReturnType<typeof useIqTestCasesQuery>);
+    vi.mocked(useProviderIqConfigQuery).mockReturnValue({
+      data: {
+        providerId: 7,
+        enabled: true,
+        normalIntervalMinutes: 60,
+        abnormalIntervalMinutes: 10,
+        testModel: "gpt-6.2-sol",
+        fingerprintExpectedTarget: "model:gpt-6.2-sol",
+        fingerprintMinConfidence: 85,
+        suiteMode: "all",
+        caseUuids: ["builtin-model-fingerprint"],
+        roundRobinCursor: 0,
+        judgeProviderUuid: null,
+        judgeModel: null,
+        quarantineEnabled: false,
+        quarantineTriggerLevel: "fail_only",
+        quarantineConsecutiveFailures: 1,
+        quarantineMaxDurationMinutes: 0,
+        dailyMaxRuns: 24,
+        quietHoursStart: null,
+        quietHoursEnd: null,
+        reasoningEffort: "medium",
+        clientSimulationMode: "standard",
+        updatedAt: 1,
+      },
+      isLoading: false,
+      isError: false,
+      error: null,
+    } as unknown as ReturnType<typeof useProviderIqConfigQuery>);
+    vi.mocked(useProviderIqRunDetailQuery).mockReturnValue({
+      data: {
+        ...RUN_DETAIL,
+        reasoningEffort: "high",
+      },
+      isLoading: false,
+      isError: false,
+      error: null,
+      refetch: vi.fn(),
+    } as unknown as ReturnType<typeof useProviderIqRunDetailQuery>);
+
+    renderPanel();
+
+    const effortSelect = screen.getByLabelText("智商测试思考强度");
+    expect(effortSelect).toHaveTextContent("沿用配置（中）");
+
+    fireEvent.change(screen.getByLabelText("临时覆盖模型"), {
+      target: { value: "gpt-6.3-astra" },
+    });
+    expect(screen.getByText("含指纹题，将自动按覆盖模型对齐预期目标")).toBeInTheDocument();
+
+    fireEvent.change(effortSelect, { target: { value: "xhigh" } });
+    fireEvent.click(screen.getByRole("button", { name: "立即运行智商测试" }));
+
+    await waitFor(() =>
+      expect(runMutate).toHaveBeenCalledWith({
+        providerId: 7,
+        caseUuids: null,
+        modelOverride: "gpt-6.3-astra",
+        reasoningEffortOverride: "xhigh",
+      })
+    );
+    expect(await screen.findByText(/思考 xhigh（极高）/)).toBeInTheDocument();
+
+    const tabs = within(screen.getByRole("tablist", { name: "测试与智商面板标签" }));
+    fireEvent.click(tabs.getByRole("tab", { name: "智商历史" }));
+    expect(await screen.findByText("思考 high（高）")).toBeInTheDocument();
   });
 
   it("renders caseResult.fingerprint details across matched, mismatched, and observation states", () => {

@@ -390,16 +390,17 @@ describe("pages/providers/IqFingerprintPane", () => {
     renderPane();
 
     expect(screen.getByText("模拟 CLI")).toBeInTheDocument();
-    expect(screen.getByText("极高")).toBeInTheDocument();
+    expect(screen.getByLabelText("指纹检测思考强度")).toHaveTextContent("沿用配置（极高）");
     expect(screen.getByPlaceholderText("claude-sonnet-4.5")).toBeInTheDocument();
 
-    // Empty input submits null modelOverride and default concurrencyOverride=3
+    // Empty input submits null modelOverride, default concurrencyOverride=3, and null reasoningEffortOverride
     fireEvent.click(screen.getByRole("button", { name: "开始 3 采样检测" }));
     await waitFor(() =>
       expect(runMutate).toHaveBeenCalledWith({
         providerId: 7,
         modelOverride: null,
         concurrencyOverride: 3,
+        reasoningEffortOverride: null,
       })
     );
 
@@ -427,12 +428,15 @@ describe("pages/providers/IqFingerprintPane", () => {
     expect(sampleSection.getByText("chal-gamma")).toBeInTheDocument();
     expect(sampleSection.getByRole("alert")).toHaveTextContent("上游连接超时");
 
-    // Trimmed non-empty override and custom concurrency are forwarded verbatim
+    // Trimmed non-empty override, custom concurrency, and reasoning effort override are forwarded verbatim
     fireEvent.change(screen.getByLabelText("被测模型"), {
       target: { value: "  claude-opus-4  " },
     });
     fireEvent.change(screen.getByLabelText("指纹采样并发数"), {
       target: { value: "2" },
+    });
+    fireEvent.change(screen.getByLabelText("指纹检测思考强度"), {
+      target: { value: "low" },
     });
     fireEvent.click(screen.getByRole("button", { name: "开始 3 采样检测" }));
     await waitFor(() =>
@@ -440,6 +444,7 @@ describe("pages/providers/IqFingerprintPane", () => {
         providerId: 7,
         modelOverride: "claude-opus-4",
         concurrencyOverride: 2,
+        reasoningEffortOverride: "low",
       })
     );
   });

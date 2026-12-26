@@ -1,4 +1,4 @@
-import { useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Check, ChevronDown, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
@@ -104,6 +104,7 @@ export function ProviderModelCombobox({
   const [highlightedIndex, setHighlightedIndex] = useState(-1);
   const containerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const listboxRef = useRef<HTMLDivElement>(null);
   const listboxId = useId();
 
   const sourceId = provider?.source_provider_id ?? null;
@@ -184,6 +185,16 @@ export function ProviderModelCombobox({
     if (!normalizedQuery) return allOptions;
     return allOptions.filter((option) => option.modelId.toLowerCase().includes(normalizedQuery));
   }, [allOptions, normalizedQuery]);
+
+  useEffect(() => {
+    if (!open || highlightedIndex < 0) return;
+    const option = listboxRef.current?.querySelectorAll<HTMLElement>('[role="option"]')[
+      highlightedIndex
+    ];
+    if (option && typeof option.scrollIntoView === "function") {
+      option.scrollIntoView({ block: "nearest" });
+    }
+  }, [highlightedIndex, open]);
 
   const handleSelect = (modelId: string) => {
     onChange(modelId);
@@ -309,6 +320,7 @@ export function ProviderModelCombobox({
       <PopoverContent
         align="start"
         sideOffset={4}
+        collisionPadding={8}
         onOpenAutoFocus={(event) => event.preventDefault()}
         onInteractOutside={(event) => {
           if (containerRef.current?.contains(event.target as Node)) {
@@ -347,10 +359,11 @@ export function ProviderModelCombobox({
         ) : null}
 
         <div
+          ref={listboxRef}
           id={listboxId}
           role="listbox"
           aria-label={ariaLabel ? `${ariaLabel}候选` : "模型候选"}
-          className="max-h-56 overflow-y-auto scrollbar-overlay"
+          className="max-h-56 overflow-y-auto overscroll-contain scrollbar-overlay"
         >
           {catalogQuery.isLoading || codexProvidersQuery.isLoading ? (
             <div className="flex items-center gap-2 px-2 py-3 text-xs text-muted-foreground">

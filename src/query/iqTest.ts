@@ -277,7 +277,14 @@ export function useProviderIqRunNowMutation() {
       providerId: number;
       caseUuids?: string[] | null;
       modelOverride?: string | null;
-    }) => providerIqRunNow(input.providerId, input.caseUuids, input.modelOverride),
+      reasoningEffortOverride?: string | null;
+    }) =>
+      providerIqRunNow(
+        input.providerId,
+        input.caseUuids,
+        input.modelOverride,
+        input.reasoningEffortOverride
+      ),
     onSuccess: (run) => {
       client.setQueryData(iqTestKeys.runDetail(run.summary.id), run);
       return invalidateProviderRunData(client, run.summary.providerId);

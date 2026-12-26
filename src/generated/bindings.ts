@@ -810,12 +810,18 @@ export const commands = {
   async providerIqRunNow(
     providerId: number,
     caseUuids: string[] | null,
-    modelOverride: string | null
+    modelOverride: string | null,
+    reasoningEffortOverride: string | null
   ): Promise<Result<ProviderIqRunDetail, string>> {
     try {
       return {
         status: "ok",
-        data: await TAURI_INVOKE("provider_iq_run_now", { providerId, caseUuids, modelOverride }),
+        data: await TAURI_INVOKE("provider_iq_run_now", {
+          providerId,
+          caseUuids,
+          modelOverride,
+          reasoningEffortOverride,
+        }),
       };
     } catch (e) {
       if (e instanceof Error) throw e;
@@ -2622,6 +2628,7 @@ export type ProviderIqFingerprintRunInput = {
   providerId: number;
   modelOverride: string | null;
   concurrencyOverride?: number | null;
+  reasoningEffortOverride?: string | null;
 };
 export type ProviderIqFingerprintSample = {
   challengeId: string;
@@ -2638,6 +2645,7 @@ export type ProviderIqRunDetail = {
   summary: ProviderIqRunSummary;
   caseResults: IqCaseResult[];
   artifacts: ProviderIqArtifactView[];
+  reasoningEffort?: string | null;
 };
 export type ProviderIqRunSummary = {
   id: number;

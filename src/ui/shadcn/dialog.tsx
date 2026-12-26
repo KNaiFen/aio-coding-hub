@@ -1,5 +1,12 @@
+import { createContext, useContext, useState } from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { cn } from "@/ui/shadcn/utils";
+
+const DialogPortalContainerContext = createContext<HTMLElement | null>(null);
+
+export function useDialogPortalContainer() {
+  return useContext(DialogPortalContainerContext);
+}
 
 export const Dialog = DialogPrimitive.Root;
 export const DialogClose = DialogPrimitive.Close;
@@ -24,6 +31,8 @@ export function DialogContent({
   ref,
   ...props
 }: React.ComponentPropsWithRef<typeof DialogPrimitive.Content>) {
+  const [portalContainer, setPortalContainer] = useState<HTMLDivElement | null>(null);
+
   return (
     <DialogPrimitive.Portal>
       <DialogClose asChild>
@@ -43,7 +52,10 @@ export function DialogContent({
           )}
           {...props}
         >
-          {children}
+          <DialogPortalContainerContext.Provider value={portalContainer}>
+            {children}
+          </DialogPortalContainerContext.Provider>
+          <div ref={setPortalContainer} className="contents" />
         </DialogPrimitive.Content>
       </div>
     </DialogPrimitive.Portal>
