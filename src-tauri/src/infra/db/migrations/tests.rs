@@ -1,11 +1,11 @@
 use super::*;
 
 #[test]
-fn fresh_v62_has_unbound_defaults_and_complete_iq_schema_and_seeds() {
+fn fresh_v63_has_unbound_defaults_and_complete_iq_schema_and_seeds() {
     let mut conn = Connection::open_in_memory().unwrap();
     conn.pragma_update(None, "foreign_keys", true).unwrap();
     apply_migrations(&mut conn).unwrap();
-    assert_eq!(read_user_version(&conn).unwrap(), 62);
+    assert_eq!(read_user_version(&conn).unwrap(), 63);
     assert_eq!(
         conn.query_row(
             "SELECT COUNT(*) FROM iq_test_cases WHERE is_builtin = 1",
@@ -38,6 +38,9 @@ fn fresh_v62_has_unbound_defaults_and_complete_iq_schema_and_seeds() {
         ("iq_test_cases", "reference_artifact_html"),
         ("iq_test_cases", "reference_score"),
         ("iq_test_cases", "reference_preview_frames_json"),
+        ("iq_test_cases", "low_reference_artifact_html"),
+        ("iq_test_cases", "low_reference_score"),
+        ("iq_test_cases", "low_reference_preview_frames_json"),
         ("iq_test_cases", "capture_frame_count"),
     ] {
         assert!(
@@ -342,7 +345,7 @@ fn v61_to_v62_adds_fingerprint_concurrency_and_pelican_reference_without_clobber
     let mut conn = Connection::open_in_memory().unwrap();
     conn.pragma_update(None, "foreign_keys", true).unwrap();
     apply_migrations(&mut conn).unwrap();
-    assert_eq!(read_user_version(&conn).unwrap(), 62);
+    assert_eq!(read_user_version(&conn).unwrap(), 63);
 
     let concurrency: i64 = conn
         .query_row(
@@ -376,6 +379,42 @@ fn v61_to_v62_adds_fingerprint_concurrency_and_pelican_reference_without_clobber
     let cleared: Option<String> = conn
         .query_row(
             "SELECT reference_artifact_html FROM iq_test_cases WHERE case_uuid = 'builtin-pelican-bicycle'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert!(cleared.is_none());
+}
+
+#[test]
+fn v62_to_v63_adds_low_reference_and_preserves_user_clears() {
+    let mut conn = Connection::open_in_memory().unwrap();
+    conn.pragma_update(None, "foreign_keys", true).unwrap();
+    apply_migrations(&mut conn).unwrap();
+    assert_eq!(read_user_version(&conn).unwrap(), 63);
+
+    let (low_html, low_score): (Option<String>, Option<i64>) = conn
+        .query_row(
+            "SELECT low_reference_artifact_html, low_reference_score FROM iq_test_cases WHERE case_uuid = 'builtin-pelican-bicycle'",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap();
+    assert!(low_html
+        .as_deref()
+        .is_some_and(|html| html.contains("PELICAN RIDE") && html.len() > 1_000));
+    assert_eq!(low_score, Some(30));
+
+    // User clearing low reference must stay cleared across repeated ensure passes.
+    conn.execute(
+        "UPDATE iq_test_cases SET low_reference_artifact_html = NULL, low_reference_score = NULL WHERE case_uuid = 'builtin-pelican-bicycle'",
+        [],
+    )
+    .unwrap();
+    v62_to_v63::ensure_v63_columns(&mut conn).unwrap();
+    let cleared: Option<String> = conn
+        .query_row(
+            "SELECT low_reference_artifact_html FROM iq_test_cases WHERE case_uuid = 'builtin-pelican-bicycle'",
             [],
             |row| row.get(0),
         )
@@ -1128,7 +1167,7 @@ fn ensure_58_oauth_quota_columns_and_partial_index_are_idempotent() {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .unwrap();
-        assert_eq!(version, 62);
+        assert_eq!(version, 63);
         for (table, column) in [
             ("providers", "oauth_min_remaining_percent"),
             ("providers", "oauth_use_credits"),

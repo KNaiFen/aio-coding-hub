@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>鹈鹕骑自行车</title>
+<style>
+  :root{--ink:#17324d;--sky:#eaf7fb;--gold:#f3b63f;--beak:#ef8d45;--pelican:#f4f1e8;--blue:#2e83b5;}
+  *{box-sizing:border-box} body{margin:0;background:var(--sky);font-family:Arial,sans-serif;display:grid;place-items:center;min-height:100vh}
+  svg{width:min(640px,100vw);height:auto;display:block;background:linear-gradient(#eaf7fb 0 68%,#d7f0d0 68%);border:4px solid var(--ink);border-radius:18px;box-shadow:0 12px 30px #17324d33}
+  .outline{stroke:var(--ink);stroke-width:7;stroke-linecap:round;stroke-linejoin:round}
+  .thin{stroke:var(--ink);stroke-width:5;stroke-linecap:round;stroke-linejoin:round;fill:none}
+  .wheel{transform-box:fill-box;transform-origin:center;animation:spin 2.8s linear infinite}
+  .pedals{transform-box:fill-box;transform-origin:center;animation:spin 1.15s linear infinite}
+  .rider{transform-box:fill-box;transform-origin:center;animation:bob 1.15s ease-in-out infinite}
+  .cloud{animation:drift 12s linear infinite alternate}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  @keyframes bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-4px)}}
+  @keyframes drift{from{transform:translateX(-10px)}to{transform:translateX(18px)}}
+  .label{font-size:18px;font-weight:bold;fill:var(--ink);letter-spacing:2px}
+</style>
+</head>
+<body>
+<svg id="scene" viewBox="0 0 640 480" role="img" aria-label="一只鹈鹕骑着自行车">
+  <g class="cloud" fill="#fff" opacity=".8"><path d="M65 95c10-25 48-28 62-3 26-15 58 4 55 30H42c-3-15 7-26 23-27z"/><path d="M465 72c8-19 36-22 48-3 20-11 44 4 42 24h-97c-2-11 0-18 7-21z"/></g>
+  <path d="M0 347Q120 315 240 347T480 347T640 347V480H0Z" fill="#bfe4ad"/>
+  <path d="M70 399h500" stroke="#78ad75" stroke-width="5" stroke-dasharray="3 18"/>
+  <g aria-label="自行车">
+    <g class="wheel" fill="none" class="outline"><circle cx="190" cy="352" r="70" fill="#f9fcfd" class="outline"/><circle cx="475" cy="352" r="70" fill="#f9fcfd" class="outline"/><g class="thin"><path d="M190 282v140M120 352h140M141 303l98 98M239 303l-98 98"/><path d="M475 282v140M405 352h140M426 303l98 98M524 303l-98 98"/></g></g>
+    <g class="outline" fill="none"><path d="M190 352l104-83 91 83-195 0 104-83" fill="#6fc2d8"/><path d="M294 269l-15-39M269 230h48M385 352l24-96M399 256h43"/><path d="M399 256q15-23 38-19l25 8"/><path d="M294 269l-12-12M282 257l-18 11"/></g>
+    <g class="pedals"><circle cx="294" cy="352" r="17" fill="#f3b63f" class="outline"/><path d="M294 352l27-16M294 352l-25 18" class="thin"/><path d="M321 336h18M269 370h-18" class="thin"/></g>
+    <path d="M278 231h32" class="outline"/><path d="M387 351q-10-5-15 4" class="thin"/>
+  </g>
+  <g class="rider" aria-label="鹈鹕">
+    <ellipse cx="334" cy="188" rx="68" ry="78" fill="var(--pelican)" class="outline"/>
+    <path d="M303 170q-42 12-48 57 31-8 58-35z" fill="#d7e5e7" class="outline"/>
+    <path d="M302 220q34 24 62 3-13 39-51 25z" fill="#d9e7e7" class="outline"/>
+    <circle cx="345" cy="119" r="48" fill="var(--pelican)" class="outline"/>
+    <path d="M367 119q61 3 103 30-38 24-99 9l-22-18z" fill="var(--beak)" class="outline"/>
+    <path d="M386 146q42 6 77 3-29 19-73 9z" fill="#f5b36b" class="outline"/>
+    <circle cx="365" cy="111" r="8" fill="var(--ink)"/><circle cx="368" cy="108" r="3" fill="white"/>
+    <path d="M323 104q18-22 40-12" class="thin"/>
+    <path d="M300 199q18-32 47-42 24 20 8 53-28 17-55-11z" fill="#b8d5dc" class="outline"/>
+    <path d="M314 248l-4 35M350 248l12 33" class="outline"/><path d="M310 283l-24 4M362 281l24 7" class="outline"/>
+    <path d="M300 185q-20 18-31 47M353 184q17 22 28 42" class="thin"/>
+  </g>
+  <text x="320" y="52" text-anchor="middle" class="label">PELICAN RIDE</text>
+  <script>
+    const scene=document.getElementById('scene');
+    scene.addEventListener('click',()=>scene.classList.toggle('paused'));
+    scene.addEventListener('mouseenter',()=>scene.style.cursor='pointer');
+    const style=document.createElement('style');
+    style.textContent='.paused *{animation-play-state:paused!important}';
+    document.head.appendChild(style);
+  </script>
+</svg>
+</body>
+</html>

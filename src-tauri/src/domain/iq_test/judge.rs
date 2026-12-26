@@ -61,6 +61,8 @@ pub(crate) struct JudgeInput<'a> {
     pub images: Vec<InlinePngImage>,
     pub reference_images: Vec<InlinePngImage>,
     pub reference_score: Option<u8>,
+    pub low_reference_images: Vec<InlinePngImage>,
+    pub low_reference_score: Option<u8>,
     pub fallback_images: Vec<InlinePngImage>,
     pub avg_motion_percent: Option<f64>,
     pub runtime_errors: &'a [String],
@@ -327,17 +329,29 @@ fn text_judge_system_prompt(criteria: Option<&str>) -> String {
     )
 }
 
-fn visual_judge_system_prompt(criteria: Option<&str>, reference_score: Option<u8>) -> String {
-    let reference_anchor = reference_score.map_or_else(String::new, |score| {
-        format!(
-            "\n参考标杆校准规则：随附参考图代表约 {score} 分的质量标尺，仅用于对标“主体比例自然度、结构完整与接触贴合度、连续帧动画物理联动感、构图完成度”的质量水准；严禁因为候选作品的画风、配色、视角或构图布局与参考图不同而扣分。"
-        )
-    });
+fn visual_judge_system_prompt(
+    criteria: Option<&str>,
+    high_reference_score: Option<u8>,
+    low_reference_score: Option<u8>,
+) -> String {
+    let reference_anchor = match (high_reference_score, low_reference_score) {
+        (Some(high), Some(low)) => format!(
+            "\n双极参考标尺校准规则：\n- 随附高分参考图代表约 {high} 分的优质标尺（主体自然协调、结构完整贴合、车轮绕正确轴心转动且关节物理联动流畅）；\n- 随附低分反例图代表约 {low} 分的典型低分标尺（例如：主体拼凑畸形、车轮与车架脱节、缺链条、双脚悬空未踩踏板、两轮同组公转飞离车架或双腿静止零联动等严重硬伤）；\n- 请用这组高/低两极标尺严格校准候选作品的实际分位：凡出现与低分反例同等严重的结构脱节、旋转轴心错误、部件飞离脱轨或严重穿模的作品，总分应严控在约 {low} 分上下（通常不超过 {} 分），绝不可因“闭合无报错、配色尚可”给虚高分；同时严禁因为候选作品的画风、配色、视角或构图布局与参考图不同而扣分。",
+            low.saturating_add(8).min(44)
+        ),
+        (Some(high), None) => format!(
+            "\n参考标杆校准规则：随附高分参考图代表约 {high} 分的质量标尺，仅用于对标“主体比例自然度、结构完整与接触贴合度、连续帧动画物理联动感、构图完成度”的质量水准；严禁因为候选作品的画风、配色、视角或构图布局与参考图不同而扣分。"
+        ),
+        (None, Some(low)) => format!(
+            "\n低分反例校准规则：随附低分反例图代表约 {low} 分的典型低分标尺，凡出现同等严重的结构脱节、旋转轴心错误、部件飞离脱轨或双腿静止悬空等硬伤的候选作品，总分应严控在约 {low} 分上下，不得给虚高分；严禁因画风、配色或视角差异误扣分。"
+        ),
+        (None, None) => String::new(),
+    };
     let extra = criteria
         .map(|value| format!("\n本题专项标准：{value}"))
         .unwrap_or_default();
     format!(
-        "你是独立的视觉与动效作品裁判。必须严格按照下面 5 个维度逐项独立打分，仅输出一个 JSON 对象，不要输出任何额外文字：\n{{\"breakdown\":{{\"subject\":0到20的整数,\"structure\":0到25的整数,\"animation\":0到30的整数,\"composition\":0到15的整数,\"stability\":0到10的整数}},\"verdict\":\"pass|degraded|fail\",\"score\":五项之和,\"reason\":\"不超过 200 字的中文评语，简明指出优点与具体扣分项\"}}\n\n评分细则（总分 100 分，>=75 为 pass，45-74 为 degraded，<45 为 fail）：\n1. subject（主体辨识与比例，0-20）：0-4 无法辨认；5-10 严重畸形/比例失衡/拼凑感强（如圆球堆叠身材、特征错位）；11-15 可辨但简陋粗糙；16-20 特征准确、体态自然协调。\n2. structure（关键结构完整度与接触贴合，0-25）：逐项核验题目要求的全部关键部件及物理连接/接触关系（如骑行题的三角车架、双圆带辐条轮、车把、坐垫、脚踏曲柄、链条，以及坐姿/扶把/踩踏接触）；缺件、未扶把、悬空、穿模或部件错位按件严格扣分。\n3. animation（连续多帧动画与物理联动，0-30，核心高权重维度）：逐帧比对候选作品各连续时间帧的部件位置、旋转轴心、相位变化与关节联动，并结合程序实测帧间像素变化率评估——完全静止 0 分；仅整体微晃/闪烁/背景漂移但车轮和脚踏未动 1-7 分；部件旋转轴心错误、轮子飞离/漂移/脱轨或严重穿模（如车轮绕原点公转飞出、直条腿无膝关节、脚掌随曲柄 360 度倒挂乱甩、部件脱离车身）8-14 分；核心部件绕正确轴心转动但联动生硬或局部不连贯 15-22 分；车轮绕轴心平滑旋转、脚踏与双腿关节自然联动、各部件稳固不飞不脱轨、循环流畅 23-30 分。\n4. composition（构图、色彩与视觉完成度，0-15）：居中无裁切、前景背景层次、色彩和谐与细节精致度。\n5. stability（运行稳定性与自包含，0-10）：以程序对完整源码与沙箱实跑的确定性核验报告为准——完整闭合、零外链、零报错且画面无黑块破图得 9-10 分；每条运行期报错或外链违规扣 3-5 分；黑块破图或无法渲染 0-3 分。\n\n重要纪律：文档闭合性、全文外链扫描与动画脚本特征已由程序核验完毕并附在提示中；禁止以“未提供完整源码或看不到 JS 代码”为由扣分。{reference_anchor}{extra}"
+        "你是独立的视觉与动效作品裁判。必须严格按照下面 5 个维度逐项独立打分，仅输出一个 JSON 对象，不要输出任何额外文字：\n{{\"breakdown\":{{\"subject\":0到20的整数,\"structure\":0到25的整数,\"animation\":0到30的整数,\"composition\":0到15的整数,\"stability\":0到10的整数}},\"verdict\":\"pass|degraded|fail\",\"score\":五项之和,\"reason\":\"不超过 200 字的中文评语，简明指出优点与具体扣分项\"}}\n\n评分细则（总分 100 分，>=75 为 pass，45-74 为 degraded，<45 为 fail）：\n1. subject（主体辨识与比例，0-20）：0-3 无法辨认；4-8 严重畸形/比例失衡/圆球椭圆堆叠拼凑感强或特征错位；9-14 可辨但造型简陋粗糙；15-20 特征准确、颈身过渡与体态自然协调。\n2. structure（关键结构完整度与接触贴合，0-25）：逐项核验题目要求的全部关键部件及物理连接/接触关系（如骑行题的三角车架、前后轮与车叉准确连接、双圆带辐条轮、车把、坐垫、脚踏曲柄、链条，以及坐姿/扶把/踩踏接触）；0-6 严重脱节或多项缺件（如车轮与车架未连接、无链条、双脚明显悬空离踏板、未扶车把、身体穿模）；7-14 部件基本齐全但存在明显错位、缺链条或未接触；15-20 结构较完整、仅局部贴合粗糙；21-25 全部关键部件齐全且几何连接、扶把与踩踏接触严密自然。\n3. animation（连续多帧动画与物理联动，0-30，核心高权重维度）：逐帧比对候选作品各连续时间帧的部件位置、旋转轴心、相位变化与关节联动，并结合程序实测帧间像素变化率评估——完全静止 0 分；严重动效破损 1-6 分（包括部件旋转轴心错误导致车轮/部件公转飞离车架、漂移脱轨或严重穿模，以及仅整体微晃/背景漂移而车轮与脚踏未正常联动）；核心部件位置不飞不脱轨但存在明显机械硬伤 7-14 分（如直条腿无膝关节、脚掌随曲柄 360 度倒挂乱甩、双腿静止未随踏板联动）；车轮绕正确轮轴自转且不脱轨但联动略生硬 15-22 分；车轮绕各自轮轴平滑自转、脚踏与双腿关节自然联动、各部件稳固不飞不脱轨、循环流畅 23-30 分。\n4. composition（构图、色彩与视觉完成度，0-15）：居中无裁切、前景背景层次、色彩和谐与细节精致度；若动态过程中车轮或部件飞离/出画破坏画面完整性，本题不得高于 6 分。\n5. stability（运行稳定性与自包含，0-10）：以程序对完整源码与沙箱实跑的确定性核验报告为准——完整闭合、零外链、零报错、无破坏性渲染破图得 9-10 分；代码闭合无 JS 报错但存在明显标签/属性缺陷或严重变换错乱得 6-8 分；每条运行期报错或外链违规扣 3-5 分；黑块破图或无法渲染 0-3 分。\n\n重要纪律：文档闭合性、全文外链扫描与动画脚本特征已由程序核验完毕并附在提示中；禁止以“未提供完整源码或看不到 JS 代码”为由扣分。{reference_anchor}{extra}"
     )
 }
 
@@ -419,23 +433,48 @@ async fn request_judge(
     parse_judge_json(&answer.text)
 }
 
+struct PrimaryVisualBundle {
+    images: Vec<InlinePngImage>,
+    manifest: Vec<String>,
+    active_high_score: Option<u8>,
+    active_low_score: Option<u8>,
+}
+
 fn build_primary_visual_bundle(
-    reference_images: Vec<InlinePngImage>,
-    reference_score: Option<u8>,
+    high_reference_images: Vec<InlinePngImage>,
+    high_reference_score: Option<u8>,
+    low_reference_images: Vec<InlinePngImage>,
+    low_reference_score: Option<u8>,
     candidate_frames: Vec<InlinePngImage>,
-) -> (Vec<InlinePngImage>, Vec<String>, Option<u8>) {
-    let mut bundle = Vec::with_capacity(reference_images.len() + candidate_frames.len());
-    let mut manifest = Vec::with_capacity(reference_images.len() + candidate_frames.len());
-    let effective_ref_score =
-        (!reference_images.is_empty()).then_some(reference_score.unwrap_or(95));
-    for (idx, image) in reference_images.into_iter().enumerate() {
-        let score_label = effective_ref_score
-            .map(|score| format!("（约 {score} 分质量标尺）"))
+) -> PrimaryVisualBundle {
+    let total_cap =
+        high_reference_images.len() + low_reference_images.len() + candidate_frames.len();
+    let mut bundle = Vec::with_capacity(total_cap);
+    let mut manifest = Vec::with_capacity(total_cap);
+    let active_high_score =
+        (!high_reference_images.is_empty()).then_some(high_reference_score.unwrap_or(95));
+    let active_low_score =
+        (!low_reference_images.is_empty()).then_some(low_reference_score.unwrap_or(30));
+
+    for (idx, image) in high_reference_images.into_iter().enumerate() {
+        let score_label = active_high_score
+            .map(|score| format!("（约 {score} 分高分标尺）"))
             .unwrap_or_default();
         if idx == 0 {
-            manifest.push(format!("参考标杆高清主图{score_label}"));
+            manifest.push(format!("高分参考标杆高清主图{score_label}"));
         } else {
-            manifest.push(format!("参考标杆多帧动态切片{score_label}"));
+            manifest.push(format!("高分参考标杆多帧动态切片{score_label}"));
+        }
+        bundle.push(image);
+    }
+    for (idx, image) in low_reference_images.into_iter().enumerate() {
+        let score_label = active_low_score
+            .map(|score| format!("（约 {score} 分典型低分反例标尺）"))
+            .unwrap_or_default();
+        if idx == 0 {
+            manifest.push(format!("低分参考反例高清主图{score_label}"));
+        } else {
+            manifest.push(format!("低分参考反例多帧动态切片{score_label}"));
         }
         bundle.push(image);
     }
@@ -444,20 +483,33 @@ fn build_primary_visual_bundle(
         manifest.push(format!("待测模型实拍帧 {}/{total}", idx + 1));
         bundle.push(image);
     }
-    (bundle, manifest, effective_ref_score)
+    PrimaryVisualBundle {
+        images: bundle,
+        manifest,
+        active_high_score,
+        active_low_score,
+    }
 }
 
 fn build_compact_visual_manifest(
-    has_reference: bool,
-    reference_score: Option<u8>,
+    has_high_reference: bool,
+    high_reference_score: Option<u8>,
+    has_low_reference: bool,
+    low_reference_score: Option<u8>,
     fallback_len: usize,
 ) -> Vec<String> {
     let mut manifest = Vec::with_capacity(fallback_len);
-    let score_label = reference_score
-        .map(|score| format!("（约 {score} 分质量标尺）"))
-        .unwrap_or_default();
-    if has_reference && fallback_len >= 1 {
-        manifest.push(format!("参考标杆高清主图{score_label}"));
+    if has_high_reference && manifest.len() < fallback_len {
+        let score_label = high_reference_score
+            .map(|score| format!("（约 {score} 分高分标尺）"))
+            .unwrap_or_default();
+        manifest.push(format!("高分参考标杆高清主图{score_label}"));
+    }
+    if has_low_reference && manifest.len() < fallback_len {
+        let score_label = low_reference_score
+            .map(|score| format!("（约 {score} 分典型低分反例标尺）"))
+            .unwrap_or_default();
+        manifest.push(format!("低分参考反例高清主图{score_label}"));
     }
     let remaining = fallback_len.saturating_sub(manifest.len());
     if remaining >= 1 {
@@ -487,6 +539,8 @@ pub(crate) async fn judge(
         images,
         reference_images,
         reference_score,
+        low_reference_images,
+        low_reference_score,
         fallback_images,
         avg_motion_percent,
         runtime_errors,
@@ -510,10 +564,22 @@ pub(crate) async fn judge(
 
     if visual_case && !images.is_empty() {
         let audit = analyze_visual_html_source(response, avg_motion_percent);
-        let has_reference = !reference_images.is_empty();
-        let (primary_images, primary_manifest, active_ref_score) =
-            build_primary_visual_bundle(reference_images, reference_score, images);
-        let primary_system = visual_judge_system_prompt(criteria.as_deref(), active_ref_score);
+        let has_high_reference = !reference_images.is_empty();
+        let has_low_reference = !low_reference_images.is_empty();
+        let PrimaryVisualBundle {
+            images: primary_images,
+            manifest: primary_manifest,
+            active_high_score,
+            active_low_score,
+        } = build_primary_visual_bundle(
+            reference_images,
+            reference_score,
+            low_reference_images,
+            low_reference_score,
+            images,
+        );
+        let primary_system =
+            visual_judge_system_prompt(criteria.as_deref(), active_high_score, active_low_score);
         let primary_prompt =
             visual_user_prompt(question, &audit, runtime_errors, &primary_manifest);
         match request_judge(
@@ -541,8 +607,10 @@ pub(crate) async fn judge(
             Err(error) if should_fallback_visual(&error) => {
                 if !fallback_images.is_empty() {
                     let compact_manifest = build_compact_visual_manifest(
-                        has_reference,
-                        active_ref_score,
+                        has_high_reference,
+                        active_high_score,
+                        has_low_reference,
+                        active_low_score,
                         fallback_images.len(),
                     );
                     let compact_prompt =
@@ -785,5 +853,53 @@ mod tests {
         let summary = truncate_utf8(&"语".repeat(9000), SOURCE_FALLBACK_LIMIT_BYTES);
         assert!(summary.len() <= SOURCE_FALLBACK_LIMIT_BYTES);
         assert!(summary.len() >= SOURCE_FALLBACK_LIMIT_BYTES - 3);
+    }
+
+    #[test]
+    fn dual_reference_calibration_builds_high_low_bundle_prompt_and_compact_manifest() {
+        let img = |tag: &str| InlinePngImage {
+            mime_type: "image/jpeg".into(),
+            base64: tag.into(),
+        };
+        let bundle = build_primary_visual_bundle(
+            vec![img("high-1"), img("high-sheet")],
+            Some(95),
+            vec![img("low-1"), img("low-sheet")],
+            Some(30),
+            vec![img("cand-1"), img("cand-2")],
+        );
+        assert_eq!(bundle.images.len(), 6);
+        assert_eq!(bundle.active_high_score, Some(95));
+        assert_eq!(bundle.active_low_score, Some(30));
+        assert!(bundle.manifest[0].contains("高分参考标杆高清主图") && bundle.manifest[0].contains("95"));
+        assert!(bundle.manifest[1].contains("高分参考标杆多帧动态切片"));
+        assert!(bundle.manifest[2].contains("低分参考反例高清主图") && bundle.manifest[2].contains("30"));
+        assert!(bundle.manifest[3].contains("低分参考反例多帧动态切片"));
+        assert_eq!(bundle.manifest[4], "待测模型实拍帧 1/2");
+        assert_eq!(bundle.manifest[5], "待测模型实拍帧 2/2");
+
+        let dual_prompt =
+            visual_judge_system_prompt(None, bundle.active_high_score, bundle.active_low_score);
+        assert!(dual_prompt.contains("双极参考标尺校准规则"));
+        assert!(dual_prompt.contains("约 95 分"));
+        assert!(dual_prompt.contains("约 30 分"));
+        assert!(dual_prompt.contains("严重动效破损 1-6 分"));
+
+        let low_only_prompt = visual_judge_system_prompt(None, None, Some(30));
+        assert!(low_only_prompt.contains("低分反例校准规则"));
+        assert!(low_only_prompt.contains("约 30 分"));
+
+        let compact = build_compact_visual_manifest(true, Some(95), true, Some(30), 4);
+        assert_eq!(compact.len(), 4);
+        assert!(compact[0].contains("高分参考标杆高清主图"));
+        assert!(compact[1].contains("低分参考反例高清主图"));
+        assert_eq!(compact[2], "待测模型高清主图（Frame 1）");
+        assert_eq!(compact[3], "待测模型多帧连续动态总览切片");
+
+        let compact_low_only = build_compact_visual_manifest(false, None, true, Some(30), 3);
+        assert_eq!(compact_low_only.len(), 3);
+        assert!(compact_low_only[0].contains("低分参考反例高清主图"));
+        assert_eq!(compact_low_only[1], "待测模型高清主图（Frame 1）");
+        assert_eq!(compact_low_only[2], "待测模型多帧连续动态总览切片");
     }
 }

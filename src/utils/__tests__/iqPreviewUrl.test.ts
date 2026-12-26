@@ -109,7 +109,7 @@ describe("parseIqCaptureMessage", () => {
 describe("parseIqPreviewDiagnosticMessage", () => {
   const diagnostic = { type: "aio-iq-preview-diag", token, kind: "error", message: "x".repeat(240) };
 
-  it("accepts errors at the text limit and an empty ready message", () => {
+  it("accepts errors at the text limit, an empty ready message, and valid resize heights", () => {
     expect(parseIqPreviewDiagnosticMessage(diagnostic, token)).toEqual({
       kind: "error",
       message: diagnostic.message,
@@ -117,6 +117,12 @@ describe("parseIqPreviewDiagnosticMessage", () => {
     expect(
       parseIqPreviewDiagnosticMessage({ ...diagnostic, kind: "ready", message: "" }, token)
     ).toEqual({ kind: "ready", message: "" });
+    expect(
+      parseIqPreviewDiagnosticMessage(
+        { type: "aio-iq-preview-diag", token, kind: "resize", height: 520 },
+        token
+      )
+    ).toEqual({ kind: "resize", height: 520 });
   });
 
   it.each([
@@ -125,6 +131,9 @@ describe("parseIqPreviewDiagnosticMessage", () => {
     { ...diagnostic, kind: "warning" },
     { ...diagnostic, message: null },
     { ...diagnostic, message: "x".repeat(241) },
+    { type: "aio-iq-preview-diag", token, kind: "resize", height: 0 },
+    { type: "aio-iq-preview-diag", token, kind: "resize", height: 5000 },
+    { type: "aio-iq-preview-diag", token, kind: "resize", height: "480" },
   ])("rejects an invalid diagnostic: %j", (message) => {
     expect(parseIqPreviewDiagnosticMessage(message, token)).toBeNull();
   });

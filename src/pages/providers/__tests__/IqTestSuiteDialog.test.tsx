@@ -457,4 +457,68 @@ describe("pages/providers/IqTestSuiteDialog", () => {
     expect(screen.getByLabelText("校验方式")).toHaveValue("exact");
     expect(screen.getByLabelText("校验方式")).toBeEnabled();
   });
+
+  it("exposes shared test concurrency label and saves builtin visual high and low reference anchors", async () => {
+    const visualBuiltin: IqTestCase = {
+      ...BUILTIN_CASE,
+      caseUuid: "builtin-pelican-bicycle",
+      name: "鹈鹕骑自行车",
+      caseKind: "visual_html",
+      evalMode: "llm_judge",
+      evalConfigJson: "{}",
+      referenceArtifactHtml: "<svg>high</svg>",
+      referenceScore: 95,
+      lowReferenceArtifactHtml: "<svg>low</svg>",
+      lowReferenceScore: 30,
+      hasDefaultReference: true,
+    };
+    const upsertMutate = vi.fn().mockImplementation(async (input) => ({
+      ...visualBuiltin,
+      ...input,
+      updatedAt: 99,
+    }));
+    vi.mocked(useIqTestCasesQuery).mockReturnValue({
+      data: [visualBuiltin],
+      isLoading: false,
+      isError: false,
+      error: null,
+      refetch: vi.fn(),
+    } as any);
+    vi.mocked(useIqTestCaseUpsertMutation).mockReturnValue({
+      isPending: false,
+      mutateAsync: upsertMutate,
+    } as any);
+
+    renderDialog();
+
+    expect(screen.getByLabelText("测试并发数")).toHaveValue("3");
+    expect(screen.getByLabelText("参考标杆分")).toHaveValue(95);
+    expect(screen.getByLabelText("低分反例标杆分")).toHaveValue(30);
+    expect(screen.getByLabelText("低分反例源码")).toHaveValue("<svg>low</svg>");
+
+    fireEvent.change(screen.getByLabelText("低分反例标杆分"), { target: { value: "25" } });
+    fireEvent.change(screen.getByLabelText("低分反例源码"), {
+      target: { value: "<svg>broken-wheel</svg>" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "保存参考设置" }));
+
+    await waitFor(() => expect(upsertMutate).toHaveBeenCalledTimes(1));
+    expect(upsertMutate.mock.calls[0][0]).toMatchObject({
+      caseUuid: "builtin-pelican-bicycle",
+      referenceArtifactHtml: "<svg>high</svg>",
+      referenceScore: 95,
+      lowReferenceArtifactHtml: "<svg>broken-wheel</svg>",
+      lowReferenceScore: 25,
+      resetReferenceToDefault: false,
+      resetLowReferenceToDefault: false,
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "恢复默认低分反例（30分）" }));
+    await waitFor(() => expect(upsertMutate).toHaveBeenCalledTimes(2));
+    expect(upsertMutate.mock.calls[1][0]).toMatchObject({
+      caseUuid: "builtin-pelican-bicycle",
+      resetReferenceToDefault: false,
+      resetLowReferenceToDefault: true,
+    });
+  });
 });

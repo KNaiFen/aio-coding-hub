@@ -73,7 +73,7 @@ export const IQ_JUDGE_MODE_LABELS = {
 } satisfies Record<IqJudgeMode, string>;
 
 export const IQ_SUITE_MODE_LABELS = {
-  all: "串行全跑",
+  all: "全量运行",
   round_robin: "轮询抽一题",
 } satisfies Record<IqSuiteMode, string>;
 

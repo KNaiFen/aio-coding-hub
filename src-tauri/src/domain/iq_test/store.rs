@@ -74,6 +74,14 @@ fn decode_case(row: &rusqlite::Row<'_>) -> rusqlite::Result<IqTestCase> {
         .map(u8::try_from)
         .transpose()
         .map_err(|_| rusqlite::Error::InvalidQuery)?;
+    let low_reference_artifact_html: Option<String> =
+        row.get("low_reference_artifact_html").unwrap_or(None);
+    let low_reference_score: Option<u8> = row
+        .get::<_, Option<i64>>("low_reference_score")
+        .unwrap_or(None)
+        .map(u8::try_from)
+        .transpose()
+        .map_err(|_| rusqlite::Error::InvalidQuery)?;
     let capture_frame_count: u8 = row
         .get::<_, i64>("capture_frame_count")
         .unwrap_or(i64::from(default_capture_frame_count()))
@@ -114,6 +122,8 @@ fn decode_case(row: &rusqlite::Row<'_>) -> rusqlite::Result<IqTestCase> {
         sort_order: row.get("sort_order")?,
         reference_artifact_html,
         reference_score,
+        low_reference_artifact_html,
+        low_reference_score,
         capture_frame_count,
         has_default_reference,
         created_at: row.get("created_at")?,
@@ -168,6 +178,11 @@ fn validate_case_input(input: &IqTestCaseUpsertInput) -> AppResult<()> {
             .reference_artifact_html
             .as_deref()
             .is_some_and(|html| html.len() > MAX_REFERENCE_ARTIFACT_BYTES)
+        || input.low_reference_score.is_some_and(|score| score > 100)
+        || input
+            .low_reference_artifact_html
+            .as_deref()
+            .is_some_and(|html| html.len() > MAX_REFERENCE_ARTIFACT_BYTES)
     {
         return Err(invalid("智商测试题目参数超出允许范围"));
     }
@@ -208,15 +223,16 @@ pub(crate) fn upsert_case(
     let tx = conn
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(|error| db_err!("failed to start IQ-test case update: {error}"))?;
-    let existing: Option<(bool, String, Option<String>)> = tx
+    let existing: Option<(bool, String, Option<String>, Option<String>)> = tx
         .query_row(
-            "SELECT is_builtin, case_kind, reference_artifact_html FROM iq_test_cases WHERE case_uuid = ?1",
+            "SELECT is_builtin, case_kind, reference_artifact_html, low_reference_artifact_html FROM iq_test_cases WHERE case_uuid = ?1",
             [&case_uuid],
             |row| {
                 Ok((
                     row.get::<_, i64>(0)? != 0,
                     row.get::<_, String>(1)?,
                     row.get::<_, Option<String>>(2).unwrap_or(None),
+                    row.get::<_, Option<String>>(3).unwrap_or(None),
                 ))
             },
         )
@@ -234,17 +250,33 @@ pub(crate) fn upsert_case(
         let score = html.as_ref().and(input.reference_score);
         (html, score)
     };
-    if let Some((true, existing_kind, previous_ref_html)) = existing {
+    let (next_low_ref_html, next_low_ref_score) = if input.reset_low_reference_to_default
+        && case_uuid == super::presets::BUILTIN_PELICAN_CASE_UUID
+    {
+        (
+            Some(super::presets::BUILTIN_PELICAN_LOW_REFERENCE_HTML.to_owned()),
+            Some(super::presets::BUILTIN_PELICAN_LOW_REFERENCE_SCORE),
+        )
+    } else {
+        let html = normalize_reference_html(input.low_reference_artifact_html.as_deref());
+        let score = html.as_ref().and(input.low_reference_score);
+        (html, score)
+    };
+    if let Some((true, existing_kind, previous_ref_html, previous_low_ref_html)) = existing {
         if existing_kind == "visual_html" {
-            let clear_cache = previous_ref_html != next_ref_html;
+            let clear_high_cache = previous_ref_html != next_ref_html;
+            let clear_low_cache = previous_low_ref_html != next_low_ref_html;
             tx.execute(
-                "UPDATE iq_test_cases SET enabled = ?1, reference_artifact_html = ?2, reference_score = ?3, capture_frame_count = ?4, reference_preview_frames_json = CASE WHEN ?5 THEN NULL ELSE reference_preview_frames_json END, updated_at = ?6 WHERE case_uuid = ?7",
+                "UPDATE iq_test_cases SET enabled = ?1, reference_artifact_html = ?2, reference_score = ?3, low_reference_artifact_html = ?4, low_reference_score = ?5, capture_frame_count = ?6, reference_preview_frames_json = CASE WHEN ?7 THEN NULL ELSE reference_preview_frames_json END, low_reference_preview_frames_json = CASE WHEN ?8 THEN NULL ELSE low_reference_preview_frames_json END, updated_at = ?9 WHERE case_uuid = ?10",
                 params![
                     input.enabled,
                     next_ref_html,
                     next_ref_score.map(i64::from),
+                    next_low_ref_html,
+                    next_low_ref_score.map(i64::from),
                     i64::from(input.capture_frame_count),
-                    clear_cache,
+                    clear_high_cache,
+                    clear_low_cache,
                     now,
                     case_uuid
                 ],
@@ -258,8 +290,11 @@ pub(crate) fn upsert_case(
             .map_err(|error| db_err!("failed to toggle builtin IQ-test case: {error}"))?;
         }
     } else {
-        let previous_ref_html = existing.and_then(|(_, _, ref_html)| ref_html);
-        let clear_cache = previous_ref_html != next_ref_html;
+        let (previous_ref_html, previous_low_ref_html) = existing
+            .map(|(_, _, ref_html, low_ref_html)| (ref_html, low_ref_html))
+            .unwrap_or((None, None));
+        let clear_high_cache = previous_ref_html != next_ref_html;
+        let clear_low_cache = previous_low_ref_html != next_low_ref_html;
         let created_at: i64 = tx
             .query_row(
                 "SELECT created_at FROM iq_test_cases WHERE case_uuid = ?1",
@@ -269,18 +304,25 @@ pub(crate) fn upsert_case(
             .optional()
             .map_err(|error| db_err!("failed to inspect IQ-test case creation time: {error}"))?
             .unwrap_or(now);
-        let (store_ref_html, store_ref_score) = if input.case_kind == IqCaseKind::VisualHtml {
-            (next_ref_html, next_ref_score)
-        } else {
-            (None, None)
-        };
+        let (store_ref_html, store_ref_score, store_low_ref_html, store_low_ref_score) =
+            if input.case_kind == IqCaseKind::VisualHtml {
+                (
+                    next_ref_html,
+                    next_ref_score,
+                    next_low_ref_html,
+                    next_low_ref_score,
+                )
+            } else {
+                (None, None, None, None)
+            };
         tx.execute(
             r#"INSERT INTO iq_test_cases(
                 case_uuid, name, description, case_kind, prompt, eval_mode,
                 eval_config_json, max_tokens, timeout_secs, temperature,
                 is_builtin, enabled, sort_order, reference_artifact_html,
-                reference_score, capture_frame_count, created_at, updated_at
-            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 0, ?11, ?12, ?13, ?14, ?15, ?16, ?17)
+                reference_score, low_reference_artifact_html, low_reference_score,
+                capture_frame_count, created_at, updated_at
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 0, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)
             ON CONFLICT(case_uuid) DO UPDATE SET name=excluded.name,
                 description=excluded.description, case_kind=excluded.case_kind,
                 prompt=excluded.prompt, eval_mode=excluded.eval_mode,
@@ -289,8 +331,11 @@ pub(crate) fn upsert_case(
                 enabled=excluded.enabled, sort_order=excluded.sort_order,
                 reference_artifact_html=excluded.reference_artifact_html,
                 reference_score=excluded.reference_score,
+                low_reference_artifact_html=excluded.low_reference_artifact_html,
+                low_reference_score=excluded.low_reference_score,
                 capture_frame_count=excluded.capture_frame_count,
-                reference_preview_frames_json=CASE WHEN ?18 THEN NULL ELSE iq_test_cases.reference_preview_frames_json END,
+                reference_preview_frames_json=CASE WHEN ?20 THEN NULL ELSE iq_test_cases.reference_preview_frames_json END,
+                low_reference_preview_frames_json=CASE WHEN ?21 THEN NULL ELSE iq_test_cases.low_reference_preview_frames_json END,
                 updated_at=excluded.updated_at"#,
             params![
                 case_uuid,
@@ -307,10 +352,13 @@ pub(crate) fn upsert_case(
                 input.sort_order,
                 store_ref_html,
                 store_ref_score.map(i64::from),
+                store_low_ref_html,
+                store_low_ref_score.map(i64::from),
                 i64::from(input.capture_frame_count),
                 created_at,
                 now,
-                clear_cache
+                clear_high_cache,
+                clear_low_cache
             ],
         )
         .map_err(|error| db_err!("failed to save IQ-test case: {error}"))?;
@@ -332,6 +380,7 @@ pub(crate) fn set_case_reference(
     case_uuid: &str,
     reference_artifact_html: Option<&str>,
     reference_score: Option<u8>,
+    reference_role: Option<&str>,
 ) -> AppResult<IqTestCase> {
     if case_uuid.trim().is_empty() || case_uuid.len() > 128 {
         return Err(invalid("题目 ID 无效"));
@@ -339,6 +388,14 @@ pub(crate) fn set_case_reference(
     if reference_score.is_some_and(|score| score > 100) {
         return Err(invalid("参考分必须在 0 到 100 之间"));
     }
+    let is_low = match reference_role
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
+        None | Some("high") => false,
+        Some("low") => true,
+        Some(_) => return Err(invalid("参考答案角色必须是 high 或 low")),
+    };
     let normalized_html = normalize_reference_html(reference_artifact_html);
     if normalized_html
         .as_deref()
@@ -364,8 +421,13 @@ pub(crate) fn set_case_reference(
     if kind != "visual_html" {
         return Err(invalid("仅画图动效题支持设置视觉参考答案"));
     }
+    let sql = if is_low {
+        "UPDATE iq_test_cases SET low_reference_artifact_html = ?1, low_reference_score = ?2, low_reference_preview_frames_json = NULL, updated_at = ?3 WHERE case_uuid = ?4"
+    } else {
+        "UPDATE iq_test_cases SET reference_artifact_html = ?1, reference_score = ?2, reference_preview_frames_json = NULL, updated_at = ?3 WHERE case_uuid = ?4"
+    };
     tx.execute(
-        "UPDATE iq_test_cases SET reference_artifact_html = ?1, reference_score = ?2, reference_preview_frames_json = NULL, updated_at = ?3 WHERE case_uuid = ?4",
+        sql,
         params![
             normalized_html,
             normalized_score.map(i64::from),
@@ -389,28 +451,33 @@ pub(crate) fn set_case_reference(
 pub(crate) fn get_case_reference_preview_frames(
     conn: &Connection,
     case_uuid: &str,
+    is_low: bool,
 ) -> AppResult<Option<String>> {
-    conn.query_row(
-        "SELECT reference_preview_frames_json FROM iq_test_cases WHERE case_uuid = ?1",
-        [case_uuid],
-        |row| row.get(0),
-    )
-    .optional()
-    .map(Option::flatten)
-    .map_err(|error| db_err!("failed to read reference preview cache: {error}"))
+    let sql = if is_low {
+        "SELECT low_reference_preview_frames_json FROM iq_test_cases WHERE case_uuid = ?1"
+    } else {
+        "SELECT reference_preview_frames_json FROM iq_test_cases WHERE case_uuid = ?1"
+    };
+    conn.query_row(sql, [case_uuid], |row| row.get(0))
+        .optional()
+        .map(Option::flatten)
+        .map_err(|error| db_err!("failed to read reference preview cache: {error}"))
 }
 
 pub(crate) fn set_case_reference_preview_frames(
     conn: &Connection,
     case_uuid: &str,
     frames_json: Option<&str>,
+    is_low: bool,
 ) -> AppResult<()> {
-    conn.execute(
-        "UPDATE iq_test_cases SET reference_preview_frames_json = ?1 WHERE case_uuid = ?2",
-        params![frames_json, case_uuid],
-    )
-    .map(|_| ())
-    .map_err(|error| db_err!("failed to write reference preview cache: {error}"))
+    let sql = if is_low {
+        "UPDATE iq_test_cases SET low_reference_preview_frames_json = ?1 WHERE case_uuid = ?2"
+    } else {
+        "UPDATE iq_test_cases SET reference_preview_frames_json = ?1 WHERE case_uuid = ?2"
+    };
+    conn.execute(sql, params![frames_json, case_uuid])
+        .map(|_| ())
+        .map_err(|error| db_err!("failed to write reference preview cache: {error}"))
 }
 
 pub(crate) fn delete_case(conn: &mut Connection, case_uuid: &str) -> AppResult<bool> {
@@ -1472,7 +1539,7 @@ mod tests {
     #[test]
     fn builtins_cannot_be_deleted_and_custom_delete_clears_config_references() {
         let mut conn = Connection::open_in_memory().unwrap();
-        conn.execute_batch("PRAGMA foreign_keys=ON; CREATE TABLE providers(id INTEGER PRIMARY KEY); CREATE TABLE iq_test_cases(case_uuid TEXT PRIMARY KEY, name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', case_kind TEXT NOT NULL, prompt TEXT NOT NULL, eval_mode TEXT NOT NULL, eval_config_json TEXT NOT NULL DEFAULT '{}', max_tokens INTEGER NOT NULL DEFAULT 1024, timeout_secs INTEGER NOT NULL DEFAULT 90, temperature REAL, is_builtin INTEGER NOT NULL, enabled INTEGER NOT NULL, sort_order INTEGER NOT NULL, reference_artifact_html TEXT, reference_score INTEGER, reference_preview_frames_json TEXT, capture_frame_count INTEGER NOT NULL DEFAULT 6, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL); CREATE TABLE provider_iq_configs(provider_id INTEGER PRIMARY KEY, case_uuids_json TEXT NOT NULL);") .unwrap();
+        conn.execute_batch("PRAGMA foreign_keys=ON; CREATE TABLE providers(id INTEGER PRIMARY KEY); CREATE TABLE iq_test_cases(case_uuid TEXT PRIMARY KEY, name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', case_kind TEXT NOT NULL, prompt TEXT NOT NULL, eval_mode TEXT NOT NULL, eval_config_json TEXT NOT NULL DEFAULT '{}', max_tokens INTEGER NOT NULL DEFAULT 1024, timeout_secs INTEGER NOT NULL DEFAULT 90, temperature REAL, is_builtin INTEGER NOT NULL, enabled INTEGER NOT NULL, sort_order INTEGER NOT NULL, reference_artifact_html TEXT, reference_score INTEGER, reference_preview_frames_json TEXT, low_reference_artifact_html TEXT, low_reference_score INTEGER, low_reference_preview_frames_json TEXT, capture_frame_count INTEGER NOT NULL DEFAULT 6, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL); CREATE TABLE provider_iq_configs(provider_id INTEGER PRIMARY KEY, case_uuids_json TEXT NOT NULL);") .unwrap();
         conn.execute("INSERT INTO iq_test_cases(case_uuid,name,case_kind,prompt,eval_mode,is_builtin,enabled,sort_order,created_at,updated_at) VALUES ('builtin','b','text','p','exact',1,1,0,1,1),('custom','c','text','p','exact',0,1,0,1,1)", []).unwrap();
         conn.execute("INSERT INTO providers VALUES (1)", [])
             .unwrap();
@@ -1496,8 +1563,11 @@ mod tests {
             sort_order: 99,
             reference_artifact_html: None,
             reference_score: None,
+            low_reference_artifact_html: None,
+            low_reference_score: None,
             capture_frame_count: 6,
             reset_reference_to_default: false,
+            reset_low_reference_to_default: false,
         };
         let protected = upsert_case(&mut conn, &builtin_edit).unwrap();
         assert_eq!(protected.prompt, "p");
@@ -1531,8 +1601,11 @@ mod tests {
             sort_order: 0,
             reference_artifact_html: None,
             reference_score: None,
+            low_reference_artifact_html: None,
+            low_reference_score: None,
             capture_frame_count: 6,
             reset_reference_to_default: false,
+            reset_low_reference_to_default: false,
         };
         assert!(validate_case_input(&input).is_ok());
         assert!(validate_case_input(&IqTestCaseUpsertInput {
@@ -2079,5 +2152,34 @@ mod tests {
         assert_eq!(detail.artifacts[0].runtime_errors, vec!["TypeError"]);
         assert_eq!(detail.artifacts[0].judge_verdict, IqVerdict::Review);
         assert_eq!(detail.reasoning_effort.as_deref(), Some("high"));
+    }
+
+    #[test]
+    fn set_case_reference_updates_high_and_low_anchors_independently() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch("CREATE TABLE iq_test_cases(case_uuid TEXT PRIMARY KEY, name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', case_kind TEXT NOT NULL, prompt TEXT NOT NULL, eval_mode TEXT NOT NULL, eval_config_json TEXT NOT NULL DEFAULT '{}', max_tokens INTEGER NOT NULL DEFAULT 0, timeout_secs INTEGER NOT NULL DEFAULT 150, temperature REAL, is_builtin INTEGER NOT NULL, enabled INTEGER NOT NULL, sort_order INTEGER NOT NULL, reference_artifact_html TEXT, reference_score INTEGER, reference_preview_frames_json TEXT, low_reference_artifact_html TEXT, low_reference_score INTEGER, low_reference_preview_frames_json TEXT, capture_frame_count INTEGER NOT NULL DEFAULT 6, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);")
+            .unwrap();
+        conn.execute(
+            "INSERT INTO iq_test_cases(case_uuid, name, case_kind, prompt, eval_mode, is_builtin, enabled, sort_order, reference_preview_frames_json, low_reference_preview_frames_json, created_at, updated_at) VALUES ('visual-1', 'Pelican', 'visual_html', 'draw', 'llm_judge', 1, 1, 4, 'cached-high', 'cached-low', 1, 1)",
+            [],
+        )
+        .unwrap();
+
+        let high = set_case_reference(&mut conn, "visual-1", Some("<svg>high</svg>"), Some(95), Some("high")).unwrap();
+        assert_eq!(high.reference_artifact_html.as_deref(), Some("<svg>high</svg>"));
+        assert_eq!(high.reference_score, Some(95));
+        assert!(get_case_reference_preview_frames(&conn, "visual-1", false).unwrap().is_none());
+        assert_eq!(
+            get_case_reference_preview_frames(&conn, "visual-1", true).unwrap().as_deref(),
+            Some("cached-low")
+        );
+
+        let low = set_case_reference(&mut conn, "visual-1", Some("<svg>low</svg>"), Some(30), Some("low")).unwrap();
+        assert_eq!(low.reference_artifact_html.as_deref(), Some("<svg>high</svg>"));
+        assert_eq!(low.low_reference_artifact_html.as_deref(), Some("<svg>low</svg>"));
+        assert_eq!(low.low_reference_score, Some(30));
+        assert!(get_case_reference_preview_frames(&conn, "visual-1", true).unwrap().is_none());
+
+        assert!(set_case_reference(&mut conn, "visual-1", Some("<svg/>"), Some(30), Some("invalid")).is_err());
     }
 }

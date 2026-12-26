@@ -86,16 +86,28 @@ describe("IQ test IPC", () => {
     });
   });
 
-  it("forwards reference artifact updates with trimmed optional html", async () => {
+  it("forwards reference artifact updates with trimmed optional html and role", async () => {
     const updatedCase = { caseUuid: "builtin-pelican-bicycle", referenceScore: 95 };
-    tauriInvoke.mockResolvedValueOnce(updatedCase);
+    const updatedLowCase = { caseUuid: "builtin-pelican-bicycle", lowReferenceScore: 30 };
+    tauriInvoke.mockResolvedValueOnce(updatedCase).mockResolvedValueOnce(updatedLowCase);
     await expect(
       iqTestCaseSetReference("builtin-pelican-bicycle", "  <svg></svg>  ", 95)
     ).resolves.toEqual(updatedCase);
-    expect(tauriInvoke).toHaveBeenCalledWith("iq_test_case_set_reference", {
+    expect(tauriInvoke).toHaveBeenNthCalledWith(1, "iq_test_case_set_reference", {
       caseUuid: "builtin-pelican-bicycle",
       referenceArtifactHtml: "<svg></svg>",
       referenceScore: 95,
+      referenceRole: null,
+    });
+
+    await expect(
+      iqTestCaseSetReference("builtin-pelican-bicycle", "  <svg>bad</svg>  ", 30, "low")
+    ).resolves.toEqual(updatedLowCase);
+    expect(tauriInvoke).toHaveBeenNthCalledWith(2, "iq_test_case_set_reference", {
+      caseUuid: "builtin-pelican-bicycle",
+      referenceArtifactHtml: "<svg>bad</svg>",
+      referenceScore: 30,
+      referenceRole: "low",
     });
   });
 

@@ -23,6 +23,9 @@ pub(crate) const BUILTIN_PELICAN_CASE_UUID: &str = "builtin-pelican-bicycle";
 pub(crate) const BUILTIN_PELICAN_REFERENCE_HTML: &str =
     include_str!("assets/builtin-pelican-reference.html");
 pub(crate) const BUILTIN_PELICAN_REFERENCE_SCORE: u8 = 95;
+pub(crate) const BUILTIN_PELICAN_LOW_REFERENCE_HTML: &str =
+    include_str!("assets/builtin-pelican-low-reference.html");
+pub(crate) const BUILTIN_PELICAN_LOW_REFERENCE_SCORE: u8 = 30;
 pub(crate) const DEFAULT_VISUAL_CAPTURE_FRAME_COUNT: u8 = 6;
 
 const PELICAN_PROMPT: &str = r#"请创作一只清晰可辨、比例协调的鹈鹕骑自行车的动态插画。只输出一个完整、自包含的 HTML 文档，必须包含内联 SVG、CSS 和 JavaScript；禁止任何外链、网络请求、CDN、外部字体或外部图片。画面应有车架、两个圆形车轮、车把、座椅、脚踏与链条，鹈鹕应有长喙、眼睛、翅膀、身体、双脚和安全地坐骑姿势。使用平滑循环动画让车轮与脚踏板持续转动，构图居中、对比明确、背景简洁，适配 640×480 画布。不要在 HTML 之外输出解释文字。"#;
@@ -207,5 +210,22 @@ pub(crate) fn seed_builtin_pelican_reference_if_empty(conn: &Connection) -> AppR
         ],
     )
     .map_err(|error| db_err!("failed to seed builtin pelican reference artifact: {error}"))?;
+    Ok(())
+}
+
+pub(crate) fn seed_builtin_pelican_low_reference_if_empty(conn: &Connection) -> AppResult<()> {
+    conn.execute(
+        r#"UPDATE iq_test_cases
+           SET low_reference_artifact_html = ?1,
+               low_reference_score = COALESCE(low_reference_score, ?2)
+           WHERE case_uuid = ?3
+             AND (low_reference_artifact_html IS NULL OR TRIM(low_reference_artifact_html) = '')"#,
+        params![
+            BUILTIN_PELICAN_LOW_REFERENCE_HTML,
+            i64::from(BUILTIN_PELICAN_LOW_REFERENCE_SCORE),
+            BUILTIN_PELICAN_CASE_UUID,
+        ],
+    )
+    .map_err(|error| db_err!("failed to seed builtin pelican low reference artifact: {error}"))?;
     Ok(())
 }

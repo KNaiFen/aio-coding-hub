@@ -224,6 +224,10 @@ pub(crate) struct IqTestCase {
     pub reference_artifact_html: Option<String>,
     #[serde(default)]
     pub reference_score: Option<u8>,
+    #[serde(default)]
+    pub low_reference_artifact_html: Option<String>,
+    #[serde(default)]
+    pub low_reference_score: Option<u8>,
     #[serde(default = "default_capture_frame_count")]
     pub capture_frame_count: u8,
     #[serde(default)]
@@ -253,12 +257,21 @@ pub(crate) struct IqTestCaseUpsertInput {
     #[serde(default)]
     #[specta(optional)]
     pub reference_score: Option<u8>,
+    #[serde(default)]
+    #[specta(optional)]
+    pub low_reference_artifact_html: Option<String>,
+    #[serde(default)]
+    #[specta(optional)]
+    pub low_reference_score: Option<u8>,
     #[serde(default = "default_capture_frame_count")]
     #[specta(optional)]
     pub capture_frame_count: u8,
     #[serde(default)]
     #[specta(optional)]
     pub reset_reference_to_default: bool,
+    #[serde(default)]
+    #[specta(optional)]
+    pub reset_low_reference_to_default: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]

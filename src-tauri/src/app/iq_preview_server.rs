@@ -280,9 +280,55 @@ window.__aioIqClock = {
     nativeClearTimeout,
 };"##;
 
+const PREVIEW_RESIZE_SCRIPT: &str = r##"let lastReportedWidth = 0;
+let lastReportedHeight = 0;
+const measureHeight = (allowScrollFallback) => {
+    const body = document.body;
+    if (!body) return 0;
+    let minTop = Infinity, maxBottom = -Infinity;
+    for (const el of body.children) {
+        const tag = el.tagName ? el.tagName.toLowerCase() : "";
+        if (tag === "script" || tag === "style" || tag === "link" || tag === "meta") continue;
+        const rect = el.getBoundingClientRect();
+        if (rect.width <= 0 && rect.height <= 0) continue;
+        if (rect.top < minTop) minTop = rect.top;
+        if (rect.bottom > maxBottom) maxBottom = rect.bottom;
+    }
+    const cs = getComputedStyle(body);
+    const padY = (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0);
+    const marginY = (parseFloat(cs.marginTop) || 0) + (parseFloat(cs.marginBottom) || 0);
+    const span = maxBottom > minTop ? (maxBottom - minTop) + padY + marginY : 0;
+    const docH = Math.max(
+        document.documentElement ? document.documentElement.scrollHeight : 0,
+        body.scrollHeight || 0
+    );
+    const vpH = window.innerHeight || 0;
+    const raw = span > 0
+        ? Math.max(span, allowScrollFallback && docH > vpH + 2 ? docH : 0)
+        : docH;
+    return Math.ceil(raw);
+};
+const reportHeight = (force, allowScrollFallback) => {
+    const width = Math.round(window.innerWidth || 0);
+    if (!force && lastReportedWidth > 0 && Math.abs(width - lastReportedWidth) < 2) return;
+    const height = measureHeight(allowScrollFallback);
+    if (!Number.isFinite(height) || height <= 0) return;
+    lastReportedWidth = width;
+    if (Math.abs(height - lastReportedHeight) < 2) return;
+    lastReportedHeight = height;
+    parent.postMessage({type:"aio-iq-preview-diag", token, kind:"resize", height}, "*");
+};
+addEventListener("load", () => {
+    parent.postMessage({type:"aio-iq-preview-diag", token, kind:"ready", message:""}, "*");
+    reportHeight(true, true);
+    setTimeout(() => reportHeight(true, false), 120);
+}, {once:true});
+addEventListener("resize", () => reportHeight(false, false));"##;
+
 fn inject_diagnostics(document: &str, token: &str, preview: bool) -> String {
     let token = serde_json::to_string(token).expect("diagnostic token serializes as JSON string");
     let capture_prelude = if preview { "" } else { CAPTURE_CLOCK_PRELUDE };
+    let preview_lifecycle = if preview { PREVIEW_RESIZE_SCRIPT } else { "" };
     let script = format!(
         r#"<script>(() => {{
 window.__aioIqRuntimeErrors = [];
@@ -291,7 +337,7 @@ const report = (kind, raw) => {{ if (window.__aioIqRuntimeErrors.length >= 5) re
 {capture_prelude}
 addEventListener("error", event => report("error", event.message));
 addEventListener("unhandledrejection", event => report("unhandledrejection", event.reason));
-if (preview) addEventListener("load", () => parent.postMessage({{type:"aio-iq-preview-diag", token, kind:"ready", message:""}}, "*"), {{once:true}});
+{preview_lifecycle}
 }})();</script>"#
     );
     let lower = document.to_ascii_lowercase();
@@ -796,6 +842,9 @@ mod tests {
         assert!(document.find("aio-iq-preview-diag").unwrap() < document.find("model()").unwrap());
         assert!(document.contains("unhandledrejection"));
         assert!(document.contains("slice(0, 240)"));
+        assert!(document.contains("kind:\"resize\""));
+        let capture_doc = inject_diagnostics("<html><body><svg></svg></body></html>", "cap-tok", false);
+        assert!(!capture_doc.contains("kind:\"resize\""));
         let no_head = inject_diagnostics(
             "<!doctype html><script>model()</script><html><head></head>",
             "preview-token",

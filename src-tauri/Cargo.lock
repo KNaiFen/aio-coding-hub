@@ -25,7 +25,7 @@ dependencies = [
 
 [[package]]
 name = "aio-coding-hub"
-version = "0.60.84"
+version = "0.60.85"
 dependencies = [
  "aio-observer-protocol",
  "axum",
@@ -103,7 +103,7 @@ dependencies = [
 
 [[package]]
 name = "aio-observer-protocol"
-version = "0.60.84"
+version = "0.60.85"
 dependencies = [
  "serde",
  "serde_json",
@@ -111,7 +111,7 @@ dependencies = [
 
 [[package]]
 name = "aio-tui"
-version = "0.60.84"
+version = "0.60.85"
 dependencies = [
  "aio-observer-protocol",
  "chrono",

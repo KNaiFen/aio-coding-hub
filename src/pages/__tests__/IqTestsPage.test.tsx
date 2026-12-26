@@ -586,11 +586,37 @@ describe("pages/IqTestsPage", () => {
   });
 
   it("supports cross-provider dual comparison and blocks untrusted preview URLs in gallery tab", async () => {
+    const setReferenceMutate = vi.fn().mockResolvedValue(BUILTIN_FP_CASE);
+    vi.mocked(useIqTestCaseSetReferenceMutation).mockReturnValue({
+      isPending: false,
+      mutateAsync: setReferenceMutate,
+    } as unknown as ReturnType<typeof useIqTestCaseSetReferenceMutation>);
+
     renderPage("/iq-tests?tab=gallery");
 
     const singleFrame = await screen.findByTitle("鹈鹕骑自行车 沙箱预览");
     expect(singleFrame).toHaveAttribute("sandbox", "allow-scripts");
     expect(singleFrame.getAttribute("sandbox")).not.toContain("allow-same-origin");
+
+    // Gallery single-view supports setting both high and low reference anchors
+    fireEvent.click(screen.getByRole("button", { name: "设为高分参考" }));
+    await waitFor(() =>
+      expect(setReferenceMutate).toHaveBeenCalledWith({
+        caseUuid: "builtin-pelican-bicycle",
+        referenceArtifactHtml: ARTIFACT_ENTRY_A.artifact.contentText,
+        referenceScore: 95,
+        referenceRole: "high",
+      })
+    );
+    fireEvent.click(screen.getByRole("button", { name: "设为低分反例" }));
+    await waitFor(() =>
+      expect(setReferenceMutate).toHaveBeenCalledWith({
+        caseUuid: "builtin-pelican-bicycle",
+        referenceArtifactHtml: ARTIFACT_ENTRY_A.artifact.contentText,
+        referenceScore: 95,
+        referenceRole: "low",
+      })
+    );
 
     // Enable cross-provider side-by-side comparison
     fireEvent.click(screen.getByRole("button", { name: "同屏双作品对比" }));
@@ -780,6 +806,25 @@ describe("pages/IqTestsPage", () => {
     expect(iframe).toHaveAttribute("sandbox", "allow-scripts");
     expect(iframe.getAttribute("sandbox")).not.toContain("allow-same-origin");
     expect(iframe).toHaveAttribute("src", "http://127.0.0.1:43210/render/tok_701_abcdefgh");
+
+    // Auto-fit stage viewport expands to measured content height instead of a short fixed scrollbox
+    const stageViewport = screen.getByTestId("iq-artifact-stage-viewport");
+    expect(stageViewport).toHaveStyle({ height: "480px" });
+    act(() => {
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          data: {
+            type: "aio-iq-preview-diag",
+            token: "tok_701_abcdefgh",
+            kind: "resize",
+            height: 612,
+          },
+          source: (iframe as HTMLIFrameElement).contentWindow,
+        })
+      );
+    });
+    expect(stageViewport).toHaveStyle({ height: "612px" });
+
     expect(screen.getByText("模型原始回答（4 行）")).toBeInTheDocument();
     expect(screen.getByText(/raw response wrapper/)).toBeInTheDocument();
 

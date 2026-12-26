@@ -53,6 +53,10 @@ type PreviewUrlState =
 
 export type IqArtifactStageViewMode = "render" | "source" | "sheet";
 
+const DEFAULT_AUTO_FIT_HEIGHT_PX = 480;
+const MIN_AUTO_FIT_HEIGHT_PX = 240;
+const MAX_AUTO_FIT_HEIGHT_PX = 1400;
+
 export type IqArtifactStageProps = {
   artifact: ProviderIqArtifactView;
   viewMode: IqArtifactStageViewMode;
@@ -65,10 +69,14 @@ export type IqArtifactStageProps = {
   showSetReferenceAction?: boolean;
   setReferencePending?: boolean;
   onSetAsReference?: (artifact: ProviderIqArtifactView) => void;
+  showSetLowReferenceAction?: boolean;
+  setLowReferencePending?: boolean;
+  onSetAsLowReference?: (artifact: ProviderIqArtifactView) => void;
   showStageControls?: boolean;
   onReplayStage?: () => void;
   onViewModeChange?: (mode: IqArtifactStageViewMode) => void;
   stageHeightClassName?: string;
+  autoFitHeight?: boolean;
   embedded?: boolean;
 };
 
@@ -84,18 +92,24 @@ export function IqArtifactStage({
   showSetReferenceAction = false,
   setReferencePending = false,
   onSetAsReference,
+  showSetLowReferenceAction = false,
+  setLowReferencePending = false,
+  onSetAsLowReference,
   showStageControls = false,
   onReplayStage,
   onViewModeChange,
-  stageHeightClassName = "h-[320px] sm:h-[380px]",
+  stageHeightClassName = "h-[360px] sm:h-[480px]",
+  autoFitHeight = true,
   embedded = false,
 }: IqArtifactStageProps) {
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const [previewState, setPreviewState] = useState<PreviewUrlState>({ status: "idle" });
   const [liveRuntimeErrors, setLiveRuntimeErrors] = useState<string[]>([]);
+  const [measuredHeight, setMeasuredHeight] = useState<number | null>(null);
 
   useEffect(() => {
     setLiveRuntimeErrors([]);
+    setMeasuredHeight(null);
     if (viewMode !== "render") {
       setPreviewState({ status: "idle" });
       return;
@@ -133,7 +147,19 @@ export function IqArtifactStage({
       const frameWindow = iframeRef.current?.contentWindow;
       if (!frameWindow || event.source !== frameWindow) return;
       const diagnostic = parseIqPreviewDiagnosticMessage(event.data, readyToken);
-      if (!diagnostic || diagnostic.kind !== "error") return;
+      if (!diagnostic) return;
+      if (diagnostic.kind === "resize") {
+        if (!autoFitHeight) return;
+        const clamped = Math.max(
+          MIN_AUTO_FIT_HEIGHT_PX,
+          Math.min(MAX_AUTO_FIT_HEIGHT_PX, Math.round(diagnostic.height))
+        );
+        setMeasuredHeight((current) =>
+          current != null && Math.abs(current - clamped) < 2 ? current : clamped
+        );
+        return;
+      }
+      if (diagnostic.kind !== "error") return;
       const message = diagnostic.message.trim();
       if (!message) return;
       setLiveRuntimeErrors((current) => {
@@ -143,7 +169,7 @@ export function IqArtifactStage({
     };
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
-  }, [readyToken, viewMode]);
+  }, [autoFitHeight, readyToken, viewMode]);
 
   const runtimeErrors = useMemo(() => {
     const persisted = Array.isArray(artifact.runtimeErrors) ? artifact.runtimeErrors : [];
@@ -371,13 +397,27 @@ export function IqArtifactStage({
                 type="button"
                 variant="ghost"
                 size="sm"
-                aria-label={`将 ${label ?? artifact.caseName} 设为参考答案`}
+                aria-label={`将 ${label ?? artifact.caseName} 设为高分参考`}
                 disabled={setReferencePending}
                 onClick={() => onSetAsReference(artifact)}
                 className="h-6 whitespace-nowrap px-1.5 font-sans text-[11px]"
               >
                 <BookmarkCheck className="h-3 w-3" aria-hidden="true" />
-                <span>设为参考</span>
+                <span>设为高分</span>
+              </Button>
+            ) : null}
+            {showSetLowReferenceAction && onSetAsLowReference ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                aria-label={`将 ${label ?? artifact.caseName} 设为低分反例`}
+                disabled={setLowReferencePending}
+                onClick={() => onSetAsLowReference(artifact)}
+                className="h-6 whitespace-nowrap px-1.5 font-sans text-[11px]"
+              >
+                <AlertTriangle className="h-3 w-3" aria-hidden="true" />
+                <span>设为低分</span>
               </Button>
             ) : null}
             {showProtectAction && onToggleProtected ? (
@@ -414,22 +454,49 @@ export function IqArtifactStage({
       )}
 
       <div
+        data-testid="iq-artifact-stage-viewport"
+        style={
+          autoFitHeight && viewMode === "render"
+            ? { height: `${measuredHeight ?? DEFAULT_AUTO_FIT_HEIGHT_PX}px` }
+            : undefined
+        }
         className={cn(
           "relative w-full overflow-hidden rounded-md border border-line-subtle bg-surface-inset",
-          stageHeightClassName
+          !autoFitHeight
+            ? stageHeightClassName
+            : viewMode === "sheet"
+              ? sheetUrl
+                ? "h-auto"
+                : "h-[220px]"
+              : viewMode === "source"
+                ? "h-auto"
+                : null
         )}
       >
         {viewMode === "source" ? (
-          <pre className="h-full w-full overflow-auto p-3 font-mono text-[11.5px] leading-relaxed text-foreground scrollbar-overlay">
+          <pre
+            className={cn(
+              "w-full overflow-auto p-3 font-mono text-[11.5px] leading-relaxed text-foreground scrollbar-overlay",
+              autoFitHeight ? "max-h-[480px]" : "h-full"
+            )}
+          >
             <code>{artifact.contentText || "（空源码）"}</code>
           </pre>
         ) : viewMode === "sheet" ? (
           sheetUrl ? (
-            <div className="flex h-full w-full items-center justify-center bg-[#181d1c] p-2">
+            <div
+              className={cn(
+                "flex w-full items-center justify-center bg-[#181d1c] p-2",
+                !autoFitHeight && "h-full"
+              )}
+            >
               <img
                 src={sheetUrl}
                 alt={`${artifact.caseName} 裁判实拍多帧切片`}
-                className="max-h-full max-w-full rounded object-contain"
+                className={cn(
+                  "rounded object-contain",
+                  autoFitHeight ? "block h-auto w-full" : "max-h-full max-w-full"
+                )}
               />
             </div>
           ) : (
@@ -446,7 +513,7 @@ export function IqArtifactStage({
             sandbox="allow-scripts"
             src={previewState.url}
             referrerPolicy="no-referrer"
-            className="h-full w-full border-0 bg-white"
+            className="block h-full w-full border-0 bg-white"
           />
         ) : previewState.status === "blocked" ? (
           <div
