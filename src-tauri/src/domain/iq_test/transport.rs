@@ -828,6 +828,12 @@ pub(crate) async fn send<R: tauri::Runtime>(
     if matches!(protocol, IqTransportProtocol::AnthropicMessages) {
         headers.insert("anthropic-version", HeaderValue::from_static("2023-06-01"));
     }
+    super::client_sim::apply_session_isolation(
+        protocol,
+        request.client_simulation_mode,
+        &mut headers,
+        &mut body,
+    );
     super::client_sim::apply(
         protocol,
         request.client_simulation_mode,
