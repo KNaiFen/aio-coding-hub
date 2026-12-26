@@ -2165,21 +2165,57 @@ mod tests {
         )
         .unwrap();
 
-        let high = set_case_reference(&mut conn, "visual-1", Some("<svg>high</svg>"), Some(95), Some("high")).unwrap();
-        assert_eq!(high.reference_artifact_html.as_deref(), Some("<svg>high</svg>"));
-        assert_eq!(high.reference_score, Some(95));
-        assert!(get_case_reference_preview_frames(&conn, "visual-1", false).unwrap().is_none());
+        let high = set_case_reference(
+            &mut conn,
+            "visual-1",
+            Some("<svg>high</svg>"),
+            Some(95),
+            Some("high"),
+        )
+        .unwrap();
         assert_eq!(
-            get_case_reference_preview_frames(&conn, "visual-1", true).unwrap().as_deref(),
+            high.reference_artifact_html.as_deref(),
+            Some("<svg>high</svg>")
+        );
+        assert_eq!(high.reference_score, Some(95));
+        assert!(get_case_reference_preview_frames(&conn, "visual-1", false)
+            .unwrap()
+            .is_none());
+        assert_eq!(
+            get_case_reference_preview_frames(&conn, "visual-1", true)
+                .unwrap()
+                .as_deref(),
             Some("cached-low")
         );
 
-        let low = set_case_reference(&mut conn, "visual-1", Some("<svg>low</svg>"), Some(30), Some("low")).unwrap();
-        assert_eq!(low.reference_artifact_html.as_deref(), Some("<svg>high</svg>"));
-        assert_eq!(low.low_reference_artifact_html.as_deref(), Some("<svg>low</svg>"));
+        let low = set_case_reference(
+            &mut conn,
+            "visual-1",
+            Some("<svg>low</svg>"),
+            Some(30),
+            Some("low"),
+        )
+        .unwrap();
+        assert_eq!(
+            low.reference_artifact_html.as_deref(),
+            Some("<svg>high</svg>")
+        );
+        assert_eq!(
+            low.low_reference_artifact_html.as_deref(),
+            Some("<svg>low</svg>")
+        );
         assert_eq!(low.low_reference_score, Some(30));
-        assert!(get_case_reference_preview_frames(&conn, "visual-1", true).unwrap().is_none());
+        assert!(get_case_reference_preview_frames(&conn, "visual-1", true)
+            .unwrap()
+            .is_none());
 
-        assert!(set_case_reference(&mut conn, "visual-1", Some("<svg/>"), Some(30), Some("invalid")).is_err());
+        assert!(set_case_reference(
+            &mut conn,
+            "visual-1",
+            Some("<svg/>"),
+            Some(30),
+            Some("invalid")
+        )
+        .is_err());
     }
 }

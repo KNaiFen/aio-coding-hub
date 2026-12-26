@@ -871,9 +871,15 @@ mod tests {
         assert_eq!(bundle.images.len(), 6);
         assert_eq!(bundle.active_high_score, Some(95));
         assert_eq!(bundle.active_low_score, Some(30));
-        assert!(bundle.manifest[0].contains("高分参考标杆高清主图") && bundle.manifest[0].contains("95"));
+        assert!(
+            bundle.manifest[0].contains("高分参考标杆高清主图")
+                && bundle.manifest[0].contains("95")
+        );
         assert!(bundle.manifest[1].contains("高分参考标杆多帧动态切片"));
-        assert!(bundle.manifest[2].contains("低分参考反例高清主图") && bundle.manifest[2].contains("30"));
+        assert!(
+            bundle.manifest[2].contains("低分参考反例高清主图")
+                && bundle.manifest[2].contains("30")
+        );
         assert!(bundle.manifest[3].contains("低分参考反例多帧动态切片"));
         assert_eq!(bundle.manifest[4], "待测模型实拍帧 1/2");
         assert_eq!(bundle.manifest[5], "待测模型实拍帧 2/2");

@@ -574,13 +574,18 @@ export function IqArtifactStage({
       ) : null}
 
       {!embedded ? (
-        <div className="mt-2 flex flex-wrap items-start justify-between gap-2 text-xs">
-          <span className={cn("shrink-0 font-medium", verdictTextClass(artifact.judgeVerdict))}>
+        <div className="mt-2.5 flex items-baseline gap-2.5 text-xs leading-relaxed">
+          <span
+            className={cn(
+              "shrink-0 whitespace-nowrap font-semibold",
+              verdictTextClass(artifact.judgeVerdict)
+            )}
+          >
             {IQ_VERDICT_LABELS[artifact.judgeVerdict]}
           </span>
-          <span className="min-w-0 flex-1 text-right text-muted-foreground">
+          <p className="m-0 min-w-0 flex-1 break-words text-left text-muted-foreground">
             {artifact.judgeReason || "无评语"}
-          </span>
+          </p>
         </div>
       ) : null}
     </div>

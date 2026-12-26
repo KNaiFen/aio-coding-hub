@@ -129,7 +129,8 @@ impl RunProgressTracker {
     }
 
     fn finish_trace(&mut self, trace_id: &str) {
-        self.in_flight_traces.retain(|existing| existing != trace_id);
+        self.in_flight_traces
+            .retain(|existing| existing != trace_id);
     }
 
     fn add_tokens(&mut self, delta: u64) -> u64 {
@@ -1009,14 +1010,12 @@ impl IqTestRuntimeState {
             || config.fingerprint_expected_target.clone(),
             |value| value.fingerprint_expected_target.clone(),
         );
-        let fingerprint_min_confidence = conditions.map_or(
-            config.fingerprint_min_confidence,
-            |value| {
+        let fingerprint_min_confidence =
+            conditions.map_or(config.fingerprint_min_confidence, |value| {
                 value
                     .fingerprint_min_confidence
                     .unwrap_or(config.fingerprint_min_confidence)
-            },
-        );
+            });
         let concurrency = usize::from(global.fingerprint_concurrency.clamp(1, 3));
         let run_env = Arc::new(SharedRunEnv {
             app: app.clone(),
@@ -1057,16 +1056,20 @@ impl IqTestRuntimeState {
                 let (completed_tokens, event) = {
                     let mut tracker = run_env.progress.lock_or_recover();
                     let tokens = tracker.complete_case(case_index);
-                    let event = tracker.snapshot_event(provider_id, "running_case", progress_started);
+                    let event =
+                        tracker.snapshot_event(provider_id, "running_case", progress_started);
                     (tokens, event)
                 };
-                self.push_active_run_case_result(provider_id, case_result.clone(), completed_tokens);
+                self.push_active_run_case_result(
+                    provider_id,
+                    case_result.clone(),
+                    completed_tokens,
+                );
                 self.emit_run_progress(&app, request.trigger, event);
                 completed_slots.push((case_index, case_result, artifact));
             }
         } else {
-            let mut case_map: HashMap<usize, IqTestCase> =
-                cases.into_iter().enumerate().collect();
+            let mut case_map: HashMap<usize, IqTestCase> = cases.into_iter().enumerate().collect();
             let mut join_set = tokio::task::JoinSet::new();
             for case_index in dispatch_order {
                 let Some(case) = case_map.remove(&case_index) else {
@@ -1302,7 +1305,12 @@ impl IqTestRuntimeState {
     ) -> (IqCaseResult, Option<ProviderIqArtifactView>) {
         if case.case_kind == IqCaseKind::Fingerprint {
             return self
-                .run_fingerprint_case(env, case_index, case, config_has_explicit_observation_intent)
+                .run_fingerprint_case(
+                    env,
+                    case_index,
+                    case,
+                    config_has_explicit_observation_intent,
+                )
                 .await;
         }
         let app = &env.app;
@@ -1315,7 +1323,11 @@ impl IqTestRuntimeState {
 
         let Ok(permit) = env.provider_semaphore.clone().acquire_owned().await else {
             return (
-                case_error(case, IqVerdict::TransportError, "并发测试信号量已关闭".into()),
+                case_error(
+                    case,
+                    IqVerdict::TransportError,
+                    "并发测试信号量已关闭".into(),
+                ),
                 None,
             );
         };
@@ -1513,11 +1525,7 @@ impl IqTestRuntimeState {
                             let mut tracker = env.progress.lock_or_recover();
                             tracker.set_activity(case_index, format!("{} · AI 裁判", case.name));
                             tracker.start_trace(judge_trace_id.clone());
-                            tracker.snapshot_event(
-                                provider_id,
-                                "judging",
-                                progress_started_at_ms,
-                            )
+                            tracker.snapshot_event(provider_id, "judging", progress_started_at_ms)
                         };
                         self.emit_run_progress(app, trigger, event);
                     }
@@ -1705,11 +1713,7 @@ impl IqTestRuntimeState {
             let event = {
                 let mut tracker = env.progress.lock_or_recover();
                 tracker.set_activity(case_index, "模型指纹 0/3".into());
-                tracker.snapshot_event(
-                    provider_id,
-                    "sampling_fingerprint",
-                    progress_started_at_ms,
-                )
+                tracker.snapshot_event(provider_id, "sampling_fingerprint", progress_started_at_ms)
             };
             self.emit_run_progress(app, trigger, event);
         }
@@ -1837,11 +1841,7 @@ impl IqTestRuntimeState {
                     tracker.add_tokens(sample_tokens);
                 }
                 tracker.set_activity(case_index, format!("模型指纹 {completed_samples}/3"));
-                tracker.snapshot_event(
-                    provider_id,
-                    "sampling_fingerprint",
-                    progress_started_at_ms,
-                )
+                tracker.snapshot_event(provider_id, "sampling_fingerprint", progress_started_at_ms)
             };
             self.emit_run_progress(app, trigger, event);
         }

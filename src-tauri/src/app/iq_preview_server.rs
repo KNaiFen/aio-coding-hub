@@ -843,7 +843,8 @@ mod tests {
         assert!(document.contains("unhandledrejection"));
         assert!(document.contains("slice(0, 240)"));
         assert!(document.contains("kind:\"resize\""));
-        let capture_doc = inject_diagnostics("<html><body><svg></svg></body></html>", "cap-tok", false);
+        let capture_doc =
+            inject_diagnostics("<html><body><svg></svg></body></html>", "cap-tok", false);
         assert!(!capture_doc.contains("kind:\"resize\""));
         let no_head = inject_diagnostics(
             "<!doctype html><script>model()</script><html><head></head>",
