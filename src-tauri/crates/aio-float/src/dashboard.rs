@@ -1,6 +1,7 @@
 use crate::{config::Config, lock_state, on_main_thread, popover, AppState};
 use aio_observer_protocol::{
-    CliScope, ObserverProviderAvailabilityTestResult, ObserverSnapshotV1, OBSERVER_HISTORY_LIMIT_MAX,
+    CliScope, ObserverProviderAvailabilityTestResult, ObserverSnapshotV1,
+    OBSERVER_HISTORY_LIMIT_MAX,
 };
 use aio_tui::client::{ObserverClient, OfflineReason};
 use serde::Serialize;
@@ -128,12 +129,23 @@ impl Dashboard {
 
 fn snapshot_active(snapshot: &ObserverSnapshotV1) -> bool {
     snapshot.active_inference_count > 0
-        || snapshot.active_requests.value.as_ref().is_some_and(|items| !items.is_empty())
-        || snapshot.providers.as_ref()
+        || snapshot
+            .active_requests
+            .value
+            .as_ref()
+            .is_some_and(|items| !items.is_empty())
+        || snapshot
+            .providers
+            .as_ref()
             .and_then(|section| section.value.as_ref())
-            .is_some_and(|providers| providers.items.iter().any(|provider| {
-                provider.iq.as_ref().is_some_and(|iq| iq.active_run.is_some())
-            }))
+            .is_some_and(|providers| {
+                providers.items.iter().any(|provider| {
+                    provider
+                        .iq
+                        .as_ref()
+                        .is_some_and(|iq| iq.active_run.is_some())
+                })
+            })
 }
 
 pub fn connection_error(reason: OfflineReason) -> String {
@@ -217,7 +229,9 @@ async fn poll(app: &tauri::AppHandle, wake: &Notify) -> Result<(), String> {
                 scope, OBSERVER_HISTORY_LIMIT_MAX, buckets,
             ) => result,
         };
-        let accepted = lock_state(app)?.dashboard.accept(generation, request, result);
+        let accepted = lock_state(app)?
+            .dashboard
+            .accept(generation, request, result);
         if let Some((interval, disconnected)) = accepted {
             if disconnected {
                 if let Err(error) = on_main_thread(app, popover::hide_now).await {
@@ -253,7 +267,10 @@ fn start_action(
     if provider_id <= 0 {
         return Err("供应商参数无效".into());
     }
-    let client = dashboard.client.clone().filter(|_| dashboard.connected)
+    let client = dashboard
+        .client
+        .clone()
+        .filter(|_| dashboard.connected)
         .ok_or("尚未连接 AIO")?;
     let entry = dashboard.probe_states.entry(provider_id).or_default();
     match action {
@@ -288,7 +305,10 @@ fn complete_action(
         if generation != dashboard.generation {
             return Ok(());
         }
-        let entry = dashboard.probe_states.get_mut(&provider_id).expect("action was started");
+        let entry = dashboard
+            .probe_states
+            .get_mut(&provider_id)
+            .expect("action was started");
         update(entry);
         dashboard.invalidate();
     }
@@ -383,7 +403,8 @@ mod tests {
             "dominantProvider": {"available": false}, "today": {"available": false},
             "activeRequests": {"available": true, "value": []},
             "recentRequests": {"available": true, "value": []}
-        })).unwrap()
+        }))
+        .unwrap()
     }
 
     #[test]
@@ -391,10 +412,17 @@ mod tests {
         let mut dashboard = Dashboard::new(None, None);
         let generation = dashboard.generation;
         let request = dashboard.request;
-        assert_eq!(dashboard.accept(generation, request, Ok(snapshot(1))), Some((ACTIVE_INTERVAL, false)));
+        assert_eq!(
+            dashboard.accept(generation, request, Ok(snapshot(1))),
+            Some((ACTIVE_INTERVAL, false))
+        );
         dashboard.invalidate();
-        assert!(dashboard.accept(generation, request, Ok(snapshot(0))).is_none());
-        dashboard.probe_states.insert(2, ProviderActionState::default());
+        assert!(dashboard
+            .accept(generation, request, Ok(snapshot(0)))
+            .is_none());
+        dashboard
+            .probe_states
+            .insert(2, ProviderActionState::default());
         assert_eq!(
             dashboard.accept(generation, dashboard.request, Err(OfflineReason::Timeout)),
             Some((IDLE_INTERVAL, true))
@@ -409,7 +437,10 @@ mod tests {
     fn active_iq_polls_at_500_ms_without_active_inference() {
         let mut value = serde_json::to_value(snapshot(0)).unwrap();
         let mut dashboard = Dashboard::new(None, None);
-        assert_eq!(dashboard.accept(0, 0, Ok(snapshot(0))), Some((IDLE_INTERVAL, false)));
+        assert_eq!(
+            dashboard.accept(0, 0, Ok(snapshot(0))),
+            Some((IDLE_INTERVAL, false))
+        );
         value["providers"] = serde_json::json!({"available": true, "value": {"truncated": false, "items": [{
             "providerId": 1, "cliKey": "codex", "providerName": "p", "providerEnabled": true,
             "routeEnabled": true, "authKind": "api_key", "preferred": true, "eligibility": "ready",

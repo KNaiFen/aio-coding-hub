@@ -1,7 +1,7 @@
 use aio_observer_protocol::{
-    CliScope, ObserverApiErrorResponse, ObserverDescriptorV1, ObserverProviderAvailabilityTestResult,
-    ObserverProviderIqTestResult, ObserverSnapshotV1, OBSERVER_DESCRIPTOR_FILE_NAME,
-    OBSERVER_PROTOCOL_VERSION, OBSERVER_PROVIDER_PROBE_TIMEOUT_MS,
+    CliScope, ObserverApiErrorResponse, ObserverDescriptorV1,
+    ObserverProviderAvailabilityTestResult, ObserverProviderIqTestResult, ObserverSnapshotV1,
+    OBSERVER_DESCRIPTOR_FILE_NAME, OBSERVER_PROTOCOL_VERSION, OBSERVER_PROVIDER_PROBE_TIMEOUT_MS,
 };
 use reqwest::StatusCode;
 use std::path::{Path, PathBuf};
@@ -124,7 +124,10 @@ impl ObserverClient {
         scope: CliScope,
         history_limit: u16,
     ) -> Result<ObserverSnapshotV1, OfflineReason> {
-        match self.fetch_snapshot(scope, history_limit, false, None).await? {
+        match self
+            .fetch_snapshot(scope, history_limit, false, None)
+            .await?
+        {
             SnapshotFetch::Ready(snapshot) => Ok(*snapshot),
             SnapshotFetch::ProviderQueryUnsupported => Err(OfflineReason::InvalidResponse),
         }
@@ -135,10 +138,16 @@ impl ObserverClient {
         scope: CliScope,
         history_limit: u16,
     ) -> Result<ObserverSnapshotV1, OfflineReason> {
-        match self.fetch_snapshot(scope, history_limit, true, None).await? {
+        match self
+            .fetch_snapshot(scope, history_limit, true, None)
+            .await?
+        {
             SnapshotFetch::Ready(snapshot) => Ok(*snapshot),
             SnapshotFetch::ProviderQueryUnsupported => {
-                match self.fetch_snapshot(scope, history_limit, false, None).await? {
+                match self
+                    .fetch_snapshot(scope, history_limit, false, None)
+                    .await?
+                {
                     SnapshotFetch::Ready(snapshot) => Ok(*snapshot),
                     SnapshotFetch::ProviderQueryUnsupported => Err(OfflineReason::InvalidResponse),
                 }
@@ -287,7 +296,10 @@ impl ObserverClient {
 
 fn iq_trigger_failure(status: StatusCode, bytes: &[u8]) -> IqTriggerError {
     let error = serde_json::from_slice::<ObserverApiErrorResponse>(bytes).ok();
-    match (status, error.as_ref().map(|value| value.error.code.as_str())) {
+    match (
+        status,
+        error.as_ref().map(|value| value.error.code.as_str()),
+    ) {
         (StatusCode::NOT_FOUND, Some("OBS_PROVIDER_NOT_FOUND")) => IqTriggerError::NotFound,
         (StatusCode::NOT_FOUND, _) => IqTriggerError::Unsupported,
         (StatusCode::BAD_REQUEST, Some("OBS_IQ_PROVIDER_DISABLED")) => IqTriggerError::Disabled,
@@ -475,15 +487,22 @@ mod tests {
             "GET /api/observer/v1/snapshot?cli=codex&history_limit=5 HTTP/1.1",
         ];
         for accepted in 0..queries.len() {
-            let replies = queries[..=accepted].iter().enumerate().map(|(index, query)| {
-                if index == accepted {
-                    (*query, "200 OK", body.to_string())
-                } else {
-                    (*query, "400 Bad Request", String::new())
-                }
-            }).collect();
+            let replies = queries[..=accepted]
+                .iter()
+                .enumerate()
+                .map(|(index, query)| {
+                    if index == accepted {
+                        (*query, "200 OK", body.to_string())
+                    } else {
+                        (*query, "400 Bad Request", String::new())
+                    }
+                })
+                .collect();
             let (client, server) = scripted_observer(replies);
-            let result = client.snapshot_with_providers_and_buckets(CliScope::Codex, 5, 36).await.unwrap();
+            let result = client
+                .snapshot_with_providers_and_buckets(CliScope::Codex, 5, 36)
+                .await
+                .unwrap();
             assert_eq!(result.protocol_version, 1);
             server.join().unwrap();
         }
@@ -494,18 +513,46 @@ mod tests {
         let path = "POST /api/observer/v1/providers/7/test-iq HTTP/1.1";
         let errors = [
             ("404 Not Found", "", IqTriggerError::Unsupported),
-            ("404 Not Found", "OBS_PROVIDER_NOT_FOUND", IqTriggerError::NotFound),
-            ("400 Bad Request", "OBS_IQ_PROVIDER_DISABLED", IqTriggerError::Disabled),
-            ("400 Bad Request", "OBS_IQ_NO_CASES", IqTriggerError::NoCases),
+            (
+                "404 Not Found",
+                "OBS_PROVIDER_NOT_FOUND",
+                IqTriggerError::NotFound,
+            ),
+            (
+                "400 Bad Request",
+                "OBS_IQ_PROVIDER_DISABLED",
+                IqTriggerError::Disabled,
+            ),
+            (
+                "400 Bad Request",
+                "OBS_IQ_NO_CASES",
+                IqTriggerError::NoCases,
+            ),
             ("429 Too Many Requests", "OBS_IQ_BUSY", IqTriggerError::Busy),
-            ("401 Unauthorized", "OBS_UNAUTHORIZED", IqTriggerError::Unauthorized),
+            (
+                "401 Unauthorized",
+                "OBS_UNAUTHORIZED",
+                IqTriggerError::Unauthorized,
+            ),
         ];
         let mut replies = vec![
-            (path, "202 Accepted", r#"{"accepted":true,"alreadyRunning":false,"providerId":7}"#.into()),
-            (path, "200 OK", r#"{"accepted":false,"alreadyRunning":true,"providerId":7}"#.into()),
+            (
+                path,
+                "202 Accepted",
+                r#"{"accepted":true,"alreadyRunning":false,"providerId":7}"#.into(),
+            ),
+            (
+                path,
+                "200 OK",
+                r#"{"accepted":false,"alreadyRunning":true,"providerId":7}"#.into(),
+            ),
         ];
         replies.extend(errors.iter().map(|(status, code, _)| {
-            (path, *status, serde_json::json!({"error":{"code":code,"message":"private"}}).to_string())
+            (
+                path,
+                *status,
+                serde_json::json!({"error":{"code":code,"message":"private"}}).to_string(),
+            )
         }));
         let (client, server) = scripted_observer(replies);
         assert!(client.test_provider_iq(7).await.unwrap().accepted);

@@ -171,7 +171,9 @@ impl Config {
         }
         if self.background.len() != 7
             || !self.background.starts_with('#')
-            || !self.background.as_bytes()[1..].iter().all(u8::is_ascii_hexdigit)
+            || !self.background.as_bytes()[1..]
+                .iter()
+                .all(u8::is_ascii_hexdigit)
         {
             return Err("背景颜色无效".into());
         }
@@ -323,10 +325,33 @@ macro_rules! merge_supplied {
 impl ConfigPatch {
     pub fn apply(self, config: &mut Config) {
         merge_supplied!(
-            config, self, font_size, background, surface, opacity, always_on_top, click_through,
-            locked, capsule, view_mode, reversed, side_ratio, scope, bucket_count, provider_count,
-            strip_ratio_pct, pin_abnormal, request_count, width, height, x, y, capsule_width,
-            capsule_height, capsule_x, capsule_y,
+            config,
+            self,
+            font_size,
+            background,
+            surface,
+            opacity,
+            always_on_top,
+            click_through,
+            locked,
+            capsule,
+            view_mode,
+            reversed,
+            side_ratio,
+            scope,
+            bucket_count,
+            provider_count,
+            strip_ratio_pct,
+            pin_abnormal,
+            request_count,
+            width,
+            height,
+            x,
+            y,
+            capsule_width,
+            capsule_height,
+            capsule_x,
+            capsule_y,
         );
         if let Some(fields) = self.fields {
             fields.apply(&mut config.fields);
@@ -337,10 +362,31 @@ impl ConfigPatch {
 impl FieldVisibilityPatch {
     fn apply(self, fields: &mut FieldVisibility) {
         merge_supplied!(
-            fields, self, head_concurrency, head_cli, head_cost, head_tokens, cap_cli, cap_strip,
-            cap_speed, cap_cost, prov_strip, prov_dual, prov_iq_badge, prov_meter, prov_balance,
-            prov_oauth, prov_circuit, prov_rank, req_rewrite, req_compaction, req_route, req_speed,
-            req_cost, req_folder, req_tokens,
+            fields,
+            self,
+            head_concurrency,
+            head_cli,
+            head_cost,
+            head_tokens,
+            cap_cli,
+            cap_strip,
+            cap_speed,
+            cap_cost,
+            prov_strip,
+            prov_dual,
+            prov_iq_badge,
+            prov_meter,
+            prov_balance,
+            prov_oauth,
+            prov_circuit,
+            prov_rank,
+            req_rewrite,
+            req_compaction,
+            req_route,
+            req_speed,
+            req_cost,
+            req_folder,
+            req_tokens,
         );
     }
 }
@@ -506,12 +552,30 @@ mod tests {
         let config = Config::default();
         save(&path, &config).unwrap();
         for invalid in [
-            Config { font_size: f64::NAN, ..config.clone() },
-            Config { ip: "http://localhost".into(), ..config.clone() },
-            Config { bucket_count: 18, ..config.clone() },
-            Config { width: 159.0, ..config.clone() },
-            Config { capsule_height: 121.0, ..config.clone() },
-            Config { strip_ratio_pct: 63, ..config.clone() },
+            Config {
+                font_size: f64::NAN,
+                ..config.clone()
+            },
+            Config {
+                ip: "http://localhost".into(),
+                ..config.clone()
+            },
+            Config {
+                bucket_count: 18,
+                ..config.clone()
+            },
+            Config {
+                width: 159.0,
+                ..config.clone()
+            },
+            Config {
+                capsule_height: 121.0,
+                ..config.clone()
+            },
+            Config {
+                strip_ratio_pct: 63,
+                ..config.clone()
+            },
         ] {
             assert!(save(&path, &invalid).is_err());
         }

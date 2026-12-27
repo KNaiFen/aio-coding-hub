@@ -38,7 +38,7 @@ enum Side {
     Right,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Update {
     seq: u64,
@@ -86,22 +86,19 @@ fn place(main: Bounds, work: Bounds, scale: f64, anchor: Anchor, height: f64) ->
 }
 
 pub fn setup(app: &tauri::AppHandle) -> tauri::Result<()> {
-    let builder = tauri::WebviewWindowBuilder::new(
-        app,
-        LABEL,
-        tauri::WebviewUrl::App("popover.html".into()),
-    )
-    .title("AIO Float 浮层")
-    .visible(false)
-    .decorations(false)
-    .transparent(true)
-    .background_color(tauri::window::Color(0, 0, 0, 0))
-    .shadow(false)
-    .always_on_top(true)
-    .skip_taskbar(true)
-    .resizable(false)
-    .focusable(false)
-    .focused(false);
+    let builder =
+        tauri::WebviewWindowBuilder::new(app, LABEL, tauri::WebviewUrl::App("popover.html".into()))
+            .title("AIO Float 浮层")
+            .visible(false)
+            .decorations(false)
+            .transparent(true)
+            .background_color(tauri::window::Color(0, 0, 0, 0))
+            .shadow(false)
+            .always_on_top(true)
+            .skip_taskbar(true)
+            .resizable(false)
+            .focusable(false)
+            .focused(false);
     #[cfg(target_os = "macos")]
     let builder = builder.accept_first_mouse(true);
     builder.build()?;
@@ -117,7 +114,9 @@ fn position(
     let main = app.get_webview_window("main").ok_or("主窗口不存在")?;
     let origin = main.inner_position().map_err(|_| "无法读取主窗口位置")?;
     let size = main.inner_size().map_err(|_| "无法读取主窗口尺寸")?;
-    let monitor = main.current_monitor().map_err(|_| "无法读取显示器")?
+    let monitor = main
+        .current_monitor()
+        .map_err(|_| "无法读取显示器")?
         .ok_or("主窗口不在显示器工作区内")?;
     let scale = main.scale_factor().map_err(|_| "无法读取显示器缩放比例")?;
     let work = monitor.work_area();
@@ -139,9 +138,17 @@ fn position(
         height,
     );
     let bounds = placement.bounds;
-    popover.set_size(PhysicalSize::new(bounds.width.round() as u32, bounds.height.round() as u32))
+    popover
+        .set_size(PhysicalSize::new(
+            bounds.width.round() as u32,
+            bounds.height.round() as u32,
+        ))
         .map_err(|_| "无法调整浮层尺寸")?;
-    popover.set_position(PhysicalPosition::new(bounds.x.round() as i32, bounds.y.round() as i32))
+    popover
+        .set_position(PhysicalPosition::new(
+            bounds.x.round() as i32,
+            bounds.y.round() as i32,
+        ))
         .map_err(|_| "无法调整浮层位置")?;
     Ok(placement.side)
 }
@@ -174,15 +181,21 @@ pub async fn float_popover_show(
     generation: u64,
     payload: Value,
 ) -> Result<(), String> {
-    if !anchor_top.is_finite() || !anchor_height.is_finite() || anchor_height < 0.0
-        || !width.is_finite() || width <= 0.0
+    if !anchor_top.is_finite()
+        || !anchor_height.is_finite()
+        || anchor_height < 0.0
+        || !width.is_finite()
+        || width <= 0.0
     {
         return Err("浮层位置或尺寸无效".into());
     }
     let seq = {
         let mut state = lock_state(&app)?;
-        if generation != state.dashboard.generation || !state.dashboard.connected
-            || state.switching_mode || state.config.click_through || state.config.capsule
+        if generation != state.dashboard.generation
+            || !state.dashboard.connected
+            || state.switching_mode
+            || state.config.click_through
+            || state.config.capsule
             || !state.dashboard.visible
         {
             return Ok(());
@@ -206,7 +219,11 @@ pub async fn float_popover_show(
                 state.popover.is_visible(),
             )
         };
-        let anchor = Anchor { top: anchor_top, height: anchor_height, width };
+        let anchor = Anchor {
+            top: anchor_top,
+            height: anchor_height,
+            width,
+        };
         let popover = app.get_webview_window(LABEL).ok_or("浮层窗口不存在")?;
         let side = position(app, &popover, anchor, height)?;
         if !visible {
@@ -216,25 +233,48 @@ pub async fn float_popover_show(
             let mut state = lock_state(app)?;
             state.popover.anchor = Some(anchor);
         }
-        if app.emit_to(LABEL, "float-popover-update", Update {
-            seq, generation, side, surface, opacity, font_size, payload, probe_states,
-        }).is_err() {
+        if app
+            .emit_to(
+                LABEL,
+                "float-popover-update",
+                Update {
+                    seq,
+                    generation,
+                    side,
+                    surface,
+                    opacity,
+                    font_size,
+                    payload,
+                    probe_states,
+                },
+            )
+            .is_err()
+        {
             hide_now(app)?;
             return Err("无法更新浮层".into());
         }
         Ok(())
-    }).await
+    })
+    .await
 }
 
 #[tauri::command]
-pub async fn float_popover_resize(app: tauri::AppHandle, height: f64, seq: u64) -> Result<(), String> {
+pub async fn float_popover_resize(
+    app: tauri::AppHandle,
+    height: f64,
+    seq: u64,
+) -> Result<(), String> {
     if !height.is_finite() || height <= 0.0 {
         return Err("浮层高度无效".into());
     }
     on_main_thread(&app, move |app| {
         let anchor = {
             let state = lock_state(app)?;
-            if state.popover.seq == seq { state.popover.anchor } else { None }
+            if state.popover.seq == seq {
+                state.popover.anchor
+            } else {
+                None
+            }
         };
         if let Some(anchor) = anchor {
             let popover = app.get_webview_window(LABEL).ok_or("浮层窗口不存在")?;
@@ -242,7 +282,8 @@ pub async fn float_popover_resize(app: tauri::AppHandle, height: f64, seq: u64) 
             lock_state(app)?.popover.height = Some(height);
         }
         Ok(())
-    }).await
+    })
+    .await
 }
 
 #[tauri::command]
@@ -253,7 +294,8 @@ pub async fn float_popover_hide(app: tauri::AppHandle, immediate: bool) -> Resul
         } else {
             hide_later(app)
         }
-    }).await
+    })
+    .await
 }
 
 fn hide_later(app: &tauri::AppHandle) -> Result<(), String> {
@@ -282,7 +324,9 @@ fn hide_later(app: &tauri::AppHandle) -> Result<(), String> {
                 hide_now(app)?;
             }
             Ok(())
-        }).await {
+        })
+        .await
+        {
             crate::report_error(&app, error);
         }
     });
@@ -302,17 +346,36 @@ pub async fn float_popover_pin(app: tauri::AppHandle, pinned: bool) -> Result<()
                 }
             }
         }
-        if pinned { Ok(()) } else { hide_later(app) }
-    }).await
+        if pinned {
+            Ok(())
+        } else {
+            hide_later(app)
+        }
+    })
+    .await
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    const WORK: Bounds = Bounds { x: -1000.0, y: -20.0, width: 1000.0, height: 700.0 };
-    const MAIN: Bounds = Bounds { x: -480.0, y: 20.0, width: 300.0, height: 500.0 };
-    const ANCHOR: Anchor = Anchor { top: 50.0, height: 28.0, width: 240.0 };
+    const WORK: Bounds = Bounds {
+        x: -1000.0,
+        y: -20.0,
+        width: 1000.0,
+        height: 700.0,
+    };
+    const MAIN: Bounds = Bounds {
+        x: -480.0,
+        y: 20.0,
+        width: 300.0,
+        height: 500.0,
+    };
+    const ANCHOR: Anchor = Anchor {
+        top: 50.0,
+        height: 28.0,
+        width: 240.0,
+    };
 
     #[test]
     fn prefers_left_and_flips_inside_a_negative_origin_work_area() {
