@@ -493,31 +493,11 @@ impl<R: tauri::Runtime> Drop for ObserverActivity<R> {
 #[cfg(all(test, target_os = "macos"))]
 mod handler_tests {
     use super::*;
+    use crate::app::observer::tests::handler_state as state;
     use crate::app::observer::*;
     use axum::body::Body;
     use axum::http::Request;
     use tower::ServiceExt;
-
-    fn state(
-        app: &tauri::AppHandle<tauri::test::MockRuntime>,
-    ) -> ObserverHttpState<tauri::test::MockRuntime> {
-        ObserverHttpState {
-            activity: Arc::new(ObserverActivity::new(app)),
-            app: app.clone(),
-            db: Arc::new(Mutex::new(ObserverDbState {
-                db: None,
-                retry_after: Some(Instant::now() + Duration::from_secs(3600)),
-            })),
-            token: Arc::new(std::sync::RwLock::new(
-                "synthetic-observer-token".to_string(),
-            )),
-            accepting: Arc::new(std::sync::atomic::AtomicBool::new(true)),
-            limiter: Arc::new(Semaphore::new(OBSERVER_MAX_CONCURRENT_REQUESTS)),
-            probe_limiter: Arc::new(Semaphore::new(OBSERVER_MAX_CONCURRENT_PROBES)),
-            db_query_limiter: Arc::new(Semaphore::new(1)),
-            cache: Arc::new(Mutex::new(HashMap::new())),
-        }
-    }
 
     fn request(method: &str, uri: &str, authorized: bool) -> Request<Body> {
         let mut builder = Request::builder().method(method).uri(uri);
@@ -668,6 +648,7 @@ mod handler_tests {
                     scope,
                     history_limit,
                     include_providers,
+                    bucket_count: None,
                 };
                 tokio::time::advance(Duration::from_secs(10)).await;
                 {
@@ -894,7 +875,7 @@ mod handler_tests {
         let runtime_state = app.state::<ObserverRuntimeStateFor<tauri::test::MockRuntime>>();
         for abort in [false, true] {
             runtime_state.stopping.store(false, Ordering::Release);
-            start(app.handle().clone()).await.unwrap();
+            start(app.handle().clone(), None).await.unwrap();
             let activity = {
                 let runtime = runtime_state.runtime.lock().await;
                 runtime.as_ref().unwrap().activity.clone()
@@ -965,7 +946,7 @@ mod handler_tests {
             let counts = activity.test_counts();
             assert_eq!((counts.0 - initial.0, counts.1 - initial.1), (1, 1));
         }
-        start(app.handle().clone()).await.unwrap();
+        start(app.handle().clone(), None).await.unwrap();
         assert!(
             runtime_state.runtime.lock().await.is_none(),
             "stopping observer rejects a late start"

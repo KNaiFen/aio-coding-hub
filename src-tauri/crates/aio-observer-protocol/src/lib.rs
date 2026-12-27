@@ -199,6 +199,71 @@ pub struct ObserverProviderAvailabilityTestResult {
     pub tested_model: Option<String>,
 }
 
+#[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ObserverProviderIqBucketState {
+    Pass,
+    Degraded,
+    Fail,
+    Truncated,
+    Review,
+    JudgeError,
+    TransportError,
+    NoData,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ObserverProviderIqBucket {
+    pub start_at_ms: i64,
+    pub end_at_ms: i64,
+    pub effective_verdict: ObserverProviderIqBucketState,
+    pub is_carry_forward: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub latest_score: Option<u8>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ObserverProviderActiveIqRun {
+    pub phase: String,
+    pub step_index: u16,
+    pub step_total: u16,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tested_model: Option<String>,
+    pub started_at_ms: i64,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ObserverProviderIqTimeline {
+    pub hours: u32,
+    pub bucket_minutes: u32,
+    pub active_interval_minutes: u16,
+    pub is_quarantined: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quarantine_expires_at_unix: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub latest_verdict: Option<ObserverProviderIqBucketState>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub latest_score: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub latest_model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub active_run: Option<ObserverProviderActiveIqRun>,
+    pub buckets: Vec<ObserverProviderIqBucket>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ObserverProviderIqTestResult {
+    pub accepted: bool,
+    pub already_running: bool,
+    pub provider_id: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+}
+
 #[derive(Clone, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ObserverProviderStatus {
@@ -221,6 +286,8 @@ pub struct ObserverProviderStatus {
     pub account_usage: Option<ObserverProviderAccountUsage>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub availability: Option<ObserverProviderAvailabilityTimeline>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub iq: Option<ObserverProviderIqTimeline>,
 }
 
 #[derive(Clone, Deserialize, Serialize, PartialEq)]
@@ -418,6 +485,35 @@ mod tests {
     #[test]
     fn provider_probe_timeout_is_an_explicit_protocol_contract() {
         assert_eq!(OBSERVER_PROVIDER_PROBE_TIMEOUT_MS, 65_000);
+    }
+
+    #[test]
+    fn provider_iq_is_additive_and_round_trips_with_v1_wire_names() {
+        let legacy = serde_json::json!({
+            "providerId": 7, "cliKey": "codex", "providerName": "example",
+            "providerEnabled": true, "routeEnabled": true, "authKind": "api_key",
+            "preferred": false, "eligibility": "ready", "spendWindows": []
+        });
+        let mut provider: ObserverProviderStatus = serde_json::from_value(legacy).unwrap();
+        assert!(provider.iq.is_none());
+        assert!(serde_json::to_value(&provider).unwrap().get("iq").is_none());
+        let iq = serde_json::json!({
+            "hours": 3, "bucketMinutes": 5, "activeIntervalMinutes": 10,
+            "isQuarantined": true, "quarantineExpiresAtUnix": 42,
+            "latestVerdict": "fail", "latestScore": 20, "latestModel": "example",
+            "activeRun": { "phase": "queued", "stepIndex": 0, "stepTotal": 1, "startedAtMs": 1 },
+            "buckets": [
+                { "startAtMs": 0, "endAtMs": 1, "effectiveVerdict": "judge_error",
+                  "isCarryForward": false }
+            ]
+        });
+        provider.iq = Some(serde_json::from_value(iq.clone()).unwrap());
+        assert_eq!(serde_json::to_value(provider).unwrap()["iq"], iq);
+        let accepted =
+            serde_json::json!({"providerId": 7, "accepted": true, "alreadyRunning": false});
+        let result: ObserverProviderIqTestResult =
+            serde_json::from_value(accepted.clone()).unwrap();
+        assert_eq!(serde_json::to_value(result).unwrap(), accepted);
     }
 
     #[test]

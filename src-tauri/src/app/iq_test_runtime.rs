@@ -5,12 +5,14 @@ use crate::domain::iq_test::{self, judge, store, transport};
 use crate::shared::error::{AppError, AppResult};
 use crate::shared::mutex_ext::MutexExt;
 use crate::{blocking, db};
+use aio_observer_protocol::ObserverProviderActiveIqRun;
+use rusqlite::OptionalExtension;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tauri::{Emitter, Manager};
-use tokio::sync::{oneshot, Mutex as AsyncMutex, Notify, Semaphore};
+use tokio::sync::{oneshot, Mutex as AsyncMutex, Notify, OwnedSemaphorePermit, Semaphore};
 
 const SCHEDULER_TICK: Duration = Duration::from_secs(30);
 const RETENTION_TICK: Duration = Duration::from_secs(60 * 60);
@@ -65,6 +67,11 @@ pub(crate) struct IqRunRequest {
     pub reasoning_effort_override: Option<String>,
     pub trigger: IqTriggerSource,
     pub conditions: Option<IqRunConditions>,
+}
+
+pub(crate) enum ObserverManualRun {
+    Accepted,
+    AlreadyRunning,
 }
 
 struct ScheduledConfig {
@@ -257,6 +264,37 @@ impl Drop for ActiveRunGuard<'_> {
 }
 
 impl IqTestRuntimeState {
+    pub(crate) fn active_runs_observer_summary(&self) -> HashMap<i64, ObserverProviderActiveIqRun> {
+        self.shared
+            .active_runs
+            .lock_or_recover()
+            .iter()
+            .map(|(&provider_id, run)| {
+                let phase = match run.phase.as_str() {
+                    "queued" => "queued",
+                    "preparing" => "preparing",
+                    "judging" => "judging",
+                    "done" => "done",
+                    "error" => "error",
+                    _ => "running",
+                };
+                (
+                    provider_id,
+                    ObserverProviderActiveIqRun {
+                        phase: phase.into(),
+                        step_index: run.step_index,
+                        step_total: run.step_total,
+                        tested_model: run
+                            .tested_model
+                            .as_deref()
+                            .map(iq_test::timeline::observer_model),
+                        started_at_ms: run.started_at_ms,
+                    },
+                )
+            })
+            .collect()
+    }
+
     pub(crate) fn active_runs_snapshot(&self) -> Vec<ActiveIqRunSnapshot> {
         let mut snapshots: Vec<_> = self
             .shared
@@ -460,65 +498,10 @@ impl IqTestRuntimeState {
         {
             return Err(AppError::new("SEC_INVALID_INPUT", "思考强度参数无效"));
         }
-        let writes = self.lock_writes().await;
-        let is_seeded = self
-            .shared
-            .providers
-            .lock()
-            .await
-            .contains_key(&request.provider_id);
-        if !is_seeded {
-            let schedule_db = db.clone();
-            let provider_id = request.provider_id;
-            let (abnormal, consecutive_abnormal) =
-                blocking::run("iq_test_manual_schedule_seed", move || {
-                    let conn = schedule_db.open_connection()?;
-                    let exists: bool = conn
-                        .query_row(
-                            "SELECT EXISTS(SELECT 1 FROM providers WHERE id = ?1 AND enabled = 1)",
-                            [provider_id],
-                            |row| row.get(0),
-                        )
-                        .map_err(|error| {
-                            crate::shared::error::db_err!(
-                                "failed to check IQ-test provider: {error}"
-                            )
-                        })?;
-                    if !exists {
-                        return Err(AppError::new("IQ_TEST_ERROR", "测试供应商不存在或已停用"));
-                    }
-                    let config = store::get_provider_config(&conn, provider_id)?;
-                    load_provider_schedule_state(&conn, &config)
-                })
-                .await?;
-            self.shared
-                .providers
-                .lock()
-                .await
-                .entry(provider_id)
-                .or_insert(ProviderSchedule {
-                    generation: 0,
-                    running: false,
-                    abnormal,
-                    consecutive_abnormal,
-                    next_due: Instant::now(),
-                });
-        }
-        let generation = {
-            let mut providers = self.shared.providers.lock().await;
-            let state = providers
-                .get_mut(&request.provider_id)
-                .expect("manual schedule seeded");
-            if state.running {
-                return Err(AppError::new(
-                    "IQ_TEST_RUNNING",
-                    "该供应商已有智商测试正在运行",
-                ));
-            }
-            state.running = true;
-            state.generation
-        };
-        drop(writes);
+        let generation = self
+            .claim_manual_run(&db, &request)
+            .await?
+            .ok_or_else(|| AppError::new("IQ_TEST_RUNNING", "该供应商已有智商测试正在运行"))?;
         let runtime = self.clone();
         tauri::async_runtime::spawn(async move {
             runtime
@@ -527,6 +510,139 @@ impl IqTestRuntimeState {
         })
         .await
         .map_err(|error| AppError::new("TASK_JOIN", error.to_string()))?
+    }
+
+    pub(crate) async fn start_observer_manual_run(
+        &self,
+        app: tauri::AppHandle,
+        db: db::Db,
+        preview: crate::app::iq_preview_server::IqPreviewServer,
+        provider_id: i64,
+        permit: OwnedSemaphorePermit,
+    ) -> AppResult<ObserverManualRun> {
+        let request = IqRunRequest {
+            provider_id,
+            case_uuids: None,
+            model_override: None,
+            reasoning_effort_override: None,
+            trigger: IqTriggerSource::Manual,
+            conditions: None,
+        };
+        let Some(generation) = self.claim_manual_run(&db, &request).await? else {
+            return Ok(ObserverManualRun::AlreadyRunning);
+        };
+        let runtime = self.clone();
+        tauri::async_runtime::spawn(async move {
+            let _permit = permit;
+            if let Err(error) = runtime
+                .run_claimed(app, db, preview, request, generation)
+                .await
+            {
+                tracing::warn!(error = %error.code(), provider_id, "Observer IQ-test run failed");
+            }
+        });
+        Ok(ObserverManualRun::Accepted)
+    }
+
+    async fn claim_manual_run(
+        &self,
+        db: &db::Db,
+        request: &IqRunRequest,
+    ) -> AppResult<Option<u64>> {
+        let _writes = self.lock_writes().await;
+        let provider_id = request.provider_id;
+        let seeded = self
+            .shared
+            .providers
+            .lock()
+            .await
+            .contains_key(&provider_id);
+        let schedule_db = db.clone();
+        let requested_cases = request.case_uuids.clone();
+        let (provider_name, cli_key, step_total, schedule) =
+            blocking::run("iq_test_manual_claim", move || {
+                let conn = schedule_db.open_connection()?;
+                let (provider_name, cli_key, enabled): (String, String, bool) = conn
+                    .query_row(
+                        "SELECT name, cli_key, enabled FROM providers WHERE id = ?1",
+                        [provider_id],
+                        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+                    )
+                    .optional()
+                    .map_err(|error| {
+                        crate::shared::error::db_err!("failed to check IQ-test provider: {error}")
+                    })?
+                    .ok_or_else(|| AppError::new("DB_NOT_FOUND", "测试供应商不存在"))?;
+                if !enabled {
+                    return Err(AppError::new("IQ_PROVIDER_DISABLED", "测试供应商已停用"));
+                }
+                let config = store::get_provider_config(&conn, provider_id)?;
+                let case_ids = requested_cases.as_ref().unwrap_or(&config.case_uuids);
+                let case_json =
+                    serde_json::to_string(case_ids).expect("IQ-test case IDs are serializable");
+                let count: u16 = conn
+                    .query_row(
+                        "SELECT COUNT(*) FROM iq_test_cases WHERE enabled = 1
+                         AND case_uuid IN (SELECT value FROM json_each(?1))",
+                        [case_json],
+                        |row| row.get(0),
+                    )
+                    .map_err(|error| {
+                        crate::shared::error::db_err!("failed to check IQ-test cases: {error}")
+                    })?;
+                if count == 0
+                    || requested_cases
+                        .as_ref()
+                        .is_some_and(|ids| ids.len() != usize::from(count))
+                {
+                    return Err(AppError::new(
+                        "IQ_NO_CASES",
+                        "供应商未绑定任何已启用的智商测试题",
+                    ));
+                }
+                let steps =
+                    if requested_cases.is_none() && config.suite_mode == IqSuiteMode::RoundRobin {
+                        1
+                    } else {
+                        count
+                    };
+                let schedule = (!seeded)
+                    .then(|| load_provider_schedule_state(&conn, &config))
+                    .transpose()?;
+                Ok((provider_name, cli_key, steps, schedule))
+            })
+            .await?;
+        let mut providers = self.shared.providers.lock().await;
+        let state = providers.entry(provider_id).or_insert_with(|| {
+            let (abnormal, consecutive_abnormal) = schedule.expect("manual schedule seeded");
+            ProviderSchedule {
+                generation: 0,
+                running: false,
+                abnormal,
+                consecutive_abnormal,
+                next_due: Instant::now(),
+            }
+        });
+        if state.running {
+            return Ok(None);
+        }
+        state.running = true;
+        self.upsert_active_run(ActiveIqRunSnapshot {
+            provider_id,
+            provider_name,
+            cli_key,
+            trigger_source: request.trigger,
+            tested_model: None,
+            started_at_ms: crate::shared::time::now_unix_millis(),
+            phase: "queued".into(),
+            step_index: 0,
+            step_total,
+            step_label: "等待测试".into(),
+            active_trace_id: None,
+            completed_tokens: 0,
+            completed_cases: Vec::new(),
+        });
+        Ok(Some(state.generation))
     }
 
     pub(crate) async fn retest_run(
@@ -2371,6 +2487,28 @@ mod tests {
                 .collect::<Vec<_>>(),
             vec![1, 2, 3]
         );
+    }
+
+    #[test]
+    fn observer_progress_contains_only_bounded_run_metadata() {
+        let runtime = IqTestRuntimeState::default();
+        let mut active = active_snapshot(7, 100, IqTriggerSource::Manual);
+        active.phase = "running_case".into();
+        active.tested_model = Some(format!("model\n{}", "x".repeat(150)));
+        active.completed_cases.push(case_result("private-case", 12));
+        runtime.upsert_active_run(active);
+        let summaries = runtime.active_runs_observer_summary();
+        let summary = &summaries[&7];
+        assert_eq!(summary.phase, "running");
+        assert_eq!(summary.started_at_ms, 100);
+        assert_eq!(summary.step_total, 2);
+        assert_eq!(
+            summary.tested_model.as_deref().unwrap().chars().count(),
+            128
+        );
+        let json = serde_json::to_string(summary).unwrap();
+        assert!(!json.contains("private-case"));
+        assert!(!json.contains("completedCases"));
     }
 
     #[test]

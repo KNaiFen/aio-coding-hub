@@ -8,48 +8,216 @@
 </head>
 <body>
   <header class="app-header">
-    <div class="brand"><img src="icons/app.png" alt="" width="32" height="32"><div><h1>AIO Float</h1><span class="subtitle">悬浮窗设置</span></div></div>
+    <div class="brand">
+      <img src="icons/app.png" alt="" width="28" height="28">
+      <h1>AIO Float</h1>
+    </div>
     <span id="connection-state" class="connection-state">未配置</span>
   </header>
+
   <nav class="tabs" role="tablist" aria-label="设置分类">
-    <button id="connection-tab" type="button" role="tab" aria-selected="true" aria-controls="connection-panel" tabindex="0"><span class="icon network" aria-hidden="true"></span>连接</button>
-    <button id="appearance-tab" type="button" role="tab" aria-selected="false" aria-controls="appearance-panel" tabindex="-1"><span class="icon sliders" aria-hidden="true"></span>外观</button>
+    <button id="customize-tab" type="button" role="tab" aria-selected="true" aria-controls="customize-panel" tabindex="0">
+      <span class="icon sliders" aria-hidden="true"></span>定制
+    </button>
+    <button id="connection-tab" type="button" role="tab" aria-selected="false" aria-controls="connection-panel" tabindex="-1">
+      <span class="icon network" aria-hidden="true"></span>连接
+    </button>
   </nav>
+
   <main>
-    <div id="connection-panel" role="tabpanel" aria-labelledby="connection-tab">
+    <!-- ── TAB 1: CUSTOMIZE (Instant live sync via float_update_config) ── -->
+    <div id="customize-panel" role="tabpanel" aria-labelledby="customize-tab">
+      <div class="preview-stage" id="preview-stage">
+        <div class="preview-host" id="preview-host" aria-label="悬浮窗实时预览"></div>
+      </div>
+
+      <fieldset id="customize-fields" class="settings-cols" disabled>
+        <!-- Left Column -->
+        <div class="col-stack">
+          <div class="cfg-group">
+            <div class="cfg-label"><span>材质与字号</span></div>
+            <div class="seg-row cols-3" data-seg="surface" role="group" aria-label="通透材质">
+              <button type="button" class="seg-btn" data-val="dark">深色磨砂</button>
+              <button type="button" class="seg-btn" data-val="light">浅色磨砂</button>
+              <button type="button" class="seg-btn" data-val="hud">透明穿透</button>
+            </div>
+            <div class="slider-row">
+              <label for="opacity">不透明度</label>
+              <input id="opacity" type="range" min="0" max="100" step="1" value="76">
+              <output class="slider-val num" id="opacity-value" for="opacity">76%</output>
+            </div>
+            <div class="inline-row">
+              <label for="fontSize">等线字号</label>
+              <div class="stepper">
+                <button type="button" class="icon-button" id="font-down" aria-label="减小字号" title="减小字号">
+                  <span class="icon minus" aria-hidden="true"></span>
+                </button>
+                <input id="fontSize" aria-label="字号" type="number" min="8" max="32" step="1" value="12" class="num">
+                <span class="unit">px</span>
+                <button type="button" class="icon-button" id="font-up" aria-label="增大字号" title="增大字号">
+                  <span class="icon plus" aria-hidden="true"></span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div class="cfg-group">
+            <div class="cfg-label"><span>CLI 范围与布局</span></div>
+            <div class="seg-row cols-5" data-seg="scope" role="group" aria-label="CLI 范围">
+              <button type="button" class="seg-btn" data-val="codex">Codex</button>
+              <button type="button" class="seg-btn" data-val="claude">Claude</button>
+              <button type="button" class="seg-btn" data-val="gemini">Gemini</button>
+              <button type="button" class="seg-btn" data-val="grok">Grok</button>
+              <button type="button" class="seg-btn" data-val="all">全部</button>
+            </div>
+            <div class="seg-row cols-4" data-seg="viewMode" role="group" aria-label="显示布局">
+              <button type="button" class="seg-btn" data-val="stack">上下双卡</button>
+              <button type="button" class="seg-btn" data-val="side">左右双卡</button>
+              <button type="button" class="seg-btn" data-val="providers">仅供应商</button>
+              <button type="button" class="seg-btn" data-val="requests">仅请求</button>
+            </div>
+            <div class="inline-row">
+              <span class="row-label">双卡顺序</span>
+              <button type="button" id="swap-order" class="secondary-btn">互换顺序</button>
+            </div>
+            <div class="slider-row" id="side-ratio-row">
+              <label for="sideRatio">分屏比例</label>
+              <input id="sideRatio" type="range" min="30" max="70" step="1" value="52">
+              <output class="slider-val num" id="sideRatio-value" for="sideRatio">52%</output>
+            </div>
+            <div class="chip-grid" data-field-group="head">
+              <button type="button" class="field-chip" data-field="headConcurrency">并发</button>
+              <button type="button" class="field-chip" data-field="headCli">CLI</button>
+              <button type="button" class="field-chip" data-field="headCost">花费</button>
+              <button type="button" class="field-chip" data-field="headTokens">Token</button>
+            </div>
+          </div>
+
+          <div class="cfg-group">
+            <div class="cfg-label"><span>胶囊形态</span></div>
+            <label class="switch-row" for="capsule">
+              <span>启用胶囊态</span>
+              <input id="capsule" class="sw" type="checkbox" role="switch">
+            </label>
+            <div class="chip-grid" data-field-group="cap">
+              <button type="button" class="field-chip" data-field="capCli">CLI</button>
+              <button type="button" class="field-chip" data-field="capStrip">状态条</button>
+              <button type="button" class="field-chip" data-field="capSpeed">速率</button>
+              <button type="button" class="field-chip" data-field="capCost">今日费用</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right Column -->
+        <div class="col-stack">
+          <div class="cfg-group">
+            <div class="cfg-label"><span>供应商</span></div>
+            <div class="seg-row cols-2" data-seg="bucketCount" role="group" aria-label="状态条格数">
+              <button type="button" class="seg-btn" data-val="12">12 格</button>
+              <button type="button" class="seg-btn" data-val="36">36 格</button>
+            </div>
+            <div class="slider-row">
+              <label for="providerCount">显示数量</label>
+              <input id="providerCount" type="range" min="1" max="20" step="1" value="4">
+              <output class="slider-val num" id="providerCount-value" for="providerCount">4 个</output>
+            </div>
+            <div class="slider-row">
+              <label for="stripRatioPct">状态条占比</label>
+              <input id="stripRatioPct" type="range" min="30" max="62" step="2" value="52">
+              <output class="slider-val num" id="stripRatioPct-value" for="stripRatioPct">52%</output>
+            </div>
+            <label class="switch-row" for="pinAbnormal">
+              <span>异常节点置顶</span>
+              <input id="pinAbnormal" class="sw" type="checkbox" role="switch">
+            </label>
+            <div class="chip-grid" data-field-group="prov">
+              <button type="button" class="field-chip" data-field="provStrip">状态条</button>
+              <button type="button" class="field-chip" data-field="provDual">降智下半格</button>
+              <button type="button" class="field-chip" data-field="provIqBadge">降智评分</button>
+              <button type="button" class="field-chip" data-field="provMeter">额度轨</button>
+              <button type="button" class="field-chip" data-field="provBalance">余额/限额</button>
+              <button type="button" class="field-chip" data-field="provOauth">OAuth</button>
+              <button type="button" class="field-chip" data-field="provCircuit">熔断/冷却</button>
+              <button type="button" class="field-chip" data-field="provRank">位次 #1</button>
+            </div>
+          </div>
+
+          <div class="cfg-group">
+            <div class="cfg-label"><span>请求日志</span></div>
+            <div class="slider-row">
+              <label for="requestCount">显示条数</label>
+              <input id="requestCount" type="range" min="1" max="30" step="1" value="5">
+              <output class="slider-val num" id="requestCount-value" for="requestCount">5 条</output>
+            </div>
+            <div class="chip-grid" data-field-group="req">
+              <button type="button" class="field-chip" data-field="reqRewrite">模型改写</button>
+              <button type="button" class="field-chip" data-field="reqCompaction">压缩标记</button>
+              <button type="button" class="field-chip" data-field="reqRoute">路由切换</button>
+              <button type="button" class="field-chip" data-field="reqSpeed">耗时与速率</button>
+              <button type="button" class="field-chip" data-field="reqCost">费用</button>
+              <button type="button" class="field-chip" data-field="reqFolder">目录名</button>
+              <button type="button" class="field-chip" data-field="reqTokens">Token</button>
+            </div>
+          </div>
+
+          <div class="cfg-group">
+            <div class="cfg-label"><span>窗口行为</span></div>
+            <label class="switch-row" for="alwaysOnTop">
+              <span>始终置顶</span>
+              <input id="alwaysOnTop" class="sw" type="checkbox" role="switch">
+            </label>
+            <label class="switch-row" for="locked">
+              <span>锁定窗口</span>
+              <input id="locked" class="sw" type="checkbox" role="switch">
+            </label>
+            <label class="switch-row" for="clickThrough">
+              <span>鼠标穿透</span>
+              <input id="clickThrough" class="sw" type="checkbox" role="switch">
+            </label>
+          </div>
+        </div>
+      </fieldset>
+
+      <p id="customize-error" class="feedback inline-feedback" role="status" aria-live="polite"></p>
+    </div>
+
+    <!-- ── TAB 2: CONNECTION ── -->
+    <div id="connection-panel" role="tabpanel" aria-labelledby="connection-tab" hidden>
       <form id="connection">
         <fieldset id="connection-fields" disabled>
-          <div class="section-heading"><h2>数据源</h2><span class="meta">局域网 · HTTP</span></div>
+          <div class="section-heading">
+            <h2>数据源</h2>
+            <span class="meta num">HTTP</span>
+          </div>
           <div class="address-fields">
-            <label class="field" for="ip"><span>IP 地址</span><input id="ip" required autocomplete="off" spellcheck="false" value="127.0.0.1"></label>
-            <label class="field" for="port"><span>端口</span><input id="port" type="number" min="1" max="65535" required value="13799"></label>
+            <label class="field" for="ip">
+              <span>IP 地址</span>
+              <input id="ip" required autocomplete="off" spellcheck="false" value="127.0.0.1" class="num">
+            </label>
+            <label class="field" for="port">
+              <span>端口</span>
+              <input id="port" type="number" min="1" max="65535" required value="13799" class="num">
+            </label>
           </div>
           <label class="field token-field" for="token"><span>访问令牌</span></label>
-          <div class="token-control"><input id="token" type="password" autocomplete="off" spellcheck="false"><button id="token-visibility" class="icon-button" type="button" aria-label="显示令牌" title="显示令牌" aria-pressed="false"><span class="icon eye" aria-hidden="true"></span></button></div>
-          <div class="form-footer"><p id="connection-error" class="feedback" role="status" aria-live="polite"></p><button id="connect" class="primary" type="submit"><span id="connect-label">测试并保存连接</span><span class="icon arrow" aria-hidden="true"></span></button></div>
-        </fieldset>
-      </form>
-    </div>
-    <div id="appearance-panel" role="tabpanel" aria-labelledby="appearance-tab" hidden>
-      <form id="appearance">
-        <fieldset id="appearance-fields" disabled>
-          <div class="section-heading"><h2>实时预览</h2><span class="meta">Cascadia Mono</span></div>
-          <div class="preview"><canvas id="preview" aria-label="悬浮窗外观预览"></canvas></div>
-          <div class="setting-row"><label for="layout">显示布局</label><div class="layout-controls"><select id="layout"><option value="single">单视图</option><option value="horizontal">左右双列</option><option value="vertical">上下单列</option></select><button type="button" id="swap" class="secondary">互换位置</button></div></div>
-          <div class="setting-row"><label for="fontSize">字号</label><div class="stepper"><button type="button" class="icon-button" id="font-down" aria-label="减小字号" title="减小字号"><span class="icon minus" aria-hidden="true"></span></button><input id="fontSize" aria-label="字号" type="number" min="8" max="32" step="1" required value="12"><span class="unit">px</span><button type="button" class="icon-button" id="font-up" aria-label="增大字号" title="增大字号"><span class="icon plus" aria-hidden="true"></span></button></div></div>
-          <div class="setting-row color-row"><label for="background">背景颜色</label><div class="color-controls"><div class="swatches" role="group" aria-label="预设背景颜色">
-            <button type="button" class="swatch" data-color="#272B33" style="--swatch:#272B33" aria-label="石墨" aria-pressed="true" title="石墨"></button>
-            <button type="button" class="swatch" data-color="#171918" style="--swatch:#171918" aria-label="墨黑" aria-pressed="false" title="墨黑"></button>
-            <button type="button" class="swatch" data-color="#20332E" style="--swatch:#20332E" aria-label="松绿" aria-pressed="false" title="松绿"></button>
-            <button type="button" class="swatch" data-color="#38292F" style="--swatch:#38292F" aria-label="莓灰" aria-pressed="false" title="莓灰"></button>
-          </div><span class="color-divider"></span><input id="background" type="color" value="#272b33" title="自定义背景颜色"><output id="background-value" for="background">#272B33</output></div></div>
-          <div class="setting-row"><label for="opacity">背景不透明度</label><div class="range"><input id="opacity" type="range" min="0" max="100" value="100"><output id="opacity-value" for="opacity">100%</output></div></div>
-          <div class="window-settings"><label class="setting-row toggle-row" for="alwaysOnTop"><span>始终置顶</span><input id="alwaysOnTop" class="switch" type="checkbox" role="switch" checked></label><label class="setting-row toggle-row" for="locked"><span>锁定窗口 <small>仍可点击</small></span><input id="locked" class="switch" type="checkbox" role="switch"></label><label class="setting-row toggle-row" for="clickThrough"><span>鼠标穿透</span><input id="clickThrough" class="switch" type="checkbox" role="switch"></label></div>
-          <div class="form-footer"><p id="appearance-error" class="feedback" role="status" aria-live="polite"></p><button id="apply" class="primary" type="submit"><span>应用外观</span><span class="icon check" aria-hidden="true"></span></button></div>
+          <div class="token-control">
+            <input id="token" type="password" autocomplete="off" spellcheck="false" class="num">
+            <button id="token-visibility" class="icon-button" type="button" aria-label="显示令牌" title="显示令牌" aria-pressed="false">
+              <span class="icon eye" aria-hidden="true"></span>
+            </button>
+          </div>
+          <div class="form-footer">
+            <p id="connection-error" class="feedback" role="status" aria-live="polite"></p>
+            <button id="connect" class="primary" type="submit">
+              <span id="connect-label">测试并保存连接</span>
+              <span class="icon arrow" aria-hidden="true"></span>
+            </button>
+          </div>
         </fieldset>
       </form>
     </div>
   </main>
+
   <script type="module" src="settings.js"></script>
 </body>
 </html>

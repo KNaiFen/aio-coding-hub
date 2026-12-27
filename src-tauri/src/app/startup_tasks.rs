@@ -84,7 +84,27 @@ async fn run(app_handle: tauri::AppHandle) {
         );
         return;
     }
-    tauri::async_runtime::spawn(crate::app::observer::start_best_effort(app_handle.clone()));
+    let observer_app = app_handle.clone();
+    let observer_db = db.clone();
+    let iq_trigger: crate::app::observer::IqTrigger =
+        std::sync::Arc::new(move |provider_id, permit| {
+            let app = observer_app.clone();
+            let db = observer_db.clone();
+            Box::pin(async move {
+                let runtime = app.state::<crate::iq_test_runtime::IqTestRuntimeState>();
+                let preview = app
+                    .state::<crate::app::iq_preview_server::IqPreviewServer>()
+                    .inner()
+                    .clone();
+                runtime
+                    .start_observer_manual_run(app.clone(), db, preview, provider_id, permit)
+                    .await
+            })
+        });
+    tauri::async_runtime::spawn(crate::app::observer::start_best_effort(
+        app_handle.clone(),
+        Some(iq_trigger),
+    ));
     if let Some(runtime) = app_handle.try_state::<
         crate::app::provider_availability_probe_runtime::ProviderAvailabilityProbeRuntimeState,
     >() {

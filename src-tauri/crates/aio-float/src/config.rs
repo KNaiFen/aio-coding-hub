@@ -1,29 +1,115 @@
-use crate::layout::{LayoutMode, Split};
 use serde::{Deserialize, Serialize};
 use std::{
     io::{Read, Write},
     path::{Path, PathBuf},
 };
 
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ViewMode {
+    Stack,
+    Side,
+    Providers,
+    Requests,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SurfacePreset {
+    Dark,
+    Light,
+    Hud,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct FieldVisibility {
+    pub head_concurrency: bool,
+    pub head_cli: bool,
+    pub head_cost: bool,
+    pub head_tokens: bool,
+    pub cap_cli: bool,
+    pub cap_strip: bool,
+    pub cap_speed: bool,
+    pub cap_cost: bool,
+    pub prov_strip: bool,
+    pub prov_dual: bool,
+    pub prov_iq_badge: bool,
+    pub prov_meter: bool,
+    pub prov_balance: bool,
+    pub prov_oauth: bool,
+    pub prov_circuit: bool,
+    pub prov_rank: bool,
+    pub req_rewrite: bool,
+    pub req_compaction: bool,
+    pub req_route: bool,
+    pub req_speed: bool,
+    pub req_cost: bool,
+    pub req_folder: bool,
+    pub req_tokens: bool,
+}
+
+impl Default for FieldVisibility {
+    fn default() -> Self {
+        Self {
+            head_concurrency: true,
+            head_cli: true,
+            head_cost: true,
+            head_tokens: true,
+            cap_cli: true,
+            cap_strip: true,
+            cap_speed: true,
+            cap_cost: true,
+            prov_strip: true,
+            prov_dual: true,
+            prov_iq_badge: true,
+            prov_meter: true,
+            prov_balance: true,
+            prov_oauth: true,
+            prov_circuit: true,
+            prov_rank: false,
+            req_rewrite: true,
+            req_compaction: true,
+            req_route: true,
+            req_speed: true,
+            req_cost: true,
+            req_folder: false,
+            req_tokens: false,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Config {
     pub ip: String,
     pub port: u16,
     pub font_size: f64,
     pub background: String,
+    pub surface: SurfacePreset,
     pub opacity: f64,
     pub always_on_top: bool,
     pub click_through: bool,
     pub locked: bool,
-    pub layout: LayoutMode,
-    pub horizontal: Split,
-    pub vertical: Split,
+    pub capsule: bool,
+    pub view_mode: ViewMode,
+    pub reversed: bool,
+    pub side_ratio: f64,
     pub scope: String,
+    pub bucket_count: u16,
+    pub provider_count: u16,
+    pub strip_ratio_pct: u16,
+    pub pin_abnormal: bool,
+    pub request_count: u16,
     pub width: f64,
     pub height: f64,
     pub x: Option<f64>,
     pub y: Option<f64>,
+    pub capsule_width: f64,
+    pub capsule_height: f64,
+    pub capsule_x: Option<f64>,
+    pub capsule_y: Option<f64>,
+    pub fields: FieldVisibility,
 }
 
 impl Default for Config {
@@ -33,39 +119,54 @@ impl Default for Config {
             port: 13799,
             font_size: 12.0,
             background: "#272B33".into(),
-            opacity: 1.0,
+            surface: SurfacePreset::Dark,
+            opacity: 0.76,
             always_on_top: true,
             click_through: false,
             locked: false,
-            layout: LayoutMode::Single,
-            horizontal: Split::default(),
-            vertical: Split::default(),
+            capsule: false,
+            view_mode: ViewMode::Stack,
+            reversed: false,
+            side_ratio: 0.52,
             scope: "codex".into(),
-            width: 280.0,
-            height: 640.0,
+            bucket_count: 36,
+            provider_count: 4,
+            strip_ratio_pct: 52,
+            pin_abnormal: false,
+            request_count: 5,
+            width: 356.0,
+            height: 540.0,
             x: None,
             y: None,
+            capsule_width: 310.0,
+            capsule_height: 42.0,
+            capsule_x: None,
+            capsule_y: None,
+            fields: FieldVisibility::default(),
         }
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Geometry {
+    pub width: f64,
+    pub height: f64,
+    pub x: Option<f64>,
+    pub y: Option<f64>,
+}
+
 impl Config {
     pub fn validate(&self) -> Result<(), String> {
-        for split in [&self.horizontal, &self.vertical] {
-            if !split.ratio.is_finite() || !(0.0..=1.0).contains(&split.ratio) {
-                return Err("分界比例无效".into());
-            }
-        }
         self.ip
             .parse::<std::net::IpAddr>()
             .map_err(|_| "请输入有效 IP 地址")?;
         if self.port == 0 {
             return Err("端口必须为 1-65535".into());
         }
-        if !self.font_size.is_finite() || !(8.0..=32.0).contains(&self.font_size) {
+        if !(8.0..=32.0).contains(&self.font_size) {
             return Err("字号必须为 8-32".into());
         }
-        if !self.opacity.is_finite() || !(0.0..=1.0).contains(&self.opacity) {
+        if !(0.0..=1.0).contains(&self.opacity) {
             return Err("背景不透明度无效".into());
         }
         if self.background.len() != 7
@@ -79,12 +180,22 @@ impl Config {
         if aio_observer_protocol::CliScope::parse(&self.scope).is_none() {
             return Err("CLI 范围无效".into());
         }
-        if !self.width.is_finite()
-            || !self.height.is_finite()
-            || !(120.0..=8192.0).contains(&self.width)
-            || !(160.0..=8192.0).contains(&self.height)
-            || self.x.is_some_and(|v| !v.is_finite())
-            || self.y.is_some_and(|v| !v.is_finite())
+        if !(0.3..=0.7).contains(&self.side_ratio)
+            || !matches!(self.bucket_count, 12 | 36)
+            || !(1..=20).contains(&self.provider_count)
+            || !(30..=62).contains(&self.strip_ratio_pct)
+            || !(1..=30).contains(&self.request_count)
+        {
+            return Err("显示布局参数无效".into());
+        }
+        if !(160.0..=8192.0).contains(&self.width)
+            || !(120.0..=8192.0).contains(&self.height)
+            || !(160.0..=800.0).contains(&self.capsule_width)
+            || !(34.0..=120.0).contains(&self.capsule_height)
+            || [self.x, self.y, self.capsule_x, self.capsule_y]
+                .into_iter()
+                .flatten()
+                .any(|value| !value.is_finite())
         {
             return Err("窗口位置或尺寸无效".into());
         }
@@ -98,6 +209,215 @@ impl Config {
         )
         .map_err(|_| "无法访问系统凭据存储".into())
     }
+
+    pub fn geometry(&self) -> Geometry {
+        if self.capsule {
+            Geometry {
+                width: self.capsule_width,
+                height: self.capsule_height,
+                x: self.capsule_x,
+                y: self.capsule_y,
+            }
+        } else {
+            Geometry {
+                width: self.width,
+                height: self.height,
+                x: self.x,
+                y: self.y,
+            }
+        }
+    }
+
+    pub fn set_geometry(&mut self, geometry: Geometry) {
+        if self.capsule {
+            self.capsule_width = geometry.width.clamp(160.0, 800.0);
+            self.capsule_height = geometry.height.clamp(34.0, 120.0);
+            self.capsule_x = geometry.x;
+            self.capsule_y = geometry.y;
+        } else {
+            self.width = geometry.width.clamp(160.0, 8192.0);
+            self.height = geometry.height.clamp(120.0, 8192.0);
+            self.x = geometry.x;
+            self.y = geometry.y;
+        }
+    }
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct ConfigPatch {
+    pub font_size: Option<f64>,
+    pub background: Option<String>,
+    pub surface: Option<SurfacePreset>,
+    pub opacity: Option<f64>,
+    pub always_on_top: Option<bool>,
+    pub click_through: Option<bool>,
+    pub locked: Option<bool>,
+    pub capsule: Option<bool>,
+    pub view_mode: Option<ViewMode>,
+    pub reversed: Option<bool>,
+    pub side_ratio: Option<f64>,
+    pub scope: Option<String>,
+    pub bucket_count: Option<u16>,
+    pub provider_count: Option<u16>,
+    pub strip_ratio_pct: Option<u16>,
+    pub pin_abnormal: Option<bool>,
+    pub request_count: Option<u16>,
+    pub width: Option<f64>,
+    pub height: Option<f64>,
+    #[serde(deserialize_with = "nullable_coordinate")]
+    pub x: Option<Option<f64>>,
+    #[serde(deserialize_with = "nullable_coordinate")]
+    pub y: Option<Option<f64>>,
+    pub capsule_width: Option<f64>,
+    pub capsule_height: Option<f64>,
+    #[serde(deserialize_with = "nullable_coordinate")]
+    pub capsule_x: Option<Option<f64>>,
+    #[serde(deserialize_with = "nullable_coordinate")]
+    pub capsule_y: Option<Option<f64>>,
+    pub fields: Option<FieldVisibilityPatch>,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct FieldVisibilityPatch {
+    pub head_concurrency: Option<bool>,
+    pub head_cli: Option<bool>,
+    pub head_cost: Option<bool>,
+    pub head_tokens: Option<bool>,
+    pub cap_cli: Option<bool>,
+    pub cap_strip: Option<bool>,
+    pub cap_speed: Option<bool>,
+    pub cap_cost: Option<bool>,
+    pub prov_strip: Option<bool>,
+    pub prov_dual: Option<bool>,
+    pub prov_iq_badge: Option<bool>,
+    pub prov_meter: Option<bool>,
+    pub prov_balance: Option<bool>,
+    pub prov_oauth: Option<bool>,
+    pub prov_circuit: Option<bool>,
+    pub prov_rank: Option<bool>,
+    pub req_rewrite: Option<bool>,
+    pub req_compaction: Option<bool>,
+    pub req_route: Option<bool>,
+    pub req_speed: Option<bool>,
+    pub req_cost: Option<bool>,
+    pub req_folder: Option<bool>,
+    pub req_tokens: Option<bool>,
+}
+
+fn nullable_coordinate<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<Option<f64>>, D::Error> {
+    Option::<f64>::deserialize(deserializer).map(Some)
+}
+
+macro_rules! merge_supplied {
+    ($target:ident, $patch:ident, $($field:ident),+ $(,)?) => {
+        $(
+            if let Some(value) = $patch.$field {
+                $target.$field = value;
+            }
+        )+
+    };
+}
+
+impl ConfigPatch {
+    pub fn apply(self, config: &mut Config) {
+        merge_supplied!(
+            config,
+            self,
+            font_size,
+            background,
+            surface,
+            opacity,
+            always_on_top,
+            click_through,
+            locked,
+            capsule,
+            view_mode,
+            reversed,
+            side_ratio,
+            scope,
+            bucket_count,
+            provider_count,
+            strip_ratio_pct,
+            pin_abnormal,
+            request_count,
+            width,
+            height,
+            x,
+            y,
+            capsule_width,
+            capsule_height,
+            capsule_x,
+            capsule_y,
+        );
+        if let Some(fields) = self.fields {
+            fields.apply(&mut config.fields);
+        }
+    }
+}
+
+impl FieldVisibilityPatch {
+    fn apply(self, fields: &mut FieldVisibility) {
+        merge_supplied!(
+            fields,
+            self,
+            head_concurrency,
+            head_cli,
+            head_cost,
+            head_tokens,
+            cap_cli,
+            cap_strip,
+            cap_speed,
+            cap_cost,
+            prov_strip,
+            prov_dual,
+            prov_iq_badge,
+            prov_meter,
+            prov_balance,
+            prov_oauth,
+            prov_circuit,
+            prov_rank,
+            req_rewrite,
+            req_compaction,
+            req_route,
+            req_speed,
+            req_cost,
+            req_folder,
+            req_tokens,
+        );
+    }
+}
+
+fn decode(bytes: &[u8]) -> Result<Config, String> {
+    let value: serde_json::Value = serde_json::from_slice(bytes).map_err(|_| "悬浮窗配置无效")?;
+    let mut config = Config::deserialize(&value).map_err(|_| "悬浮窗配置无效")?;
+    if value.get("viewMode").is_none() {
+        match value.get("layout").and_then(serde_json::Value::as_str) {
+            Some("horizontal") => {
+                config.view_mode = ViewMode::Side;
+                config.side_ratio = value["horizontal"]["ratio"]
+                    .as_f64()
+                    .unwrap_or(0.5)
+                    .clamp(0.3, 0.7);
+                config.reversed = value["horizontal"]["reversed"].as_bool().unwrap_or(false);
+            }
+            Some("vertical") => {
+                config.view_mode = ViewMode::Stack;
+                config.reversed = value["vertical"]["reversed"].as_bool().unwrap_or(false);
+            }
+            Some("single") => config.view_mode = ViewMode::Requests,
+            _ => {}
+        }
+        // Old releases accepted expanded windows as narrow as 120 logical pixels.
+        if (120.0..160.0).contains(&config.width) {
+            config.width = 160.0;
+        }
+    }
+    config.validate()?;
+    Ok(config)
 }
 
 pub fn load(path: &Path) -> Result<Config, String> {
@@ -113,9 +433,7 @@ pub fn load(path: &Path) -> Result<Config, String> {
     if bytes.len() > 16384 {
         return Err("悬浮窗配置过大".into());
     }
-    let config: Config = serde_json::from_slice(&bytes).map_err(|_| "悬浮窗配置无效")?;
-    config.validate()?;
-    Ok(config)
+    decode(&bytes)
 }
 
 pub fn save(path: &Path, config: &Config) -> Result<(), String> {
@@ -132,16 +450,22 @@ pub fn save(path: &Path, config: &Config) -> Result<(), String> {
         drop(file);
         replace(&temporary, path).map_err(|_| "无法替换悬浮窗配置")
     })();
-    if result.is_err() {
-        let _ = std::fs::remove_file(temporary);
+    if let Err(error) = result {
+        match std::fs::remove_file(temporary) {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(_) => return Err(format!("{error}；无法清理悬浮窗临时配置")),
+        }
+        return Err(error.into());
     }
-    result.map_err(String::from)
+    Ok(())
 }
 
 #[cfg(not(windows))]
 fn replace(from: &Path, to: &Path) -> std::io::Result<()> {
     std::fs::rename(from, to)
 }
+
 #[cfg(windows)]
 fn replace(from: &Path, to: &Path) -> std::io::Result<()> {
     use std::os::windows::ffi::OsStrExt;
@@ -169,71 +493,93 @@ mod tests {
     use super::*;
 
     #[test]
-    fn settings_round_trip_and_atomic_replacement_preserve_window_and_connection() {
+    fn config_and_partial_patch_use_webview_keys() {
+        let mut config = Config::default();
+        let patch: ConfigPatch = serde_json::from_str(
+            r#"{"capsule":true,"capsuleX":-40,"fields":{"provOauth":false},"viewMode":"side"}"#,
+        )
+        .unwrap();
+        patch.apply(&mut config);
+        let value = serde_json::to_value(&config).unwrap();
+        assert_eq!(value["fields"]["provOauth"], false);
+        assert!(config.fields.head_cost);
+        assert_eq!(config.geometry().x, Some(-40.0));
+        assert_eq!(config.width, 356.0);
+        assert_eq!(config.x, None);
+        assert_eq!(value["viewMode"], "side");
+        assert!(value.get("token").is_none());
+        assert_eq!(serde_json::from_value::<Config>(value).unwrap(), config);
+        let patch: ConfigPatch = serde_json::from_str(r#"{"capsuleX":null}"#).unwrap();
+        patch.apply(&mut config);
+        assert_eq!(config.capsule_x, None);
+    }
+
+    #[test]
+    fn legacy_layouts_migrate_without_losing_endpoint_or_geometry() {
+        for (layout, mode, reversed) in [
+            ("horizontal", ViewMode::Side, true),
+            ("vertical", ViewMode::Stack, true),
+            ("single", ViewMode::Requests, false),
+        ] {
+            let old = serde_json::json!({
+                "ip": "192.168.1.20", "port": 14000, "width": 122,
+                "layout": layout, "horizontal": { "ratio": 0.95, "reversed": true },
+                "vertical": { "reversed": true }, "unknown": true
+            });
+            let config = decode(old.to_string().as_bytes()).unwrap();
+            assert_eq!(config.view_mode, mode);
+            assert_eq!(config.reversed, reversed);
+            assert_eq!(config.ip, "192.168.1.20");
+            assert_eq!(config.port, 14000);
+            assert_eq!(config.width, 160.0);
+            if mode == ViewMode::Side {
+                assert_eq!(config.side_ratio, 0.7);
+            }
+        }
+        assert_eq!(decode(b"{}").unwrap(), Config::default());
+        let config = decode(br#"{"viewMode":"providers","layout":"single"}"#).unwrap();
+        assert_eq!(config.view_mode, ViewMode::Providers);
+    }
+
+    #[test]
+    fn invalid_config_never_replaces_saved_settings() {
         let unique = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_nanos();
         let dir = std::env::temp_dir().join(format!("aio-float-{}-{unique}", std::process::id()));
         let path = dir.join("settings.json");
-        let mut config = Config::default();
-        save(&path, &config).unwrap();
-        config.ip = "192.168.1.20".into();
-        config.port = 14000;
-        config.font_size = 24.0;
-        config.opacity = 0.35;
-        config.click_through = true;
-        config.locked = true;
-        config.layout = LayoutMode::Vertical;
-        config.horizontal.ratio = 0.7;
-        config.vertical.reversed = true;
-        config.x = Some(-600.0);
-        config.y = Some(100.0);
-        save(&path, &config).unwrap();
-        let restored = load(&path).unwrap();
-        assert_eq!(
-            serde_json::to_value(restored).unwrap(),
-            serde_json::to_value(&config).unwrap()
-        );
-        config.font_size = 0.0;
-        assert!(save(&path, &config).is_err());
-        assert_eq!(load(&path).unwrap().font_size, 24.0);
-        std::fs::remove_dir_all(dir).unwrap();
-    }
-    #[test]
-    fn defaults_are_valid_and_never_serialize_credentials() {
         let config = Config::default();
-        assert!(config.validate().is_ok());
-        let value = serde_json::to_value(config).unwrap();
-        assert!(value.get("token").is_none());
-        assert_eq!(value["port"], 13799);
-        let migrated: Config =
-            serde_json::from_str(r#"{"fontSize":14,"clickThrough":true}"#).unwrap();
-        assert!(!migrated.locked);
-        assert_eq!(migrated.layout, LayoutMode::Single);
-        assert!(migrated.click_through);
-    }
-    #[test]
-    fn rejects_invalid_dimensions_colors_and_addresses() {
-        for config in [
+        save(&path, &config).unwrap();
+        for invalid in [
             Config {
                 font_size: f64::NAN,
-                ..Config::default()
+                ..config.clone()
             },
             Config {
                 ip: "http://localhost".into(),
-                ..Config::default()
+                ..config.clone()
             },
             Config {
-                background: "#xxxxxx".into(),
-                ..Config::default()
+                bucket_count: 18,
+                ..config.clone()
             },
             Config {
-                width: 1.0,
-                ..Config::default()
+                width: 159.0,
+                ..config.clone()
+            },
+            Config {
+                capsule_height: 121.0,
+                ..config.clone()
+            },
+            Config {
+                strip_ratio_pct: 63,
+                ..config.clone()
             },
         ] {
-            assert!(config.validate().is_err());
+            assert!(save(&path, &invalid).is_err());
         }
+        assert_eq!(load(&path).unwrap(), config);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

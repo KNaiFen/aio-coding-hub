@@ -1873,6 +1873,7 @@ mod tests {
             }),
             account_usage: None,
             availability: None,
+            iq: None,
         }
     }
 

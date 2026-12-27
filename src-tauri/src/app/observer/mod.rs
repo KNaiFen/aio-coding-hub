@@ -5,10 +5,12 @@ mod descriptor;
 pub(crate) mod lan;
 mod snapshot;
 
+use crate::iq_test_runtime::ObserverManualRun;
+use crate::shared::error::AppResult;
 use aio_observer_protocol::{
     CliScope, ObserverApiError, ObserverApiErrorResponse, ObserverHealthV1,
-    ObserverProviderAvailabilityTestResult, ObserverSnapshotV1, OBSERVER_HISTORY_LIMIT_MAX,
-    OBSERVER_PROTOCOL_VERSION, OBSERVER_PROVIDER_PROBE_TIMEOUT_MS,
+    ObserverProviderAvailabilityTestResult, ObserverProviderIqTestResult, ObserverSnapshotV1,
+    OBSERVER_HISTORY_LIMIT_MAX, OBSERVER_PROTOCOL_VERSION, OBSERVER_PROVIDER_PROBE_TIMEOUT_MS,
 };
 use axum::extract::rejection::{PathRejection, QueryRejection};
 use axum::extract::{Path, Query, State};
@@ -18,8 +20,10 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::Deserialize;
 use std::collections::HashMap;
+use std::future::Future;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::pin::Pin;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant};
 use tauri::Manager;
@@ -27,6 +31,7 @@ use tokio::sync::{oneshot, Mutex, OwnedSemaphorePermit, Semaphore};
 
 const OBSERVER_MAX_CONCURRENT_REQUESTS: usize = 2;
 const OBSERVER_MAX_CONCURRENT_PROBES: usize = 2;
+const OBSERVER_MAX_CONCURRENT_IQ_TRIGGERS: usize = 2;
 const OBSERVER_PROBE_TIMEOUT: Duration = Duration::from_millis(OBSERVER_PROVIDER_PROBE_TIMEOUT_MS);
 const ACTIVE_CACHE_TTL: Duration = Duration::from_millis(400);
 const IDLE_CACHE_TTL: Duration = Duration::from_millis(1500);
@@ -69,12 +74,22 @@ struct CacheKey {
     scope: CliScope,
     history_limit: u16,
     include_providers: bool,
+    bucket_count: Option<u16>,
 }
 
 struct CachedSnapshot {
     created_at: Instant,
     snapshot: ObserverSnapshotV1,
 }
+
+pub(crate) type IqTrigger = Arc<
+    dyn Fn(
+            i64,
+            OwnedSemaphorePermit,
+        ) -> Pin<Box<dyn Future<Output = AppResult<ObserverManualRun>> + Send>>
+        + Send
+        + Sync,
+>;
 
 struct ObserverHttpState<R: tauri::Runtime> {
     activity: Arc<activity::ObserverActivity<R>>,
@@ -84,8 +99,11 @@ struct ObserverHttpState<R: tauri::Runtime> {
     accepting: Arc<AtomicBool>,
     limiter: Arc<Semaphore>,
     probe_limiter: Arc<Semaphore>,
+    iq_trigger_limiter: Arc<Semaphore>,
+    iq_trigger: Option<IqTrigger>,
     db_query_limiter: Arc<Semaphore>,
     cache: Arc<Mutex<HashMap<CacheKey, CachedSnapshot>>>,
+    iq_cache_epoch: Arc<AtomicU64>,
 }
 
 impl<R: tauri::Runtime> Clone for ObserverHttpState<R> {
@@ -98,8 +116,11 @@ impl<R: tauri::Runtime> Clone for ObserverHttpState<R> {
             accepting: self.accepting.clone(),
             limiter: self.limiter.clone(),
             probe_limiter: self.probe_limiter.clone(),
+            iq_trigger_limiter: self.iq_trigger_limiter.clone(),
+            iq_trigger: self.iq_trigger.clone(),
             db_query_limiter: self.db_query_limiter.clone(),
             cache: self.cache.clone(),
+            iq_cache_epoch: self.iq_cache_epoch.clone(),
         }
     }
 }
@@ -117,9 +138,13 @@ struct SnapshotQuery {
     history_limit: Option<u16>,
     #[serde(default)]
     include_providers: bool,
+    bucket_count: Option<u16>,
 }
 
-pub(crate) async fn start_best_effort<R: tauri::Runtime>(app: tauri::AppHandle<R>) {
+pub(crate) async fn start_best_effort<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    iq_trigger: Option<IqTrigger>,
+) {
     let already_starting = match app.try_state::<ObserverRuntimeStateFor<R>>() {
         Some(state) => state.starting.swap(true, Ordering::AcqRel),
         None => {
@@ -130,7 +155,7 @@ pub(crate) async fn start_best_effort<R: tauri::Runtime>(app: tauri::AppHandle<R
     if already_starting {
         return;
     }
-    let result = start(app.clone()).await;
+    let result = start(app.clone(), iq_trigger).await;
     if let Some(state) = app.try_state::<ObserverRuntimeStateFor<R>>() {
         state.starting.store(false, Ordering::Release);
     }
@@ -139,7 +164,10 @@ pub(crate) async fn start_best_effort<R: tauri::Runtime>(app: tauri::AppHandle<R
     }
 }
 
-async fn start<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> crate::shared::error::AppResult<()> {
+async fn start<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    iq_trigger: Option<IqTrigger>,
+) -> AppResult<()> {
     let state = app
         .try_state::<ObserverRuntimeStateFor<R>>()
         .ok_or_else(|| "observer runtime state is unavailable".to_string())?;
@@ -173,8 +201,11 @@ async fn start<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> crate::shared::er
         accepting: Arc::new(AtomicBool::new(true)),
         limiter: Arc::new(Semaphore::new(OBSERVER_MAX_CONCURRENT_REQUESTS)),
         probe_limiter: Arc::new(Semaphore::new(OBSERVER_MAX_CONCURRENT_PROBES)),
+        iq_trigger_limiter: Arc::new(Semaphore::new(OBSERVER_MAX_CONCURRENT_IQ_TRIGGERS)),
+        iq_trigger,
         db_query_limiter: Arc::new(Semaphore::new(1)),
         cache: Arc::new(Mutex::new(HashMap::new())),
+        iq_cache_epoch: Arc::new(AtomicU64::new(0)),
     };
     let router = observer_router(http_state.clone());
     let (shutdown_tx, shutdown_rx) = oneshot::channel();
@@ -238,6 +269,10 @@ fn observer_router<R: tauri::Runtime>(state: ObserverHttpState<R>) -> Router {
         .route(
             "/api/observer/v1/providers/:provider_id/test-availability",
             post(provider_test_availability_handler::<R>),
+        )
+        .route(
+            "/api/observer/v1/providers/:provider_id/test-iq",
+            post(provider_test_iq_handler::<R>),
         )
         .with_state(state)
 }
@@ -328,6 +363,13 @@ async fn snapshot_handler<R: tauri::Runtime>(
             "invalid history limit",
         );
     }
+    if !matches!(query.bucket_count, None | Some(12 | 36)) {
+        return api_error(
+            StatusCode::BAD_REQUEST,
+            "OBS_INVALID_INPUT",
+            "invalid bucket count",
+        );
+    }
     state.activity.touch_snapshot().await;
     let _permit = match state.limiter.clone().try_acquire_owned() {
         Ok(permit) => permit,
@@ -344,6 +386,7 @@ async fn snapshot_handler<R: tauri::Runtime>(
         scope,
         history_limit,
         include_providers: query.include_providers,
+        bucket_count: query.bucket_count.filter(|_| query.include_providers),
     };
     if let Some(snapshot) = cached_snapshot(&state, key).await {
         return secured(Json(snapshot).into_response());
@@ -382,6 +425,7 @@ async fn snapshot_handler<R: tauri::Runtime>(
     if let Some(snapshot) = cached_snapshot(&state, key).await {
         return secured(Json(snapshot).into_response());
     }
+    let iq_epoch = state.iq_cache_epoch.load(Ordering::Acquire);
     let snapshot = snapshot::build_snapshot(
         &state.app,
         db.as_ref(),
@@ -389,11 +433,102 @@ async fn snapshot_handler<R: tauri::Runtime>(
         scope,
         usize::from(history_limit),
         query.include_providers,
+        key.bucket_count,
     )
     .await;
     let mut cache = state.cache.lock().await;
-    insert_cached_snapshot(&mut cache, key, snapshot.clone(), Instant::now());
+    if key.bucket_count.is_none() || iq_epoch == state.iq_cache_epoch.load(Ordering::Acquire) {
+        insert_cached_snapshot(&mut cache, key, snapshot.clone(), Instant::now());
+    }
     secured(Json(snapshot).into_response())
+}
+
+async fn provider_test_iq_handler<R: tauri::Runtime>(
+    State(state): State<ObserverHttpState<R>>,
+    headers: HeaderMap,
+    provider_id: Result<Path<i64>, PathRejection>,
+) -> Response {
+    if !state_authorized(&headers, &state) {
+        return api_error(StatusCode::UNAUTHORIZED, "OBS_UNAUTHORIZED", "unauthorized");
+    }
+    let Ok(Path(provider_id)) = provider_id else {
+        return api_error(
+            StatusCode::BAD_REQUEST,
+            "OBS_INVALID_INPUT",
+            "invalid provider id",
+        );
+    };
+    if provider_id <= 0 {
+        return api_error(
+            StatusCode::BAD_REQUEST,
+            "OBS_INVALID_INPUT",
+            "invalid provider id",
+        );
+    }
+    let Some(trigger) = &state.iq_trigger else {
+        return api_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "OBS_UNAVAILABLE",
+            "IQ test is unavailable",
+        );
+    };
+    let Ok(permit) = state.iq_trigger_limiter.clone().try_acquire_owned() else {
+        return api_error(
+            StatusCode::TOO_MANY_REQUESTS,
+            "OBS_IQ_BUSY",
+            "IQ test is busy",
+        );
+    };
+    let (status, accepted, message) = match trigger(provider_id, permit).await {
+        Ok(ObserverManualRun::Accepted) => {
+            let mut cache = state.cache.lock().await;
+            state.iq_cache_epoch.fetch_add(1, Ordering::AcqRel);
+            cache.retain(|key, _| key.bucket_count.is_none());
+            (StatusCode::ACCEPTED, true, None)
+        }
+        Ok(ObserverManualRun::AlreadyRunning) => (
+            StatusCode::OK,
+            false,
+            Some("该供应商正在进行降智测试".into()),
+        ),
+        Err(error) => {
+            let (status, code, message) = match error.code() {
+                "DB_NOT_FOUND" => (
+                    StatusCode::NOT_FOUND,
+                    "OBS_PROVIDER_NOT_FOUND",
+                    "provider not found",
+                ),
+                "IQ_PROVIDER_DISABLED" => (
+                    StatusCode::BAD_REQUEST,
+                    "OBS_IQ_PROVIDER_DISABLED",
+                    "provider disabled",
+                ),
+                "IQ_NO_CASES" => (
+                    StatusCode::BAD_REQUEST,
+                    "OBS_IQ_NO_CASES",
+                    "provider has no enabled IQ cases",
+                ),
+                _ => (
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "OBS_UNAVAILABLE",
+                    "IQ test is unavailable",
+                ),
+            };
+            return api_error(status, code, message);
+        }
+    };
+    secured(
+        (
+            status,
+            Json(ObserverProviderIqTestResult {
+                accepted,
+                already_running: !accepted,
+                provider_id,
+                message,
+            }),
+        )
+            .into_response(),
+    )
 }
 
 async fn provider_test_availability_handler<R: tauri::Runtime>(
@@ -598,7 +733,19 @@ fn snapshot_cache_ttl(snapshot: &ObserverSnapshotV1) -> Duration {
             .active_requests
             .value
             .as_ref()
-            .is_some_and(|items| !items.is_empty());
+            .is_some_and(|items| !items.is_empty())
+        || snapshot
+            .providers
+            .as_ref()
+            .and_then(|section| section.value.as_ref())
+            .is_some_and(|providers| {
+                providers.items.iter().any(|provider| {
+                    provider
+                        .iq
+                        .as_ref()
+                        .is_some_and(|iq| iq.active_run.is_some())
+                })
+            });
     if active {
         ACTIVE_CACHE_TTL
     } else {
@@ -714,6 +861,8 @@ fn secured(mut response: Response) -> Response {
 mod tests {
     use super::*;
     use aio_observer_protocol::{ObserverGatewayStatus, ObserverSection, ObserverTodayUsage};
+    use axum::{body::Body, http::Request};
+    use tower::ServiceExt;
 
     fn snapshot(scope: CliScope, active: bool) -> ObserverSnapshotV1 {
         ObserverSnapshotV1 {
@@ -741,7 +890,176 @@ mod tests {
             scope: CliScope::VALUES[index % CliScope::VALUES.len()],
             history_limit: (index / 10) as u16,
             include_providers: index.is_multiple_of(2),
+            bucket_count: None,
         }
+    }
+
+    fn authenticated_request(method: &str, path: &str) -> Request<Body> {
+        Request::builder()
+            .method(method)
+            .uri(path)
+            .header(header::AUTHORIZATION, "Bearer synthetic-observer-token")
+            .body(Body::empty())
+            .unwrap()
+    }
+
+    pub(super) fn handler_state(
+        app: &tauri::AppHandle<tauri::test::MockRuntime>,
+    ) -> ObserverHttpState<tauri::test::MockRuntime> {
+        ObserverHttpState {
+            activity: Arc::new(activity::ObserverActivity::new(app)),
+            app: app.clone(),
+            db: Arc::new(Mutex::new(ObserverDbState {
+                db: None,
+                retry_after: Some(Instant::now() + Duration::from_secs(3600)),
+            })),
+            token: Arc::new(RwLock::new("synthetic-observer-token".into())),
+            accepting: Arc::new(AtomicBool::new(true)),
+            limiter: Arc::new(Semaphore::new(OBSERVER_MAX_CONCURRENT_REQUESTS)),
+            probe_limiter: Arc::new(Semaphore::new(OBSERVER_MAX_CONCURRENT_PROBES)),
+            iq_trigger_limiter: Arc::new(Semaphore::new(OBSERVER_MAX_CONCURRENT_IQ_TRIGGERS)),
+            iq_trigger: None,
+            db_query_limiter: Arc::new(Semaphore::new(1)),
+            cache: Arc::new(Mutex::new(HashMap::new())),
+            iq_cache_epoch: Arc::new(AtomicU64::new(0)),
+        }
+    }
+
+    #[tokio::test]
+    async fn snapshot_bucket_count_validates_and_only_partitions_provider_cache() {
+        let app = tauri::test::mock_app();
+        app.manage(crate::app::gateway_state::GatewayState::default());
+        let state = handler_state(app.handle());
+        let router = observer_router(state.clone());
+        for (query, status) in [
+            ("&include_providers=true", StatusCode::OK),
+            ("&include_providers=true&bucket_count=12", StatusCode::OK),
+            ("&include_providers=true&bucket_count=36", StatusCode::OK),
+            (
+                "&include_providers=true&bucket_count=18",
+                StatusCode::BAD_REQUEST,
+            ),
+            ("&bucket_count=36", StatusCode::OK),
+            ("", StatusCode::OK),
+        ] {
+            let response = router
+                .clone()
+                .oneshot(authenticated_request(
+                    "GET",
+                    &format!("/api/observer/v1/snapshot?cli=codex{query}"),
+                ))
+                .await
+                .unwrap();
+            assert_eq!(response.status(), status);
+        }
+        let keys = state.cache.lock().await;
+        let counts = keys
+            .keys()
+            .filter(|key| key.include_providers)
+            .map(|key| key.bucket_count)
+            .collect::<std::collections::HashSet<_>>();
+        assert_eq!(
+            counts,
+            std::collections::HashSet::from([None, Some(12), Some(36)])
+        );
+        assert_eq!(keys.keys().filter(|key| !key.include_providers).count(), 1);
+    }
+
+    #[tokio::test]
+    async fn test_iq_admission_statuses_cache_and_permit_lifetime() {
+        let app = tauri::test::mock_app();
+        let mut state = handler_state(app.handle());
+        let held = Arc::new(Mutex::new(None));
+        let job = held.clone();
+        state.iq_trigger = Some(Arc::new(move |provider_id, permit| {
+            let job = job.clone();
+            Box::pin(async move {
+                use crate::shared::error::AppError;
+                match provider_id {
+                    1 => {
+                        *job.lock().await = Some(permit);
+                        Ok(ObserverManualRun::Accepted)
+                    }
+                    2 => Ok(ObserverManualRun::AlreadyRunning),
+                    3 => Err(AppError::new("IQ_PROVIDER_DISABLED", "private details")),
+                    4 => Err(AppError::new("IQ_NO_CASES", "private details")),
+                    5 => Err(AppError::new("DB_NOT_FOUND", "private details")),
+                    _ => Err(AppError::new("DB_ERROR", "private details")),
+                }
+            })
+        }));
+        let ordinary = cache_key(0);
+        let iq = CacheKey {
+            bucket_count: Some(36),
+            ..ordinary
+        };
+        {
+            let mut cache = state.cache.lock().await;
+            for key in [ordinary, iq] {
+                insert_cached_snapshot(
+                    &mut cache,
+                    key,
+                    snapshot(CliScope::Codex, false),
+                    Instant::now(),
+                );
+            }
+        }
+        let router = observer_router(state.clone());
+        for (id, status, code) in [
+            (1, StatusCode::ACCEPTED, None),
+            (2, StatusCode::OK, None),
+            (3, StatusCode::BAD_REQUEST, Some("OBS_IQ_PROVIDER_DISABLED")),
+            (4, StatusCode::BAD_REQUEST, Some("OBS_IQ_NO_CASES")),
+            (5, StatusCode::NOT_FOUND, Some("OBS_PROVIDER_NOT_FOUND")),
+            (6, StatusCode::SERVICE_UNAVAILABLE, Some("OBS_UNAVAILABLE")),
+        ] {
+            let response = router
+                .clone()
+                .oneshot(authenticated_request(
+                    "POST",
+                    &format!("/api/observer/v1/providers/{id}/test-iq"),
+                ))
+                .await
+                .unwrap();
+            assert_eq!(response.status(), status);
+            let bytes = axum::body::to_bytes(response.into_body(), 4096)
+                .await
+                .unwrap();
+            if let Some(code) = code {
+                let error: ObserverApiErrorResponse = serde_json::from_slice(&bytes).unwrap();
+                assert_eq!(error.error.code, code);
+                assert!(!error.error.message.contains("private details"));
+            } else {
+                let result: ObserverProviderIqTestResult = serde_json::from_slice(&bytes).unwrap();
+                assert_eq!(result.provider_id, id);
+                assert_eq!(result.accepted, id == 1);
+                assert_eq!(result.already_running, id == 2);
+            }
+        }
+        assert!(state.cache.lock().await.contains_key(&ordinary));
+        assert!(!state.cache.lock().await.contains_key(&iq));
+        assert_eq!(state.iq_trigger_limiter.available_permits(), 1);
+        let other = state
+            .iq_trigger_limiter
+            .clone()
+            .try_acquire_owned()
+            .unwrap();
+        let response = router
+            .oneshot(authenticated_request(
+                "POST",
+                "/api/observer/v1/providers/2/test-iq",
+            ))
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+        let bytes = axum::body::to_bytes(response.into_body(), 4096)
+            .await
+            .unwrap();
+        let error: ObserverApiErrorResponse = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(error.error.code, "OBS_IQ_BUSY");
+        drop(other);
+        drop(held.lock().await.take());
+        assert_eq!(state.iq_trigger_limiter.available_permits(), 2);
     }
 
     #[test]
@@ -802,6 +1120,24 @@ mod tests {
             snapshot_cache_ttl(&snapshot(CliScope::Codex, false)),
             IDLE_CACHE_TTL
         );
+        let mut active_iq = snapshot(CliScope::Codex, false);
+        let provider = serde_json::from_value(serde_json::json!({
+            "providerId": 7, "cliKey": "codex", "providerName": "p",
+            "providerEnabled": true, "routeEnabled": true, "authKind": "api_key",
+            "preferred": true, "eligibility": "ready", "spendWindows": [],
+            "iq": {"hours": 3, "bucketMinutes": 5, "activeIntervalMinutes": 60,
+                "isQuarantined": false, "activeRun": {
+                    "phase": "queued", "stepIndex": 0, "stepTotal": 1, "startedAtMs": 1
+                }, "buckets": []}
+        }))
+        .unwrap();
+        active_iq.providers = Some(ObserverSection::ready(
+            aio_observer_protocol::ObserverProviderCollection {
+                items: vec![provider],
+                truncated: false,
+            },
+        ));
+        assert_eq!(snapshot_cache_ttl(&active_iq), Duration::from_millis(400));
     }
 
     #[test]
