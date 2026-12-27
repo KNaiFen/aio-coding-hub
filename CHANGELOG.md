@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.60.86](https://github.com/KNaiFen/aio-coding-hub/releases/tag/aio-coding-hub-v0.60.86) (2026-12-27)
+
+### AIO Float 原生通透双浮卡重构与 Observer 降智观测扩展
+
+* **AIO Float（`0.60.68`）原生零构建通透双浮卡界面重构**：脱离旧 `ratatui` 字符网格重构为原生零构建双浮卡界面，支持 10px 真实透明间隙双卡、12 格固定胶囊态与独立几何持久化、深色磨砂 / 浅色磨砂 / 穿透 HUD 三种材质、等线与内嵌 Cascadia Mono 数字对齐、合成层低耗动效、统一托盘与右键菜单、带实时预览的定制设置窗，以及外置无焦点操作翼与详情浮层。
+* **Observer 协议 v1 纯增量扩展降智检测（IQ）观测与触发**：新增可选 `bucket_count=12|36` 参数开启 12/36 格可用性 + 降智双半胶囊（缺省保持旧版 `aio-tui` 零新增开销、失败安全降级且不外发原始裁判自由文本）；新增本机/LAN `POST /api/observer/v1/providers/:provider_id/test-iq` 异步受理与共享并发限流，`aio-tui` 客户端支持 `36 → 12 → 旧版` 自动回退。
+
 ## [0.60.85](https://github.com/KNaiFen/aio-coding-hub/releases/tag/aio-coding-hub-v0.60.85) (2026-12-26)
 
 ### 智商测试全题型共享并发池、画作自适应展开、画廊卡片重构与视觉双标杆校准
