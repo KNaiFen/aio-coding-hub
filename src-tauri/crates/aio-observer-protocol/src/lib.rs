@@ -509,8 +509,10 @@ mod tests {
         });
         provider.iq = Some(serde_json::from_value(iq.clone()).unwrap());
         assert_eq!(serde_json::to_value(provider).unwrap()["iq"], iq);
-        let accepted = serde_json::json!({"providerId": 7, "accepted": true, "alreadyRunning": false});
-        let result: ObserverProviderIqTestResult = serde_json::from_value(accepted.clone()).unwrap();
+        let accepted =
+            serde_json::json!({"providerId": 7, "accepted": true, "alreadyRunning": false});
+        let result: ObserverProviderIqTestResult =
+            serde_json::from_value(accepted.clone()).unwrap();
         assert_eq!(serde_json::to_value(result).unwrap(), accepted);
     }
 

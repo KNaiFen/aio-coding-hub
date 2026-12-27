@@ -122,7 +122,12 @@ impl BucketWindow {
             } else {
                 (current, current.is_some())
             };
-            (bucket_start, bucket_start.saturating_add(width), point, carry)
+            (
+                bucket_start,
+                bucket_start.saturating_add(width),
+                point,
+                carry,
+            )
         })
     }
 }
@@ -154,17 +159,19 @@ fn project(input: TimelineProjection<'_>) -> AppResult<ProviderIqTimeline> {
     let window = BucketWindow::new(hours, bucket_count, now_ms)?;
     let buckets = window
         .buckets(points, normal_interval_ms)
-        .map(|(start_at_ms, end_at_ms, point, is_carry_forward)| ProviderIqBucket {
-            start_at_ms,
-            end_at_ms,
-            sample_verdict: point.filter(|_| !is_carry_forward).map(|p| p.verdict),
-            effective_verdict: point.map_or(IqBucketState::NoData, |p| state(p.verdict)),
-            is_carry_forward,
-            latest_run_id: point.map(|p| p.id),
-            latest_score: point.and_then(|p| p.score),
-            latest_summary: point.map(|p| p.summary.clone()),
-            has_visual_artifact: point.is_some_and(|p| p.has_artifact),
-        })
+        .map(
+            |(start_at_ms, end_at_ms, point, is_carry_forward)| ProviderIqBucket {
+                start_at_ms,
+                end_at_ms,
+                sample_verdict: point.filter(|_| !is_carry_forward).map(|p| p.verdict),
+                effective_verdict: point.map_or(IqBucketState::NoData, |p| state(p.verdict)),
+                is_carry_forward,
+                latest_run_id: point.map(|p| p.id),
+                latest_score: point.and_then(|p| p.score),
+                latest_summary: point.map(|p| p.summary.clone()),
+                has_visual_artifact: point.is_some_and(|p| p.has_artifact),
+            },
+        )
         .collect();
     Ok(ProviderIqTimeline {
         provider_id,
@@ -193,7 +200,9 @@ fn observer_verdict(verdict: IqVerdict) -> ObserverProviderIqBucketState {
 pub(crate) fn observer_model(model: &str) -> String {
     model
         .chars()
-        .filter(|c| !c.is_control() && !matches!(*c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'))
+        .filter(|c| {
+            !c.is_control() && !matches!(*c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+        })
         .take(128)
         .collect()
 }
@@ -205,15 +214,17 @@ fn observer_buckets(
 ) -> Vec<ObserverProviderIqBucket> {
     window
         .buckets(points, i64::from(normal_interval_minutes) * 60_000)
-        .map(|(start_at_ms, end_at_ms, point, is_carry_forward)| ObserverProviderIqBucket {
-            start_at_ms,
-            end_at_ms,
-            effective_verdict: point.map_or(ObserverProviderIqBucketState::NoData, |p| {
-                observer_verdict(p.verdict)
-            }),
-            is_carry_forward,
-            latest_score: point.and_then(|p| p.score),
-        })
+        .map(
+            |(start_at_ms, end_at_ms, point, is_carry_forward)| ObserverProviderIqBucket {
+                start_at_ms,
+                end_at_ms,
+                effective_verdict: point.map_or(ObserverProviderIqBucketState::NoData, |p| {
+                    observer_verdict(p.verdict)
+                }),
+                is_carry_forward,
+                latest_score: point.and_then(|p| p.score),
+            },
+        )
         .collect()
 }
 
@@ -251,17 +262,23 @@ pub(crate) fn observer_timelines(
     let ids = std::iter::repeat_n("?", provider_ids.len())
         .collect::<Vec<_>>()
         .join(", ");
-    let mut samples = conn.prepare(&format!(
-        "SELECT id, provider_id, finished_at_ms, overall_verdict, overall_score
+    let mut samples = conn
+        .prepare(&format!(
+            "SELECT id, provider_id, finished_at_ms, overall_verdict, overall_score
          FROM provider_iq_runs
          WHERE finished_at_ms BETWEEN ? AND ? AND provider_id IN ({ids})
          ORDER BY provider_id, finished_at_ms, id"
-    )).map_err(|error| db_err!("failed to prepare Observer IQ samples: {error}"))?;
+        ))
+        .map_err(|error| db_err!("failed to prepare Observer IQ samples: {error}"))?;
     // The longest supported interval is 24 h; the bucket projector applies each provider's cutoff.
     let earliest = window.start.saturating_sub(48 * 60 * 60 * 1_000);
     let rows = samples
         .query_map(
-            params_from_iter([earliest, now_ms].into_iter().chain(provider_ids.iter().copied())),
+            params_from_iter(
+                [earliest, now_ms]
+                    .into_iter()
+                    .chain(provider_ids.iter().copied()),
+            ),
             |row| {
                 Ok((
                     row.get::<_, i64>(1)?,
@@ -281,10 +298,14 @@ pub(crate) fn observer_timelines(
     for row in rows {
         let (provider_id, point) =
             row.map_err(|error| db_err!("failed to read Observer IQ sample: {error}"))?;
-        points_by_provider.entry(provider_id).or_default().push(point);
+        points_by_provider
+            .entry(provider_id)
+            .or_default()
+            .push(point);
     }
-    let mut metadata = conn.prepare(&format!(
-        "SELECT p.id, COALESCE(c.normal_interval_minutes, 60),
+    let mut metadata = conn
+        .prepare(&format!(
+            "SELECT p.id, COALESCE(c.normal_interval_minutes, 60),
                 COALESCE(c.abnormal_interval_minutes, 10), q.provider_id IS NOT NULL,
                 q.expires_at_unix, latest.overall_verdict, latest.overall_score,
                 latest.tested_model, (
@@ -302,24 +323,32 @@ pub(crate) fn observer_timelines(
             ORDER BY finished_at_ms DESC, id DESC LIMIT 1
          )
          WHERE p.id IN ({ids})"
-    )).map_err(|error| db_err!("failed to prepare Observer IQ metadata: {error}"))?;
+        ))
+        .map_err(|error| db_err!("failed to prepare Observer IQ metadata: {error}"))?;
     let rows = metadata
         .query_map(
-            params_from_iter([now_ms, now_ms / 1_000].into_iter().chain(provider_ids.iter().copied())),
+            params_from_iter(
+                [now_ms, now_ms / 1_000]
+                    .into_iter()
+                    .chain(provider_ids.iter().copied()),
+            ),
             |row| {
                 let provider_id = row.get(0)?;
                 let normal_interval = row.get(1)?;
                 let is_quarantined = row.get(3)?;
                 let latest_valid: Option<String> = row.get(8)?;
-                let active_interval_minutes =
-                    if is_quarantined || matches!(latest_valid.as_deref(), Some("degraded" | "fail")) {
-                        row.get(2)?
-                    } else {
-                        normal_interval
-                    };
+                let active_interval_minutes = if is_quarantined
+                    || matches!(latest_valid.as_deref(), Some("degraded" | "fail"))
+                {
+                    row.get(2)?
+                } else {
+                    normal_interval
+                };
                 let latest_verdict: Option<String> = row.get(5)?;
                 let latest_model: Option<String> = row.get(7)?;
-                let points = points_by_provider.get(&provider_id).map_or(&[][..], Vec::as_slice);
+                let points = points_by_provider
+                    .get(&provider_id)
+                    .map_or(&[][..], Vec::as_slice);
                 Ok((
                     provider_id,
                     ObserverProviderIqTimeline {
@@ -451,16 +480,33 @@ mod tests {
                (1, 1, ?1, 'fail', 9, 'old'),
                (2, 1, ?2, 'judge_error', NULL, ?3),
                (3, 1, ?4, 'pass', 99, 'future')",
-            params![window.end - 3 * window.width, window.end - 2 * window.width, model, now_ms + 1],
-        ).unwrap();
-        conn.execute("INSERT INTO provider_iq_quarantine VALUES(1, ?1), (2, NULL)", [now_ms / 1000])
-            .unwrap();
+            params![
+                window.end - 3 * window.width,
+                window.end - 2 * window.width,
+                model,
+                now_ms + 1
+            ],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO provider_iq_quarantine VALUES(1, ?1), (2, NULL)",
+            [now_ms / 1000],
+        )
+        .unwrap();
         let timelines = observer_timelines(&conn, &[1, 2], 3, 36, now_ms).unwrap();
         assert_eq!(timelines.len(), 2);
         let first = &timelines[&1];
-        assert_eq!(first.latest_verdict, Some(ObserverProviderIqBucketState::JudgeError));
+        assert_eq!(
+            first.latest_verdict,
+            Some(ObserverProviderIqBucketState::JudgeError)
+        );
         assert_eq!(first.latest_model.as_deref().unwrap().chars().count(), 128);
-        assert!(first.latest_model.as_deref().unwrap().chars().all(|c| !c.is_control() && c != '\u{202e}'));
+        assert!(first
+            .latest_model
+            .as_deref()
+            .unwrap()
+            .chars()
+            .all(|c| !c.is_control() && c != '\u{202e}'));
         assert_eq!(first.active_interval_minutes, 7);
         assert!(!first.is_quarantined);
         let last = first.buckets.last().unwrap();
@@ -472,7 +518,10 @@ mod tests {
         let second = &timelines[&2];
         assert!(second.is_quarantined);
         assert!(second.quarantine_expires_at_unix.is_none());
-        assert!(second.buckets.iter().all(|bucket| bucket.effective_verdict == ObserverProviderIqBucketState::NoData));
+        assert!(second
+            .buckets
+            .iter()
+            .all(|bucket| bucket.effective_verdict == ObserverProviderIqBucketState::NoData));
     }
 
     #[test]

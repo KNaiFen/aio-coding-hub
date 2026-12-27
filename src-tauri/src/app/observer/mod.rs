@@ -83,7 +83,10 @@ struct CachedSnapshot {
 }
 
 pub(crate) type IqTrigger = Arc<
-    dyn Fn(i64, OwnedSemaphorePermit) -> Pin<Box<dyn Future<Output = AppResult<ObserverManualRun>> + Send>>
+    dyn Fn(
+            i64,
+            OwnedSemaphorePermit,
+        ) -> Pin<Box<dyn Future<Output = AppResult<ObserverManualRun>> + Send>>
         + Send
         + Sync,
 >;
@@ -449,16 +452,32 @@ async fn provider_test_iq_handler<R: tauri::Runtime>(
         return api_error(StatusCode::UNAUTHORIZED, "OBS_UNAUTHORIZED", "unauthorized");
     }
     let Ok(Path(provider_id)) = provider_id else {
-        return api_error(StatusCode::BAD_REQUEST, "OBS_INVALID_INPUT", "invalid provider id");
+        return api_error(
+            StatusCode::BAD_REQUEST,
+            "OBS_INVALID_INPUT",
+            "invalid provider id",
+        );
     };
     if provider_id <= 0 {
-        return api_error(StatusCode::BAD_REQUEST, "OBS_INVALID_INPUT", "invalid provider id");
+        return api_error(
+            StatusCode::BAD_REQUEST,
+            "OBS_INVALID_INPUT",
+            "invalid provider id",
+        );
     }
     let Some(trigger) = &state.iq_trigger else {
-        return api_error(StatusCode::SERVICE_UNAVAILABLE, "OBS_UNAVAILABLE", "IQ test is unavailable");
+        return api_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "OBS_UNAVAILABLE",
+            "IQ test is unavailable",
+        );
     };
     let Ok(permit) = state.iq_trigger_limiter.clone().try_acquire_owned() else {
-        return api_error(StatusCode::TOO_MANY_REQUESTS, "OBS_IQ_BUSY", "IQ test is busy");
+        return api_error(
+            StatusCode::TOO_MANY_REQUESTS,
+            "OBS_IQ_BUSY",
+            "IQ test is busy",
+        );
     };
     let (status, accepted, message) = match trigger(provider_id, permit).await {
         Ok(ObserverManualRun::Accepted) => {
@@ -474,20 +493,42 @@ async fn provider_test_iq_handler<R: tauri::Runtime>(
         ),
         Err(error) => {
             let (status, code, message) = match error.code() {
-                "DB_NOT_FOUND" => (StatusCode::NOT_FOUND, "OBS_PROVIDER_NOT_FOUND", "provider not found"),
-                "IQ_PROVIDER_DISABLED" => (StatusCode::BAD_REQUEST, "OBS_IQ_PROVIDER_DISABLED", "provider disabled"),
-                "IQ_NO_CASES" => (StatusCode::BAD_REQUEST, "OBS_IQ_NO_CASES", "provider has no enabled IQ cases"),
-                _ => (StatusCode::SERVICE_UNAVAILABLE, "OBS_UNAVAILABLE", "IQ test is unavailable"),
+                "DB_NOT_FOUND" => (
+                    StatusCode::NOT_FOUND,
+                    "OBS_PROVIDER_NOT_FOUND",
+                    "provider not found",
+                ),
+                "IQ_PROVIDER_DISABLED" => (
+                    StatusCode::BAD_REQUEST,
+                    "OBS_IQ_PROVIDER_DISABLED",
+                    "provider disabled",
+                ),
+                "IQ_NO_CASES" => (
+                    StatusCode::BAD_REQUEST,
+                    "OBS_IQ_NO_CASES",
+                    "provider has no enabled IQ cases",
+                ),
+                _ => (
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "OBS_UNAVAILABLE",
+                    "IQ test is unavailable",
+                ),
             };
             return api_error(status, code, message);
         }
     };
-    secured((status, Json(ObserverProviderIqTestResult {
-        accepted,
-        already_running: !accepted,
-        provider_id,
-        message,
-    })).into_response())
+    secured(
+        (
+            status,
+            Json(ObserverProviderIqTestResult {
+                accepted,
+                already_running: !accepted,
+                provider_id,
+                message,
+            }),
+        )
+            .into_response(),
+    )
 }
 
 async fn provider_test_availability_handler<R: tauri::Runtime>(
@@ -699,7 +740,10 @@ fn snapshot_cache_ttl(snapshot: &ObserverSnapshotV1) -> Duration {
             .and_then(|section| section.value.as_ref())
             .is_some_and(|providers| {
                 providers.items.iter().any(|provider| {
-                    provider.iq.as_ref().is_some_and(|iq| iq.active_run.is_some())
+                    provider
+                        .iq
+                        .as_ref()
+                        .is_some_and(|iq| iq.active_run.is_some())
                 })
             });
     if active {
@@ -890,20 +934,33 @@ mod tests {
             ("&include_providers=true", StatusCode::OK),
             ("&include_providers=true&bucket_count=12", StatusCode::OK),
             ("&include_providers=true&bucket_count=36", StatusCode::OK),
-            ("&include_providers=true&bucket_count=18", StatusCode::BAD_REQUEST),
+            (
+                "&include_providers=true&bucket_count=18",
+                StatusCode::BAD_REQUEST,
+            ),
             ("&bucket_count=36", StatusCode::OK),
             ("", StatusCode::OK),
         ] {
-            let response = router.clone().oneshot(authenticated_request(
-                "GET",
-                &format!("/api/observer/v1/snapshot?cli=codex{query}"),
-            )).await.unwrap();
+            let response = router
+                .clone()
+                .oneshot(authenticated_request(
+                    "GET",
+                    &format!("/api/observer/v1/snapshot?cli=codex{query}"),
+                ))
+                .await
+                .unwrap();
             assert_eq!(response.status(), status);
         }
         let keys = state.cache.lock().await;
-        let counts = keys.keys().filter(|key| key.include_providers)
-            .map(|key| key.bucket_count).collect::<std::collections::HashSet<_>>();
-        assert_eq!(counts, std::collections::HashSet::from([None, Some(12), Some(36)]));
+        let counts = keys
+            .keys()
+            .filter(|key| key.include_providers)
+            .map(|key| key.bucket_count)
+            .collect::<std::collections::HashSet<_>>();
+        assert_eq!(
+            counts,
+            std::collections::HashSet::from([None, Some(12), Some(36)])
+        );
         assert_eq!(keys.keys().filter(|key| !key.include_providers).count(), 1);
     }
 
@@ -931,11 +988,19 @@ mod tests {
             })
         }));
         let ordinary = cache_key(0);
-        let iq = CacheKey { bucket_count: Some(36), ..ordinary };
+        let iq = CacheKey {
+            bucket_count: Some(36),
+            ..ordinary
+        };
         {
             let mut cache = state.cache.lock().await;
             for key in [ordinary, iq] {
-                insert_cached_snapshot(&mut cache, key, snapshot(CliScope::Codex, false), Instant::now());
+                insert_cached_snapshot(
+                    &mut cache,
+                    key,
+                    snapshot(CliScope::Codex, false),
+                    Instant::now(),
+                );
             }
         }
         let router = observer_router(state.clone());
@@ -947,12 +1012,18 @@ mod tests {
             (5, StatusCode::NOT_FOUND, Some("OBS_PROVIDER_NOT_FOUND")),
             (6, StatusCode::SERVICE_UNAVAILABLE, Some("OBS_UNAVAILABLE")),
         ] {
-            let response = router.clone().oneshot(authenticated_request(
-                "POST",
-                &format!("/api/observer/v1/providers/{id}/test-iq"),
-            )).await.unwrap();
+            let response = router
+                .clone()
+                .oneshot(authenticated_request(
+                    "POST",
+                    &format!("/api/observer/v1/providers/{id}/test-iq"),
+                ))
+                .await
+                .unwrap();
             assert_eq!(response.status(), status);
-            let bytes = axum::body::to_bytes(response.into_body(), 4096).await.unwrap();
+            let bytes = axum::body::to_bytes(response.into_body(), 4096)
+                .await
+                .unwrap();
             if let Some(code) = code {
                 let error: ObserverApiErrorResponse = serde_json::from_slice(&bytes).unwrap();
                 assert_eq!(error.error.code, code);
@@ -967,12 +1038,22 @@ mod tests {
         assert!(state.cache.lock().await.contains_key(&ordinary));
         assert!(!state.cache.lock().await.contains_key(&iq));
         assert_eq!(state.iq_trigger_limiter.available_permits(), 1);
-        let other = state.iq_trigger_limiter.clone().try_acquire_owned().unwrap();
-        let response = router.oneshot(authenticated_request(
-            "POST", "/api/observer/v1/providers/2/test-iq",
-        )).await.unwrap();
+        let other = state
+            .iq_trigger_limiter
+            .clone()
+            .try_acquire_owned()
+            .unwrap();
+        let response = router
+            .oneshot(authenticated_request(
+                "POST",
+                "/api/observer/v1/providers/2/test-iq",
+            ))
+            .await
+            .unwrap();
         assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
-        let bytes = axum::body::to_bytes(response.into_body(), 4096).await.unwrap();
+        let bytes = axum::body::to_bytes(response.into_body(), 4096)
+            .await
+            .unwrap();
         let error: ObserverApiErrorResponse = serde_json::from_slice(&bytes).unwrap();
         assert_eq!(error.error.code, "OBS_IQ_BUSY");
         drop(other);
@@ -1047,12 +1128,13 @@ mod tests {
                 "isQuarantined": false, "activeRun": {
                     "phase": "queued", "stepIndex": 0, "stepTotal": 1, "startedAtMs": 1
                 }, "buckets": []}
-        })).unwrap();
+        }))
+        .unwrap();
         active_iq.providers = Some(ObserverSection::ready(
             aio_observer_protocol::ObserverProviderCollection {
                 items: vec![provider],
                 truncated: false,
-            }
+            },
         ));
         assert_eq!(snapshot_cache_ttl(&active_iq), Duration::from_millis(400));
     }

@@ -544,10 +544,19 @@ impl IqTestRuntimeState {
         Ok(ObserverManualRun::Accepted)
     }
 
-    async fn claim_manual_run(&self, db: &db::Db, request: &IqRunRequest) -> AppResult<Option<u64>> {
+    async fn claim_manual_run(
+        &self,
+        db: &db::Db,
+        request: &IqRunRequest,
+    ) -> AppResult<Option<u64>> {
         let _writes = self.lock_writes().await;
         let provider_id = request.provider_id;
-        let seeded = self.shared.providers.lock().await.contains_key(&provider_id);
+        let seeded = self
+            .shared
+            .providers
+            .lock()
+            .await
+            .contains_key(&provider_id);
         let schedule_db = db.clone();
         let requested_cases = request.case_uuids.clone();
         let (provider_name, cli_key, step_total, schedule) =
@@ -2493,7 +2502,10 @@ mod tests {
         assert_eq!(summary.phase, "running");
         assert_eq!(summary.started_at_ms, 100);
         assert_eq!(summary.step_total, 2);
-        assert_eq!(summary.tested_model.as_deref().unwrap().chars().count(), 128);
+        assert_eq!(
+            summary.tested_model.as_deref().unwrap().chars().count(),
+            128
+        );
         let json = serde_json::to_string(summary).unwrap();
         assert!(!json.contains("private-case"));
         assert!(!json.contains("completedCases"));

@@ -13,8 +13,8 @@ use aio_observer_protocol::{
     ObserverProviderAvailabilityBucket, ObserverProviderAvailabilityState,
     ObserverProviderAvailabilityTimeline, ObserverProviderCollection, ObserverProviderOAuthQuota,
     ObserverProviderSpendWindow, ObserverProviderStatus, ObserverRequest, ObserverRequestState,
-    ObserverRequestUsage, ObserverRouteHop, ObserverSection, ObserverSnapshotV1, ObserverTodayUsage,
-    OBSERVER_HISTORY_LIMIT_MAX, OBSERVER_PROTOCOL_VERSION,
+    ObserverRequestUsage, ObserverRouteHop, ObserverSection, ObserverSnapshotV1,
+    ObserverTodayUsage, OBSERVER_HISTORY_LIMIT_MAX, OBSERVER_PROTOCOL_VERSION,
 };
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
@@ -197,7 +197,12 @@ pub(super) async fn build_snapshot<R: tauri::Runtime>(
         },
     )
     .await
-    .unwrap_or_else(|| (DbProjection::unavailable(include_providers, history_limit), HashMap::new()));
+    .unwrap_or_else(|| {
+        (
+            DbProjection::unavailable(include_providers, history_limit),
+            HashMap::new(),
+        )
+    });
     let active = raw_active
         .iter()
         .filter(|item| !db_projection.terminal_trace_ids.contains(&item.trace_id))
@@ -282,7 +287,9 @@ pub(super) async fn build_snapshot<R: tauri::Runtime>(
     );
     if let (Some(count), Some(collection)) = (
         bucket_count,
-        provider_statuses.as_mut().and_then(|section| section.value.as_mut()),
+        provider_statuses
+            .as_mut()
+            .and_then(|section| section.value.as_mut()),
     ) {
         let mut active_runs = app
             .try_state::<crate::iq_test_runtime::IqTestRuntimeState>()
@@ -1858,27 +1865,59 @@ mod tests {
         let lane = std::sync::Arc::new(tokio::sync::Semaphore::new(1));
         for count in [None, Some(12), Some(36)] {
             let permit = lane.clone().try_acquire_owned().unwrap();
-            let snapshot = build_snapshot(app.handle(), Some(&db), Some(permit), CliScope::Codex, 0, true, count).await;
+            let snapshot = build_snapshot(
+                app.handle(),
+                Some(&db),
+                Some(permit),
+                CliScope::Codex,
+                0,
+                true,
+                count,
+            )
+            .await;
             let providers = snapshot.providers.unwrap().value.unwrap();
-            let provider = providers.items.iter().find(|item| item.provider_id == provider_id).unwrap();
+            let provider = providers
+                .items
+                .iter()
+                .find(|item| item.provider_id == provider_id)
+                .unwrap();
             let availability = provider.availability.as_ref().unwrap();
             assert_eq!(availability.buckets.len(), usize::from(count.unwrap_or(12)));
             assert_eq!(provider.iq.is_some(), count.is_some());
             if let Some(iq) = &provider.iq {
-                assert!(iq.buckets.iter().zip(&availability.buckets).all(|(iq, availability)| {
-                    (iq.start_at_ms, iq.end_at_ms) == (availability.start_at_ms, availability.end_at_ms)
-                }));
+                assert!(iq
+                    .buckets
+                    .iter()
+                    .zip(&availability.buckets)
+                    .all(|(iq, availability)| {
+                        (iq.start_at_ms, iq.end_at_ms)
+                            == (availability.start_at_ms, availability.end_at_ms)
+                    }));
             }
         }
-        db.open_connection().unwrap()
+        db.open_connection()
+            .unwrap()
             .execute_batch("ALTER TABLE provider_iq_runs RENAME TO unavailable_iq_runs")
             .unwrap();
         let permit = lane.try_acquire_owned().unwrap();
-        let snapshot = build_snapshot(app.handle(), Some(&db), Some(permit), CliScope::Codex, 0, true, Some(36)).await;
+        let snapshot = build_snapshot(
+            app.handle(),
+            Some(&db),
+            Some(permit),
+            CliScope::Codex,
+            0,
+            true,
+            Some(36),
+        )
+        .await;
         assert!(snapshot.today.available);
         assert!(snapshot.recent_requests.available);
         let providers = snapshot.providers.unwrap().value.unwrap();
-        let provider = providers.items.iter().find(|item| item.provider_id == provider_id).unwrap();
+        let provider = providers
+            .items
+            .iter()
+            .find(|item| item.provider_id == provider_id)
+            .unwrap();
         assert!(provider.iq.is_none());
         assert_eq!(provider.availability.as_ref().unwrap().buckets.len(), 36);
     }
@@ -1893,7 +1932,16 @@ mod tests {
         ));
         let mut budget = ProjectionBudget::new(Instant::now(), CliScope::Codex, true);
         assert!(load_provider_candidates(&db, "codex", 1, &spend, &mut budget).is_err());
-        assert!(load_provider_observations(&db, Some("codex"), 1_000, 6, None, &spend, &mut budget).is_err());
+        assert!(load_provider_observations(
+            &db,
+            Some("codex"),
+            1_000,
+            6,
+            None,
+            &spend,
+            &mut budget
+        )
+        .is_err());
         assert!(budget.stages.is_empty());
     }
 
@@ -1927,7 +1975,8 @@ mod tests {
         ] {
             let mut budget = ProjectionBudget::new(Instant::now(), CliScope::All, true);
             let (details, truncated) =
-                load_provider_observations(&db, scope, 1_000, 6, None, &spend, &mut budget).unwrap();
+                load_provider_observations(&db, scope, 1_000, 6, None, &spend, &mut budget)
+                    .unwrap();
             assert!(!truncated);
             assert_eq!(
                 details.iter().map(|row| row.id).collect::<Vec<_>>(),
