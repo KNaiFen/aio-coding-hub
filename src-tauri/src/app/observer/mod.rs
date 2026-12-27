@@ -928,6 +928,7 @@ mod tests {
     #[tokio::test]
     async fn snapshot_bucket_count_validates_and_only_partitions_provider_cache() {
         let app = tauri::test::mock_app();
+        app.manage(crate::app::gateway_state::GatewayState::default());
         let state = handler_state(app.handle());
         let router = observer_router(state.clone());
         for (query, status) in [

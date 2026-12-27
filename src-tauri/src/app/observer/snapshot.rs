@@ -1862,6 +1862,7 @@ mod tests {
         let db = crate::db::init_for_tests(&dir.path().join("observer-iq.db")).unwrap();
         let provider_id = insert_observer_provider(&db, "Observable provider", None);
         let app = tauri::test::mock_app();
+        app.manage(crate::app::gateway_state::GatewayState::default());
         let lane = std::sync::Arc::new(tokio::sync::Semaphore::new(1));
         for count in [None, Some(12), Some(36)] {
             let permit = lane.clone().try_acquire_owned().unwrap();
