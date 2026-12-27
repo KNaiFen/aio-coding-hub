@@ -48,15 +48,23 @@ jobs:
           path: float-downloads
       - name: Verify and assemble packages
         shell: bash
+        env:
+          ENABLE_MACOS_CI: ${{ vars.ENABLE_MACOS_CI == 'true' }}
         run: |
           set -euo pipefail
           mkdir float-release
-          for platform in windows-x64 macos-arm64; do
+          platforms=(windows-x64)
+          if [[ "$ENABLE_MACOS_CI" == "true" ]]; then
+            platforms+=(macos-arm64)
+          fi
+          for platform in "${platforms[@]}"; do
             source="float-downloads/aio-float-$platform-${{ github.sha }}"
             (cd "$source" && sha256sum --check SHA256SUMS.txt)
           done
           cp "float-downloads/aio-float-windows-x64-${{ github.sha }}/aio-float-windows-x64.exe" float-release/
-          cp "float-downloads/aio-float-macos-arm64-${{ github.sha }}/aio-float-macos-arm64.zip" float-release/
+          if [[ "$ENABLE_MACOS_CI" == "true" ]]; then
+            cp "float-downloads/aio-float-macos-arm64-${{ github.sha }}/aio-float-macos-arm64.zip" float-release/
+          fi
           cd float-release
           sha256sum aio-float-* > SHA256SUMS.txt
       - id: existing
