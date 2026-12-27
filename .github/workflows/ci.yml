@@ -289,7 +289,11 @@ jobs:
 
       - name: Dependency audit
         working-directory: src-tauri
-        run: cargo audit
+        # Temporary exception (review by 2027-03-27): RUSTSEC-2026-0724 affects zbus 5.14.0,
+        # a Linux-only D-Bus transitive dependency (notify-rust, tauri-plugin-notification,
+        # tauri-plugin-single-instance). Releases target Windows/macOS only, and upstream
+        # crates have not migrated to zbus >= 6.9.0 yet.
+        run: cargo audit --ignore RUSTSEC-2026-0724
 
   observer-macos:
     needs: [change-scope, contracts]
