@@ -1,0 +1,400 @@
+@font-face {
+  font-family: 'Cascadia';
+  src: url('./fonts/CascadiaMono.ttf') format('truetype');
+  font-weight: 200 700;
+  font-display: swap;
+}
+
+:root {
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --hud-alpha: 0.90;
+  --hud-fs: 12px;
+}
+
+*, *::before, *::after {
+  box-sizing: border-box;
+  letter-spacing: 0;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  background: transparent;
+  overflow: hidden;
+  font-family: 'DengXian', 'PingFang SC', 'Microsoft YaHei UI', 'Noto Sans SC', system-ui, sans-serif;
+  font-weight: 400;
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+}
+
+.num {
+  font-family: 'Cascadia', 'DengXian', 'PingFang SC', 'Microsoft YaHei UI', sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── Glass Surfaces (elevated contrast for readability over any desktop) ── */
+.surface {
+  position: relative;
+  font-family: 'DengXian', 'PingFang SC', 'Microsoft YaHei UI', 'Noto Sans SC', system-ui, sans-serif;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.surface.surf-dark {
+  background: rgba(18, 22, 30, var(--hud-alpha, 0.90));
+  backdrop-filter: blur(22px) saturate(150%);
+  -webkit-backdrop-filter: blur(22px) saturate(150%);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  color: #f1f4f9;
+  --s-muted: rgba(212, 220, 234, 0.72);
+  --s-faint: rgba(212, 220, 234, 0.50);
+  --s-line: rgba(255, 255, 255, 0.085);
+  --s-hover: rgba(255, 255, 255, 0.08);
+  --s-ok: #4ade80;
+  --s-info: #60a5fa;
+  --s-warn: #fbbf24;
+  --s-err: #fb7185;
+  --s-iq-deg: #818cf8;
+  --s-iq-fail: #c084fc;
+}
+
+.surface.surf-light {
+  background: rgba(255, 255, 255, var(--hud-alpha, 0.95));
+  backdrop-filter: blur(22px) saturate(160%);
+  -webkit-backdrop-filter: blur(22px) saturate(160%);
+  border: 1px solid rgba(15, 23, 42, 0.15);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.96);
+  color: #161b24;
+  --s-muted: #525c6b;
+  --s-faint: #7c8696;
+  --s-line: rgba(15, 23, 42, 0.09);
+  --s-hover: rgba(15, 23, 42, 0.06);
+  --s-ok: #059669;
+  --s-info: #2563eb;
+  --s-warn: #d97706;
+  --s-err: #e11d48;
+  --s-iq-deg: #4f46e5;
+  --s-iq-fail: #9333ea;
+}
+
+.surface.surf-hud {
+  background: rgba(12, 15, 22, 0.92);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.36);
+  color: #f8fafc;
+  --s-muted: rgba(232, 238, 248, 0.84);
+  --s-faint: rgba(220, 228, 242, 0.62);
+  --s-line: rgba(255, 255, 255, 0.12);
+  --s-hover: rgba(255, 255, 255, 0.10);
+  --s-ok: #4ade80;
+  --s-info: #7dd3fc;
+  --s-warn: #fcd34d;
+  --s-err: #fda4af;
+  --s-iq-deg: #a5b4fc;
+  --s-iq-fail: #d8b4fe;
+}
+
+/* ── Single Vertical Stack (Action Wing + 6px Gap + Detail Card) ── */
+.outer-popover-stack {
+  width: 100%;
+  padding: 2px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+}
+
+body[data-side="right"] .outer-popover-stack {
+  align-items: flex-start;
+}
+
+/* Origin-aware entrance (compositor-only) */
+body[data-side="left"] .outer-popover-stack {
+  transform-origin: right top;
+}
+
+body[data-side="right"] .outer-popover-stack {
+  transform-origin: left top;
+}
+
+@keyframes pop-enter-left {
+  from {
+    opacity: 0;
+    transform: translateX(6px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes pop-enter-right {
+  from {
+    opacity: 0;
+    transform: translateX(-6px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+body[data-side="left"] .outer-popover-stack.pop-enter {
+  animation: pop-enter-left 160ms var(--ease-out) both;
+}
+
+body[data-side="right"] .outer-popover-stack.pop-enter {
+  animation: pop-enter-right 160ms var(--ease-out) both;
+}
+
+/* Instant 0ms data swap with quiet opacity dip (no slide/scale jitter during scan) */
+.inspector-content {
+  transition: opacity 100ms ease;
+}
+
+.inspector-content.is-swapping {
+  opacity: 0.72;
+}
+
+/* ── Upper Action Wing ── */
+.outer-wing {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px 5px;
+  border-radius: 7px;
+  white-space: nowrap;
+  max-width: 100%;
+  overflow: hidden;
+}
+
+.h-act {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-size: 11px;
+  line-height: 1.3;
+  padding: 3px 7px;
+  border-radius: 4.5px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: transform 130ms var(--ease-out), background-color 110ms ease, color 110ms ease;
+}
+
+.h-act:disabled {
+  cursor: default;
+  opacity: 0.78;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .h-act:hover:not(:disabled) {
+    background: var(--s-hover);
+  }
+}
+
+.h-act:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+.h-act:focus-visible {
+  outline: 1.5px solid var(--s-info);
+  outline-offset: 1px;
+}
+
+.h-act.iq-btn { color: var(--s-iq-fail); }
+.h-act.ok { color: var(--s-ok); }
+.h-act.busy { color: var(--s-warn); }
+.h-act.err { color: var(--s-err); }
+
+.h-sep {
+  width: 1px;
+  height: 11px;
+  background: var(--s-line);
+  flex-shrink: 0;
+}
+
+/* ── Lower Detail Inspector Card (zero horizontal overflow) ── */
+.inspector-pop {
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 10px;
+  font-size: 11.5px;
+  line-height: 1.48;
+  overflow: hidden;
+}
+
+.ins-hd {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 6px;
+  margin-bottom: 6px;
+  border-bottom: 1px solid var(--s-line);
+  min-width: 0;
+}
+
+.ins-title {
+  font-size: 11.5px;
+  font-weight: 500;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ins-sub {
+  font-size: 10px;
+  color: var(--s-muted);
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.ins-sec + .ins-sec {
+  margin-top: 7px;
+  padding-top: 7px;
+  border-top: 1px solid var(--s-line);
+}
+
+.ins-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 11px;
+  line-height: 1.45;
+  min-width: 0;
+}
+
+.ins-row + .ins-row {
+  margin-top: 3px;
+}
+
+.ins-k {
+  color: var(--s-muted);
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.ins-v {
+  min-width: 0;
+  flex: 1 1 auto;
+  text-align: right;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.ins-v-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 1px 8px;
+}
+
+.ins-seg {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.ins-row-split {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  line-height: 1.45;
+  min-width: 0;
+}
+
+.ins-row-split + .ins-row-split {
+  margin-top: 2px;
+}
+
+.ins-row-split > span:first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.ins-row-split > span:last-child {
+  flex-shrink: 0;
+  white-space: nowrap;
+  text-align: right;
+}
+
+.ins-note {
+  margin-top: 3px;
+  font-size: 10.5px;
+  color: var(--s-muted);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.ins-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 3px 10px;
+  margin-top: 2px;
+  font-size: 10.5px;
+}
+
+.ins-grid-2 .ins-row {
+  font-size: 10.5px;
+  gap: 6px;
+}
+
+.ins-grid-2 .ins-row + .ins-row {
+  margin-top: 0;
+}
+
+.ins-hop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 10.5px;
+  margin-top: 2px;
+  min-width: 0;
+}
+
+.ins-hop > span:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ins-hop > span:last-child {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  body[data-side="left"] .outer-popover-stack.pop-enter,
+  body[data-side="right"] .outer-popover-stack.pop-enter {
+    animation: reduced-pop-fade 120ms ease both !important;
+  }
+  .h-act,
+  .inspector-content {
+    transition: opacity 100ms ease, background-color 100ms ease !important;
+  }
+}
+
+@keyframes reduced-pop-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}

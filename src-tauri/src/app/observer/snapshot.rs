@@ -1,5 +1,7 @@
 //! Build bounded, secret-free observer snapshots from existing read models.
 
+use crate::domain::iq_test::timeline;
+use crate::domain::provider_availability;
 use crate::gateway::active_requests::ActiveRequestSnapshotItem;
 use crate::gateway::observation::is_model_inference_request;
 use crate::{
@@ -11,8 +13,8 @@ use aio_observer_protocol::{
     ObserverProviderAvailabilityBucket, ObserverProviderAvailabilityState,
     ObserverProviderAvailabilityTimeline, ObserverProviderCollection, ObserverProviderOAuthQuota,
     ObserverProviderSpendWindow, ObserverProviderStatus, ObserverRequest, ObserverRequestState,
-    ObserverRequestUsage, ObserverRouteHop, ObserverSection, ObserverSnapshotV1,
-    ObserverTodayUsage, OBSERVER_HISTORY_LIMIT_MAX, OBSERVER_PROTOCOL_VERSION,
+    ObserverRequestUsage, ObserverRouteHop, ObserverSection, ObserverSnapshotV1, ObserverTodayUsage,
+    OBSERVER_HISTORY_LIMIT_MAX, OBSERVER_PROTOCOL_VERSION,
 };
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
@@ -131,6 +133,7 @@ struct DbProjection {
     provider_details_available: bool,
     provider_details: Vec<ProviderObservation>,
     provider_details_truncated: bool,
+    availability_hours: u32,
 }
 
 struct DbProjectionRequest {
@@ -138,7 +141,9 @@ struct DbProjectionRequest {
     active: Vec<ActiveRequestSnapshotItem>,
     history_limit: usize,
     now_unix: i64,
+    now_ms: i64,
     include_providers: bool,
+    bucket_count: Option<u16>,
 }
 
 impl DbProjection {
@@ -158,6 +163,7 @@ impl DbProjection {
             provider_details_available: false,
             provider_details: Vec::new(),
             provider_details_truncated: false,
+            availability_hours: crate::settings::DEFAULT_PROVIDER_AVAILABILITY_HOURS,
         }
     }
 }
@@ -169,13 +175,14 @@ pub(super) async fn build_snapshot<R: tauri::Runtime>(
     scope: CliScope,
     history_limit: usize,
     include_providers: bool,
+    bucket_count: Option<u16>,
 ) -> ObserverSnapshotV1 {
     let history_limit = history_limit.min(usize::from(OBSERVER_HISTORY_LIMIT_MAX));
     let generated_at_ms = crate::shared::time::now_unix_millis();
     let gateway_status = gateway_runtime_access::app_gateway_status(app);
     let raw_active = gateway_runtime_access::app_gateway_active_requests_snapshot(app);
 
-    let db_projection = load_db_projection(
+    let (db_projection, mut iq) = load_db_projection(
         app,
         db,
         db_query_permit,
@@ -184,11 +191,13 @@ pub(super) async fn build_snapshot<R: tauri::Runtime>(
             active: raw_active.clone(),
             history_limit,
             now_unix: generated_at_ms / 1000,
+            now_ms: generated_at_ms,
             include_providers,
+            bucket_count,
         },
     )
     .await
-    .unwrap_or_else(|| DbProjection::unavailable(include_providers, history_limit));
+    .unwrap_or_else(|| (DbProjection::unavailable(include_providers, history_limit), HashMap::new()));
     let active = raw_active
         .iter()
         .filter(|item| !db_projection.terminal_trace_ids.contains(&item.trace_id))
@@ -264,13 +273,35 @@ pub(super) async fn build_snapshot<R: tauri::Runtime>(
     } else {
         HashMap::new()
     };
-    let provider_statuses = project_provider_statuses(
+    let mut provider_statuses = project_provider_statuses(
         app,
         gateway_status.running,
         generated_at_ms / 1000,
         &db_projection,
         &account_usage_by_provider,
     );
+    if let (Some(count), Some(collection)) = (
+        bucket_count,
+        provider_statuses.as_mut().and_then(|section| section.value.as_mut()),
+    ) {
+        let mut active_runs = app
+            .try_state::<crate::iq_test_runtime::IqTestRuntimeState>()
+            .map(|runtime| runtime.active_runs_observer_summary())
+            .unwrap_or_default();
+        for provider in &mut collection.items {
+            provider.iq = iq.remove(&provider.provider_id);
+            if let Some(active_run) = active_runs.remove(&provider.provider_id) {
+                let timeline = provider.iq.get_or_insert_with(|| {
+                    timeline::observer_timeline_shell(
+                        db_projection.availability_hours,
+                        count,
+                        generated_at_ms,
+                    )
+                });
+                timeline.active_run = Some(active_run);
+            }
+        }
+    }
 
     ObserverSnapshotV1 {
         protocol_version: OBSERVER_PROTOCOL_VERSION,
@@ -295,29 +326,34 @@ pub(super) async fn build_snapshot<R: tauri::Runtime>(
     }
 }
 
+type IqTimelines = HashMap<i64, aio_observer_protocol::ObserverProviderIqTimeline>;
+
 async fn load_db_projection<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     db: Option<&crate::db::Db>,
     db_query_permit: Option<OwnedSemaphorePermit>,
     request: DbProjectionRequest,
-) -> Option<DbProjection> {
+) -> Option<(DbProjection, IqTimelines)> {
     let db = db?.clone();
     let db_query_permit = db_query_permit?;
     let app = app.clone();
     let started = Instant::now();
     let scope = request.scope;
     let include_providers = request.include_providers;
-    match tokio::time::timeout(
+    let bucket_count = request.bucket_count;
+    let now_ms = request.now_ms;
+    let iq_db = bucket_count.map(|_| db.clone());
+    let (projection, permit, mut budget) = match tokio::time::timeout(
         DB_SNAPSHOT_TIMEOUT,
         blocking::run("observer_snapshot", move || {
-            let _db_query_permit = db_query_permit;
             let mut budget = ProjectionBudget::new(started, scope, include_providers);
-            collect_db_projection(&app, &db, &request, &mut budget)
+            let projection = collect_db_projection(&app, &db, &request, &mut budget)?;
+            Ok::<_, crate::shared::error::AppError>((projection, db_query_permit, budget))
         }),
     )
     .await
     {
-        Ok(Ok(projection)) => Some(projection),
+        Ok(Ok(result)) => result,
         result => {
             let code = match &result {
                 Ok(Err(error)) => error.code(),
@@ -330,9 +366,49 @@ async fn load_db_projection<R: tauri::Runtime>(
                 error = code,
                 "observer DB projection unavailable"
             );
-            None
+            return None;
         }
-    }
+    };
+    let iq = if let (Some(count), Some(db)) = (bucket_count, iq_db) {
+        let remaining = budget.deadline.saturating_duration_since(Instant::now());
+        if remaining >= Duration::from_millis(250) && !projection.provider_details.is_empty() {
+            let provider_ids = projection
+                .provider_details
+                .iter()
+                .map(|row| row.id)
+                .collect::<Vec<_>>();
+            let hours = projection.availability_hours;
+            // Core projections have released their connection. Keep the DB lane
+            // reserved through the optional read, even if the HTTP wait times out.
+            match tokio::time::timeout(
+                remaining,
+                blocking::run("observer_iq_timelines", move || {
+                    let _permit = permit;
+                    budget.stage("detail_iq", || {
+                        let conn = db.open_connection()?;
+                        timeline::observer_timelines(&conn, &provider_ids, hours, count, now_ms)
+                    })
+                }),
+            )
+            .await
+            {
+                Ok(Ok(timelines)) => timelines,
+                Ok(Err(error)) => {
+                    tracing::warn!(error = %error.code(), "observer IQ projection unavailable");
+                    HashMap::new()
+                }
+                Err(_) => {
+                    tracing::warn!("observer IQ projection timed out");
+                    HashMap::new()
+                }
+            }
+        } else {
+            HashMap::new()
+        }
+    } else {
+        HashMap::new()
+    };
+    Some((projection, iq))
 }
 
 fn collect_db_projection<R: tauri::Runtime>(
@@ -399,15 +475,18 @@ fn collect_db_projection<R: tauri::Runtime>(
     budget.check()?;
     let today = today_usage(db, budget).ok();
     budget.check()?;
-    let availability_hours = crate::settings::read(app)
-        .map(|settings| settings.provider_availability_hours)
-        .unwrap_or(crate::settings::DEFAULT_PROVIDER_AVAILABILITY_HOURS);
+    let availability_hours = provider_availability::normalized_availability_hours(
+        crate::settings::read(app)
+            .map(|settings| settings.provider_availability_hours)
+            .unwrap_or(crate::settings::DEFAULT_PROVIDER_AVAILABILITY_HOURS),
+    );
     let provider_details_result = request.include_providers.then(|| {
         load_provider_observations(
             db,
             (request.scope != CliScope::All).then(|| request.scope.as_str()),
-            request.now_unix,
+            request.now_ms,
             availability_hours,
+            request.bucket_count,
             &spend,
             budget,
         )
@@ -438,6 +517,7 @@ fn collect_db_projection<R: tauri::Runtime>(
         provider_details_available,
         provider_details,
         provider_details_truncated,
+        availability_hours,
     })
 }
 
@@ -500,8 +580,9 @@ fn load_provider_candidates(
 fn load_provider_observations(
     db: &crate::db::Db,
     cli_key: Option<&str>,
-    now_unix: i64,
+    now_ms: i64,
     availability_hours: u32,
+    bucket_count: Option<u16>,
     spend: &crate::shared::error::AppResult<
         HashMap<i64, provider_limit_usage::ProviderLimitUsageRow>,
     >,
@@ -514,12 +595,12 @@ fn load_provider_observations(
     let provider_ids = rows.iter().map(|row| row.id).collect::<Vec<_>>();
     let availability_by_provider = budget
         .stage("detail_availability", || {
-            crate::domain::provider_availability::timelines(
+            provider_availability::timelines(
                 db,
                 &provider_ids,
                 availability_hours,
-                crate::domain::provider_availability::TUI_PROVIDER_AVAILABILITY_BUCKETS,
-                now_unix.saturating_mul(1_000),
+                bucket_count.unwrap_or(provider_availability::TUI_PROVIDER_AVAILABILITY_BUCKETS),
+                now_ms,
             )
         })
         .map(|timelines| {
@@ -540,7 +621,7 @@ fn load_provider_observations(
                 crate::domain::provider_oauth_limits::list_display_snapshots(
                     db,
                     &provider_ids,
-                    now_unix,
+                    now_ms / 1_000,
                 )
                 .inspect_err(|err| tracing::warn!("OAuth quota observer read failed: {err}"))
                 .unwrap_or_default(),
@@ -858,6 +939,7 @@ fn project_provider_statuses<R: tauri::Runtime>(
                     }
                 }),
                 availability: provider.availability.clone(),
+                iq: None,
             }
         })
         .collect();
@@ -1721,7 +1803,7 @@ mod tests {
         assert_eq!(limited, HashSet::from([spend_limited, oauth_limited]));
 
         let (observed, truncated) =
-            load_provider_observations(&db, Some("codex"), 1_000, 6, &spend, &mut budget)
+            load_provider_observations(&db, Some("codex"), 1_000_000, 6, None, &spend, &mut budget)
                 .expect("load observations");
         assert!(!truncated);
         assert_eq!(
@@ -1767,6 +1849,40 @@ mod tests {
         assert!(!called);
     }
 
+    #[tokio::test]
+    async fn iq_read_failure_preserves_availability_and_other_snapshot_sections() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = crate::db::init_for_tests(&dir.path().join("observer-iq.db")).unwrap();
+        let provider_id = insert_observer_provider(&db, "Observable provider", None);
+        let app = tauri::test::mock_app();
+        let lane = std::sync::Arc::new(tokio::sync::Semaphore::new(1));
+        for count in [None, Some(12), Some(36)] {
+            let permit = lane.clone().try_acquire_owned().unwrap();
+            let snapshot = build_snapshot(app.handle(), Some(&db), Some(permit), CliScope::Codex, 0, true, count).await;
+            let providers = snapshot.providers.unwrap().value.unwrap();
+            let provider = providers.items.iter().find(|item| item.provider_id == provider_id).unwrap();
+            let availability = provider.availability.as_ref().unwrap();
+            assert_eq!(availability.buckets.len(), usize::from(count.unwrap_or(12)));
+            assert_eq!(provider.iq.is_some(), count.is_some());
+            if let Some(iq) = &provider.iq {
+                assert!(iq.buckets.iter().zip(&availability.buckets).all(|(iq, availability)| {
+                    (iq.start_at_ms, iq.end_at_ms) == (availability.start_at_ms, availability.end_at_ms)
+                }));
+            }
+        }
+        db.open_connection().unwrap()
+            .execute_batch("ALTER TABLE provider_iq_runs RENAME TO unavailable_iq_runs")
+            .unwrap();
+        let permit = lane.try_acquire_owned().unwrap();
+        let snapshot = build_snapshot(app.handle(), Some(&db), Some(permit), CliScope::Codex, 0, true, Some(36)).await;
+        assert!(snapshot.today.available);
+        assert!(snapshot.recent_requests.available);
+        let providers = snapshot.providers.unwrap().value.unwrap();
+        let provider = providers.items.iter().find(|item| item.provider_id == provider_id).unwrap();
+        assert!(provider.iq.is_none());
+        assert_eq!(provider.availability.as_ref().unwrap().buckets.len(), 36);
+    }
+
     #[test]
     fn spend_failure_rejects_both_provider_projections_before_querying() {
         let dir = tempfile::tempdir().expect("tempdir");
@@ -1777,7 +1893,7 @@ mod tests {
         ));
         let mut budget = ProjectionBudget::new(Instant::now(), CliScope::Codex, true);
         assert!(load_provider_candidates(&db, "codex", 1, &spend, &mut budget).is_err());
-        assert!(load_provider_observations(&db, Some("codex"), 1, 6, &spend, &mut budget).is_err());
+        assert!(load_provider_observations(&db, Some("codex"), 1_000, 6, None, &spend, &mut budget).is_err());
         assert!(budget.stages.is_empty());
     }
 
@@ -1811,7 +1927,7 @@ mod tests {
         ] {
             let mut budget = ProjectionBudget::new(Instant::now(), CliScope::All, true);
             let (details, truncated) =
-                load_provider_observations(&db, scope, 1, 6, &spend, &mut budget).unwrap();
+                load_provider_observations(&db, scope, 1_000, 6, None, &spend, &mut budget).unwrap();
             assert!(!truncated);
             assert_eq!(
                 details.iter().map(|row| row.id).collect::<Vec<_>>(),
@@ -1895,7 +2011,7 @@ mod tests {
         assert_eq!(candidates.len(), PROVIDER_STATUS_LIMIT + 1);
         assert!(limited.contains(&first));
         let (details, truncated) =
-            load_provider_observations(&db, None, 1, 6, &spend, &mut budget).unwrap();
+            load_provider_observations(&db, None, 1_000, 6, None, &spend, &mut budget).unwrap();
         assert_eq!(details.len(), PROVIDER_STATUS_LIMIT);
         assert!(truncated);
     }

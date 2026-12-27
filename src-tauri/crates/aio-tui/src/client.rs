@@ -1,13 +1,16 @@
 use aio_observer_protocol::{
-    CliScope, ObserverDescriptorV1, ObserverProviderAvailabilityTestResult, ObserverSnapshotV1,
-    OBSERVER_DESCRIPTOR_FILE_NAME, OBSERVER_PROTOCOL_VERSION, OBSERVER_PROVIDER_PROBE_TIMEOUT_MS,
+    CliScope, ObserverApiErrorResponse, ObserverDescriptorV1, ObserverProviderAvailabilityTestResult,
+    ObserverProviderIqTestResult, ObserverSnapshotV1, OBSERVER_DESCRIPTOR_FILE_NAME,
+    OBSERVER_PROTOCOL_VERSION, OBSERVER_PROVIDER_PROBE_TIMEOUT_MS,
 };
+use reqwest::StatusCode;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 const DESCRIPTOR_MAX_BYTES: usize = 4 * 1024;
 const DESCRIPTOR_TOKEN_MIN_BYTES: usize = 32;
 const RESPONSE_MAX_BYTES: usize = 4 * 1024 * 1024;
+const IQ_SNAPSHOT_MAX_BYTES: usize = 8 * 1024 * 1024;
 const PROBE_RESPONSE_MAX_BYTES: usize = 128 * 1024;
 const PROVIDER_PROBE_TIMEOUT_GRACE: Duration = Duration::from_secs(1);
 
@@ -34,6 +37,31 @@ impl OfflineReason {
             Self::Busy => "观测繁忙",
             Self::ProtocolMismatch => "协议版本不兼容",
             Self::InvalidResponse => "观测数据无效",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum IqTriggerError {
+    Unsupported,
+    NotFound,
+    Disabled,
+    NoCases,
+    Busy,
+    Unauthorized,
+    Offline(OfflineReason),
+}
+
+impl IqTriggerError {
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Unsupported => "当前 AIO 版本不支持远程降智测试",
+            Self::NotFound => "供应商不存在",
+            Self::Disabled => "供应商已停用",
+            Self::NoCases => "供应商未绑定已启用的降智测试题",
+            Self::Busy => "降智测试繁忙，请稍后重试",
+            Self::Unauthorized => "认证失败，请更新访问令牌",
+            Self::Offline(reason) => reason.label(),
         }
     }
 }
@@ -96,7 +124,7 @@ impl ObserverClient {
         scope: CliScope,
         history_limit: u16,
     ) -> Result<ObserverSnapshotV1, OfflineReason> {
-        match self.fetch_snapshot(scope, history_limit, false).await? {
+        match self.fetch_snapshot(scope, history_limit, false, None).await? {
             SnapshotFetch::Ready(snapshot) => Ok(*snapshot),
             SnapshotFetch::ProviderQueryUnsupported => Err(OfflineReason::InvalidResponse),
         }
@@ -107,15 +135,37 @@ impl ObserverClient {
         scope: CliScope,
         history_limit: u16,
     ) -> Result<ObserverSnapshotV1, OfflineReason> {
-        match self.fetch_snapshot(scope, history_limit, true).await? {
+        match self.fetch_snapshot(scope, history_limit, true, None).await? {
             SnapshotFetch::Ready(snapshot) => Ok(*snapshot),
             SnapshotFetch::ProviderQueryUnsupported => {
-                match self.fetch_snapshot(scope, history_limit, false).await? {
+                match self.fetch_snapshot(scope, history_limit, false, None).await? {
                     SnapshotFetch::Ready(snapshot) => Ok(*snapshot),
                     SnapshotFetch::ProviderQueryUnsupported => Err(OfflineReason::InvalidResponse),
                 }
             }
         }
+    }
+
+    pub async fn snapshot_with_providers_and_buckets(
+        &self,
+        scope: CliScope,
+        history_limit: u16,
+        bucket_count: u16,
+    ) -> Result<ObserverSnapshotV1, OfflineReason> {
+        let counts: &[u16] = match bucket_count {
+            36 => &[36, 12],
+            12 => &[12],
+            _ => return Err(OfflineReason::InvalidResponse),
+        };
+        for &count in counts {
+            if let SnapshotFetch::Ready(snapshot) = self
+                .fetch_snapshot(scope, history_limit, true, Some(count))
+                .await?
+            {
+                return Ok(*snapshot);
+            }
+        }
+        self.snapshot_with_providers(scope, history_limit).await
     }
 
     pub async fn test_provider_availability(
@@ -143,11 +193,57 @@ impl ObserverClient {
         Ok(result)
     }
 
+    pub async fn test_provider_iq(
+        &self,
+        provider_id: i64,
+    ) -> Result<ObserverProviderIqTestResult, IqTriggerError> {
+        if provider_id <= 0 {
+            return Err(IqTriggerError::NotFound);
+        }
+        let (base, token) = self.endpoint().map_err(IqTriggerError::Offline)?;
+        let url = format!("{base}/api/observer/v1/providers/{provider_id}/test-iq");
+        let mut response = self
+            .http
+            .post(url)
+            .bearer_auth(token)
+            .timeout(Duration::from_secs(8))
+            .send()
+            .await
+            .map_err(|error| {
+                IqTriggerError::Offline(request_error_reason(&error, OfflineReason::Unreachable))
+            })?;
+        let status = response.status();
+        if status == StatusCode::UNAUTHORIZED {
+            return Err(IqTriggerError::Unauthorized);
+        }
+        let bytes = read_bounded_response(&mut response, DESCRIPTOR_MAX_BYTES)
+            .await
+            .map_err(IqTriggerError::Offline)?;
+        if !status.is_success() {
+            return Err(iq_trigger_failure(status, &bytes));
+        }
+        let mut result: ObserverProviderIqTestResult = serde_json::from_slice(&bytes)
+            .map_err(|_| IqTriggerError::Offline(OfflineReason::InvalidResponse))?;
+        if result.provider_id != provider_id
+            || !matches!(
+                (status, result.accepted, result.already_running),
+                (StatusCode::ACCEPTED, true, false) | (StatusCode::OK, false, true)
+            )
+        {
+            return Err(IqTriggerError::Offline(OfflineReason::InvalidResponse));
+        }
+        result.message = result
+            .already_running
+            .then(|| "该供应商正在进行降智测试".into());
+        Ok(result)
+    }
+
     async fn fetch_snapshot(
         &self,
         scope: CliScope,
         history_limit: u16,
         include_providers: bool,
+        bucket_count: Option<u16>,
     ) -> Result<SnapshotFetch, OfflineReason> {
         let (base, token) = self.endpoint()?;
         let mut url = format!(
@@ -157,6 +253,9 @@ impl ObserverClient {
         );
         if include_providers {
             url.push_str("&include_providers=true");
+        }
+        if let Some(count) = bucket_count {
+            url.push_str(&format!("&bucket_count={count}"));
         }
         let mut response = self
             .http
@@ -171,13 +270,33 @@ impl ObserverClient {
         if let Some(reason) = response_failure_reason(response.status()) {
             return Err(reason);
         }
-        let bytes = read_bounded_response(&mut response, RESPONSE_MAX_BYTES).await?;
+        let max_bytes = if bucket_count.is_some() {
+            IQ_SNAPSHOT_MAX_BYTES
+        } else {
+            RESPONSE_MAX_BYTES
+        };
+        let bytes = read_bounded_response(&mut response, max_bytes).await?;
         let snapshot = serde_json::from_slice::<ObserverSnapshotV1>(&bytes)
             .map_err(|_| OfflineReason::InvalidResponse)?;
         if snapshot.protocol_version != OBSERVER_PROTOCOL_VERSION {
             return Err(OfflineReason::ProtocolMismatch);
         }
         Ok(SnapshotFetch::Ready(Box::new(snapshot)))
+    }
+}
+
+fn iq_trigger_failure(status: StatusCode, bytes: &[u8]) -> IqTriggerError {
+    let error = serde_json::from_slice::<ObserverApiErrorResponse>(bytes).ok();
+    match (status, error.as_ref().map(|value| value.error.code.as_str())) {
+        (StatusCode::NOT_FOUND, Some("OBS_PROVIDER_NOT_FOUND")) => IqTriggerError::NotFound,
+        (StatusCode::NOT_FOUND, _) => IqTriggerError::Unsupported,
+        (StatusCode::BAD_REQUEST, Some("OBS_IQ_PROVIDER_DISABLED")) => IqTriggerError::Disabled,
+        (StatusCode::BAD_REQUEST, Some("OBS_IQ_NO_CASES")) => IqTriggerError::NoCases,
+        (StatusCode::TOO_MANY_REQUESTS, Some("OBS_IQ_BUSY")) => IqTriggerError::Busy,
+        (StatusCode::SERVICE_UNAVAILABLE, _) => IqTriggerError::Offline(OfflineReason::Unreachable),
+        _ => IqTriggerError::Offline(
+            response_failure_reason(status).unwrap_or(OfflineReason::InvalidResponse),
+        ),
     }
 }
 
@@ -315,6 +434,87 @@ fn safe_dotdir(value: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::{BufRead, BufReader, Write};
+
+    fn scripted_observer(
+        replies: Vec<(&'static str, &'static str, String)>,
+    ) -> (ObserverClient, std::thread::JoinHandle<()>) {
+        let listener = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = std::thread::spawn(move || {
+            for (expected, status, body) in replies {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut line = String::new();
+                BufReader::new(&mut stream).read_line(&mut line).unwrap();
+                assert_eq!(line.trim_end(), expected);
+                write!(
+                    stream,
+                    "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                )
+                .unwrap();
+            }
+        });
+        let client = ObserverClient::remote("127.0.0.1", port, &"x".repeat(32)).unwrap();
+        (client, server)
+    }
+
+    #[tokio::test]
+    async fn bucket_queries_retry_legacy_observers_in_order() {
+        let body = serde_json::json!({
+            "protocolVersion": 1, "appVersion": "test", "generatedAtMs": 1, "scope": "codex",
+            "gateway": {"running": true}, "activeInferenceCount": 0,
+            "preferredProvider": {"available": true}, "lastRequest": {"available": true},
+            "dominantProvider": {"available": true}, "today": {"available": true},
+            "activeRequests": {"available": true}, "recentRequests": {"available": true}
+        });
+        let queries = [
+            "GET /api/observer/v1/snapshot?cli=codex&history_limit=5&include_providers=true&bucket_count=36 HTTP/1.1",
+            "GET /api/observer/v1/snapshot?cli=codex&history_limit=5&include_providers=true&bucket_count=12 HTTP/1.1",
+            "GET /api/observer/v1/snapshot?cli=codex&history_limit=5&include_providers=true HTTP/1.1",
+            "GET /api/observer/v1/snapshot?cli=codex&history_limit=5 HTTP/1.1",
+        ];
+        for accepted in 0..queries.len() {
+            let replies = queries[..=accepted].iter().enumerate().map(|(index, query)| {
+                if index == accepted {
+                    (*query, "200 OK", body.to_string())
+                } else {
+                    (*query, "400 Bad Request", String::new())
+                }
+            }).collect();
+            let (client, server) = scripted_observer(replies);
+            let result = client.snapshot_with_providers_and_buckets(CliScope::Codex, 5, 36).await.unwrap();
+            assert_eq!(result.protocol_version, 1);
+            server.join().unwrap();
+        }
+    }
+
+    #[tokio::test]
+    async fn iq_trigger_distinguishes_missing_route_from_missing_provider() {
+        let path = "POST /api/observer/v1/providers/7/test-iq HTTP/1.1";
+        let errors = [
+            ("404 Not Found", "", IqTriggerError::Unsupported),
+            ("404 Not Found", "OBS_PROVIDER_NOT_FOUND", IqTriggerError::NotFound),
+            ("400 Bad Request", "OBS_IQ_PROVIDER_DISABLED", IqTriggerError::Disabled),
+            ("400 Bad Request", "OBS_IQ_NO_CASES", IqTriggerError::NoCases),
+            ("429 Too Many Requests", "OBS_IQ_BUSY", IqTriggerError::Busy),
+            ("401 Unauthorized", "OBS_UNAUTHORIZED", IqTriggerError::Unauthorized),
+        ];
+        let mut replies = vec![
+            (path, "202 Accepted", r#"{"accepted":true,"alreadyRunning":false,"providerId":7}"#.into()),
+            (path, "200 OK", r#"{"accepted":false,"alreadyRunning":true,"providerId":7}"#.into()),
+        ];
+        replies.extend(errors.iter().map(|(status, code, _)| {
+            (path, *status, serde_json::json!({"error":{"code":code,"message":"private"}}).to_string())
+        }));
+        let (client, server) = scripted_observer(replies);
+        assert!(client.test_provider_iq(7).await.unwrap().accepted);
+        assert!(client.test_provider_iq(7).await.unwrap().already_running);
+        for (_, _, error) in errors {
+            assert_eq!(client.test_provider_iq(7).await.unwrap_err(), error);
+        }
+        server.join().unwrap();
+    }
 
     #[test]
     fn rejects_unsafe_dotdir_names() {

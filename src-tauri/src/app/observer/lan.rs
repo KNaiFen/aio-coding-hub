@@ -188,6 +188,7 @@ fn serve<R: tauri::Runtime>(
     http.accepting = Arc::new(AtomicBool::new(true));
     http.limiter = Arc::new(Semaphore::new(OBSERVER_MAX_CONCURRENT_REQUESTS));
     http.probe_limiter = Arc::new(Semaphore::new(OBSERVER_MAX_CONCURRENT_PROBES));
+    // Both listeners admit IQ work through the same background submission limit.
     let token = http.token.clone();
     let accepting = http.accepting.clone();
     let (shutdown, rx) = oneshot::channel();
@@ -347,7 +348,7 @@ mod tests {
             crate::test_support::ScopedTestEnvVar::set("AIO_CODING_HUB_TEST_HOME", temp.path());
         let app = tauri::test::mock_app();
         app.manage(ObserverRuntimeStateFor::<tauri::test::MockRuntime>::default());
-        super::super::start(app.handle().clone()).await.unwrap();
+        super::super::start(app.handle().clone(), None).await.unwrap();
         let descriptor_path = descriptor::path(app.handle()).unwrap();
         let original = std::fs::read(&descriptor_path).unwrap();
         let local: aio_observer_protocol::ObserverDescriptorV1 =
@@ -404,6 +405,7 @@ mod tests {
                     scope: CliScope::Codex,
                     history_limit: 0,
                     include_providers: false,
+                    bucket_count: None,
                 },
                 cached,
                 Instant::now(),
@@ -467,7 +469,7 @@ mod tests {
         configure(app.handle().clone(), true, port).await.unwrap();
         super::super::stop_best_effort(app.handle()).await;
         runtime_state.stopping.store(false, Ordering::Release);
-        super::super::start(app.handle().clone()).await.unwrap();
+        super::super::start(app.handle().clone(), None).await.unwrap();
         assert!(status(app.handle().clone()).await.unwrap().running);
         assert_eq!(
             token(app.handle().clone(), false).await.unwrap(),
@@ -482,7 +484,7 @@ mod tests {
         // A persisted LAN bind failure must still leave the local TUI usable.
         let blocked = bind(port).await.unwrap();
         runtime_state.stopping.store(false, Ordering::Release);
-        super::super::start(app.handle().clone()).await.unwrap();
+        super::super::start(app.handle().clone(), None).await.unwrap();
         let failed = status(app.handle().clone()).await.unwrap();
         assert!(failed.enabled && !failed.running && failed.error.is_some());
         let local: aio_observer_protocol::ObserverDescriptorV1 =
