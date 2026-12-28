@@ -235,7 +235,13 @@ fn observer_reason_text(raw: Option<&str>, max_chars: usize) -> Option<String> {
     }
     let collapsed = trimmed
         .chars()
-        .map(|c| if matches!(c, '\n' | '\r' | '\t') { ' ' } else { c })
+        .map(|c| {
+            if matches!(c, '\n' | '\r' | '\t') {
+                ' '
+            } else {
+                c
+            }
+        })
         .filter(|c| {
             !c.is_control() && !matches!(*c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
         })
@@ -369,9 +375,8 @@ fn parse_observer_case_results(raw: Option<&str>) -> Vec<ObserverProviderIqCaseR
                         let model_id = observer_optional_text(Some(&candidate.model_id), 128)?;
                         let model_name = observer_optional_text(Some(&candidate.model_name), 128)
                             .unwrap_or_else(|| model_id.clone());
-                        let family_name =
-                            observer_optional_text(Some(&candidate.family_name), 96)
-                                .unwrap_or_default();
+                        let family_name = observer_optional_text(Some(&candidate.family_name), 96)
+                            .unwrap_or_default();
                         Some(ObserverProviderIqFingerprintCandidate {
                             model_id,
                             model_name,
@@ -599,10 +604,13 @@ pub(crate) fn observer_timelines(
         };
         let mut selected = Vec::new();
         let mut seen = HashSet::new();
-        let candidates = timeline
-            .latest_run_id
-            .into_iter()
-            .chain(timeline.buckets.iter().rev().filter_map(|b| b.latest_run_id));
+        let candidates = timeline.latest_run_id.into_iter().chain(
+            timeline
+                .buckets
+                .iter()
+                .rev()
+                .filter_map(|b| b.latest_run_id),
+        );
         for run_id in candidates {
             if selected.len() >= MAX_OBSERVER_RUNS_PER_PROVIDER {
                 break;

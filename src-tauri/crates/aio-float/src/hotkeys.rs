@@ -3,47 +3,42 @@ use tauri::AppHandle;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum HotkeyAction {
-    ToggleVisible,
-    ToggleClickThrough,
-    ToggleCapsule,
-    ToggleLock,
+    Visible,
+    ClickThrough,
+    Capsule,
+    Lock,
 }
 
 impl HotkeyAction {
-    pub const ALL: [Self; 4] = [
-        Self::ToggleVisible,
-        Self::ToggleClickThrough,
-        Self::ToggleCapsule,
-        Self::ToggleLock,
-    ];
+    pub const ALL: [Self; 4] = [Self::Visible, Self::ClickThrough, Self::Capsule, Self::Lock];
 
     #[cfg(any(windows, target_os = "macos"))]
     pub const fn id(self) -> i32 {
         match self {
-            Self::ToggleVisible => 1,
-            Self::ToggleClickThrough => 2,
-            Self::ToggleCapsule => 3,
-            Self::ToggleLock => 4,
+            Self::Visible => 1,
+            Self::ClickThrough => 2,
+            Self::Capsule => 3,
+            Self::Lock => 4,
         }
     }
 
     #[cfg(any(windows, target_os = "macos"))]
     pub const fn from_id(id: i32) -> Option<Self> {
         match id {
-            1 => Some(Self::ToggleVisible),
-            2 => Some(Self::ToggleClickThrough),
-            3 => Some(Self::ToggleCapsule),
-            4 => Some(Self::ToggleLock),
+            1 => Some(Self::Visible),
+            2 => Some(Self::ClickThrough),
+            3 => Some(Self::Capsule),
+            4 => Some(Self::Lock),
             _ => None,
         }
     }
 
     pub const fn label(self) -> &'static str {
         match self {
-            Self::ToggleVisible => "显示 / 隐藏悬浮窗",
-            Self::ToggleClickThrough => "切换鼠标穿透",
-            Self::ToggleCapsule => "切换胶囊 / 展开",
-            Self::ToggleLock => "锁定 / 解锁窗口",
+            Self::Visible => "显示 / 隐藏悬浮窗",
+            Self::ClickThrough => "切换鼠标穿透",
+            Self::Capsule => "切换胶囊 / 展开",
+            Self::Lock => "锁定 / 解锁窗口",
         }
     }
 }
@@ -60,19 +55,19 @@ pub struct HotkeysConfig {
 impl HotkeysConfig {
     pub fn get(&self, action: HotkeyAction) -> Option<&str> {
         match action {
-            HotkeyAction::ToggleVisible => self.toggle_visible.as_deref(),
-            HotkeyAction::ToggleClickThrough => self.toggle_click_through.as_deref(),
-            HotkeyAction::ToggleCapsule => self.toggle_capsule.as_deref(),
-            HotkeyAction::ToggleLock => self.toggle_lock.as_deref(),
+            HotkeyAction::Visible => self.toggle_visible.as_deref(),
+            HotkeyAction::ClickThrough => self.toggle_click_through.as_deref(),
+            HotkeyAction::Capsule => self.toggle_capsule.as_deref(),
+            HotkeyAction::Lock => self.toggle_lock.as_deref(),
         }
     }
 
     pub fn set(&mut self, action: HotkeyAction, value: Option<String>) {
         match action {
-            HotkeyAction::ToggleVisible => self.toggle_visible = value,
-            HotkeyAction::ToggleClickThrough => self.toggle_click_through = value,
-            HotkeyAction::ToggleCapsule => self.toggle_capsule = value,
-            HotkeyAction::ToggleLock => self.toggle_lock = value,
+            HotkeyAction::Visible => self.toggle_visible = value,
+            HotkeyAction::ClickThrough => self.toggle_click_through = value,
+            HotkeyAction::Capsule => self.toggle_capsule = value,
+            HotkeyAction::Lock => self.toggle_lock = value,
         }
     }
 }
@@ -97,10 +92,10 @@ pub struct HotkeysStatus {
 impl HotkeysStatus {
     pub fn set(&mut self, action: HotkeyAction, status: HotkeyBindingStatus) {
         match action {
-            HotkeyAction::ToggleVisible => self.toggle_visible = status,
-            HotkeyAction::ToggleClickThrough => self.toggle_click_through = status,
-            HotkeyAction::ToggleCapsule => self.toggle_capsule = status,
-            HotkeyAction::ToggleLock => self.toggle_lock = status,
+            HotkeyAction::Visible => self.toggle_visible = status,
+            HotkeyAction::ClickThrough => self.toggle_click_through = status,
+            HotkeyAction::Capsule => self.toggle_capsule = status,
+            HotkeyAction::Lock => self.toggle_lock = status,
         }
     }
 }
@@ -530,8 +525,9 @@ mod platform {
                                 }
                             }
                             WM_HOTKEY => {
-                                if let Some(action) =
-                                    i32::try_from(msg.wParam).ok().and_then(HotkeyAction::from_id)
+                                if let Some(action) = i32::try_from(msg.wParam)
+                                    .ok()
+                                    .and_then(HotkeyAction::from_id)
                                 {
                                     let handle = app.clone();
                                     let _ = app.run_on_main_thread(move || {
@@ -630,8 +626,7 @@ mod platform {
         id: u32,
     }
 
-    type EventHandlerUPP =
-        extern "C" fn(EventHandlerCallRef, EventRef, *mut c_void) -> OSStatus;
+    type EventHandlerUPP = extern "C" fn(EventHandlerCallRef, EventRef, *mut c_void) -> OSStatus;
 
     #[link(name = "Carbon", kind = "framework")]
     extern "C" {

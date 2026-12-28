@@ -2256,7 +2256,9 @@ mod tests {
         assert_eq!(timing.first_output_ms, Some(430));
         assert_eq!(timing.request_wire_bytes, Some(4096));
         assert!(timing.upload_unmeasured);
-        assert!(parse_observer_request_timing(Some(r#"{"v":0,"timing":{"upload_ms":1}}"#)).is_none());
+        assert!(
+            parse_observer_request_timing(Some(r#"{"v":0,"timing":{"upload_ms":1}}"#)).is_none()
+        );
         assert!(parse_observer_request_timing(Some("not-json")).is_none());
     }
 }

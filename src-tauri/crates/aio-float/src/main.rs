@@ -116,8 +116,8 @@ async fn float_hotkeys_suspend(app: AppHandle, suspended: bool) -> Result<Hotkey
 #[cfg(any(windows, target_os = "macos"))]
 pub fn handle_hotkey(app: &AppHandle, action: HotkeyAction) {
     let result = match action {
-        HotkeyAction::ToggleVisible => toggle_visible(app),
-        HotkeyAction::ToggleClickThrough => {
+        HotkeyAction::Visible => toggle_visible(app),
+        HotkeyAction::ClickThrough => {
             let next = lock_state(app).map(|state| !state.config.click_through);
             next.and_then(|click_through| {
                 update_config(
@@ -130,8 +130,8 @@ pub fn handle_hotkey(app: &AppHandle, action: HotkeyAction) {
                 .map(|_| ())
             })
         }
-        HotkeyAction::ToggleCapsule => toggle_capsule(app).map(|_| ()),
-        HotkeyAction::ToggleLock => toggle_lock(app).map(|_| ()),
+        HotkeyAction::Capsule => toggle_capsule(app).map(|_| ()),
+        HotkeyAction::Lock => toggle_lock(app).map(|_| ()),
     };
     if let Err(error) = result {
         report_error(app, error);
@@ -358,8 +358,7 @@ async fn float_set_content_bounds(
             }
             None => (1920.0, 1080.0),
         };
-        let (eff_w, eff_h) =
-            clamp_content_bounds(view_mode, max_width, max_height, work_w, work_h);
+        let (eff_w, eff_h) = clamp_content_bounds(view_mode, max_width, max_height, work_w, work_h);
         let next_preferred_h = if let Some(fit) = fit_height {
             let clamped_fit = fit.clamp(120.0, eff_h).ceil();
             let mut state = lock_state(app)?;
@@ -734,23 +733,23 @@ fn menu(app: &AppHandle, config: &Config) -> tauri::Result<Menu<tauri::Wry>> {
             &surfaces,
             &item(
                 "capsule",
-                &with_hotkey("切换胶囊 / 展开形态", hotkeys::HotkeyAction::ToggleCapsule),
+                &with_hotkey("切换胶囊 / 展开形态", hotkeys::HotkeyAction::Capsule),
             )?,
             &check(
                 "lock",
-                &with_hotkey("锁定窗口", hotkeys::HotkeyAction::ToggleLock),
+                &with_hotkey("锁定窗口", hotkeys::HotkeyAction::Lock),
                 config.locked,
             )?,
             &check("top", "始终置顶", config.always_on_top)?,
             &check(
                 "through",
-                &with_hotkey("鼠标穿透", hotkeys::HotkeyAction::ToggleClickThrough),
+                &with_hotkey("鼠标穿透", hotkeys::HotkeyAction::ClickThrough),
                 config.click_through,
             )?,
             &item("settings", "打开设置菜单…")?,
             &item(
                 "show",
-                &with_hotkey("显示窗口 / 取消穿透", hotkeys::HotkeyAction::ToggleVisible),
+                &with_hotkey("显示窗口 / 取消穿透", hotkeys::HotkeyAction::Visible),
             )?,
             &item("hide", "隐藏悬浮窗")?,
             &PredefinedMenuItem::separator(app)?,

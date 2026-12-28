@@ -558,7 +558,10 @@ mod tests {
         )
         .unwrap();
         patch.apply(&mut config);
-        assert_eq!(config.hotkeys.toggle_visible.as_deref(), Some("Alt+Shift+H"));
+        assert_eq!(
+            config.hotkeys.toggle_visible.as_deref(),
+            Some("Alt+Shift+H")
+        );
         assert_eq!(config.hotkeys.toggle_lock, None);
     }
 
