@@ -212,6 +212,10 @@ pub enum ObserverProviderIqBucketState {
     NoData,
 }
 
+fn is_false(value: &bool) -> bool {
+    !*value
+}
+
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct ObserverProviderIqBucket {
@@ -221,6 +225,70 @@ pub struct ObserverProviderIqBucket {
     pub is_carry_forward: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub latest_score: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub latest_run_id: Option<i64>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ObserverProviderIqFingerprintCandidate {
+    pub model_id: String,
+    pub model_name: String,
+    pub family_name: String,
+    pub score: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub probability: Option<f64>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ObserverProviderIqFingerprintSummary {
+    pub decision: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected_target: Option<String>,
+    pub min_confidence: u8,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub matched_expected: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub predicted_model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub predicted_family: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub confidence: Option<f64>,
+    pub valid_samples: u8,
+    pub total_samples: u8,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub top_k: Vec<ObserverProviderIqFingerprintCandidate>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ObserverProviderIqCaseResult {
+    pub case_name: String,
+    pub verdict: ObserverProviderIqBucketState,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub score: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub judge_mode: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub finish_reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub response_model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fingerprint: Option<ObserverProviderIqFingerprintSummary>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ObserverProviderIqRunCases {
+    pub run_id: i64,
+    pub finished_at_ms: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tested_model: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cases: Vec<ObserverProviderIqCaseResult>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
@@ -234,7 +302,7 @@ pub struct ObserverProviderActiveIqRun {
     pub started_at_ms: i64,
 }
 
-#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ObserverProviderIqTimeline {
     pub hours: u32,
@@ -250,8 +318,14 @@ pub struct ObserverProviderIqTimeline {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub latest_model: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub latest_run_id: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub latest_finished_at_ms: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub active_run: Option<ObserverProviderActiveIqRun>,
     pub buckets: Vec<ObserverProviderIqBucket>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub runs: Vec<ObserverProviderIqRunCases>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
@@ -347,6 +421,27 @@ pub struct ObserverConfiguredModelRoute {
     pub reasoning_effort_applied: bool,
 }
 
+#[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ObserverRequestTiming {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gateway_prepare_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub final_attempt_send_offset_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connect_wait_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub upload_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub response_headers_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub first_output_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub request_wire_bytes: Option<u64>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub upload_unmeasured: bool,
+}
+
 #[derive(Clone, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ObserverRequest {
@@ -376,6 +471,10 @@ pub struct ObserverRequest {
     pub final_upstream_attempt_timing_version: i64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub estimated_final_upstream_attempt_duration_ms: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub live_phase: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timing: Option<ObserverRequestTiming>,
     pub attempt_count: u32,
     pub retry_count: u32,
     pub provider_switch_count: u32,
@@ -529,5 +628,65 @@ mod tests {
         let value = serde_json::to_value(result).unwrap();
         assert_eq!(value["requestedModel"], "input");
         assert_eq!(value["testedModel"], "actual");
+    }
+
+    #[test]
+    fn iq_raw_cases_and_request_timing_are_additive_and_round_trip() {
+        let iq_run = serde_json::json!({
+            "runId": 99,
+            "finishedAtMs": 1_700_000_000_000_i64,
+            "testedModel": "gpt-5.4",
+            "cases": [
+                {
+                    "caseName": "糖果分配逻辑测试",
+                    "verdict": "pass",
+                    "score": 95,
+                    "judgeMode": "visual",
+                    "reason": "推导正确",
+                    "finishReason": "stop",
+                    "responseModel": "gpt-5.4",
+                    "fingerprint": {
+                        "decision": "scored",
+                        "expectedTarget": "model:gpt-5.4",
+                        "minConfidence": 85,
+                        "matchedExpected": true,
+                        "predictedModel": "GPT-5.4",
+                        "predictedFamily": "GPT-5",
+                        "confidence": 0.96,
+                        "validSamples": 3,
+                        "totalSamples": 3,
+                        "topK": [
+                            {
+                                "modelId": "gpt-5.4",
+                                "modelName": "GPT-5.4",
+                                "familyName": "GPT-5",
+                                "score": 0.99,
+                                "probability": 0.96
+                            }
+                        ]
+                    }
+                }
+            ]
+        });
+        let decoded_run: ObserverProviderIqRunCases =
+            serde_json::from_value(iq_run.clone()).unwrap();
+        assert_eq!(serde_json::to_value(&decoded_run).unwrap(), iq_run);
+
+        let timing = ObserverRequestTiming {
+            gateway_prepare_ms: Some(4),
+            final_attempt_send_offset_ms: Some(12),
+            connect_wait_ms: Some(35),
+            upload_ms: Some(8),
+            response_headers_ms: Some(180),
+            first_output_ms: Some(420),
+            request_wire_bytes: Some(2048),
+            upload_unmeasured: false,
+        };
+        let timing_json = serde_json::to_value(&timing).unwrap();
+        assert!(timing_json.get("uploadUnmeasured").is_none());
+        assert_eq!(
+            serde_json::from_value::<ObserverRequestTiming>(timing_json).unwrap(),
+            timing
+        );
     }
 }

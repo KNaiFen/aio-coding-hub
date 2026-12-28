@@ -463,9 +463,138 @@ fieldset {
 }
 
 .cfg-label {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
   font-size: 11px;
   font-weight: 600;
   color: var(--text);
+}
+
+.cfg-hint {
+  font-size: 10px;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.cfg-group.full-span {
+  grid-column: 1 / -1;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+.hotkey-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px 14px;
+}
+
+.hotkey-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.hotkey-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.hotkey-name {
+  font-size: 11px;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hotkey-status {
+  font-size: 9.5px;
+  color: var(--muted);
+  min-height: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hotkey-status.is-ok { color: var(--ok); }
+.hotkey-status.is-error { color: var(--err); }
+.hotkey-status.is-recording { color: var(--accent); }
+
+.hotkey-ctrl {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.hotkey-btn {
+  min-width: 82px;
+  max-width: 120px;
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--control);
+  color: var(--muted);
+  font-size: 10.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: transform 130ms var(--ease-out), border-color 120ms ease, background-color 120ms ease, color 120ms ease;
+}
+
+.hotkey-btn.is-bound {
+  color: var(--text);
+  border-color: rgba(255, 255, 255, 0.16);
+}
+
+.hotkey-btn.is-recording {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: #eef2ff;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .hotkey-btn:hover {
+    border-color: rgba(255, 255, 255, 0.24);
+    color: var(--text);
+  }
+}
+
+.hotkey-btn:active {
+  transform: scale(0.96);
+}
+
+.hotkey-clear {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1;
+  display: grid;
+  place-items: center;
+  transition: transform 130ms var(--ease-out), background-color 120ms ease, color 120ms ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .hotkey-clear:hover {
+    background: rgba(255, 255, 255, 0.08);
+    color: var(--text);
+  }
+}
+
+.hotkey-clear:active {
+  transform: scale(0.94);
 }
 
 .seg-row {
@@ -890,6 +1019,7 @@ h2 {
   .tabs { padding: 0 14px; }
   main { padding: 12px 14px 16px; }
   .settings-cols { grid-template-columns: 1fr; gap: 12px; }
+  .hotkey-grid { grid-template-columns: 1fr; }
   .seg-row.cols-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .seg-row.cols-5 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }

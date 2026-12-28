@@ -1,3 +1,4 @@
+use crate::hotkeys::{canonicalize_hotkeys, HotkeysConfig};
 use serde::{Deserialize, Serialize};
 use std::{
     io::{Read, Write},
@@ -110,6 +111,7 @@ pub struct Config {
     pub capsule_x: Option<f64>,
     pub capsule_y: Option<f64>,
     pub fields: FieldVisibility,
+    pub hotkeys: HotkeysConfig,
 }
 
 impl Default for Config {
@@ -143,6 +145,7 @@ impl Default for Config {
             capsule_x: None,
             capsule_y: None,
             fields: FieldVisibility::default(),
+            hotkeys: HotkeysConfig::default(),
         }
     }
 }
@@ -184,10 +187,11 @@ impl Config {
             || !matches!(self.bucket_count, 12 | 36)
             || !(1..=20).contains(&self.provider_count)
             || !(30..=62).contains(&self.strip_ratio_pct)
-            || !(1..=30).contains(&self.request_count)
+            || !(1..=50).contains(&self.request_count)
         {
             return Err("显示布局参数无效".into());
         }
+        canonicalize_hotkeys(&self.hotkeys)?;
         if !(160.0..=8192.0).contains(&self.width)
             || !(120.0..=8192.0).contains(&self.height)
             || !(160.0..=800.0).contains(&self.capsule_width)
@@ -276,6 +280,26 @@ pub struct ConfigPatch {
     #[serde(deserialize_with = "nullable_coordinate")]
     pub capsule_y: Option<Option<f64>>,
     pub fields: Option<FieldVisibilityPatch>,
+    pub hotkeys: Option<HotkeysConfigPatch>,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct HotkeysConfigPatch {
+    #[serde(deserialize_with = "nullable_string")]
+    pub toggle_visible: Option<Option<String>>,
+    #[serde(deserialize_with = "nullable_string")]
+    pub toggle_click_through: Option<Option<String>>,
+    #[serde(deserialize_with = "nullable_string")]
+    pub toggle_capsule: Option<Option<String>>,
+    #[serde(deserialize_with = "nullable_string")]
+    pub toggle_lock: Option<Option<String>>,
+}
+
+fn nullable_string<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<Option<String>>, D::Error> {
+    Option::<String>::deserialize(deserializer).map(Some)
 }
 
 #[derive(Default, Deserialize)]
@@ -356,6 +380,22 @@ impl ConfigPatch {
         if let Some(fields) = self.fields {
             fields.apply(&mut config.fields);
         }
+        if let Some(hotkeys) = self.hotkeys {
+            hotkeys.apply(&mut config.hotkeys);
+        }
+    }
+}
+
+impl HotkeysConfigPatch {
+    fn apply(self, hotkeys: &mut HotkeysConfig) {
+        merge_supplied!(
+            hotkeys,
+            self,
+            toggle_visible,
+            toggle_click_through,
+            toggle_capsule,
+            toggle_lock,
+        );
     }
 }
 
@@ -416,6 +456,7 @@ fn decode(bytes: &[u8]) -> Result<Config, String> {
             config.width = 160.0;
         }
     }
+    config.hotkeys = canonicalize_hotkeys(&config.hotkeys)?;
     config.validate()?;
     Ok(config)
 }
@@ -512,6 +553,13 @@ mod tests {
         let patch: ConfigPatch = serde_json::from_str(r#"{"capsuleX":null}"#).unwrap();
         patch.apply(&mut config);
         assert_eq!(config.capsule_x, None);
+        let patch: ConfigPatch = serde_json::from_str(
+            r#"{"hotkeys":{"toggleVisible":"Alt+Shift+H","toggleLock":null}}"#,
+        )
+        .unwrap();
+        patch.apply(&mut config);
+        assert_eq!(config.hotkeys.toggle_visible.as_deref(), Some("Alt+Shift+H"));
+        assert_eq!(config.hotkeys.toggle_lock, None);
     }
 
     #[test]

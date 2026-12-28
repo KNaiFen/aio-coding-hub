@@ -66,6 +66,16 @@ button {
   --s-err: #fb7185;
   --s-iq-deg: #818cf8;
   --s-iq-fail: #c084fc;
+  --s-track: rgba(255, 255, 255, 0.12);
+  --wf-prepare: #64748b;
+  --wf-failover: #fb7185;
+  --wf-connect: #a78bfa;
+  --wf-upload: #fbbf24;
+  --wf-headers: #3b82f6;
+  --wf-first-byte: #22d3ee;
+  --wf-first-output: #d946ef;
+  --wf-decode: #34d399;
+  --wf-finish: #cbd5e1;
 }
 
 .surface.surf-light {
@@ -85,6 +95,16 @@ button {
   --s-err: #e11d48;
   --s-iq-deg: #4f46e5;
   --s-iq-fail: #9333ea;
+  --s-track: rgba(15, 23, 42, 0.10);
+  --wf-prepare: #94a3b8;
+  --wf-failover: #f43f5e;
+  --wf-connect: #8b5cf6;
+  --wf-upload: #f59e0b;
+  --wf-headers: #2563eb;
+  --wf-first-byte: #06b6d4;
+  --wf-first-output: #c026d3;
+  --wf-decode: #059669;
+  --wf-finish: #334155;
 }
 
 .surface.surf-hud {
@@ -104,6 +124,16 @@ button {
   --s-err: #fda4af;
   --s-iq-deg: #a5b4fc;
   --s-iq-fail: #d8b4fe;
+  --s-track: rgba(255, 255, 255, 0.22);
+  --wf-prepare: #94a3b8;
+  --wf-failover: #fb7185;
+  --wf-connect: #a78bfa;
+  --wf-upload: #fbbf24;
+  --wf-headers: #60a5fa;
+  --wf-first-byte: #22d3ee;
+  --wf-first-output: #e879f9;
+  --wf-decode: #34d399;
+  --wf-finish: #e2e8f0;
 }
 
 /* ── Single Vertical Stack (Action Wing + 6px Gap + Detail Card) ── */
@@ -225,14 +255,21 @@ body[data-side="right"] .outer-popover-stack.pop-enter {
   flex-shrink: 0;
 }
 
-/* ── Lower Detail Inspector Card (zero horizontal overflow) ── */
+/* ── Lower Detail Inspector Card (zero horizontal overflow, invisible vertical scroll if tall) ── */
 .inspector-pop {
   width: 100%;
   padding: 10px 12px;
   border-radius: 10px;
   font-size: 11.5px;
   line-height: 1.48;
-  overflow: hidden;
+  overflow-x: hidden;
+  overflow-y: auto;
+  max-height: calc(100vh - 44px);
+  scrollbar-width: none;
+}
+
+.inspector-pop::-webkit-scrollbar {
+  display: none;
 }
 
 .ins-hd {
@@ -381,6 +418,218 @@ body[data-side="right"] .outer-popover-stack.pop-enter {
 .ins-hop > span:last-child {
   flex-shrink: 0;
   white-space: nowrap;
+}
+
+/* ── Raw IQ Case Results List ── */
+.iq-case-list {
+  margin-top: 5px;
+  border-top: 1px solid var(--s-line);
+}
+
+.iq-case-item {
+  padding: 5px 0;
+  border-bottom: 1px solid var(--s-line);
+}
+
+.iq-case-item:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+
+.iq-case-hd {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 10.5px;
+  min-width: 0;
+}
+
+.iq-case-name {
+  min-width: 0;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.iq-case-verdict {
+  flex-shrink: 0;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+}
+
+.iq-case-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 7px;
+  margin-top: 2px;
+  font-size: 10px;
+  color: var(--s-faint);
+}
+
+.iq-case-reason {
+  margin-top: 2px;
+  font-size: 10px;
+  color: var(--s-muted);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.iq-fp-box {
+  margin-top: 4px;
+  padding: 4px 6px;
+  border-radius: 5px;
+  background: var(--s-hover);
+  font-size: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.iq-fp-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+}
+
+.iq-fp-top > span:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.iq-fp-top > span:last-child {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.iq-fp-cand {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 2px 6px;
+}
+
+.iq-fp-cand-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--s-muted);
+}
+
+.iq-fp-bar {
+  grid-column: 1 / -1;
+  height: 2px;
+  width: 100%;
+  border-radius: 1px;
+  background: var(--s-track);
+  overflow: hidden;
+}
+
+.iq-fp-bar > span {
+  display: block;
+  height: 100%;
+  width: 100%;
+  transform-origin: left center;
+  background: var(--s-info);
+}
+
+/* ── Request Phase Waterfall Bar (matches AIO desktop RequestLogInlineDetail) ── */
+.wf-wrap {
+  margin-bottom: 6px;
+}
+
+.wf-bar {
+  position: relative;
+  height: 6px;
+  width: 100%;
+  border-radius: 2px;
+  background: var(--s-track);
+  overflow: hidden;
+}
+
+.wf-seg {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  min-width: 2px;
+}
+
+.wf-legend {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2px 10px;
+  margin-top: 5px;
+  font-size: 10px;
+}
+
+.wf-item {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 5px;
+  min-width: 0;
+}
+
+.wf-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  color: var(--s-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wf-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.wf-val {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.live-phase-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+  margin-bottom: 6px;
+}
+
+.live-phase-step {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 9.5px;
+  color: var(--s-faint);
+  text-align: center;
+}
+
+.live-phase-step > i {
+  display: block;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--s-track);
+}
+
+.live-phase-step.is-done {
+  color: var(--s-muted);
+}
+
+.live-phase-step.is-current {
+  color: inherit;
+  font-weight: 500;
 }
 
 @media (prefers-reduced-motion: reduce) {
