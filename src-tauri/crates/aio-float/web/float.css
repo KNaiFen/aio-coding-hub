@@ -36,13 +36,8 @@ html, body {
 }
 
 body.dashboard {
-  overflow-x: hidden;
-  overflow-y: auto;
-  scrollbar-width: none;
+  overflow: hidden;
   user-select: none;
-}
-body.dashboard::-webkit-scrollbar {
-  display: none;
 }
 
 .num {
@@ -126,12 +121,13 @@ body.dashboard::-webkit-scrollbar {
 
 /* ── Root Viewport ── */
 .hud-viewport {
-  min-height: 100%;
+  height: 100%;
   width: 100%;
   padding: 2px;
   display: flex;
   flex-direction: column;
   gap: 8px;
+  overflow: hidden;
 }
 
 .hud-viewport.is-capsule {
@@ -382,12 +378,17 @@ body.dashboard::-webkit-scrollbar {
 .hud-stage {
   width: 100%;
   min-width: 0;
-  flex: 1 0 auto;
+  min-height: 0;
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
 }
 
 .hud-window-group {
   position: relative;
   width: 100%;
+  flex: 1 1 auto;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -398,6 +399,7 @@ body.dashboard::-webkit-scrollbar {
 .hud-window-group.layout-side {
   display: grid;
   grid-template-columns: minmax(0, var(--side-first, 0.52fr)) minmax(0, var(--side-second, 0.48fr));
+  grid-template-rows: minmax(0, 1fr);
   gap: 10px;
   align-items: start;
 }
@@ -405,7 +407,21 @@ body.dashboard::-webkit-scrollbar {
 .hud-card {
   border-radius: 11px;
   min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  flex: 0 1 auto;
+  max-height: 100%;
   overflow: hidden;
+}
+
+.hud-window-group.is-dual-stack > #prov-card {
+  flex: 0 1 auto;
+}
+
+.hud-window-group.is-dual-stack > #req-card {
+  flex: 0 1000 auto;
+  min-height: var(--req-min-h, 0px);
 }
 
 /* ── Entrance Animations (compositor-only, skipped when data-instant) ── */
@@ -472,6 +488,7 @@ body.dashboard::-webkit-scrollbar {
   font-size: 0.9em;
   cursor: move;
   min-width: 0;
+  flex-shrink: 0;
 }
 
 .locked .hud-head {
@@ -510,6 +527,16 @@ body.dashboard::-webkit-scrollbar {
 .zone-providers {
   padding: 4px 12px 6px;
   min-width: 0;
+  min-height: 0;
+  flex: 0 1 auto;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+
+.zone-providers::-webkit-scrollbar {
+  display: none;
 }
 
 .prov-list {
@@ -648,10 +675,20 @@ body.dashboard::-webkit-scrollbar {
   flex-shrink: 0;
 }
 
-/* ── Requests Card ── */
+/* ── Requests Card (invisible smooth vertical scroll, zero scrollbar chrome) ── */
 .zone-requests {
   padding: 4px 12px 6px;
   min-width: 0;
+  min-height: 0;
+  flex: 1 1 auto;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+
+.zone-requests::-webkit-scrollbar {
+  display: none;
 }
 
 .req-list {
@@ -682,12 +719,11 @@ body.dashboard::-webkit-scrollbar {
   }
 }
 
-.req-row.req-enter {
-  animation: req-slide-in 180ms var(--ease-out) both;
+.req-row.req-enter-reduced {
+  animation: reduced-fade 150ms ease both;
 }
 
-.req-row::before {
-  content: '';
+.req-rail {
   position: absolute;
   left: 12px;
   top: 6px;
@@ -695,35 +731,38 @@ body.dashboard::-webkit-scrollbar {
   width: 2px;
   border-radius: 1px;
   background: var(--st, var(--s-ok));
+  overflow: hidden;
+  contain: paint;
+  pointer-events: none;
 }
 
-/* Active request compositor-only shimmer on the 2px left rail */
-.req-row.is-active::after {
+/* Active request compositor-only shimmer strictly clipped inside the 2px left rail */
+.req-row.is-active > .req-rail::after {
   content: '';
   position: absolute;
-  left: 12px;
-  top: 6px;
-  bottom: 6px;
-  width: 2px;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 50%;
   border-radius: 1px;
-  background: linear-gradient(180deg, transparent 0%, rgba(255, 255, 255, 0.85) 50%, transparent 100%);
+  background: linear-gradient(180deg, transparent 0%, rgba(255, 255, 255, 0.92) 50%, transparent 100%);
   opacity: 0;
-  transform: translateY(-60%);
-  animation: rail-pulse 2s var(--ease-in-out) infinite;
+  transform: translateY(-100%);
+  animation: rail-pulse 1.8s var(--ease-in-out) infinite;
   pointer-events: none;
 }
 
 @keyframes rail-pulse {
   0% {
-    opacity: 0;
-    transform: translateY(-55%);
+    opacity: 0.35;
+    transform: translateY(-100%);
   }
-  40% {
-    opacity: 0.72;
+  20%, 80% {
+    opacity: 0.92;
   }
   100% {
-    opacity: 0;
-    transform: translateY(55%);
+    opacity: 0.35;
+    transform: translateY(200%);
   }
 }
 
@@ -868,18 +907,18 @@ body.dashboard::-webkit-scrollbar {
 
 /* ── Energy Saving & Reduced Motion ── */
 body.paused .pulse-dot.is-active,
-body.paused .req-row.is-active::after {
+body.paused .req-row.is-active > .req-rail::after {
   animation-play-state: paused !important;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .pulse-dot.is-active,
-  .req-row.is-active::after {
+  .req-row.is-active > .req-rail::after {
     animation: none !important;
   }
   .hud-window-group.mode-enter > .hud-card,
   .capsule.mode-enter,
-  .req-row.req-enter {
+  .req-row.req-enter-reduced {
     animation: reduced-fade 160ms ease both !important;
     animation-delay: 0ms !important;
   }

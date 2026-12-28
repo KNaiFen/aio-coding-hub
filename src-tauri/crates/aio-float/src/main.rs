@@ -2,12 +2,16 @@
 
 mod config;
 mod dashboard;
+mod hotkeys;
 mod popover;
 
 use aio_observer_protocol::CliScope;
 use aio_tui::client::ObserverClient;
 use config::{Config, ConfigPatch, Geometry, SurfacePreset, ViewMode};
 use dashboard::Dashboard;
+#[cfg(any(windows, target_os = "macos"))]
+use hotkeys::HotkeyAction;
+use hotkeys::{canonicalize_hotkeys, HotkeyManager, HotkeysStatus};
 use serde::Serialize;
 use std::{
     path::PathBuf,
@@ -26,6 +30,9 @@ struct AppState {
     path: PathBuf,
     dashboard: Dashboard,
     popover: popover::Popover,
+    hotkeys_status: HotkeysStatus,
+    content_max_size: Option<(f64, f64)>,
+    programmatic_resize_at: Option<Instant>,
     dirty_at: Option<Instant>,
     switching_mode: bool,
 }
@@ -75,6 +82,8 @@ struct Settings {
     config: Config,
     has_token: bool,
     error: Option<String>,
+    hotkeys_status: HotkeysStatus,
+    macos: bool,
 }
 
 #[tauri::command]
@@ -84,7 +93,61 @@ fn float_settings(app: AppHandle) -> Result<Settings, String> {
         config: state.config.clone(),
         has_token: state.dashboard.client.is_some(),
         error: state.dashboard.error.clone(),
+        hotkeys_status: state.hotkeys_status.clone(),
+        macos: cfg!(target_os = "macos"),
     })
+}
+
+fn emit_hotkeys_status(app: &AppHandle, status: &HotkeysStatus) {
+    let _ = app.emit("float-hotkeys", status);
+}
+
+#[tauri::command]
+async fn float_hotkeys_suspend(app: AppHandle, suspended: bool) -> Result<HotkeysStatus, String> {
+    on_main_thread(&app, move |app| {
+        let status = app.state::<HotkeyManager>().set_suspended(suspended);
+        lock_state(app)?.hotkeys_status = status.clone();
+        emit_hotkeys_status(app, &status);
+        Ok(status)
+    })
+    .await
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+pub fn handle_hotkey(app: &AppHandle, action: HotkeyAction) {
+    let result = match action {
+        HotkeyAction::Visible => toggle_visible(app),
+        HotkeyAction::ClickThrough => {
+            let next = lock_state(app).map(|state| !state.config.click_through);
+            next.and_then(|click_through| {
+                update_config(
+                    app,
+                    ConfigPatch {
+                        click_through: Some(click_through),
+                        ..ConfigPatch::default()
+                    },
+                )
+                .map(|_| ())
+            })
+        }
+        HotkeyAction::Capsule => toggle_capsule(app).map(|_| ()),
+        HotkeyAction::Lock => toggle_lock(app).map(|_| ()),
+    };
+    if let Err(error) = result {
+        report_error(app, error);
+    }
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+fn toggle_visible(app: &AppHandle) -> Result<(), String> {
+    let window = main_window(app)?;
+    let visible = window.is_visible().map_err(|_| "无法读取窗口状态")?
+        && !window.is_minimized().map_err(|_| "无法读取窗口状态")?;
+    if visible {
+        hide_main(app)
+    } else {
+        show_main(app, false)
+    }
 }
 
 #[tauri::command]
@@ -223,6 +286,122 @@ fn anchor_capsule(config: &mut Config, expanded: Geometry) {
     }
 }
 
+fn layout_max_width(view_mode: ViewMode) -> f64 {
+    match view_mode {
+        ViewMode::Side => 960.0,
+        ViewMode::Stack | ViewMode::Providers | ViewMode::Requests => 560.0,
+    }
+}
+
+fn clamp_content_bounds(
+    view_mode: ViewMode,
+    max_width: f64,
+    max_height: f64,
+    work_width: f64,
+    work_height: f64,
+) -> (f64, f64) {
+    let min_width = 160.0;
+    let min_height = 120.0;
+    let width_cap = layout_max_width(view_mode).min((work_width - 8.0).max(min_width));
+    let height_cap = (work_height - 8.0).max(min_height);
+    let eff_w = max_width.clamp(min_width, width_cap).ceil();
+    let eff_h = max_height.clamp(min_height, height_cap).ceil();
+    (eff_w, eff_h)
+}
+
+#[tauri::command]
+async fn float_set_content_bounds(
+    app: AppHandle,
+    max_width: f64,
+    max_height: f64,
+    fit_height: Option<f64>,
+) -> Result<(), String> {
+    if !max_width.is_finite()
+        || !max_height.is_finite()
+        || max_width <= 0.0
+        || max_height <= 0.0
+        || fit_height.is_some_and(|h| !h.is_finite() || h <= 0.0)
+    {
+        return Err("窗口边界参数无效".into());
+    }
+    on_main_thread(&app, move |app| {
+        let (capsule, view_mode, prev_bounds, preferred_w, preferred_h) = {
+            let state = lock_state(app)?;
+            if state.switching_mode {
+                return Ok(());
+            }
+            (
+                state.config.capsule,
+                state.config.view_mode,
+                state.content_max_size,
+                state.config.width,
+                state.config.height,
+            )
+        };
+        if capsule {
+            return Ok(());
+        }
+        let window = main_window(app)?;
+        let scale = window.scale_factor().map_err(|_| "无法读取窗口缩放比例")?;
+        let monitors = window.available_monitors().map_err(|_| "无法读取显示器")?;
+        let monitor = window
+            .current_monitor()
+            .map_err(|_| "无法读取当前显示器")?
+            .or_else(|| monitors.into_iter().next());
+        let (work_w, work_h) = match monitor {
+            Some(m) => {
+                let area = m.work_area();
+                (
+                    f64::from(area.size.width) / scale,
+                    f64::from(area.size.height) / scale,
+                )
+            }
+            None => (1920.0, 1080.0),
+        };
+        let (eff_w, eff_h) = clamp_content_bounds(view_mode, max_width, max_height, work_w, work_h);
+        let next_preferred_h = if let Some(fit) = fit_height {
+            let clamped_fit = fit.clamp(120.0, eff_h).ceil();
+            let mut state = lock_state(app)?;
+            if (state.config.height - clamped_fit).abs() >= 1.0 {
+                state.config.height = clamped_fit;
+                state.dirty_at = Some(Instant::now());
+            }
+            clamped_fit
+        } else {
+            preferred_h
+        };
+        let bounds_changed = prev_bounds
+            .is_none_or(|(pw, ph)| (pw - eff_w).abs() >= 1.0 || (ph - eff_h).abs() >= 1.0);
+        let current = window_geometry(&window)?;
+        let target_w = preferred_w.clamp(160.0, eff_w);
+        let target_h = next_preferred_h.clamp(120.0, eff_h);
+        let size_needs_adjust =
+            (current.width - target_w).abs() >= 2.0 || (current.height - target_h).abs() >= 2.0;
+
+        if !bounds_changed && !size_needs_adjust {
+            return Ok(());
+        }
+        {
+            let mut state = lock_state(app)?;
+            state.content_max_size = Some((eff_w, eff_h));
+            if size_needs_adjust {
+                state.programmatic_resize_at = Some(Instant::now());
+            }
+        }
+        window
+            .set_max_size(Some(LogicalSize::new(eff_w, eff_h)))
+            .map_err(|_| "无法设置窗口最大尺寸")?;
+        if size_needs_adjust {
+            window
+                .set_size(LogicalSize::new(target_w, target_h))
+                .map_err(|_| "无法调整窗口尺寸")?;
+            restore_visible_position(&window)?;
+        }
+        Ok(())
+    })
+    .await
+}
+
 fn apply_window(
     window: &WebviewWindow,
     config: &Config,
@@ -233,7 +412,7 @@ fn apply_window(
         let (min_height, max_width, max_height) = if config.capsule {
             (34.0, 800.0, 120.0)
         } else {
-            (120.0, 8192.0, 8192.0)
+            (120.0, layout_max_width(config.view_mode), 8192.0)
         };
         window
             .set_max_size(None::<LogicalSize<f64>>)
@@ -245,7 +424,10 @@ fn apply_window(
             .set_max_size(Some(LogicalSize::new(max_width, max_height)))
             .map_err(|_| "无法设置窗口最大尺寸")?;
         window
-            .set_size(LogicalSize::new(geometry.width, geometry.height))
+            .set_size(LogicalSize::new(
+                geometry.width.min(max_width),
+                geometry.height.min(max_height),
+            ))
             .map_err(|_| "无法设置窗口尺寸")?;
         if geometry.x.is_some() || geometry.y.is_some() {
             let current = window_geometry(window)?;
@@ -279,7 +461,20 @@ fn update_config(app: &AppHandle, patch: ConfigPatch) -> Result<Config, String> 
         .capsule
         .is_some_and(|capsule| capsule != previous.capsule);
     if switching {
-        previous.set_geometry(window_geometry(&window)?);
+        let current = window_geometry(&window)?;
+        let preserve_height = !previous.capsule
+            && lock_state(app)?
+                .content_max_size
+                .is_some_and(|(_, max_h)| previous.height > max_h);
+        let preserved = Geometry {
+            height: if preserve_height {
+                previous.height
+            } else {
+                current.height
+            },
+            ..current
+        };
+        previous.set_geometry(preserved);
     }
     let mut next = previous.clone();
     patch.apply(&mut next);
@@ -287,29 +482,33 @@ fn update_config(app: &AppHandle, patch: ConfigPatch) -> Result<Config, String> 
         .ok_or("CLI 范围无效")?
         .as_str()
         .into();
+    next.hotkeys = canonicalize_hotkeys(&next.hotkeys)?;
     if switching && next.capsule {
         anchor_capsule(&mut next, previous.geometry());
     }
     next.validate()?;
+    let layout_changed = next.view_mode != previous.view_mode || switching;
+    let hotkeys_changed = next.hotkeys != previous.hotkeys;
     let geometry_changed = switching || next.geometry() != previous.geometry();
     let window_changed = geometry_changed
+        || layout_changed
         || next.locked != previous.locked
         || next.always_on_top != previous.always_on_top
         || next.click_through != previous.click_through;
-    if geometry_changed || (next.click_through && !previous.click_through) {
+    if geometry_changed || layout_changed || (next.click_through && !previous.click_through) {
         popover::hide_now(app)?;
     }
-    lock_state(app)?.switching_mode = geometry_changed;
+    lock_state(app)?.switching_mode = geometry_changed || layout_changed;
     let result = (|| {
         if window_changed {
-            apply_window(&window, &next, geometry_changed)?;
+            apply_window(&window, &next, geometry_changed || layout_changed)?;
         }
         config::save(&path, &next)
     })();
 
     if let Err(error) = result {
         let rollback = if window_changed {
-            apply_window(&window, &previous, geometry_changed)
+            apply_window(&window, &previous, geometry_changed || layout_changed)
         } else {
             Ok(())
         };
@@ -319,14 +518,29 @@ fn update_config(app: &AppHandle, patch: ConfigPatch) -> Result<Config, String> 
             Err(rollback) => Err(format!("{error}；无法恢复窗口：{rollback}")),
         };
     }
+    let next_hotkeys_status = if hotkeys_changed {
+        Some(app.state::<HotkeyManager>().apply(&next.hotkeys))
+    } else {
+        None
+    };
     {
         let mut state = lock_state(app)?;
         state.config = next.clone();
         state.switching_mode = false;
         state.dirty_at = None;
+        if layout_changed || geometry_changed {
+            state.content_max_size = None;
+            state.programmatic_resize_at = Some(Instant::now());
+        }
+        if let Some(status) = &next_hotkeys_status {
+            state.hotkeys_status = status.clone();
+        }
         if next.scope != previous.scope || next.bucket_count != previous.bucket_count {
             state.dashboard.invalidate();
         }
+    }
+    if let Some(status) = &next_hotkeys_status {
+        emit_hotkeys_status(app, status);
     }
     let tray = update_tray(app, &next);
     emit_config(app, &next)?;
@@ -423,7 +637,7 @@ async fn float_open_settings(app: AppHandle) -> Result<(), String> {
         window
     } else {
         // Creating WebViews in synchronous callbacks can deadlock on Windows.
-        tauri::WebviewWindowBuilder::new(
+        let window = tauri::WebviewWindowBuilder::new(
             &app,
             "settings",
             tauri::WebviewUrl::App("settings.html".into()),
@@ -436,7 +650,21 @@ async fn float_open_settings(app: AppHandle) -> Result<(), String> {
         .center()
         .visible(false)
         .build()
-        .map_err(|_| "无法创建设置窗口")?
+        .map_err(|_| "无法创建设置窗口")?;
+        let resume_app = app.clone();
+        window.on_window_event(move |event| {
+            if matches!(
+                event,
+                WindowEvent::CloseRequested { .. } | WindowEvent::Destroyed
+            ) {
+                let status = resume_app.state::<HotkeyManager>().set_suspended(false);
+                if let Ok(mut state) = lock_state(&resume_app) {
+                    state.hotkeys_status = status.clone();
+                }
+                emit_hotkeys_status(&resume_app, &status);
+            }
+        });
+        window
     };
     window.show().map_err(|_| "无法显示设置")?;
     window.set_focus().map_err(|_| "无法聚焦设置".into())
@@ -491,18 +719,38 @@ fn menu(app: &AppHandle, config: &Config) -> tauri::Result<Menu<tauri::Wry>> {
             &check("hud", "HUD", config.surface == SurfacePreset::Hud)?,
         ],
     )?;
+    let with_hotkey = |label: &str, action: hotkeys::HotkeyAction| -> String {
+        match config.hotkeys.get(action) {
+            Some(shortcut) if !shortcut.is_empty() => format!("{label} ({shortcut})"),
+            _ => label.to_string(),
+        }
+    };
     Menu::with_items(
         app,
         &[
             &scope,
             &views,
             &surfaces,
-            &item("capsule", "切换胶囊 / 展开形态")?,
-            &check("lock", "锁定窗口 (l)", config.locked)?,
+            &item(
+                "capsule",
+                &with_hotkey("切换胶囊 / 展开形态", hotkeys::HotkeyAction::Capsule),
+            )?,
+            &check(
+                "lock",
+                &with_hotkey("锁定窗口", hotkeys::HotkeyAction::Lock),
+                config.locked,
+            )?,
             &check("top", "始终置顶", config.always_on_top)?,
-            &check("through", "鼠标穿透", config.click_through)?,
+            &check(
+                "through",
+                &with_hotkey("鼠标穿透", hotkeys::HotkeyAction::ClickThrough),
+                config.click_through,
+            )?,
             &item("settings", "打开设置菜单…")?,
-            &item("show", "显示窗口 / 取消穿透")?,
+            &item(
+                "show",
+                &with_hotkey("显示窗口 / 取消穿透", hotkeys::HotkeyAction::Visible),
+            )?,
             &item("hide", "隐藏悬浮窗")?,
             &PredefinedMenuItem::separator(app)?,
             &item("quit", "退出 AIO Float")?,
@@ -579,7 +827,7 @@ fn update_tray(app: &AppHandle, config: &Config) -> Result<(), String> {
     Ok(())
 }
 
-fn record_geometry(app: &AppHandle) -> Result<(), String> {
+fn record_geometry(app: &AppHandle, size_event: bool) -> Result<(), String> {
     popover::hide_now(app)?;
     if lock_state(app)?.switching_mode {
         return Ok(());
@@ -592,7 +840,20 @@ fn record_geometry(app: &AppHandle) -> Result<(), String> {
     let mut state = lock_state(app)?;
     if geometry.width > 0.0 && geometry.height > 0.0 && !state.switching_mode {
         let before = state.config.geometry();
-        state.config.set_geometry(geometry);
+        let ignore_size = size_event
+            && state
+                .programmatic_resize_at
+                .is_some_and(|at| at.elapsed() < Duration::from_millis(180));
+        let next = if ignore_size {
+            Geometry {
+                width: before.width,
+                height: before.height,
+                ..geometry
+            }
+        } else {
+            geometry
+        };
+        state.config.set_geometry(next);
         if before != state.config.geometry() {
             state.dirty_at = Some(Instant::now());
         }
@@ -671,6 +932,8 @@ fn main() {
             float_toggle_capsule,
             float_set_scope,
             float_toggle_lock,
+            float_set_content_bounds,
+            float_hotkeys_suspend,
             float_menu,
             float_open_settings,
             dashboard::float_probe_provider,
@@ -694,15 +957,21 @@ fn main() {
                 .and_then(|entry| entry.get_password().ok())
                 .and_then(|token| ObserverClient::remote(&config.ip, config.port, &token).ok());
             let needs_settings = client.is_none();
+            let handle = app.handle();
+            let hotkey_manager = HotkeyManager::new(handle.clone());
+            let hotkeys_status = hotkey_manager.apply(&config.hotkeys);
+            app.manage(hotkey_manager);
             app.manage(Mutex::new(AppState {
                 config: config.clone(),
                 path,
                 dashboard: Dashboard::new(client, error),
                 popover: popover::Popover::default(),
+                hotkeys_status,
+                content_max_size: None,
+                programmatic_resize_at: None,
                 dirty_at: None,
                 switching_mode: false,
             }));
-            let handle = app.handle();
             popover::setup(handle)?;
             let window = main_window(handle)?;
             #[cfg(target_os = "windows")]
@@ -720,9 +989,10 @@ fn main() {
             let event_app = handle.clone();
             window.on_window_event(move |event| {
                 let result = match event {
-                    WindowEvent::Moved(_)
-                    | WindowEvent::Resized(_)
-                    | WindowEvent::ScaleFactorChanged { .. } => record_geometry(&event_app),
+                    WindowEvent::Moved(_) => record_geometry(&event_app, false),
+                    WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
+                        record_geometry(&event_app, true)
+                    }
                     WindowEvent::CloseRequested { api, .. } => {
                         api.prevent_close();
                         hide_main(&event_app)
@@ -749,6 +1019,7 @@ fn main() {
         .expect("AIO Float startup failed")
         .run(|app, event| {
             if matches!(event, tauri::RunEvent::Exit) {
+                app.state::<HotkeyManager>().shutdown();
                 let result =
                     lock_state(app).and_then(|state| config::save(&state.path, &state.config));
                 if let Err(error) = result {
@@ -779,5 +1050,21 @@ mod tests {
         assert_eq!(config.capsule_x, Some(-454.0));
         assert_eq!(config.capsule_y, Some(-17.0));
         assert_eq!(config.x, None);
+    }
+
+    #[test]
+    fn content_bounds_respect_layout_caps_and_work_area() {
+        assert_eq!(
+            clamp_content_bounds(ViewMode::Stack, 900.0, 420.0, 1920.0, 1040.0),
+            (560.0, 420.0)
+        );
+        assert_eq!(
+            clamp_content_bounds(ViewMode::Side, 900.0, 1600.0, 1920.0, 1040.0),
+            (900.0, 1032.0)
+        );
+        assert_eq!(
+            clamp_content_bounds(ViewMode::Providers, 100.0, 60.0, 1920.0, 1040.0),
+            (160.0, 120.0)
+        );
     }
 }

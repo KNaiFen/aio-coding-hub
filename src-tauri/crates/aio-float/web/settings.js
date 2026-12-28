@@ -1,5 +1,6 @@
 import {
   DEFAULT_CONFIG,
+  HOTKEY_ACTIONS,
   buildPreviewSnapshot,
   buildProviderSubParts,
   clearNode,
@@ -7,6 +8,7 @@ import {
   el,
   formatCostShort,
   formatDuration,
+  formatShortcutDisplay,
   formatTokens,
   getCapsuleRate,
   getCompactionInfo,
@@ -21,6 +23,7 @@ import {
   getRequestStatus,
   getRequestTimingMs,
   getRouteSummaryCompact,
+  keyboardEventToShortcut,
   normalizeConfig,
   orderAndSliceProviders,
   scopeLabel,
@@ -35,6 +38,9 @@ const byId = (id) => document.getElementById(id);
 const tabs = [...document.querySelectorAll('[role=tab]')];
 
 let config = normalizeConfig(DEFAULT_CONFIG);
+let hotkeysStatus = {};
+let isMac = false;
+let recordingAction = null;
 let debounceTimer = null;
 let pendingPatch = {};
 
@@ -113,7 +119,7 @@ function syncControls() {
 
   byId('requestCount').value = String(config.requestCount);
   byId('requestCount-value').value = `${config.requestCount} 条`;
-  setRangeProgress(byId('requestCount'), 1, 30, config.requestCount);
+  setRangeProgress(byId('requestCount'), 1, 50, config.requestCount);
 
   byId('capsule').checked = config.capsule;
   byId('pinAbnormal').checked = config.pinAbnormal;
@@ -126,7 +132,76 @@ function syncControls() {
     chip.setAttribute('aria-pressed', String(Boolean(config.fields[key])));
   });
 
+  syncHotkeysUi();
   renderPreview();
+}
+
+function syncHotkeysUi() {
+  for (const { key } of HOTKEY_ACTIONS) {
+    const btn = document.querySelector(`[data-hotkey-rec="${key}"]`);
+    const clearBtn = document.querySelector(`[data-hotkey-clear="${key}"]`);
+    const statusEl = document.querySelector(`[data-hotkey-status="${key}"]`);
+    const combo = config.hotkeys?.[key] || null;
+    const isRec = recordingAction === key;
+    if (btn) {
+      const display = isRec ? '请按下组合键…' : formatShortcutDisplay(combo, isMac);
+      btn.classList.toggle('is-recording', isRec);
+      btn.classList.toggle('is-bound', Boolean(combo) && !isRec);
+      btn.textContent = display;
+      btn.title = isRec ? '请按下组合键，Esc 取消' : display;
+    }
+    if (clearBtn) {
+      clearBtn.hidden = !combo || isRec;
+    }
+    if (statusEl) {
+      const st = hotkeysStatus?.[key];
+      statusEl.className = 'hotkey-status';
+      if (isRec) {
+        statusEl.textContent = '录入中';
+        statusEl.classList.add('is-recording');
+      } else if (!combo) {
+        statusEl.textContent = '';
+      } else if (st?.error) {
+        statusEl.textContent = st.error;
+        statusEl.classList.add('is-error');
+      } else if (st?.registered) {
+        statusEl.textContent = '已生效';
+        statusEl.classList.add('is-ok');
+      } else {
+        statusEl.textContent = '';
+      }
+    }
+  }
+}
+
+function stopRecording(resume = true) {
+  if (!recordingAction) return;
+  recordingAction = null;
+  syncHotkeysUi();
+  if (resume) {
+    void invoke('float_hotkeys_suspend', { suspended: false })
+      .then((status) => {
+        if (status && typeof status === 'object') {
+          hotkeysStatus = status;
+          syncHotkeysUi();
+        }
+      })
+      .catch(() => {});
+  }
+}
+
+function startRecording(action) {
+  if (recordingAction === action) {
+    stopRecording(true);
+    return;
+  }
+  const alreadyRecording = Boolean(recordingAction);
+  recordingAction = action;
+  setFeedback('customize-error', '');
+  syncHotkeysUi();
+  if (!alreadyRecording) {
+    void invoke('float_hotkeys_suspend', { suspended: true }).catch(() => {});
+  }
 }
 
 function buildPreviewHead(snap) {
@@ -292,13 +367,17 @@ function renderPreview() {
 }
 
 function mergePatch(patch) {
+  const next = { ...config, ...patch };
   if (patch.fields) {
-    config = normalizeConfig({ ...config, ...patch, fields: { ...config.fields, ...patch.fields } });
+    next.fields = { ...config.fields, ...patch.fields };
     pendingPatch = { ...pendingPatch, ...patch, fields: { ...(pendingPatch.fields || {}), ...patch.fields } };
+  } else if (patch.hotkeys) {
+    next.hotkeys = { ...config.hotkeys, ...patch.hotkeys };
+    pendingPatch = { ...pendingPatch, ...patch, hotkeys: { ...(pendingPatch.hotkeys || {}), ...patch.hotkeys } };
   } else {
-    config = normalizeConfig({ ...config, ...patch });
     pendingPatch = { ...pendingPatch, ...patch };
   }
+  config = normalizeConfig(next);
 }
 
 async function flushPatch() {
@@ -318,6 +397,12 @@ async function flushPatch() {
     setFeedback('customize-error', '');
   } catch (err) {
     setFeedback('customize-error', String(err));
+    const res = await invoke('float_settings').catch(() => null);
+    if (res?.config && Object.keys(pendingPatch).length === 0) {
+      config = normalizeConfig(res.config);
+      if (res.hotkeysStatus) hotkeysStatus = res.hotkeysStatus;
+      syncControls();
+    }
   }
 }
 
@@ -389,6 +474,96 @@ document.querySelectorAll('[data-field]').forEach((chip) => {
   });
 });
 
+// ── Bind Global Hotkey Recorders ──
+
+document.querySelectorAll('[data-hotkey-rec]').forEach((btn) => {
+  const action = btn.dataset.hotkeyRec;
+  btn.addEventListener('click', () => startRecording(action));
+});
+
+document.querySelectorAll('[data-hotkey-clear]').forEach((btn) => {
+  const action = btn.dataset.hotkeyClear;
+  btn.addEventListener('click', () => {
+    if (recordingAction) stopRecording(true);
+    commitPatch({ hotkeys: { [action]: null } });
+  });
+});
+
+window.addEventListener('keydown', (event) => {
+  if (!recordingAction) return;
+  event.preventDefault();
+  event.stopPropagation();
+  if (event.repeat || event.isComposing) return;
+
+  const action = recordingAction;
+  if (event.key === 'Escape') {
+    stopRecording(true);
+    return;
+  }
+  if (
+    (event.key === 'Backspace' || event.key === 'Delete') &&
+    !event.ctrlKey && !event.altKey && !event.shiftKey && !event.metaKey
+  ) {
+    stopRecording(false);
+    void invoke('float_update_config', { patch: { hotkeys: { [action]: null } } })
+      .then((updated) => {
+        if (updated) config = normalizeConfig(updated);
+        setFeedback('customize-error', '');
+        return invoke('float_hotkeys_suspend', { suspended: false });
+      })
+      .then((status) => {
+        if (status && typeof status === 'object') hotkeysStatus = status;
+        syncControls();
+      })
+      .catch((err) => {
+        setFeedback('customize-error', String(err));
+        void invoke('float_hotkeys_suspend', { suspended: false }).catch(() => {});
+        syncControls();
+      });
+    return;
+  }
+
+  const parsed = keyboardEventToShortcut(event);
+  if (parsed.ignore) return;
+  if (!parsed.ok) {
+    setFeedback('customize-error', parsed.reason);
+    return;
+  }
+
+  const conflict = HOTKEY_ACTIONS.find(
+    ({ key }) => key !== action && config.hotkeys?.[key] === parsed.combo,
+  );
+  if (conflict) {
+    setFeedback('customize-error', `快捷键 ${formatShortcutDisplay(parsed.combo, isMac)} 与「${conflict.label}」冲突`);
+    return;
+  }
+
+  stopRecording(false);
+  void invoke('float_update_config', { patch: { hotkeys: { [action]: parsed.combo } } })
+    .then((updated) => {
+      if (updated) config = normalizeConfig(updated);
+      setFeedback('customize-error', '');
+      return invoke('float_hotkeys_suspend', { suspended: false });
+    })
+    .then((status) => {
+      if (status && typeof status === 'object') hotkeysStatus = status;
+      syncControls();
+    })
+    .catch((err) => {
+      setFeedback('customize-error', String(err));
+      void invoke('float_hotkeys_suspend', { suspended: false }).catch(() => {});
+      syncControls();
+    });
+}, true);
+
+window.addEventListener('blur', () => {
+  if (recordingAction) stopRecording(true);
+});
+
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && recordingAction) stopRecording(true);
+});
+
 // ── Bind Connection Form ──
 
 byId('token-visibility').addEventListener('click', () => {
@@ -434,6 +609,8 @@ async function load() {
   try {
     const res = await invoke('float_settings');
     config = normalizeConfig(res.config);
+    hotkeysStatus = res.hotkeysStatus || {};
+    isMac = Boolean(res.macos);
     byId('ip').value = config.ip;
     byId('port').value = String(config.port);
     byId('token').placeholder = res.hasToken ? '已安全保存' : '输入访问令牌';
@@ -457,6 +634,11 @@ if (listen) {
     if (!payload || Object.keys(pendingPatch).length > 0) return;
     config = normalizeConfig(payload);
     syncControls();
+  });
+  await listen('float-hotkeys', ({ payload }) => {
+    if (!payload || typeof payload !== 'object') return;
+    hotkeysStatus = payload;
+    syncHotkeysUi();
   });
 }
 

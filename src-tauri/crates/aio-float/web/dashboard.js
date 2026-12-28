@@ -58,11 +58,17 @@ const state = {
 };
 
 let lastCapsuleMode = null;
+let lastRequestCount = null;
+let pendingFitRequestRows = false;
 let pendingInstantSwitch = false;
 let transientTimer = null;
 let instantTimer = null;
+let boundsRaf = 0;
+let lastSentBounds = null;
 let initializedKeys = false;
 const seenRequestKeys = new Set();
+const reducedMotionQuery = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+const rowAnimTimers = new Map();
 
 // Keyed DOM caches so snapshot pushes update nodes in-place without losing hover state.
 const provNodes = new Map();
@@ -154,6 +160,7 @@ function ensureCardSkeletons() {
     provCardEl.appendChild(provHeadEl.root);
     provCardEl.appendChild(provZoneEl);
     attachProviderEvents(provListEl);
+    attachScrollDismiss(provZoneEl);
   }
   if (!reqHeadEl) {
     reqHeadEl = buildHeaderNode();
@@ -163,7 +170,19 @@ function ensureCardSkeletons() {
     reqCardEl.appendChild(reqHeadEl.root);
     reqCardEl.appendChild(reqZoneEl);
     attachRequestEvents(reqListEl);
+    attachScrollDismiss(reqZoneEl);
   }
+}
+
+function attachScrollDismiss(scrollEl) {
+  let lock = false;
+  scrollEl.addEventListener('scroll', () => {
+    if (hoverInfo && !lock) {
+      lock = true;
+      hidePopover(true);
+      requestAnimationFrame(() => { lock = false; });
+    }
+  }, { passive: true });
 }
 
 function updateHeaderNode(head, visible) {
@@ -415,7 +434,23 @@ function updateProviderList() {
   }
 }
 
+function clearRowAnimation(key, node) {
+  const timer = rowAnimTimers.get(key);
+  if (timer) {
+    clearTimeout(timer);
+    rowAnimTimers.delete(key);
+  }
+  if (!node) return;
+  node.style.transition = '';
+  node.style.transform = '';
+  node.style.opacity = '';
+  node.style.transformOrigin = '';
+  node.style.willChange = '';
+  node.classList.remove('req-enter-reduced');
+}
+
 function createRequestNode(reqKey) {
+  const rail = el('span', { class: 'req-rail', 'aria-hidden': 'true' });
   const model = el('span', { class: 'req-model num' });
   const rightTop = el('span', { class: 'req-right-top num' });
   const top = el('div', { class: 'req-top' }, [model, rightTop]);
@@ -426,8 +461,10 @@ function createRequestNode(reqKey) {
 
   const toks = el('div', { class: 'req-toks num' });
 
-  const root = el('div', { class: 'req-row', 'data-req-key': reqKey }, [top, meta, toks]);
-  root.addEventListener('animationend', () => root.classList.remove('req-enter'));
+  const root = el('div', { class: 'req-row', 'data-req-key': reqKey }, [rail, top, meta, toks]);
+  root.addEventListener('animationend', (event) => {
+    if (event.target === root) root.classList.remove('req-enter-reduced');
+  });
   return { root, model, rightTop, metaLeft, metaRight, toks };
 }
 
@@ -453,12 +490,40 @@ function updateRequestList() {
     }
   }
 
-  const limit = Math.max(1, Number(cfg.requestCount) || 5);
-  const items = combined.slice(0, limit);
+  // Render all snapshot requests (up to 50 terminal + active) so the requests card scrolls seamlessly.
+  const items = combined;
 
   let emptyMsg = '';
   if (!hasAvail && snap) emptyMsg = '请求记录暂不可用';
   else if (items.length === 0) emptyMsg = '暂无请求';
+
+  const reduceMotion = Boolean(reducedMotionQuery?.matches);
+  const canAnimate = initializedKeys && !pendingInstantSwitch && !document.hidden;
+  const zoneRectBefore = reqZoneEl.getBoundingClientRect();
+  const scrolledDown = reqZoneEl.scrollTop > 4;
+
+  // Capture reading anchor when scrolled down, or pre-update row tops for FLIP push-down.
+  let scrollAnchor = null;
+  const prevTops = new Map();
+  if (scrolledDown && reqListEl.children.length > 0) {
+    for (const child of reqListEl.children) {
+      const rect = child.getBoundingClientRect();
+      if (rect.bottom > zoneRectBefore.top + 1) {
+        scrollAnchor = {
+          key: child.getAttribute('data-req-key'),
+          offset: rect.top - zoneRectBefore.top,
+        };
+        break;
+      }
+    }
+  } else if (canAnimate && !reduceMotion && reqListEl.children.length > 0) {
+    const sampleMax = Math.min(reqListEl.children.length, 24);
+    for (let i = 0; i < sampleMax; i += 1) {
+      const child = reqListEl.children[i];
+      const key = child.getAttribute('data-req-key');
+      if (key) prevTops.set(key, child.getBoundingClientRect().top);
+    }
+  }
 
   reqEmptyEl.hidden = !emptyMsg;
   setText(reqEmptyEl, emptyMsg);
@@ -466,6 +531,7 @@ function updateRequestList() {
 
   const activeKeys = new Set();
   const orderedNodes = [];
+  const newlyArrived = [];
 
   for (const r of items) {
     const key = String(r.key);
@@ -479,7 +545,7 @@ function updateRequestList() {
     if (!entry) {
       entry = createRequestNode(key);
       reqNodes.set(key, entry);
-      if (isNewArrival) entry.root.classList.add('req-enter');
+      if (isNewArrival) newlyArrived.push({ key, node: entry.root });
     }
 
     const st = getRequestStatus(r);
@@ -536,6 +602,7 @@ function updateRequestList() {
 
   for (const [key, entry] of reqNodes.entries()) {
     if (!activeKeys.has(key)) {
+      clearRowAnimation(key, entry.root);
       entry.root.remove();
       reqNodes.delete(key);
     }
@@ -544,6 +611,76 @@ function updateRequestList() {
   for (let i = 0; i < orderedNodes.length; i += 1) {
     if (reqListEl.children[i] !== orderedNodes[i]) {
       reqListEl.insertBefore(orderedNodes[i], reqListEl.children[i] || null);
+    }
+  }
+
+  // Keep user's scrolled reading position rock-steady when new requests arrive above.
+  if (scrolledDown && scrollAnchor?.key) {
+    const anchorEntry = reqNodes.get(scrollAnchor.key);
+    if (anchorEntry) {
+      const zoneRectAfter = reqZoneEl.getBoundingClientRect();
+      const nextOffset = anchorEntry.root.getBoundingClientRect().top - zoneRectAfter.top;
+      const delta = nextOffset - scrollAnchor.offset;
+      if (Math.abs(delta) >= 1) {
+        reqZoneEl.scrollTop += delta;
+      }
+    }
+  } else if (canAnimate && newlyArrived.length > 0) {
+    if (reduceMotion) {
+      for (const { node } of newlyArrived) {
+        node.classList.remove('req-enter-reduced');
+        void node.offsetWidth;
+        node.classList.add('req-enter-reduced');
+      }
+    } else {
+      // Beat 1: existing rows glide smoothly downward (last visible row moves out of clip bounds).
+      // Beat 2: newly arrived row emerges into the opened top slot after an 80ms stagger.
+      const shifted = [];
+      const newKeySet = new Set(newlyArrived.map((item) => item.key));
+      const checkMax = Math.min(orderedNodes.length, 24);
+      for (let i = 0; i < checkMax; i += 1) {
+        const node = orderedNodes[i];
+        const key = node.getAttribute('data-req-key');
+        if (!key || newKeySet.has(key)) continue;
+        const oldTop = prevTops.get(key);
+        if (oldTop == null) continue;
+        clearRowAnimation(key, node);
+        const dy = node.getBoundingClientRect().top - oldTop;
+        if (Math.abs(dy) > 0.5) {
+          shifted.push({ key, node, dy });
+        }
+      }
+
+      if (shifted.length > 0 || newlyArrived.length > 0) {
+        for (const { node, dy } of shifted) {
+          node.style.transition = 'none';
+          node.style.transform = `translateY(${(-dy).toFixed(1)}px)`;
+          node.style.willChange = 'transform';
+        }
+        for (const { key, node } of newlyArrived) {
+          clearRowAnimation(key, node);
+          node.style.transition = 'none';
+          node.style.opacity = '0';
+          node.style.transform = 'translateY(-6px) scale(0.975)';
+          node.style.transformOrigin = 'center top';
+          node.style.willChange = 'transform, opacity';
+        }
+        void reqListEl.offsetHeight;
+
+        const ease = 'cubic-bezier(0.23, 1, 0.32, 1)';
+        for (const { key, node } of shifted) {
+          node.style.transition = `transform 210ms ${ease}`;
+          node.style.transform = 'translateY(0)';
+          rowAnimTimers.set(key, setTimeout(() => clearRowAnimation(key, node), 260));
+        }
+        const enterDelay = shifted.length > 0 ? 80 : 0;
+        for (const { key, node } of newlyArrived) {
+          node.style.transition = `opacity 180ms ${ease} ${enterDelay}ms, transform 190ms ${ease} ${enterDelay}ms`;
+          node.style.opacity = '1';
+          node.style.transform = 'none';
+          rowAnimTimers.set(key, setTimeout(() => clearRowAnimation(key, node), enterDelay + 240));
+        }
+      }
     }
   }
 
@@ -641,6 +778,93 @@ function sendPopoverShow(anchorEl, payload) {
   }).catch(() => {});
 }
 
+function measureCardNaturalHeight(cardEl, headEl, zoneEl) {
+  if (!cardEl || cardEl.hidden) return 0;
+  const cardStyle = getComputedStyle(cardEl);
+  const borderY = (parseFloat(cardStyle.borderTopWidth) || 0) + (parseFloat(cardStyle.borderBottomWidth) || 0);
+  const headH = headEl && !headEl.root.hidden ? headEl.root.offsetHeight : 0;
+  const zoneH = zoneEl ? zoneEl.scrollHeight : 0;
+  return Math.ceil(borderY + headH + zoneH);
+}
+
+function measureRequestRowsHeight(rowCount) {
+  if (!reqCardEl || reqCardEl.hidden) return 0;
+  const cardStyle = getComputedStyle(reqCardEl);
+  const borderY = (parseFloat(cardStyle.borderTopWidth) || 0) + (parseFloat(cardStyle.borderBottomWidth) || 0);
+  const headH = reqHeadEl && !reqHeadEl.root.hidden ? reqHeadEl.root.offsetHeight : 0;
+  const zoneStyle = getComputedStyle(reqZoneEl);
+  const padY = (parseFloat(zoneStyle.paddingTop) || 0) + (parseFloat(zoneStyle.paddingBottom) || 0);
+  const rows = reqListEl?.children || [];
+  if (rows.length === 0) return Math.ceil(borderY + headH + (reqZoneEl?.scrollHeight || 40));
+  const take = Math.min(rowCount, rows.length);
+  let sum = 0;
+  for (let i = 0; i < take; i += 1) {
+    sum += rows[i].offsetHeight;
+  }
+  return Math.ceil(borderY + headH + padY + sum);
+}
+
+function scheduleBoundsSync(fitRows = false) {
+  if (fitRows) pendingFitRequestRows = true;
+  if (boundsRaf) return;
+  boundsRaf = requestAnimationFrame(() => {
+    boundsRaf = 0;
+    const cfg = state.config;
+    const wantFit = pendingFitRequestRows;
+    pendingFitRequestRows = false;
+    if (cfg.capsule) return;
+
+    const vpPadY = 4; // 2px top + 2px bottom
+    const statusH = !statusBarEl.hidden ? statusBarEl.offsetHeight + 8 : 0;
+    const maxW = cfg.viewMode === 'side' ? 960 : 560;
+    let maxH = 160;
+    let fitH = null;
+
+    if (!state.snapshot) {
+      maxH = Math.max(120, Math.ceil(emptyCardEl.offsetHeight + vpPadY));
+    } else {
+      const showProv = cfg.viewMode !== 'requests';
+      const showReq = cfg.viewMode !== 'providers';
+      const provH = showProv ? measureCardNaturalHeight(provCardEl, provHeadEl, provZoneEl) : 0;
+      const reqH = showReq ? measureCardNaturalHeight(reqCardEl, reqHeadEl, reqZoneEl) : 0;
+      setStyleProp(reqCardEl, '--req-min-h', showReq ? `${Math.min(96, reqH)}px` : '0px');
+      if (cfg.viewMode === 'side') {
+        maxH = Math.max(provH, reqH) + statusH + vpPadY;
+        if (wantFit && showReq) {
+          const targetReqH = measureRequestRowsHeight(cfg.requestCount);
+          fitH = Math.max(provH, targetReqH) + statusH + vpPadY;
+        }
+      } else {
+        const gap = showProv && showReq ? 10 : 0;
+        maxH = provH + reqH + gap + statusH + vpPadY;
+        if (wantFit && showReq) {
+          const targetReqH = measureRequestRowsHeight(cfg.requestCount);
+          fitH = provH + targetReqH + gap + statusH + vpPadY;
+        }
+      }
+    }
+
+    const roundedW = Math.ceil(maxW);
+    const roundedH = Math.max(120, Math.ceil(maxH));
+    const roundedFit = fitH != null ? Math.max(120, Math.ceil(fitH)) : null;
+
+    if (
+      roundedFit == null &&
+      lastSentBounds &&
+      lastSentBounds.w === roundedW &&
+      Math.abs(lastSentBounds.h - roundedH) < 2
+    ) {
+      return;
+    }
+    lastSentBounds = { w: roundedW, h: roundedH };
+    void invoke('float_set_content_bounds', {
+      maxWidth: roundedW,
+      maxHeight: roundedH,
+      fitHeight: roundedFit,
+    }).catch(() => {});
+  });
+}
+
 function render() {
   const cfg = state.config;
   const surf = effectiveSurface(cfg);
@@ -653,11 +877,15 @@ function render() {
   const modeChanged = lastCapsuleMode !== null && lastCapsuleMode !== cfg.capsule;
   lastCapsuleMode = cfg.capsule;
 
+  const reqCountChanged = lastRequestCount !== null && lastRequestCount !== cfg.requestCount;
+  lastRequestCount = cfg.requestCount;
+
   if (cfg.capsule) {
     capsuleEl.hidden = false;
     hudStageEl.hidden = true;
     emptyCardEl.hidden = true;
     statusBarEl.hidden = true;
+    lastSentBounds = null;
     renderCapsule(surfCls, alpha);
     if (modeChanged) {
       hidePopover(true);
@@ -677,6 +905,7 @@ function render() {
     statusBarEl.hidden = true;
     renderEmptyCard(surfCls, alpha);
     hidePopover(true);
+    scheduleBoundsSync(false);
     return;
   }
 
@@ -694,6 +923,7 @@ function render() {
   setStyleProp(hudGroupEl, '--side-first', `${cfg.sideRatio.toFixed(2)}fr`);
   setStyleProp(hudGroupEl, '--side-second', `${(1 - cfg.sideRatio).toFixed(2)}fr`);
   hudGroupEl.classList.toggle('layout-side', isSide);
+  hudGroupEl.classList.toggle('is-dual-stack', !isSide && showProv && showReq);
 
   provCardEl.hidden = !showProv;
   reqCardEl.hidden = !showReq;
@@ -718,6 +948,7 @@ function render() {
   if (showProv) updateProviderList();
   if (showReq) updateRequestList();
   updateStatusBar();
+  scheduleBoundsSync(reqCountChanged);
 
   if (modeChanged && !pendingInstantSwitch) {
     hudGroupEl.classList.remove('mode-enter');
@@ -1010,6 +1241,17 @@ if (listen) {
 
 await document.fonts.load('12px Cascadia').catch(() => {});
 document.body.classList.toggle('paused', document.hidden);
+
+if (typeof ResizeObserver === 'function') {
+  let prevWidth = viewportEl.clientWidth;
+  const ro = new ResizeObserver(() => {
+    if (viewportEl.clientWidth !== prevWidth) {
+      prevWidth = viewportEl.clientWidth;
+      scheduleBoundsSync(false);
+    }
+  });
+  ro.observe(viewportEl);
+}
 
 const initial = await callSafe('float_state');
 if (initial) applyFloatState(initial);

@@ -1,19 +1,25 @@
 import {
   AVAILABILITY_META,
+  IQ_FINGERPRINT_DECISION_LABELS,
+  IQ_JUDGE_MODE_LABELS,
   IQ_VERDICT_META,
+  LIVE_PHASE_STEPS,
   buildOauthSegments,
+  buildRequestTimingWaterfall,
   buildSpendSegments,
   clearNode,
   cliLabel,
   el,
+  formatClockPoint,
   formatClockRange,
+  formatCountdownUnix,
   formatCost,
   formatDuration,
   formatProbeSummary,
   formatTokens,
   getCompactionInfo,
   getHopOutcome,
-  getIqBucketDescription,
+  getIqRunCases,
   getProviderActiveRunLabel,
   getProviderCircuitText,
   getProviderIqBadge,
@@ -62,7 +68,11 @@ function scheduleResize() {
   resizeRaf = requestAnimationFrame(() => {
     resizeRaf = 0;
     if (!isShown || stackEl.hidden) return;
-    const height = Math.max(1, Math.ceil(stackEl.getBoundingClientRect().height));
+    const wingH = !wingEl.hidden ? wingEl.getBoundingClientRect().height + 6 : 0;
+    const insStyle = getComputedStyle(inspectorEl);
+    const insBorders = (parseFloat(insStyle.borderTopWidth) || 0) + (parseFloat(insStyle.borderBottomWidth) || 0);
+    const insNaturalH = inspectorEl.scrollHeight + insBorders;
+    const height = Math.max(1, Math.ceil(wingH + insNaturalH + 4));
     void invoke('float_popover_resize', { height, seq }).catch(() => {});
   });
 }
@@ -184,6 +194,99 @@ function renderWing(provider) {
   wingEl.hidden = false;
 }
 
+function buildFingerprintBlock(fp) {
+  const matchMeta = fp.matchedExpected === true
+    ? { label: '匹配预期', tone: 'var(--s-ok)' }
+    : fp.matchedExpected === false
+      ? { label: '与预期不符', tone: 'var(--s-iq-fail)' }
+      : { label: '仅观测', tone: 'var(--s-info)' };
+  const confText = fp.confidence != null && Number.isFinite(Number(fp.confidence))
+    ? `${(Number(fp.confidence) * 100).toFixed(1)}%`
+    : '—';
+  const decisionLabel = IQ_FINGERPRINT_DECISION_LABELS[fp.decision] || fp.decision || '';
+  const predicted = [fp.predictedModel, fp.predictedFamily].filter(Boolean).join(' · ') || '无匹配';
+  const box = el('div', { class: 'iq-fp-box num' }, [
+    el('div', { class: 'iq-fp-top' }, [
+      el('span', { style: { color: matchMeta.tone }, text: `${matchMeta.label} · ${predicted}` }),
+      el('span', { text: `${confText} (${fp.validSamples}/${fp.totalSamples})` }),
+    ]),
+  ]);
+  if (decisionLabel || fp.expectedTarget) {
+    const subParts = [];
+    if (fp.expectedTarget) subParts.push(`预期 ${fp.expectedTarget}`);
+    if (decisionLabel) subParts.push(decisionLabel);
+    box.appendChild(el('div', { style: { color: 'var(--s-faint)' }, text: subParts.join(' · ') }));
+  }
+  const topK = Array.isArray(fp.topK) ? fp.topK.slice(0, 3) : [];
+  if (topK.length > 0) {
+    const useProb = topK.some((c) => c.probability != null && Number.isFinite(Number(c.probability)));
+    for (let i = 0; i < topK.length; i += 1) {
+      const c = topK[i];
+      const valText = useProb && c.probability != null
+        ? `${(Number(c.probability) * 100).toFixed(1)}%`
+        : (Number.isFinite(Number(c.score)) ? Number(c.score).toFixed(2) : '—');
+      const ratio = useProb && c.probability != null
+        ? Math.max(0.04, Math.min(1, Number(c.probability)))
+        : (i === 0 ? 1 : Math.max(0.18, 1 - i * 0.28));
+      box.appendChild(el('div', { class: 'iq-fp-cand' }, [
+        el('span', { class: 'iq-fp-cand-name', text: `${i + 1}. ${c.modelName || c.modelId}` }),
+        el('span', { text: valText }),
+        el('div', { class: 'iq-fp-bar' }, [
+          el('span', { style: { transform: `scaleX(${ratio.toFixed(3)})`, opacity: i === 0 ? '1' : '0.45' } }),
+        ]),
+      ]));
+    }
+  }
+  return box;
+}
+
+function buildIqCaseList(cases, testedModel) {
+  if (!Array.isArray(cases) || cases.length === 0) return null;
+  const list = el('div', { class: 'iq-case-list' });
+  const normReq = testedModel ? String(testedModel).trim() : '';
+  for (const item of cases) {
+    const meta = IQ_VERDICT_META[item.verdict] || IQ_VERDICT_META.no_data;
+    const scoreText = item.score != null && Number.isFinite(Number(item.score))
+      ? `${Math.round(Number(item.score))}分`
+      : '';
+    const row = el('div', { class: 'iq-case-item' }, [
+      el('div', { class: 'iq-case-hd' }, [
+        el('span', { class: 'iq-case-name', text: item.caseName || '未命名题目' }),
+        el('span', { class: 'iq-case-verdict num', style: { color: meta.tone } }, [
+          el('span', { text: meta.label }),
+          scoreText ? el('span', { text: scoreText }) : null,
+        ]),
+      ]),
+    ]);
+    const metaParts = [];
+    const jm = IQ_JUDGE_MODE_LABELS[item.judgeMode];
+    if (jm) metaParts.push(jm);
+    if (item.finishReason && ['length', 'max_tokens', 'max_output_tokens'].includes(String(item.finishReason).toLowerCase())) {
+      metaParts.push(`截断(${item.finishReason})`);
+    }
+    const respModel = item.responseModel ? String(item.responseModel).trim() : '';
+    const modelMismatch = Boolean(respModel && normReq && respModel !== normReq);
+    if (modelMismatch) {
+      metaParts.push(`实际响应模型: ${respModel}`);
+    }
+    if (metaParts.length > 0) {
+      row.appendChild(el('div', {
+        class: 'iq-case-meta num',
+        style: modelMismatch ? { color: 'var(--s-warn)' } : null,
+        text: metaParts.join(' · '),
+      }));
+    }
+    if (item.fingerprint) {
+      row.appendChild(buildFingerprintBlock(item.fingerprint));
+    }
+    if (item.reason) {
+      row.appendChild(el('div', { class: 'iq-case-reason', text: item.reason }));
+    }
+    list.appendChild(row);
+  }
+  return list;
+}
+
 function buildProviderView(payload) {
   const p = payload.provider;
   const nowMs = Number(payload.nowMs) || Date.now();
@@ -212,21 +315,28 @@ function buildProviderView(payload) {
   ]);
   if (p.iq) {
     const activeLabel = getProviderActiveRunLabel(p.iq);
+    const latestRun = getIqRunCases(p.iq, p.iq.latestRunId);
     const iqBadge = getProviderIqBadge({ ...p, iq: { ...p.iq, activeRun: null } });
-    const label = iqBadge ? iqBadge.text : '暂无样本';
-    const modelSuffix = p.iq.latestModel ? ` · ${p.iq.latestModel}` : '';
-    const iqVal = el('span', {
+    const testedModel = latestRun?.testedModel || p.iq.latestModel || '';
+    const finishedAt = latestRun?.finishedAtMs ?? p.iq.latestFinishedAtMs;
+    const headRight = [
+      iqBadge ? iqBadge.text : '暂无样本',
+      testedModel || null,
+      finishedAt != null ? relativeTime(finishedAt, nowMs) : null,
+    ].filter(Boolean).join(' · ');
+    sec2.appendChild(insRow('智商测试', el('span', {
       class: 'ins-v num',
       style: iqBadge ? { color: iqBadge.tone } : { color: 'var(--s-muted)' },
-      text: `${label}${modelSuffix}`,
-    });
-    sec2.appendChild(insRow('最近降智', iqVal));
+      text: headRight,
+    })));
     if (activeLabel) {
       const runText = p.iq.activeRun?.testedModel
         ? `${activeLabel} · ${p.iq.activeRun.testedModel}`
         : activeLabel;
       sec2.appendChild(insRow('当前测试', el('span', { class: 'ins-v num', style: { color: 'var(--s-warn)' }, text: runText })));
     }
+    const caseList = buildIqCaseList(latestRun?.cases, testedModel);
+    if (caseList) sec2.appendChild(caseList);
   }
   if (ps?.iqError) {
     sec2.appendChild(el('div', { class: 'ins-note', style: { color: 'var(--s-err)' }, text: `降智请求失败：${ps.iqError}` }));
@@ -280,22 +390,75 @@ function buildBucketView(payload) {
     const scoreText = iqB.latestScore != null && Number.isFinite(Number(iqB.latestScore))
       ? `${Math.round(Number(iqB.latestScore))} 分`
       : '—';
+    const bucketRun = verdict !== 'no_data' && iqB.latestRunId != null
+      ? getIqRunCases(p.iq, iqB.latestRunId)
+      : null;
+    const testedModel = verdict !== 'no_data' ? (bucketRun?.testedModel || p.iq?.latestModel || '') : '';
     const iqSec = el('div', { class: 'ins-sec' }, [
       el('div', { class: 'ins-row-split' }, [
-        el('span', { style: { color: meta.tone }, text: `降智 · ${meta.label}${modeLabel}` }),
+        el('span', { style: { color: meta.tone }, text: `智商 · ${meta.label}${modeLabel}` }),
         el('span', { class: 'num', style: { color: meta.tone }, text: scoreText }),
       ]),
     ]);
-    if (p.iq?.latestModel) {
-      iqSec.appendChild(el('div', { class: 'ins-note num', style: { color: 'var(--s-faint)' }, text: `模型：${p.iq.latestModel}` }));
+    const subBits = [];
+    if (testedModel) subBits.push(testedModel);
+    if (bucketRun?.finishedAtMs != null) {
+      const clock = formatClockPoint(bucketRun.finishedAtMs);
+      if (clock) subBits.push(`${clock} 实测`);
     }
-    const desc = getIqBucketDescription(iqB, p.iq, nowMs);
-    if (desc) {
-      iqSec.appendChild(el('div', { class: 'ins-note', text: desc }));
+    if (p.iq?.isQuarantined && (verdict === 'fail' || iqB.isCarryForward)) {
+      const cd = formatCountdownUnix(p.iq.quarantineExpiresAtUnix, nowMs);
+      subBits.push(cd ? `隔离剩余 ${cd}` : '隔离中');
     }
+    if (subBits.length > 0) {
+      iqSec.appendChild(el('div', { class: 'ins-note num', style: { color: 'var(--s-faint)' }, text: subBits.join(' · ') }));
+    }
+    const caseList = buildIqCaseList(bucketRun?.cases, testedModel);
+    if (caseList) iqSec.appendChild(caseList);
     root.appendChild(iqSec);
   }
   return root;
+}
+
+function buildRequestWaterfallNode(r, isActive) {
+  if (isActive && r.livePhase) {
+    const idx = LIVE_PHASE_STEPS.findIndex((step) => step.id === r.livePhase);
+    if (idx >= 0) {
+      return el('div', { class: 'live-phase-strip' }, LIVE_PHASE_STEPS.map((step, i) => {
+        const cls = `live-phase-step${i < idx ? ' is-done' : ''}${i === idx ? ' is-current' : ''}`;
+        const barStyle = i <= idx
+          ? { background: step.color, opacity: i === idx ? '1' : '0.45' }
+          : null;
+        return el('span', { class: cls }, [
+          el('i', { style: barStyle }),
+          el('span', { text: step.label }),
+        ]);
+      }));
+    }
+  }
+
+  const wf = buildRequestTimingWaterfall(r);
+  if (!wf.segments.length || !wf.totalMs || wf.totalMs <= 0) return null;
+
+  const bar = el('div', { class: 'wf-bar', 'aria-label': '请求各阶段耗时分布' }, wf.segments.map((seg) => el('span', {
+    class: 'wf-seg',
+    title: `${seg.label} ${formatDuration(seg.durationMs)}`,
+    style: {
+      left: `${((100 * seg.startMs) / wf.totalMs).toFixed(2)}%`,
+      width: `${((100 * seg.durationMs) / wf.totalMs).toFixed(2)}%`,
+      background: seg.color,
+    },
+  })));
+
+  const legend = el('div', { class: 'wf-legend num' }, wf.segments.map((seg) => el('div', { class: 'wf-item' }, [
+    el('span', { class: 'wf-label' }, [
+      el('span', { class: 'wf-dot', style: { background: seg.color } }),
+      el('span', { text: seg.label }),
+    ]),
+    el('span', { class: 'wf-val', text: formatDuration(seg.durationMs) }),
+  ])));
+
+  return el('div', { class: 'wf-wrap' }, [bar, legend]);
 }
 
 function buildRequestView(payload) {
@@ -331,7 +494,9 @@ function buildRequestView(payload) {
   const cacheRText = u?.cacheReadTokens != null ? formatTokens(u.cacheReadTokens) : '—';
   const cacheWText = u?.cacheCreationTokens != null ? formatTokens(u.cacheCreationTokens) : '—';
 
+  const waterfallNode = buildRequestWaterfallNode(r, st.isActive);
   const sec2 = el('div', { class: 'ins-sec' }, [
+    waterfallNode,
     el('div', { class: 'ins-grid-2 num' }, [
       insRow('总耗时', durText),
       insRow('首字', ttfbText),

@@ -2,7 +2,7 @@
 
 use crate::domain::iq_test::timeline;
 use crate::domain::provider_availability;
-use crate::gateway::active_requests::ActiveRequestSnapshotItem;
+use crate::gateway::active_requests::{ActiveRequestLivePhase, ActiveRequestSnapshotItem};
 use crate::gateway::observation::is_model_inference_request;
 use crate::{
     blocking, gateway_runtime_access, provider_limit_usage, providers, request_logs, usage_stats,
@@ -13,8 +13,8 @@ use aio_observer_protocol::{
     ObserverProviderAvailabilityBucket, ObserverProviderAvailabilityState,
     ObserverProviderAvailabilityTimeline, ObserverProviderCollection, ObserverProviderOAuthQuota,
     ObserverProviderSpendWindow, ObserverProviderStatus, ObserverRequest, ObserverRequestState,
-    ObserverRequestUsage, ObserverRouteHop, ObserverSection, ObserverSnapshotV1,
-    ObserverTodayUsage, OBSERVER_HISTORY_LIMIT_MAX, OBSERVER_PROTOCOL_VERSION,
+    ObserverRequestTiming, ObserverRequestUsage, ObserverRouteHop, ObserverSection,
+    ObserverSnapshotV1, ObserverTodayUsage, OBSERVER_HISTORY_LIMIT_MAX, OBSERVER_PROTOCOL_VERSION,
 };
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
@@ -28,6 +28,7 @@ const ROUTE_HOP_LIMIT: usize = 20;
 const PROVIDER_STATUS_LIMIT: usize = 512;
 const DB_SNAPSHOT_TIMEOUT: Duration = Duration::from_millis(1500);
 const SPECIAL_SETTINGS_MAX_BYTES: usize = 32 * 1024;
+const REQUEST_TELEMETRY_MAX_BYTES: usize = 16 * 1024;
 
 struct ProjectionBudget {
     started: Instant,
@@ -1087,6 +1088,8 @@ fn project_active(item: &ActiveRequestSnapshotItem, now_ms: i64) -> ObserverRequ
         final_upstream_attempt_duration_ms: None,
         final_upstream_attempt_timing_version: 0,
         estimated_final_upstream_attempt_duration_ms: None,
+        live_phase: item.live_phase.map(observer_live_phase),
+        timing: None,
         attempt_count,
         retry_count: attempt_count.saturating_sub(1),
         provider_switch_count: 0,
@@ -1159,6 +1162,8 @@ fn project_terminal(row: &request_logs::RequestLogSummary) -> ObserverRequest {
         estimated_final_upstream_attempt_duration_ms: row
             .estimated_final_upstream_attempt_duration_ms
             .filter(|value| *value > 0),
+        live_phase: None,
+        timing: parse_observer_request_timing(row.request_telemetry_json.as_deref()),
         attempt_count,
         retry_count,
         provider_switch_count,
@@ -1394,6 +1399,98 @@ fn normalize_reasoning_effort(value: &str) -> Option<String> {
         "none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max" | "ultra"
     )
     .then_some(value)
+}
+
+fn observer_live_phase(phase: ActiveRequestLivePhase) -> String {
+    match phase {
+        ActiveRequestLivePhase::Preparing => "preparing",
+        ActiveRequestLivePhase::Uploading => "uploading",
+        ActiveRequestLivePhase::WaitingFirstByte => "waiting_first_byte",
+        ActiveRequestLivePhase::Streaming => "streaming",
+    }
+    .into()
+}
+
+fn is_loopback_proxy_label(label: &str) -> bool {
+    let Ok(url) = reqwest::Url::parse(label.trim()) else {
+        return false;
+    };
+    let Some(host) = url.host_str() else {
+        return false;
+    };
+    let host = host.trim_start_matches('[').trim_end_matches(']');
+    if host.eq_ignore_ascii_case("localhost") {
+        return true;
+    }
+    host.parse::<std::net::IpAddr>()
+        .is_ok_and(|ip| ip.is_loopback())
+}
+
+fn parse_observer_request_timing(raw: Option<&str>) -> Option<ObserverRequestTiming> {
+    let raw = raw?.trim();
+    if raw.is_empty() || raw.len() > REQUEST_TELEMETRY_MAX_BYTES {
+        return None;
+    }
+    let parsed = serde_json::from_str::<Value>(raw).ok()?;
+    let root = parsed.as_object()?;
+    if root.get("v").and_then(Value::as_u64).unwrap_or(0) == 0 {
+        return None;
+    }
+    let timing = root.get("timing")?.as_object()?;
+    let read_u64 = |obj: &serde_json::Map<String, Value>, key: &str| {
+        obj.get(key)
+            .and_then(Value::as_u64)
+            .filter(|value| *value <= 9_007_199_254_740_991)
+    };
+    let gateway_prepare_ms = read_u64(timing, "gateway_prepare_ms");
+    let final_attempt_send_offset_ms = read_u64(timing, "final_attempt_send_offset_ms");
+    let connect_wait_ms = read_u64(timing, "connect_wait_ms");
+    let upload_ms = read_u64(timing, "upload_ms");
+    let response_headers_ms = read_u64(timing, "response_headers_ms");
+    let first_output_ms = read_u64(timing, "first_output_ms");
+    if gateway_prepare_ms.is_none()
+        && final_attempt_send_offset_ms.is_none()
+        && connect_wait_ms.is_none()
+        && upload_ms.is_none()
+        && response_headers_ms.is_none()
+        && first_output_ms.is_none()
+    {
+        return None;
+    }
+    let request_wire_bytes = root
+        .get("payload")
+        .and_then(Value::as_object)
+        .and_then(|payload| read_u64(payload, "request_wire_bytes"));
+    let upload_unmeasured = root
+        .get("network")
+        .and_then(Value::as_object)
+        .is_some_and(|network| {
+            let explicit = network.get("proxy_mode").and_then(Value::as_str) == Some("explicit");
+            let loopback = network
+                .get("proxy_label")
+                .and_then(Value::as_str)
+                .is_some_and(is_loopback_proxy_label);
+            if !explicit || !loopback {
+                return false;
+            }
+            let (Some(ms), Some(bytes)) = (upload_ms, request_wire_bytes) else {
+                return false;
+            };
+            if bytes == 0 {
+                return false;
+            }
+            ms <= 5 || (bytes as f64 / ms as f64) * 1000.0 > 100.0 * 1024.0 * 1024.0
+        });
+    Some(ObserverRequestTiming {
+        gateway_prepare_ms,
+        final_attempt_send_offset_ms,
+        connect_wait_ms,
+        upload_ms,
+        response_headers_ms,
+        first_output_ms,
+        request_wire_bytes,
+        upload_unmeasured,
+    })
 }
 
 fn known_value(value: &Value, allowed: &[&str]) -> Option<String> {
@@ -2128,5 +2225,40 @@ mod tests {
             hop(3, "C", false, 1),
         ];
         assert_eq!(effective_terminal_route_counts(&skipped_then_sent), (0, 0));
+    }
+
+    #[test]
+    fn request_timing_projection_extracts_waterfall_fields_and_loopback_flag() {
+        let raw = serde_json::json!({
+            "v": 1,
+            "timing": {
+                "gateway_prepare_ms": 5,
+                "final_attempt_send_offset_ms": 18,
+                "connect_wait_ms": 42,
+                "upload_ms": 2,
+                "response_headers_ms": 190,
+                "first_output_ms": 430
+            },
+            "payload": { "request_wire_bytes": 4096 },
+            "network": {
+                "proxy_mode": "explicit",
+                "proxy_label": "http://127.0.0.1:7890",
+                "upstream_request_id": "secret-should-not-appear"
+            }
+        })
+        .to_string();
+        let timing = parse_observer_request_timing(Some(&raw)).unwrap();
+        assert_eq!(timing.gateway_prepare_ms, Some(5));
+        assert_eq!(timing.final_attempt_send_offset_ms, Some(18));
+        assert_eq!(timing.connect_wait_ms, Some(42));
+        assert_eq!(timing.upload_ms, Some(2));
+        assert_eq!(timing.response_headers_ms, Some(190));
+        assert_eq!(timing.first_output_ms, Some(430));
+        assert_eq!(timing.request_wire_bytes, Some(4096));
+        assert!(timing.upload_unmeasured);
+        assert!(
+            parse_observer_request_timing(Some(r#"{"v":0,"timing":{"upload_ms":1}}"#)).is_none()
+        );
+        assert!(parse_observer_request_timing(Some("not-json")).is_none());
     }
 }

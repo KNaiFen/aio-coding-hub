@@ -81,6 +81,20 @@ export const DEFAULT_FIELDS = {
   reqTokens: false,
 };
 
+export const DEFAULT_HOTKEYS = {
+  toggleVisible: null,
+  toggleClickThrough: null,
+  toggleCapsule: null,
+  toggleLock: null,
+};
+
+export const HOTKEY_ACTIONS = [
+  { key: 'toggleVisible', label: '显示 / 隐藏悬浮窗' },
+  { key: 'toggleClickThrough', label: '切换鼠标穿透' },
+  { key: 'toggleCapsule', label: '切换胶囊 / 展开' },
+  { key: 'toggleLock', label: '锁定 / 解锁窗口' },
+];
+
 export const DEFAULT_CONFIG = {
   ip: '127.0.0.1',
   port: 13799,
@@ -102,6 +116,7 @@ export const DEFAULT_CONFIG = {
   pinAbnormal: false,
   requestCount: 5,
   fields: { ...DEFAULT_FIELDS },
+  hotkeys: { ...DEFAULT_HOTKEYS },
 };
 
 const VALID_EFFORTS = new Set([
@@ -150,8 +165,6 @@ export const IQ_VERDICT_META = {
     cfCls: 'iq-pass-cf',
     pillCls: 'pass',
     tone: 'var(--s-ok)',
-    desc: '代码与推理均达标，未检出降智或异常特征',
-    cfDesc: '延续最近一次实测健康结果',
   },
   degraded: {
     label: '疑似降智',
@@ -160,8 +173,6 @@ export const IQ_VERDICT_META = {
     cfCls: 'iq-deg-cf',
     pillCls: 'deg',
     tone: 'var(--s-iq-deg)',
-    desc: '评测得分低于正常阈值，已转入异常复测观察',
-    cfDesc: '延续最近一次疑似降智结果，等待下次复测',
   },
   fail: {
     label: '确认降智',
@@ -170,8 +181,6 @@ export const IQ_VERDICT_META = {
     cfCls: 'iq-fail-cf',
     pillCls: 'fail',
     tone: 'var(--s-iq-fail)',
-    desc: '连续评测低于阈值，已标记为降智状态',
-    cfDesc: '延续最近一次确认降智结果',
   },
   truncated: {
     label: '输出截断',
@@ -180,8 +189,6 @@ export const IQ_VERDICT_META = {
     cfCls: 'iq-trunc-cf',
     pillCls: 'warn',
     tone: 'var(--s-warn)',
-    desc: '达到输出上限截断，不计为降智与熔断',
-    cfDesc: '延续输出截断状态，不计为降智与熔断',
   },
   review: {
     label: '待复核',
@@ -190,8 +197,6 @@ export const IQ_VERDICT_META = {
     cfCls: 'iq-rev-cf',
     pillCls: 'info',
     tone: 'var(--s-info)',
-    desc: '结果待人工复核，不计为降智与熔断',
-    cfDesc: '延续待复核状态，不计为降智与熔断',
   },
   judge_error: {
     label: '裁判异常',
@@ -200,8 +205,6 @@ export const IQ_VERDICT_META = {
     cfCls: 'iq-judge',
     pillCls: 'muted',
     tone: 'var(--s-muted)',
-    desc: '裁判模型调用或解析失败，未生成有效判定',
-    cfDesc: '延续裁判异常状态，等待下次复测',
   },
   transport_error: {
     label: '传输异常',
@@ -210,8 +213,6 @@ export const IQ_VERDICT_META = {
     cfCls: 'iq-nil',
     pillCls: 'muted',
     tone: 'var(--s-muted)',
-    desc: '请求传输中断或超时，未生成有效判定',
-    cfDesc: '延续传输异常状态，等待下次复测',
   },
   no_data: {
     label: '无数据',
@@ -220,10 +221,43 @@ export const IQ_VERDICT_META = {
     cfCls: 'iq-nil',
     pillCls: 'muted',
     tone: 'var(--s-muted)',
-    desc: '该时段无降智检测样本',
-    cfDesc: '该时段无降智检测样本',
   },
 };
+
+export const IQ_JUDGE_MODE_LABELS = {
+  visual: '视觉评判',
+  source: '代码评判',
+  source_fallback: '降级代码',
+  none: '',
+};
+
+export const IQ_FINGERPRINT_DECISION_LABELS = {
+  scored: '已评分',
+  partial: '部分有效',
+  unscorable: '采样不足',
+  not_model: '特征不符',
+  error: '检测失败',
+};
+
+export const REQUEST_TIMING_PHASE_META = {
+  prepare: { label: '准备', color: 'var(--wf-prepare)' },
+  failover: { label: '重试与切换', color: 'var(--wf-failover)' },
+  connect: { label: '建连等待', color: 'var(--wf-connect)' },
+  upload: { label: '请求体上传', color: 'var(--wf-upload)' },
+  headers: { label: '上游等待响应头', color: 'var(--wf-headers)' },
+  uploadAndHeaders: { label: '上传与等待响应头', color: 'var(--wf-headers)' },
+  firstByte: { label: '等待首包', color: 'var(--wf-first-byte)' },
+  firstOutput: { label: '等待真首字', color: 'var(--wf-first-output)' },
+  decode: { label: '流式吐字', color: 'var(--wf-decode)' },
+  finish: { label: '收尾', color: 'var(--wf-finish)' },
+};
+
+export const LIVE_PHASE_STEPS = [
+  { id: 'preparing', label: '准备', color: 'var(--wf-prepare)' },
+  { id: 'uploading', label: '上传', color: 'var(--wf-upload)' },
+  { id: 'waiting_first_byte', label: '等首字', color: 'var(--wf-first-byte)' },
+  { id: 'streaming', label: '吐字', color: 'var(--wf-decode)' },
+];
 
 export const ELIGIBILITY_META = {
   ready: { label: '可用', tone: 'var(--s-ok)', abnormal: false },
@@ -342,7 +376,7 @@ export function normalizeConfig(raw) {
   merged.sideRatio = clampNumber(merged.sideRatio, 0.3, 0.7, DEFAULT_CONFIG.sideRatio);
   merged.providerCount = Math.round(clampNumber(merged.providerCount, 1, 20, DEFAULT_CONFIG.providerCount));
   merged.stripRatioPct = Math.round(clampNumber(merged.stripRatioPct, 30, 62, DEFAULT_CONFIG.stripRatioPct));
-  merged.requestCount = Math.round(clampNumber(merged.requestCount, 1, 30, DEFAULT_CONFIG.requestCount));
+  merged.requestCount = Math.round(clampNumber(merged.requestCount, 1, 50, DEFAULT_CONFIG.requestCount));
   merged.bucketCount = merged.bucketCount === 12 ? 12 : 36;
   merged.surface = SURFACE_ORDER.includes(merged.surface) ? merged.surface : 'dark';
   merged.viewMode = VIEW_MODE_ORDER.includes(merged.viewMode) ? merged.viewMode : 'stack';
@@ -357,7 +391,103 @@ export function normalizeConfig(raw) {
     ...DEFAULT_FIELDS,
     ...(raw && raw.fields && typeof raw.fields === 'object' ? raw.fields : {}),
   };
+  const rawHotkeys = raw && raw.hotkeys && typeof raw.hotkeys === 'object' ? raw.hotkeys : {};
+  merged.hotkeys = {};
+  for (const { key } of HOTKEY_ACTIONS) {
+    const val = typeof rawHotkeys[key] === 'string' ? rawHotkeys[key].trim() : '';
+    merged.hotkeys[key] = val || null;
+  }
   return merged;
+}
+
+const KEY_CODE_TO_TOKEN = {
+  Space: 'Space',
+  Tab: 'Tab',
+  ArrowUp: 'Up',
+  ArrowDown: 'Down',
+  ArrowLeft: 'Left',
+  ArrowRight: 'Right',
+  Home: 'Home',
+  End: 'End',
+  PageUp: 'PageUp',
+  PageDown: 'PageDown',
+  Insert: 'Insert',
+  Delete: 'Delete',
+  Minus: 'Minus',
+  Equal: 'Equal',
+  BracketLeft: 'BracketLeft',
+  BracketRight: 'BracketRight',
+  Backslash: 'Backslash',
+  Semicolon: 'Semicolon',
+  Quote: 'Quote',
+  Comma: 'Comma',
+  Period: 'Period',
+  Slash: 'Slash',
+  Backquote: 'Backquote',
+};
+
+const MODIFIER_CODES = new Set([
+  'ControlLeft', 'ControlRight',
+  'AltLeft', 'AltRight',
+  'ShiftLeft', 'ShiftRight',
+  'MetaLeft', 'MetaRight',
+]);
+
+const DISPLAY_TOKEN_MAP = {
+  Minus: '-',
+  Equal: '=',
+  BracketLeft: '[',
+  BracketRight: ']',
+  Backslash: '\\',
+  Semicolon: ';',
+  Quote: "'",
+  Comma: ',',
+  Period: '.',
+  Slash: '/',
+  Backquote: '`',
+};
+
+export function formatShortcutDisplay(combo, isMac = false) {
+  if (!combo || typeof combo !== 'string') return '未设置';
+  const parts = combo.split('+').map((p) => p.trim()).filter(Boolean);
+  if (parts.length === 0) return '未设置';
+  const mapped = parts.map((p) => {
+    if (p === 'Ctrl') return isMac ? '⌃' : 'Ctrl';
+    if (p === 'Alt') return isMac ? '⌥' : 'Alt';
+    if (p === 'Shift') return isMac ? '⇧' : 'Shift';
+    if (p === 'Super') return isMac ? '⌘' : 'Win';
+    return DISPLAY_TOKEN_MAP[p] || p;
+  });
+  return isMac ? mapped.join(' ') : mapped.join(' + ');
+}
+
+export function keyboardEventToShortcut(event) {
+  const code = String(event?.code || '');
+  if (!code || MODIFIER_CODES.has(code)) return { ignore: true };
+
+  let token = null;
+  if (/^Key([A-Z])$/.test(code)) token = code.slice(3);
+  else if (/^Digit([0-9])$/.test(code)) token = code.slice(5);
+  else if (/^F([1-9]|1[0-2])$/.test(code)) token = code;
+  else if (KEY_CODE_TO_TOKEN[code]) token = KEY_CODE_TO_TOKEN[code];
+
+  if (!token) return { ok: false, reason: `不支持的按键：${event.key || code}` };
+
+  const isFn = /^F([1-9]|1[0-2])$/.test(token);
+  const mods = [];
+  if (event.ctrlKey) mods.push('Ctrl');
+  if (event.altKey) mods.push('Alt');
+  if (event.shiftKey) mods.push('Shift');
+  if (event.metaKey) mods.push('Super');
+
+  if (mods.length === 0 && !isFn) {
+    return { ok: false, reason: '请至少搭配一个修饰键（Ctrl / Alt / Shift）' };
+  }
+  const combo = [...mods, token].join('+');
+  if (combo === 'Alt+F4' || combo === 'Ctrl+Alt+Delete') {
+    return { ok: false, reason: '系统保留快捷键不可占用' };
+  }
+  return { ok: true, combo };
 }
 
 export function effectiveSurface(config) {
@@ -761,6 +891,103 @@ export function getRequestCacheTokens(usage) {
   return (Number(r) || 0) + (Number(c) || 0);
 }
 
+function safeNonNegativeInt(value) {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : null;
+}
+
+export function buildRequestTimingWaterfall(request) {
+  const totalMs = safeNonNegativeInt(request?.durationMs);
+  const ttfbMs = safeNonNegativeInt(request?.ttfbMs);
+  const streamDurationMs = safeNonNegativeInt(request?.upstreamStreamDurationMs);
+  const streamTimingVersion = Number(request?.upstreamStreamTimingVersion) || 0;
+  const timing = request?.timing && typeof request.timing === 'object' ? request.timing : null;
+  const uploadUnmeasured = Boolean(timing?.uploadUnmeasured);
+
+  const within = (value, max = totalMs) => {
+    const n = safeNonNegativeInt(value);
+    if (n == null) return null;
+    if (max != null && n > max) return null;
+    return n;
+  };
+
+  const segments = [];
+  const add = (id, start, end) => {
+    if (start == null || end == null || end < start || within(end) == null) return;
+    if (id === 'failover' && end === start) return;
+    const prev = segments[segments.length - 1];
+    if (prev && prev.startMs + prev.durationMs > start) return;
+    const meta = REQUEST_TIMING_PHASE_META[id];
+    segments.push({
+      id,
+      label: meta?.label || id,
+      color: meta?.color || 'var(--s-muted)',
+      startMs: start,
+      durationMs: end - start,
+    });
+  };
+
+  if (timing) {
+    const prepareMs = within(timing.gatewayPrepareMs);
+    const offset = within(timing.finalAttemptSendOffsetMs);
+    const sendMs = offset != null && (prepareMs == null || offset >= prepareMs) ? offset : null;
+    const attemptMax = totalMs != null && sendMs != null ? totalMs - sendMs : null;
+    const connectMs = within(timing.connectWaitMs, attemptMax);
+    const uploadMs = within(timing.uploadMs, attemptMax);
+    const headersMs = within(timing.responseHeadersMs, attemptMax);
+    const firstByteMs = within(ttfbMs, attemptMax);
+    const firstOutputMs = within(timing.firstOutputMs, attemptMax);
+    const decodeMs = streamTimingVersion === 1 ? within(streamDurationMs, attemptMax) : null;
+
+    add('prepare', 0, prepareMs);
+    add('failover', prepareMs, sendMs);
+    if (sendMs != null) {
+      const connectEnd = connectMs == null ? null : sendMs + connectMs;
+      const headersEnd = headersMs == null ? null : sendMs + headersMs;
+      const uploadEnd = connectEnd == null || uploadMs == null ? null : connectEnd + uploadMs;
+      add('connect', sendMs, connectEnd);
+      if (uploadUnmeasured && connectEnd != null && headersEnd != null && connectEnd <= headersEnd) {
+        add('uploadAndHeaders', connectEnd, headersEnd);
+      } else {
+        if (headersEnd == null || uploadEnd == null || uploadEnd <= headersEnd) {
+          add('upload', connectEnd, uploadEnd);
+        }
+        add('headers', uploadEnd, headersEnd);
+      }
+      const firstByte = firstByteMs == null || (headersMs != null && firstByteMs < headersMs)
+        ? null
+        : sendMs + firstByteMs;
+      const firstOutput = firstOutputMs == null
+        || (headersMs != null && firstOutputMs < headersMs)
+        || (firstByteMs != null && firstOutputMs < firstByteMs)
+        ? null
+        : sendMs + firstOutputMs;
+      add('firstByte', headersEnd, firstByte);
+      add('firstOutput', firstByte, firstOutput);
+      const decodeEnd = firstOutput == null || decodeMs == null ? null : within(firstOutput + decodeMs);
+      add('decode', firstOutput, decodeEnd);
+      add('finish', decodeEnd ?? firstOutput ?? firstByte ?? headersEnd, totalMs);
+    }
+  } else if (totalMs != null && totalMs > 0 && ttfbMs != null && ttfbMs <= totalMs) {
+    // Graceful fallback against older AIO observers that don't yet emit detailed timing.
+    add('firstByte', 0, ttfbMs);
+    const decodeEnd = streamTimingVersion === 1 && streamDurationMs != null
+      ? within(ttfbMs + streamDurationMs)
+      : null;
+    if (decodeEnd != null && decodeEnd > ttfbMs) {
+      add('decode', ttfbMs, decodeEnd);
+      add('finish', decodeEnd, totalMs);
+    } else if (totalMs > ttfbMs) {
+      add('decode', ttfbMs, totalMs);
+    }
+  }
+
+  return {
+    segments: segments.filter((s) => s.durationMs > 0),
+    totalMs,
+    uploadUnmeasured,
+  };
+}
+
 // ── Provider & Dual Strip helpers ──
 
 export function getLatestIqState(iq) {
@@ -1059,16 +1286,26 @@ export function formatProbeSummary(probeState, nowMs = Date.now()) {
   return '未探活';
 }
 
-export function getIqBucketDescription(iqBucket, iqTimeline, nowMs = Date.now()) {
-  if (!iqBucket) return '';
-  const verdict = iqBucket.effectiveVerdict || 'no_data';
-  const meta = IQ_VERDICT_META[verdict] || IQ_VERDICT_META.no_data;
-  if (iqTimeline?.isQuarantined && (verdict === 'fail' || iqBucket.isCarryForward)) {
-    const cd = formatCountdownUnix(iqTimeline.quarantineExpiresAtUnix, nowMs);
-    if (cd) return `降智隔离生效中（剩余 ${cd}）`;
-    return '降智隔离生效中';
+export function getIqRunCases(iq, runId = null) {
+  const runs = Array.isArray(iq?.runs) ? iq.runs : [];
+  if (runs.length === 0) return null;
+  if (runId != null) {
+    return runs.find((run) => Number(run?.runId) === Number(runId)) || null;
   }
-  return iqBucket.isCarryForward ? meta.cfDesc : meta.desc;
+  if (iq?.latestRunId != null) {
+    const latest = runs.find((run) => Number(run?.runId) === Number(iq.latestRunId));
+    if (latest) return latest;
+  }
+  return runs[0];
+}
+
+export function formatClockPoint(timestampMs) {
+  if (!Number.isFinite(Number(timestampMs))) return '';
+  try {
+    return CLOCK_FMT.format(new Date(Number(timestampMs)));
+  } catch {
+    return '';
+  }
 }
 
 // ── Bucket normalization & 36→12 aggregation ──
@@ -1117,6 +1354,7 @@ function aggregateIqSlice(slice) {
     effectiveVerdict: picked?.effectiveVerdict || 'no_data',
     isCarryForward: anyData ? allCarryForward : false,
     latestScore: picked?.latestScore ?? null,
+    latestRunId: picked?.latestRunId ?? null,
   };
 }
 
@@ -1248,11 +1486,36 @@ function makeSampleBuckets(av12, iq12, count = 36) {
       effectiveVerdict: iq.replace('-cf', ''),
       isCarryForward: iq.endsWith('-cf'),
       latestScore: iq.startsWith('pass') ? 95 : iq.startsWith('degraded') ? 66 : iq.startsWith('fail') ? 42 : null,
+      latestRunId: iq === 'no_data' ? null : 101,
     });
   }
   return {
     availability: { hours, bucketMinutes: Math.round((hours * 60) / count), successCount: totalOk, failureCount: totalFail, buckets: avBuckets },
-    iq: { hours, bucketMinutes: Math.round((hours * 60) / count), activeIntervalMinutes: 20, isQuarantined: false, quarantineExpiresAtUnix: null, latestVerdict: iqBuckets[iqBuckets.length - 1].effectiveVerdict, latestScore: iqBuckets[iqBuckets.length - 1].latestScore, latestModel: 'gpt-5.4-high', activeRun: null, buckets: iqBuckets },
+    iq: {
+      hours,
+      bucketMinutes: Math.round((hours * 60) / count),
+      activeIntervalMinutes: 20,
+      isQuarantined: false,
+      quarantineExpiresAtUnix: null,
+      latestVerdict: iqBuckets[iqBuckets.length - 1].effectiveVerdict,
+      latestScore: iqBuckets[iqBuckets.length - 1].latestScore,
+      latestModel: 'gpt-5.4-high',
+      latestRunId: 101,
+      latestFinishedAtMs: now - 180_000,
+      activeRun: null,
+      buckets: iqBuckets,
+      runs: [
+        {
+          runId: 101,
+          finishedAtMs: now - 180_000,
+          testedModel: 'gpt-5.4-high',
+          cases: [
+            { caseName: '糖果分配逻辑测试', verdict: 'pass', score: 100, judgeMode: 'none', reason: '规则校验通过' },
+            { caseName: '鹈鹕骑自行车', verdict: 'pass', score: 92, judgeMode: 'visual', reason: '主体与车轮动画完整' },
+          ],
+        },
+      ],
+    },
   };
 }
 

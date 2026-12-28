@@ -1225,6 +1225,8 @@ mod tests {
             final_upstream_attempt_duration_ms: None,
             final_upstream_attempt_timing_version: 0,
             estimated_final_upstream_attempt_duration_ms: None,
+            live_phase: None,
+            timing: None,
             attempt_count,
             retry_count,
             provider_switch_count,

@@ -76,6 +76,20 @@ function installMockTauri() {
     capsuleX: 100,
     capsuleY: 60,
     fields: { ...defaultFields },
+    hotkeys: {
+      toggleVisible: null,
+      toggleClickThrough: null,
+      toggleCapsule: null,
+      toggleLock: null,
+    },
+  };
+
+  const hotkeysStatus = () => {
+    const out = {};
+    for (const k of ["toggleVisible", "toggleClickThrough", "toggleCapsule", "toggleLock"]) {
+      out[k] = { registered: Boolean(config.hotkeys?.[k]) && !window.hotkeysSuspended, error: null };
+    }
+    return out;
   };
 
   const now = Date.now();
@@ -104,8 +118,62 @@ function installMockTauri() {
         effectiveVerdict: iq.replace("-cf", ""),
         isCarryForward: iq.endsWith("-cf"),
         latestScore: iq.startsWith("pass") ? 95 : iq.startsWith("degraded") ? 66 : iq.startsWith("fail") ? 42 : null,
+        latestRunId: iq === "no_data" ? null : (quarantined ? 401 : 301),
       });
     }
+    const runId = quarantined ? 401 : 301;
+    const cases = quarantined
+      ? [
+          { caseName: "可选形状的糖果（原题 · 答案 21）", verdict: "fail", score: 0, judgeMode: "none", reason: "规则校验未通过", finishReason: "stop", responseModel: "gpt-4o-mini" },
+          {
+            caseName: "模型指纹验真（3 采样）",
+            verdict: "fail",
+            score: 0,
+            judgeMode: "none",
+            reason: "预期目标 model:gpt-5.4，实际判定为 gpt-4o-mini / gpt-4o，置信度 94.2%",
+            fingerprint: {
+              decision: "scored",
+              expectedTarget: "model:gpt-5.4",
+              minConfidence: 85,
+              matchedExpected: false,
+              predictedModel: "GPT-4o Mini",
+              predictedFamily: "GPT-4o",
+              confidence: 0.942,
+              validSamples: 3,
+              totalSamples: 3,
+              topK: [
+                { modelId: "gpt-4o-mini", modelName: "GPT-4o Mini", familyName: "GPT-4o", score: 0.98, probability: 0.942 },
+                { modelId: "gpt-5.4-mini", modelName: "GPT-5.4 Mini", familyName: "GPT-5", score: 0.42, probability: 0.041 },
+              ],
+            },
+          },
+        ]
+      : [
+          { caseName: "糖果分配逻辑测试", verdict: "pass", score: 100, judgeMode: "none", reason: "规则校验通过", finishReason: "stop", responseModel: "gpt-5.4-high" },
+          { caseName: "鹈鹕骑自行车", verdict: "pass", score: 92, judgeMode: "visual", reason: "构图完整，车轮与脚踏平滑循环动画" },
+          {
+            caseName: "模型指纹验真（3 采样）",
+            verdict: "pass",
+            score: 100,
+            judgeMode: "none",
+            reason: "指纹与预期模型匹配",
+            fingerprint: {
+              decision: "scored",
+              expectedTarget: "model:gpt-5.4",
+              minConfidence: 85,
+              matchedExpected: true,
+              predictedModel: "GPT-5.4",
+              predictedFamily: "GPT-5",
+              confidence: 0.968,
+              validSamples: 3,
+              totalSamples: 3,
+              topK: [
+                { modelId: "gpt-5.4", modelName: "GPT-5.4", familyName: "GPT-5", score: 0.99, probability: 0.968 },
+                { modelId: "gpt-5.3", modelName: "GPT-5.3", familyName: "GPT-5", score: 0.61, probability: 0.024 },
+              ],
+            },
+          },
+        ];
     return {
       availability: { hours, bucketMinutes: Math.round((hours * 60) / count), successCount: okSum, failureCount: failSum, buckets: avBuckets },
       iq: {
@@ -117,8 +185,18 @@ function installMockTauri() {
         latestVerdict: quarantined ? "fail" : iqBuckets[iqBuckets.length - 1].effectiveVerdict,
         latestScore: quarantined ? 42 : iqBuckets[iqBuckets.length - 1].latestScore,
         latestModel: "gpt-5.4-high",
+        latestRunId: runId,
+        latestFinishedAtMs: now - 360_000,
         activeRun: null,
         buckets: iqBuckets,
+        runs: [
+          {
+            runId,
+            finishedAtMs: now - 360_000,
+            testedModel: "gpt-5.4-high",
+            cases,
+          },
+        ],
       },
     };
   };
@@ -169,6 +247,7 @@ function installMockTauri() {
           lastActivityMs: now - 100,
           durationMs: 3400,
           ttfbMs: 410,
+          livePhase: "streaming",
           attemptCount: 1,
           retryCount: 0,
           providerSwitchCount: 0,
@@ -232,6 +311,17 @@ function installMockTauri() {
           lastActivityMs: now - 58000,
           durationMs: 4100,
           ttfbMs: 1800,
+          upstreamStreamDurationMs: 1280,
+          upstreamStreamTimingVersion: 1,
+          timing: {
+            gatewayPrepareMs: 12,
+            finalAttemptSendOffsetMs: 740,
+            connectWaitMs: 95,
+            uploadMs: 140,
+            responseHeadersMs: 1450,
+            firstOutputMs: 1980,
+            requestWireBytes: 24576,
+          },
           finalUpstreamAttemptDurationMs: 16150,
           finalUpstreamAttemptTimingVersion: 1,
           attemptCount: 2,
@@ -282,6 +372,38 @@ function installMockTauri() {
           requestedReasoningEffort: null,
           configuredModelRoute: null,
         },
+        ...Array.from({ length: 8 }, (_, idx) => ({
+          key: `req-term-extra-${idx + 4}`,
+          state: "terminal",
+          cliKey: "codex",
+          method: "POST",
+          path: "/v1/responses",
+          model: idx % 2 === 0 ? "gpt-5.4" : "gpt-5.4-mini",
+          providerName: idx % 2 === 0 ? "主力中转" : "官方 Codex",
+          status: 200,
+          errorCode: null,
+          interrupted: false,
+          createdAtMs: now - (240 + idx * 45) * 1000,
+          lastActivityMs: now - (238 + idx * 45) * 1000,
+          durationMs: 1800 + idx * 120,
+          ttfbMs: 420 + idx * 30,
+          upstreamStreamDurationMs: 1100 + idx * 60,
+          upstreamStreamTimingVersion: 1,
+          finalUpstreamAttemptDurationMs: 14000,
+          finalUpstreamAttemptTimingVersion: 1,
+          attemptCount: 1,
+          retryCount: 0,
+          providerSwitchCount: 0,
+          hasFailover: false,
+          sessionReuse: true,
+          folderName: "aio-coding-hub",
+          usage: { inputTokens: 16000, outputTokens: 640, totalTokens: 16640, cacheReadTokens: 42000, cacheCreationTokens: null },
+          costUsd: 0.012,
+          route: [{ providerName: idx % 2 === 0 ? "主力中转" : "官方 Codex", attempts: 1, skipped: false, ok: true, status: 200, errorCode: null }],
+          contextCompaction: null,
+          requestedReasoningEffort: null,
+          configuredModelRoute: null,
+        })),
       ],
     },
     providers: {
@@ -380,6 +502,7 @@ function installMockTauri() {
   window.floatGeneration = 7;
   window.floatError = null;
   window.connectionFailure = null;
+  window.hotkeysSuspended = false;
   window.__emitFloatEvent = (name, payload) => {
     const arr = listeners.get(name) || [];
     for (const fn of arr) fn({ event: name, payload });
@@ -387,9 +510,10 @@ function installMockTauri() {
 
   function applyPatch(patch) {
     if (!patch || typeof patch !== "object") return config;
-    const { fields, ...rest } = patch;
+    const { fields, hotkeys, ...rest } = patch;
     Object.assign(config, rest);
     if (fields && typeof fields === "object") Object.assign(config.fields, fields);
+    if (hotkeys && typeof hotkeys === "object") Object.assign(config.hotkeys, hotkeys);
     return structuredClone(config);
   }
 
@@ -398,7 +522,15 @@ function installMockTauri() {
       invoke: async (command, args) => {
         window.floatCalls.push({ command, args });
         if (command === "float_state") return statePayload();
-        if (command === "float_settings") return { config: structuredClone(config), hasToken: true, error: window.floatError };
+        if (command === "float_settings") {
+          return {
+            config: structuredClone(config),
+            hasToken: true,
+            error: window.floatError,
+            hotkeysStatus: hotkeysStatus(),
+            macos: false,
+          };
+        }
         if (command === "float_connect") {
           if (window.connectionFailure) throw window.connectionFailure;
           return undefined;
@@ -406,8 +538,18 @@ function installMockTauri() {
         if (command === "float_update_config") {
           const updated = applyPatch(args?.patch);
           window.__emitFloatEvent("float-config", updated);
+          window.__emitFloatEvent("float-hotkeys", hotkeysStatus());
           window.__emitFloatEvent("float-state", statePayload());
           return updated;
+        }
+        if (command === "float_hotkeys_suspend") {
+          window.hotkeysSuspended = Boolean(args?.suspended);
+          const status = hotkeysStatus();
+          window.__emitFloatEvent("float-hotkeys", status);
+          return status;
+        }
+        if (command === "float_set_content_bounds") {
+          return undefined;
         }
         if (command === "float_toggle_capsule") {
           config.capsule = !config.capsule;
@@ -482,8 +624,83 @@ try {
     assert.equal(await page.evaluate(() => document.querySelector(".prov-tile .dual-strip")?.children.length), 36, "expanded default must have 36 buckets");
     // No bare monospace font in computed styles
     assert.equal(await page.evaluate(() => /,\s*monospace\b/i.test(getComputedStyle(document.querySelector(".num")).fontFamily)), false, "must not fall back to bare monospace");
+    // Active request rail shimmer must stay clipped inside the 2px .req-rail container
+    assert.equal(await page.evaluate(() => {
+      const row = document.querySelector(".req-row.is-active");
+      const rail = row?.querySelector(":scope > .req-rail");
+      if (!row || !rail) return false;
+      const rowRect = row.getBoundingClientRect();
+      const railRect = rail.getBoundingClientRect();
+      const cs = getComputedStyle(rail);
+      return (
+        cs.overflow === "hidden" &&
+        cs.contain.includes("paint") &&
+        railRect.width > 0 &&
+        railRect.top >= rowRect.top &&
+        railRect.bottom <= rowRect.bottom
+      );
+    }), true, "active request rail must clip shimmer inside row bounds");
 
     await page.screenshot({ path: `${output}/dashboard-dark-${width}-${scale}x.png`, omitBackground: true });
+
+    // Requests card must render all snapshot items & scroll smoothly without ugly scrollbar chrome,
+    // and dashboard must report bounded content size via float_set_content_bounds.
+    if (width === 356) {
+      const scrollMetrics = await page.evaluate(() => {
+        const zone = document.querySelector(".zone-requests");
+        const count = document.querySelectorAll(".req-row").length;
+        const canScroll = zone && zone.scrollHeight > zone.clientHeight;
+        const cs = zone ? getComputedStyle(zone) : null;
+        if (zone) zone.scrollTop = 60;
+        const moved = zone ? zone.scrollTop > 0 : false;
+        if (zone) zone.scrollTop = 0;
+        const boundsCall = window.floatCalls.find((c) => c.command === "float_set_content_bounds");
+        return {
+          count,
+          canScroll,
+          moved,
+          scrollbarWidth: cs?.scrollbarWidth,
+          maxWidth: boundsCall?.args?.maxWidth,
+          maxHeight: boundsCall?.args?.maxHeight,
+        };
+      });
+      assert.equal(scrollMetrics.count, 12, "all 12 mock requests should be rendered for scrolling");
+      assert.equal(scrollMetrics.canScroll && scrollMetrics.moved, true, "requests zone must scroll vertically");
+      assert.equal(scrollMetrics.scrollbarWidth, "none", "requests scrollbar must be hidden");
+      assert.equal(scrollMetrics.maxWidth <= 560 && scrollMetrics.maxHeight > 200, true, "content bounds must clamp window resize");
+
+      // New request arrival: prepends cleanly, pushes old rows down, and clears compositor styles after animation.
+      await page.evaluate(() => {
+        const fresh = structuredClone(window.floatSnapshot.activeRequests.value[0]);
+        fresh.key = "req-active-pushed-new";
+        fresh.model = "gpt-5.4-xhigh";
+        window.floatSnapshot.activeRequests.value.unshift(fresh);
+        window.__emitFloatEvent("float-state", {
+          snapshot: window.floatSnapshot,
+          config: window.floatConfig,
+          connected: true,
+          hasToken: true,
+          error: null,
+          probeStates: window.floatProbeStates,
+          generation: window.floatGeneration,
+          macos: false,
+        });
+      });
+      await page.waitForTimeout(340);
+      const pushedTopKey = await page.evaluate(() => {
+        const first = document.querySelector(".req-row");
+        return {
+          key: first?.getAttribute("data-req-key"),
+          transform: first?.style.transform,
+          opacity: first?.style.opacity,
+        };
+      });
+      assert.equal(pushedTopKey.key, "req-active-pushed-new", "new request must prepend at top");
+      assert.equal(pushedTopKey.transform === "" && pushedTopKey.opacity === "", true, "FLIP inline styles must clean up after animation");
+      await page.evaluate(() => {
+        window.floatSnapshot.activeRequests.value.shift();
+      });
+    }
 
     // Light & HUD materials (including auto-HUD on clickThrough)
     await page.evaluate(() => window.__TAURI__.core.invoke("float_update_config", { patch: { surface: "light" } }));
@@ -628,7 +845,7 @@ try {
         const docOverflow = document.documentElement.scrollWidth > innerWidth;
         const cardOverflow = card.scrollWidth > card.clientWidth;
         const offenders = [];
-        for (const node of card.querySelectorAll(".ins-row, .ins-v, .ins-seg, .ins-row-split, .ins-hop, .ins-note")) {
+        for (const node of card.querySelectorAll(".ins-row, .ins-v, .ins-seg, .ins-row-split, .ins-hop, .ins-note, .iq-case-item, .iq-case-hd, .iq-case-reason, .iq-fp-box, .wf-wrap, .wf-item")) {
           const rect = node.getBoundingClientRect();
           if (rect.width > 0 && rect.right > cardRect.right + 0.5) {
             offenders.push(`${node.className}: right=${rect.right.toFixed(1)} > ${cardRect.right.toFixed(1)}`);
@@ -658,6 +875,15 @@ try {
     await page.waitForFunction(() => !document.getElementById("popover-stack").hidden && !document.getElementById("outer-wing").hidden);
     await page.waitForTimeout(220);
     await assertNoPopoverOverflow("popover-provider");
+    assert.equal(await page.evaluate(() => {
+      const text = document.getElementById("inspector").textContent || "";
+      return (
+        document.querySelectorAll(".iq-case-item").length === 3 &&
+        document.querySelectorAll(".iq-fp-box").length === 1 &&
+        !text.includes("代码与推理均达标") &&
+        !text.includes("延续最近一次")
+      );
+    }), true, "provider popover must show raw IQ case results without synthetic summaries");
     assert.equal(await page.evaluate(() => window.floatCalls.some((c) => c.command === "float_popover_resize" && c.args.seq === 1 && c.args.height > 40)), true, "popover must report measured height");
     await page.screenshot({ path: `${output}/popover-provider-1x.png`, omitBackground: true });
 
@@ -708,9 +934,10 @@ try {
     });
     await page.waitForTimeout(160);
     await assertNoPopoverOverflow("popover-bucket");
+    assert.equal(await page.evaluate(() => document.querySelectorAll(".iq-case-item").length === 3), true, "bucket popover must show raw IQ case results");
     await page.screenshot({ path: `${output}/popover-bucket-1x.png`, omitBackground: true });
 
-    // Request detail view (action wing MUST be hidden)
+    // Request detail view (action wing MUST be hidden, multi-colored timing waterfall MUST render)
     await page.evaluate(() => {
       const r = window.floatSnapshot.recentRequests.value[1];
       window.__emitFloatEvent("float-popover-update", {
@@ -727,6 +954,7 @@ try {
     await page.waitForFunction(() => document.getElementById("outer-wing").hidden);
     await page.waitForTimeout(160);
     await assertNoPopoverOverflow("popover-request");
+    assert.equal(await page.evaluate(() => document.querySelectorAll(".wf-bar .wf-seg").length >= 5 && document.querySelectorAll(".wf-legend .wf-item").length >= 5), true, "request popover must render colored phase waterfall bar and legend");
     await page.screenshot({ path: `${output}/popover-request-1x.png`, omitBackground: true });
 
     // Pin handoff
@@ -754,6 +982,13 @@ try {
     await page.waitForFunction(() => window.floatCalls.some((c) => c.command === "float_update_config" && c.args.patch.bucketCount === 12));
     await page.getByRole("button", { name: "OAuth", exact: true }).click();
     await page.waitForFunction(() => window.floatCalls.some((c) => c.command === "float_update_config" && c.args.patch.fields?.provOauth === false));
+    // Custom global hotkey recorder flow: suspend -> capture -> update -> resume -> clear
+    await page.locator('[data-hotkey-rec="toggleVisible"]').click();
+    await page.waitForFunction(() => window.floatCalls.some((c) => c.command === "float_hotkeys_suspend" && c.args.suspended === true));
+    await page.keyboard.press("Control+Alt+KeyF");
+    await page.waitForFunction(() => window.floatConfig.hotkeys?.toggleVisible === "Ctrl+Alt+F" && document.querySelector('[data-hotkey-status="toggleVisible"]').textContent === "已生效");
+    await page.locator('[data-hotkey-clear="toggleVisible"]').click();
+    await page.waitForFunction(() => window.floatConfig.hotkeys?.toggleVisible === null);
     await page.getByRole("button", { name: "深色磨砂", exact: true }).click();
     await page.getByRole("button", { name: "上下双卡", exact: true }).click();
     await page.getByRole("button", { name: "36 格", exact: true }).click();

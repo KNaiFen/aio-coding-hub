@@ -2,10 +2,19 @@ use super::types::*;
 use crate::shared::error::{db_err, AppError, AppResult};
 use crate::shared::time::now_unix_millis;
 use aio_observer_protocol::{
-    ObserverProviderIqBucket, ObserverProviderIqBucketState, ObserverProviderIqTimeline,
+    ObserverProviderIqBucket, ObserverProviderIqBucketState, ObserverProviderIqCaseResult,
+    ObserverProviderIqFingerprintCandidate, ObserverProviderIqFingerprintSummary,
+    ObserverProviderIqRunCases, ObserverProviderIqTimeline,
 };
 use rusqlite::{params, params_from_iter, Connection, OptionalExtension};
-use std::collections::HashMap;
+use serde::Deserialize;
+use std::collections::{HashMap, HashSet};
+
+const MAX_OBSERVER_RUNS_PER_PROVIDER: usize = 16;
+const MAX_OBSERVER_RUN_DETAILS: usize = 512;
+const MAX_OBSERVER_CASES_PER_RUN: usize = 12;
+const MAX_OBSERVER_FINGERPRINT_TOP_K: usize = 3;
+const MAX_OBSERVER_CASE_RESULTS_JSON_BYTES: usize = 1024 * 1024;
 
 struct RunPoint {
     id: i64,
@@ -198,12 +207,213 @@ fn observer_verdict(verdict: IqVerdict) -> ObserverProviderIqBucketState {
 }
 
 pub(crate) fn observer_model(model: &str) -> String {
-    model
-        .chars()
+    observer_text(model, 128)
+}
+
+fn observer_text(raw: &str, max_chars: usize) -> String {
+    raw.chars()
         .filter(|c| {
             !c.is_control() && !matches!(*c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
         })
-        .take(128)
+        .take(max_chars)
+        .collect()
+}
+
+fn observer_optional_text(raw: Option<&str>, max_chars: usize) -> Option<String> {
+    let trimmed = raw?.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let clean = observer_text(trimmed, max_chars);
+    (!clean.is_empty()).then_some(clean)
+}
+
+fn observer_reason_text(raw: Option<&str>, max_chars: usize) -> Option<String> {
+    let trimmed = raw?.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let collapsed = trimmed
+        .chars()
+        .map(|c| {
+            if matches!(c, '\n' | '\r' | '\t') {
+                ' '
+            } else {
+                c
+            }
+        })
+        .filter(|c| {
+            !c.is_control() && !matches!(*c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+        })
+        .take(max_chars)
+        .collect::<String>();
+    let clean = collapsed.trim();
+    (!clean.is_empty()).then(|| clean.to_owned())
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RawObserverFingerprintCandidate {
+    #[serde(default)]
+    model_id: String,
+    #[serde(default)]
+    model_name: String,
+    #[serde(default)]
+    family_name: String,
+    #[serde(default)]
+    score: f64,
+    #[serde(default)]
+    probability: Option<f64>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RawObserverFingerprint {
+    #[serde(default)]
+    decision: String,
+    #[serde(default)]
+    expected_target: Option<String>,
+    #[serde(default)]
+    min_confidence: u8,
+    #[serde(default)]
+    matched_expected: Option<bool>,
+    #[serde(default)]
+    predicted_model_id: Option<String>,
+    #[serde(default)]
+    predicted_model_name: Option<String>,
+    #[serde(default)]
+    predicted_family_id: Option<String>,
+    #[serde(default)]
+    predicted_family_name: Option<String>,
+    #[serde(default)]
+    confidence: Option<f64>,
+    #[serde(default)]
+    valid_samples: u8,
+    #[serde(default)]
+    total_samples: u8,
+    #[serde(default)]
+    top_k: Vec<RawObserverFingerprintCandidate>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RawObserverCase {
+    #[serde(default)]
+    case_name: String,
+    #[serde(default)]
+    verdict: String,
+    #[serde(default)]
+    score: Option<u8>,
+    #[serde(default)]
+    judge_mode: Option<String>,
+    #[serde(default)]
+    reason: Option<String>,
+    #[serde(default)]
+    finish_reason: Option<String>,
+    #[serde(default)]
+    response_model: Option<String>,
+    #[serde(default)]
+    fingerprint: Option<RawObserverFingerprint>,
+}
+
+fn observer_judge_mode(raw: Option<&str>) -> Option<String> {
+    match raw?.trim() {
+        "visual" => Some("visual".into()),
+        "source" => Some("source".into()),
+        "source_fallback" => Some("source_fallback".into()),
+        "none" => Some("none".into()),
+        _ => None,
+    }
+}
+
+fn observer_fingerprint_decision(raw: &str) -> String {
+    match raw.trim() {
+        "scored" => "scored",
+        "partial" => "partial",
+        "unscorable" => "unscorable",
+        "not_model" => "not_model",
+        _ => "error",
+    }
+    .into()
+}
+
+fn parse_observer_case_results(raw: Option<&str>) -> Vec<ObserverProviderIqCaseResult> {
+    let Some(raw) = raw.map(str::trim).filter(|value| !value.is_empty()) else {
+        return Vec::new();
+    };
+    if raw.len() > MAX_OBSERVER_CASE_RESULTS_JSON_BYTES {
+        return Vec::new();
+    }
+    let Ok(cases) = serde_json::from_str::<Vec<RawObserverCase>>(raw) else {
+        return Vec::new();
+    };
+    cases
+        .into_iter()
+        .take(MAX_OBSERVER_CASES_PER_RUN)
+        .filter_map(|item| {
+            let verdict = parse_verdict(&item.verdict).ok().map(observer_verdict)?;
+            let case_name = observer_optional_text(Some(&item.case_name), 96)?;
+            let fingerprint = item.fingerprint.map(|fp| {
+                let predicted_model = observer_optional_text(
+                    fp.predicted_model_name
+                        .as_deref()
+                        .or(fp.predicted_model_id.as_deref()),
+                    128,
+                );
+                let predicted_family = observer_optional_text(
+                    fp.predicted_family_name
+                        .as_deref()
+                        .or(fp.predicted_family_id.as_deref()),
+                    96,
+                );
+                let top_k = fp
+                    .top_k
+                    .into_iter()
+                    .take(MAX_OBSERVER_FINGERPRINT_TOP_K)
+                    .filter(|candidate| candidate.score.is_finite())
+                    .filter_map(|candidate| {
+                        let model_id = observer_optional_text(Some(&candidate.model_id), 128)?;
+                        let model_name = observer_optional_text(Some(&candidate.model_name), 128)
+                            .unwrap_or_else(|| model_id.clone());
+                        let family_name = observer_optional_text(Some(&candidate.family_name), 96)
+                            .unwrap_or_default();
+                        Some(ObserverProviderIqFingerprintCandidate {
+                            model_id,
+                            model_name,
+                            family_name,
+                            score: candidate.score,
+                            probability: candidate
+                                .probability
+                                .filter(|value| value.is_finite() && (0.0..=1.0).contains(value)),
+                        })
+                    })
+                    .collect();
+                ObserverProviderIqFingerprintSummary {
+                    decision: observer_fingerprint_decision(&fp.decision),
+                    expected_target: observer_optional_text(fp.expected_target.as_deref(), 128),
+                    min_confidence: fp.min_confidence.min(100),
+                    matched_expected: fp.matched_expected,
+                    predicted_model,
+                    predicted_family,
+                    confidence: fp
+                        .confidence
+                        .filter(|value| value.is_finite() && (0.0..=1.0).contains(value)),
+                    valid_samples: fp.valid_samples,
+                    total_samples: fp.total_samples,
+                    top_k,
+                }
+            });
+            Some(ObserverProviderIqCaseResult {
+                case_name,
+                verdict,
+                score: item.score.filter(|score| *score <= 100),
+                judge_mode: observer_judge_mode(item.judge_mode.as_deref()),
+                reason: observer_reason_text(item.reason.as_deref(), 200),
+                finish_reason: observer_optional_text(item.finish_reason.as_deref(), 32),
+                response_model: observer_optional_text(item.response_model.as_deref(), 128),
+                fingerprint,
+            })
+        })
         .collect()
 }
 
@@ -223,6 +433,7 @@ fn observer_buckets(
                 }),
                 is_carry_forward,
                 latest_score: point.and_then(|p| p.score),
+                latest_run_id: point.map(|p| p.id),
             },
         )
         .collect()
@@ -243,8 +454,11 @@ pub(crate) fn observer_timeline_shell(
         latest_verdict: None,
         latest_score: None,
         latest_model: None,
+        latest_run_id: None,
+        latest_finished_at_ms: None,
         active_run: None,
         buckets: observer_buckets(&window, &[], 60),
+        runs: Vec::new(),
     }
 }
 
@@ -313,7 +527,8 @@ pub(crate) fn observer_timelines(
                     WHERE provider_id = p.id AND finished_at_ms <= ?1
                       AND overall_verdict IN ('pass', 'degraded', 'fail')
                     ORDER BY finished_at_ms DESC, id DESC LIMIT 1
-                )
+                ),
+                latest.id, latest.finished_at_ms
          FROM providers p
          LEFT JOIN provider_iq_configs c ON c.provider_id = p.id
          LEFT JOIN provider_iq_quarantine q ON q.provider_id = p.id
@@ -346,6 +561,8 @@ pub(crate) fn observer_timelines(
                 };
                 let latest_verdict: Option<String> = row.get(5)?;
                 let latest_model: Option<String> = row.get(7)?;
+                let latest_run_id: Option<i64> = row.get(9)?;
+                let latest_finished_at_ms: Option<i64> = row.get(10)?;
                 let points = points_by_provider
                     .get(&provider_id)
                     .map_or(&[][..], Vec::as_slice);
@@ -364,15 +581,98 @@ pub(crate) fn observer_timelines(
                             .map(observer_verdict),
                         latest_score: row.get(6)?,
                         latest_model: latest_model.as_deref().map(observer_model),
+                        latest_run_id,
+                        latest_finished_at_ms,
                         active_run: None,
                         buckets: observer_buckets(&window, points, normal_interval),
+                        runs: Vec::new(),
                     },
                 ))
             },
         )
         .map_err(|error| db_err!("failed to query Observer IQ metadata: {error}"))?;
-    rows.collect::<Result<_, _>>()
-        .map_err(|error| db_err!("failed to read Observer IQ metadata: {error}"))
+    let mut timelines: HashMap<i64, ObserverProviderIqTimeline> = rows
+        .collect::<Result<_, _>>()
+        .map_err(|error| db_err!("failed to read Observer IQ metadata: {error}"))?;
+
+    let mut run_ids_by_provider = HashMap::<i64, Vec<i64>>::new();
+    let mut all_run_ids = Vec::<i64>::new();
+    let mut all_seen = HashSet::<i64>::new();
+    for &provider_id in provider_ids {
+        let Some(timeline) = timelines.get(&provider_id) else {
+            continue;
+        };
+        let mut selected = Vec::new();
+        let mut seen = HashSet::new();
+        let candidates = timeline.latest_run_id.into_iter().chain(
+            timeline
+                .buckets
+                .iter()
+                .rev()
+                .filter_map(|b| b.latest_run_id),
+        );
+        for run_id in candidates {
+            if selected.len() >= MAX_OBSERVER_RUNS_PER_PROVIDER {
+                break;
+            }
+            if seen.insert(run_id) {
+                selected.push(run_id);
+                if all_run_ids.len() < MAX_OBSERVER_RUN_DETAILS && all_seen.insert(run_id) {
+                    all_run_ids.push(run_id);
+                }
+            }
+        }
+        if !selected.is_empty() {
+            run_ids_by_provider.insert(provider_id, selected);
+        }
+    }
+
+    if !all_run_ids.is_empty() {
+        let placeholders = std::iter::repeat_n("?", all_run_ids.len())
+            .collect::<Vec<_>>()
+            .join(", ");
+        let mut run_details = conn
+            .prepare(&format!(
+                "SELECT id, finished_at_ms, tested_model, case_results_json
+                 FROM provider_iq_runs
+                 WHERE id IN ({placeholders})"
+            ))
+            .map_err(|error| db_err!("failed to prepare Observer IQ case details: {error}"))?;
+        let rows = run_details
+            .query_map(params_from_iter(all_run_ids.iter().copied()), |row| {
+                let run_id: i64 = row.get(0)?;
+                let finished_at_ms: i64 = row.get(1)?;
+                let tested_model: Option<String> = row.get(2)?;
+                let case_results_json: Option<String> = row.get(3)?;
+                Ok((
+                    run_id,
+                    ObserverProviderIqRunCases {
+                        run_id,
+                        finished_at_ms,
+                        tested_model: tested_model.as_deref().map(observer_model),
+                        cases: parse_observer_case_results(case_results_json.as_deref()),
+                    },
+                ))
+            })
+            .map_err(|error| db_err!("failed to query Observer IQ case details: {error}"))?;
+        let mut cases_by_run_id = HashMap::<i64, ObserverProviderIqRunCases>::new();
+        for row in rows {
+            let (run_id, detail) =
+                row.map_err(|error| db_err!("failed to read Observer IQ case detail: {error}"))?;
+            cases_by_run_id.insert(run_id, detail);
+        }
+        for (provider_id, run_ids) in run_ids_by_provider {
+            if let Some(timeline) = timelines.get_mut(&provider_id) {
+                timeline.runs = run_ids
+                    .into_iter()
+                    .filter_map(|run_id| cases_by_run_id.get(&run_id).cloned())
+                    .filter(|run| !run.cases.is_empty())
+                    .collect();
+            }
+        }
+    }
+
+    Ok(timelines)
 }
 
 pub(crate) fn timelines(
@@ -467,7 +767,8 @@ mod tests {
                 normal_interval_minutes INTEGER, abnormal_interval_minutes INTEGER);
              CREATE TABLE provider_iq_quarantine(provider_id INTEGER PRIMARY KEY, expires_at_unix INTEGER);
              CREATE TABLE provider_iq_runs(id INTEGER PRIMARY KEY, provider_id INTEGER,
-                finished_at_ms INTEGER, overall_verdict TEXT, overall_score INTEGER, tested_model TEXT);
+                finished_at_ms INTEGER, overall_verdict TEXT, overall_score INTEGER,
+                tested_model TEXT, case_results_json TEXT);
              CREATE INDEX idx_provider_iq_runs_provider_time ON provider_iq_runs(provider_id, finished_at_ms DESC);
              INSERT INTO providers VALUES(1), (2), (3);
              INSERT INTO provider_iq_configs VALUES(1, 90, 7);",
@@ -475,16 +776,55 @@ mod tests {
         let now_ms = 30 * 60 * 60 * 1_000 + 123;
         let window = BucketWindow::new(3, 36, now_ms).unwrap();
         let model = format!("model\n\u{202e}{}", "x".repeat(150));
+        let run1_cases = serde_json::json!([
+            {
+                "caseUuid": "c1",
+                "caseName": "糖果逻辑\u{202e}",
+                "verdict": "fail",
+                "score": 9,
+                "reason": "答案错误\n详情",
+                "responseText": "<html>should never be projected</html>",
+                "extractedArtifact": "<html>huge</html>",
+                "judgeMode": "source",
+                "finishReason": "stop",
+                "responseModel": "gpt-4o-mini",
+                "fingerprint": {
+                    "decision": "scored",
+                    "expectedTarget": "model:gpt-5.4",
+                    "minConfidence": 85,
+                    "matchedExpected": false,
+                    "predictedModelId": "gpt-4o-mini",
+                    "predictedModelName": "GPT-4o Mini",
+                    "predictedFamilyId": "gpt-4o",
+                    "predictedFamilyName": "GPT-4o",
+                    "confidence": 0.94,
+                    "validSamples": 3,
+                    "totalSamples": 3,
+                    "topK": [
+                        {
+                            "modelId": "gpt-4o-mini",
+                            "modelName": "GPT-4o Mini",
+                            "familyId": "gpt-4o",
+                            "familyName": "GPT-4o",
+                            "score": 0.98,
+                            "probability": 0.94
+                        }
+                    ]
+                }
+            }
+        ])
+        .to_string();
         conn.execute(
             "INSERT INTO provider_iq_runs VALUES
-               (1, 1, ?1, 'fail', 9, 'old'),
-               (2, 1, ?2, 'judge_error', NULL, ?3),
-               (3, 1, ?4, 'pass', 99, 'future')",
+               (1, 1, ?1, 'fail', 9, 'old', ?5),
+               (2, 1, ?2, 'judge_error', NULL, ?3, '[]'),
+               (3, 1, ?4, 'pass', 99, 'future', '[]')",
             params![
                 window.end - 3 * window.width,
                 window.end - 2 * window.width,
                 model,
-                now_ms + 1
+                now_ms + 1,
+                run1_cases
             ],
         )
         .unwrap();
@@ -500,6 +840,7 @@ mod tests {
             first.latest_verdict,
             Some(ObserverProviderIqBucketState::JudgeError)
         );
+        assert_eq!(first.latest_run_id, Some(2));
         assert_eq!(first.latest_model.as_deref().unwrap().chars().count(), 128);
         assert!(first
             .latest_model
@@ -514,7 +855,19 @@ mod tests {
         assert_eq!(last.end_at_ms, window.end);
         assert_eq!(last.effective_verdict, ObserverProviderIqBucketState::Fail);
         assert_eq!(last.latest_score, Some(9));
+        assert_eq!(last.latest_run_id, Some(1));
         assert!(last.is_carry_forward);
+        assert_eq!(first.runs.len(), 1);
+        assert_eq!(first.runs[0].run_id, 1);
+        assert_eq!(first.runs[0].cases.len(), 1);
+        let case = &first.runs[0].cases[0];
+        assert_eq!(case.case_name, "糖果逻辑");
+        assert_eq!(case.reason.as_deref(), Some("答案错误 详情"));
+        assert_eq!(case.response_model.as_deref(), Some("gpt-4o-mini"));
+        let fp = case.fingerprint.as_ref().unwrap();
+        assert_eq!(fp.predicted_model.as_deref(), Some("GPT-4o Mini"));
+        assert_eq!(fp.matched_expected, Some(false));
+        assert_eq!(fp.top_k.len(), 1);
         let second = &timelines[&2];
         assert!(second.is_quarantined);
         assert!(second.quarantine_expires_at_unix.is_none());
@@ -522,6 +875,7 @@ mod tests {
             .buckets
             .iter()
             .all(|bucket| bucket.effective_verdict == ObserverProviderIqBucketState::NoData));
+        assert!(second.runs.is_empty());
     }
 
     #[test]
