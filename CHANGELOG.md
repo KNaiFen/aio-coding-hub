@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.60.87](https://github.com/KNaiFen/aio-coding-hub/releases/tag/aio-coding-hub-v0.60.87) (2026-12-29)
+
+### AIO Float 交互与动效升级及 Observer 协议 v1 观测扩展
+
+* **AIO Float（`0.60.69`）交互与动效升级**：请求列表支持无滚动条隐形上下滚动（容量放宽至 50 条）、窗口尺寸按渲染内容自然边界动态限位、供应商智商详情改展示单题原始结果与指纹分布、单条请求详情内置与桌面端一致的 10 阶段彩色耗时瀑布流及实时阶段条、新请求入场升级为旧行平滑下移顶出（FLIP）并修复活跃请求光带越界裁切、新增可自定义的全局快捷键录制与托盘提示（显示/隐藏、穿透、胶囊、锁定）。
+* **Observer 协议 v1 增量观测字段**：在保持向后兼容的前提下，`snapshot` 增量补充按 run 去重限界的智商单题原始结果与指纹 Top-K，以及活跃请求实时阶段与已完成请求各阶段耗时瀑布流数据。
+
 ## [0.60.86](https://github.com/KNaiFen/aio-coding-hub/releases/tag/aio-coding-hub-v0.60.86) (2026-12-27)
 
 ### AIO Float 原生通透双浮卡重构与 Observer 降智观测扩展
