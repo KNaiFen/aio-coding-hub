@@ -10,6 +10,7 @@ use rusqlite::{params, params_from_iter, Connection, OptionalExtension};
 use serde::Deserialize;
 use std::collections::{HashMap, HashSet};
 
+const MAX_CARRY_FORWARD_MS: i64 = 30 * 60 * 1000;
 const MAX_OBSERVER_RUNS_PER_PROVIDER: usize = 16;
 const MAX_OBSERVER_RUN_DETAILS: usize = 512;
 const MAX_OBSERVER_CASES_PER_RUN: usize = 12;
@@ -91,20 +92,15 @@ impl BucketWindow {
     fn buckets<'a>(
         &self,
         points: &'a [RunPoint],
-        normal_interval_ms: i64,
     ) -> impl Iterator<Item = (i64, i64, Option<&'a RunPoint>, bool)> + 'a {
         let start = self.start;
         let width = self.width;
-        let carry_cutoff = start.saturating_sub(
-            normal_interval_ms
-                .saturating_mul(2)
-                .max(12 * 60 * 60 * 1000),
-        );
-        let mut current = None;
+        let carry_cutoff = start.saturating_sub(MAX_CARRY_FORWARD_MS);
+        let mut current: Option<&'a RunPoint> = None;
         let mut by_bucket = HashMap::new();
         for point in points {
             if point.finished_at_ms < start {
-                if point.finished_at_ms >= carry_cutoff && valid_carry(point.verdict) {
+                if point.finished_at_ms > carry_cutoff && valid_carry(point.verdict) {
                     current = Some(point);
                 }
             } else if point.finished_at_ms < self.end {
@@ -129,7 +125,13 @@ impl BucketWindow {
                 };
                 (Some(point), false)
             } else {
-                (current, current.is_some())
+                let carried = current.filter(|point| {
+                    bucket_start.saturating_sub(point.finished_at_ms) < MAX_CARRY_FORWARD_MS
+                });
+                if carried.is_none() {
+                    current = None;
+                }
+                (carried, carried.is_some())
             };
             (
                 bucket_start,
@@ -149,7 +151,6 @@ struct TimelineProjection<'a> {
     is_quarantined: bool,
     quarantine_expiry: Option<i64>,
     now_ms: i64,
-    normal_interval_ms: i64,
     points: &'a [RunPoint],
 }
 
@@ -162,12 +163,11 @@ fn project(input: TimelineProjection<'_>) -> AppResult<ProviderIqTimeline> {
         is_quarantined,
         quarantine_expiry,
         now_ms,
-        normal_interval_ms,
         points,
     } = input;
     let window = BucketWindow::new(hours, bucket_count, now_ms)?;
     let buckets = window
-        .buckets(points, normal_interval_ms)
+        .buckets(points)
         .map(
             |(start_at_ms, end_at_ms, point, is_carry_forward)| ProviderIqBucket {
                 start_at_ms,
@@ -417,13 +417,9 @@ fn parse_observer_case_results(raw: Option<&str>) -> Vec<ObserverProviderIqCaseR
         .collect()
 }
 
-fn observer_buckets(
-    window: &BucketWindow,
-    points: &[RunPoint],
-    normal_interval_minutes: u16,
-) -> Vec<ObserverProviderIqBucket> {
+fn observer_buckets(window: &BucketWindow, points: &[RunPoint]) -> Vec<ObserverProviderIqBucket> {
     window
-        .buckets(points, i64::from(normal_interval_minutes) * 60_000)
+        .buckets(points)
         .map(
             |(start_at_ms, end_at_ms, point, is_carry_forward)| ObserverProviderIqBucket {
                 start_at_ms,
@@ -457,7 +453,7 @@ pub(crate) fn observer_timeline_shell(
         latest_run_id: None,
         latest_finished_at_ms: None,
         active_run: None,
-        buckets: observer_buckets(&window, &[], 60),
+        buckets: observer_buckets(&window, &[]),
         runs: Vec::new(),
     }
 }
@@ -484,8 +480,8 @@ pub(crate) fn observer_timelines(
          ORDER BY provider_id, finished_at_ms, id"
         ))
         .map_err(|error| db_err!("failed to prepare Observer IQ samples: {error}"))?;
-    // The longest supported interval is 24 h; the bucket projector applies each provider's cutoff.
-    let earliest = window.start.saturating_sub(48 * 60 * 60 * 1_000);
+    // Carry-forward expires after 30 minutes, so older samples cannot affect buckets in this window.
+    let earliest = window.start.saturating_sub(MAX_CARRY_FORWARD_MS);
     let rows = samples
         .query_map(
             params_from_iter(
@@ -584,7 +580,7 @@ pub(crate) fn observer_timelines(
                         latest_run_id,
                         latest_finished_at_ms,
                         active_run: None,
-                        buckets: observer_buckets(&window, points, normal_interval),
+                        buckets: observer_buckets(&window, points),
                         runs: Vec::new(),
                     },
                 ))
@@ -696,13 +692,9 @@ pub(crate) fn timelines(
             |row| Ok((row.get(0)?, row.get(1)?)),
         ).optional().map_err(|error| db_err!("failed to read IQ-test timeline interval: {error}"))?;
         let (normal_interval, abnormal_interval) = config.unwrap_or((60, 10));
-        let normal_interval_ms = normal_interval.saturating_mul(60_000);
-        let lookback = normal_interval_ms
-            .saturating_mul(2)
-            .max(12 * 60 * 60 * 1000);
         let start = now
             .saturating_sub(i64::from(hours) * 60 * 60 * 1000)
-            .saturating_sub(lookback);
+            .saturating_sub(MAX_CARRY_FORWARD_MS);
         let mut statement = conn.prepare("SELECT r.id, r.finished_at_ms, r.overall_verdict, r.overall_score, r.summary, EXISTS(SELECT 1 FROM provider_iq_artifacts a WHERE a.run_id = r.id) FROM provider_iq_runs r WHERE r.provider_id = ?1 AND r.finished_at_ms >= ?2 AND r.finished_at_ms <= ?3 ORDER BY r.finished_at_ms, r.id")
             .map_err(|error| db_err!("failed to prepare IQ-test timeline query: {error}"))?;
         let points = statement
@@ -746,7 +738,6 @@ pub(crate) fn timelines(
             is_quarantined,
             quarantine_expiry: quarantine.flatten(),
             now_ms: now,
-            normal_interval_ms,
             points: &points,
         })?;
         output.push(timeline);
@@ -910,7 +901,6 @@ mod tests {
             is_quarantined: false,
             quarantine_expiry: None,
             now_ms: now,
-            normal_interval_ms: 60_000,
             points: &points,
         })
         .unwrap();
@@ -923,11 +913,15 @@ mod tests {
             Some(IqVerdict::Pass)
         );
         assert!(timeline.buckets.last().unwrap().has_visual_artifact);
-        assert!(timeline
-            .buckets
+        assert!(timeline.buckets[1..=3]
             .iter()
-            .skip(1)
-            .any(|bucket| bucket.is_carry_forward));
+            .all(
+                |bucket| bucket.effective_verdict == IqBucketState::Pass && bucket.is_carry_forward
+            ));
+        assert!(timeline.buckets[4..17]
+            .iter()
+            .all(|bucket| bucket.effective_verdict == IqBucketState::NoData
+                && !bucket.is_carry_forward));
     }
 
     #[test]
@@ -961,7 +955,6 @@ mod tests {
             is_quarantined: false,
             quarantine_expiry: None,
             now_ms: now,
-            normal_interval_ms: 60_000,
             points: &points,
         })
         .unwrap();
@@ -1011,7 +1004,6 @@ mod tests {
             is_quarantined: false,
             quarantine_expiry: None,
             now_ms: now,
-            normal_interval_ms: 60_000,
             points: &points,
         })
         .unwrap();
@@ -1062,7 +1054,6 @@ mod tests {
             is_quarantined: false,
             quarantine_expiry: None,
             now_ms: now,
-            normal_interval_ms: 60_000,
             points: &points,
         })
         .unwrap();
@@ -1078,5 +1069,159 @@ mod tests {
         assert_eq!(timeline.buckets[2].sample_verdict, Some(IqVerdict::Review));
         assert_eq!(timeline.buckets[3].effective_verdict, IqBucketState::Fail);
         assert!(timeline.buckets[3].is_carry_forward);
+        assert_eq!(timeline.buckets[4].effective_verdict, IqBucketState::NoData);
+        assert!(!timeline.buckets[4].is_carry_forward);
+    }
+
+    #[test]
+    fn carry_forward_expires_after_thirty_minutes_without_infinite_extension() {
+        let now: i64 = 24 * 60 * 60 * 1000;
+        let bucket_ms = 20 * 60 * 1000;
+        let end = (now.div_euclid(bucket_ms) + 1) * bucket_ms;
+        let start = end - 36 * bucket_ms;
+        let points = [RunPoint {
+            id: 10,
+            finished_at_ms: start + 5 * 60 * 1000,
+            verdict: IqVerdict::Pass,
+            score: Some(96),
+            summary: "ok".into(),
+            has_artifact: false,
+        }];
+        let timeline = project(TimelineProjection {
+            provider_id: 1,
+            hours: 12,
+            bucket_count: 36,
+            active_interval_minutes: 60,
+            is_quarantined: false,
+            quarantine_expiry: None,
+            now_ms: now,
+            points: &points,
+        })
+        .unwrap();
+        assert_eq!(timeline.buckets[0].effective_verdict, IqBucketState::Pass);
+        assert!(!timeline.buckets[0].is_carry_forward);
+        assert_eq!(timeline.buckets[1].effective_verdict, IqBucketState::Pass);
+        assert!(timeline.buckets[1].is_carry_forward);
+        assert!(timeline.buckets[2..]
+            .iter()
+            .all(|bucket| bucket.effective_verdict == IqBucketState::NoData
+                && !bucket.is_carry_forward));
+
+        let ten_min = 10 * 60 * 1000;
+        let end_10 = (now.div_euclid(ten_min) + 1) * ten_min;
+        let start_10 = end_10 - 18 * ten_min;
+        let exact_boundary = [RunPoint {
+            id: 11,
+            finished_at_ms: start_10,
+            verdict: IqVerdict::Pass,
+            score: Some(95),
+            summary: "boundary".into(),
+            has_artifact: false,
+        }];
+        let exact_timeline = project(TimelineProjection {
+            provider_id: 1,
+            hours: 3,
+            bucket_count: 18,
+            active_interval_minutes: 60,
+            is_quarantined: false,
+            quarantine_expiry: None,
+            now_ms: now,
+            points: &exact_boundary,
+        })
+        .unwrap();
+        assert!(!exact_timeline.buckets[0].is_carry_forward);
+        assert!(exact_timeline.buckets[1].is_carry_forward);
+        assert!(exact_timeline.buckets[2].is_carry_forward);
+        assert_eq!(
+            exact_timeline.buckets[3].effective_verdict,
+            IqBucketState::NoData
+        );
+        assert!(!exact_timeline.buckets[3].is_carry_forward);
+    }
+
+    #[test]
+    fn pre_window_sample_and_late_judge_error_respect_thirty_minute_carry_limit() {
+        let now: i64 = 24 * 60 * 60 * 1000;
+        let bucket_ms = 10 * 60 * 1000;
+        let end = (now.div_euclid(bucket_ms) + 1) * bucket_ms;
+        let start = end - 18 * bucket_ms;
+
+        let expired_pre = [RunPoint {
+            id: 1,
+            finished_at_ms: start - MAX_CARRY_FORWARD_MS,
+            verdict: IqVerdict::Pass,
+            score: Some(98),
+            summary: "too old".into(),
+            has_artifact: false,
+        }];
+        let expired_timeline = project(TimelineProjection {
+            provider_id: 1,
+            hours: 3,
+            bucket_count: 18,
+            active_interval_minutes: 60,
+            is_quarantined: false,
+            quarantine_expiry: None,
+            now_ms: now,
+            points: &expired_pre,
+        })
+        .unwrap();
+        assert!(expired_timeline
+            .buckets
+            .iter()
+            .all(|bucket| bucket.effective_verdict == IqBucketState::NoData
+                && !bucket.is_carry_forward));
+
+        let recent_pre_and_late_error = [
+            RunPoint {
+                id: 2,
+                finished_at_ms: start - 15 * 60 * 1000,
+                verdict: IqVerdict::Pass,
+                score: Some(95),
+                summary: "recent".into(),
+                has_artifact: false,
+            },
+            RunPoint {
+                id: 3,
+                finished_at_ms: start + 4 * bucket_ms + 1,
+                verdict: IqVerdict::JudgeError,
+                score: None,
+                summary: "late judge error".into(),
+                has_artifact: false,
+            },
+        ];
+        let recent_timeline = project(TimelineProjection {
+            provider_id: 1,
+            hours: 3,
+            bucket_count: 18,
+            active_interval_minutes: 60,
+            is_quarantined: false,
+            quarantine_expiry: None,
+            now_ms: now,
+            points: &recent_pre_and_late_error,
+        })
+        .unwrap();
+        assert_eq!(
+            recent_timeline.buckets[0].effective_verdict,
+            IqBucketState::Pass
+        );
+        assert!(recent_timeline.buckets[0].is_carry_forward);
+        assert_eq!(
+            recent_timeline.buckets[1].effective_verdict,
+            IqBucketState::Pass
+        );
+        assert!(recent_timeline.buckets[1].is_carry_forward);
+        assert_eq!(
+            recent_timeline.buckets[2].effective_verdict,
+            IqBucketState::NoData
+        );
+        assert_eq!(
+            recent_timeline.buckets[4].effective_verdict,
+            IqBucketState::JudgeError
+        );
+        assert_eq!(
+            recent_timeline.buckets[5].effective_verdict,
+            IqBucketState::NoData
+        );
+        assert!(!recent_timeline.buckets[5].is_carry_forward);
     }
 }
