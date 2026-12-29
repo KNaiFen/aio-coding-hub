@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.60.88](https://github.com/KNaiFen/aio-coding-hub/releases/tag/aio-coding-hub-v0.60.88) (2026-12-29)
+
+### 智商测试时间线延续上限收紧与 AIO Float 自适应高度修复
+
+* **智商测试时间线延续上限收紧至 30 分钟**：桌面主应用与 Observer / AIO Float 共用的智商时间线投影不再对历史有效结论无限延续，单次有效实测（`pass` / `degraded` / `fail`）最多向后延续 30 分钟，超期后自动恢复无数据灰格；同步收紧窗口前预加载边界并防止过期后的异常样本复活旧结论。
+* **同步附带 AIO Float `0.60.70` 浮层自适应高度修复**：移除详情卡硬编码扣高并改为弹性自然高度测量，悬停请求行时默认一次完整展示底部路由链路与状态码，无需再挪动鼠标滚动。
+
 ## [0.60.87](https://github.com/KNaiFen/aio-coding-hub/releases/tag/aio-coding-hub-v0.60.87) (2026-12-29)
 
 ### AIO Float 交互与动效升级及 Observer 协议 v1 观测扩展
