@@ -468,12 +468,8 @@ export function ProvidersView({
                             iqTimeline={iqTimelineByProviderId[provider.id] ?? null}
                             iqQuarantineClearing={Boolean(iqQuarantineClearing[provider.id])}
                             onClearIqQuarantine={clearIqQuarantine}
-                            onSelectIqRun={(selected, runId, hasVisualArtifact) =>
-                              openTestPanel(
-                                selected,
-                                hasVisualArtifact ? "gallery" : "history",
-                                runId
-                              )
+                            onSelectIqRun={(selected, runId) =>
+                              openTestPanel(selected, "history", runId)
                             }
                             trailing={
                               joined ? (

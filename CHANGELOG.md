@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.60.89](https://github.com/KNaiFen/aio-coding-hub/releases/tag/aio-coding-hub-v0.60.89) (2026-12-29)
+
+### 修复供应商智商状态节点点击误跳画图画廊
+
+* **修复供应商智商状态节点点击误跳画图画廊**：移除旧版按 `hasVisualArtifact` 分流的跳转逻辑，点击供应商卡片智商状态格的「点击查看该次详情」现统一进入「智商历史」并精确聚焦对应测试记录（画图题已在历史详情内联渲染，文本/逻辑/指纹题与画作可一次看全）。
+
 ## [0.60.88](https://github.com/KNaiFen/aio-coding-hub/releases/tag/aio-coding-hub-v0.60.88) (2026-12-29)
 
 ### 智商测试时间线延续上限收紧与 AIO Float 自适应高度修复
