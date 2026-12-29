@@ -858,6 +858,43 @@ try {
       assert.deepEqual(metrics.offenders, [], `${label}: clipped/overflowing elements`);
     };
 
+    const syncViewportToMeasuredHeight = async (seq, label, expectFullFit = true) => {
+      await page.waitForFunction((targetSeq) => window.floatCalls.some((c) => c.command === "float_popover_resize" && c.args.seq === targetSeq && c.args.height > 40), seq);
+      const measuredHeight = await page.evaluate((targetSeq) => {
+        const calls = window.floatCalls.filter((c) => c.command === "float_popover_resize" && c.args.seq === targetSeq);
+        return calls[calls.length - 1]?.args?.height || 0;
+      }, seq);
+      assert.equal(measuredHeight > 40, true, `${label}: invalid measured height ${measuredHeight}`);
+      await page.setViewportSize({ width: 292, height: measuredHeight });
+      await page.waitForTimeout(80);
+      if (expectFullFit) {
+        const fit = await page.evaluate(() => {
+          const card = document.getElementById("inspector");
+          const cardRect = card.getBoundingClientRect();
+          const lastHop = card.querySelector(".ins-hop:last-of-type");
+          const lastHopBottom = lastHop ? lastHop.getBoundingClientRect().bottom : cardRect.bottom;
+          return {
+            scrollHeight: card.scrollHeight,
+            clientHeight: card.clientHeight,
+            cardBottom: cardRect.bottom,
+            innerHeight: window.innerHeight,
+            lastHopBottom,
+          };
+        });
+        assert.equal(
+          fit.scrollHeight <= fit.clientHeight,
+          true,
+          `${label}: popover must show full content without vertical scroll (scrollHeight=${fit.scrollHeight} > clientHeight=${fit.clientHeight}, viewport=${fit.innerHeight})`,
+        );
+        assert.equal(
+          fit.cardBottom <= fit.innerHeight + 0.5 && fit.lastHopBottom <= fit.cardBottom + 0.5,
+          true,
+          `${label}: bottom content clipped (lastHop=${fit.lastHopBottom.toFixed(1)}, card=${fit.cardBottom.toFixed(1)}, vh=${fit.innerHeight})`,
+        );
+      }
+      return measuredHeight;
+    };
+
     // Provider detail view (heaviest case: long name + 3 spend windows + OAuth 5h/weekly + cooldown + 502 error)
     await page.evaluate(() => {
       const p = window.floatSnapshot.providers.value.items[2];
@@ -874,6 +911,7 @@ try {
     });
     await page.waitForFunction(() => !document.getElementById("popover-stack").hidden && !document.getElementById("outer-wing").hidden);
     await page.waitForTimeout(220);
+    await syncViewportToMeasuredHeight(1, "popover-provider", true);
     await assertNoPopoverOverflow("popover-provider");
     assert.equal(await page.evaluate(() => {
       const text = document.getElementById("inspector").textContent || "";
@@ -884,8 +922,18 @@ try {
         !text.includes("延续最近一次")
       );
     }), true, "provider popover must show raw IQ case results without synthetic summaries");
-    assert.equal(await page.evaluate(() => window.floatCalls.some((c) => c.command === "float_popover_resize" && c.args.seq === 1 && c.args.height > 40)), true, "popover must report measured height");
     await page.screenshot({ path: `${output}/popover-provider-1x.png`, omitBackground: true });
+
+    // Constrained screen-height fallback: wing stays visible and inspector scrolls inside viewport
+    await page.setViewportSize({ width: 292, height: 180 });
+    await page.waitForTimeout(60);
+    assert.equal(await page.evaluate(() => {
+      const wing = document.getElementById("outer-wing").getBoundingClientRect();
+      const card = document.getElementById("inspector");
+      const cardRect = card.getBoundingClientRect();
+      return wing.height >= 20 && cardRect.bottom <= window.innerHeight + 0.5 && card.scrollHeight > card.clientHeight;
+    }), true, "popover taller than screen work area must keep action wing intact and scroll inside inspector");
+    await page.setViewportSize({ width: 292, height: 420 });
 
     // Trigger probe button & verify generation passed
     await page.getByRole("button", { name: "502" }).click();
@@ -933,11 +981,13 @@ try {
       });
     });
     await page.waitForTimeout(160);
+    await syncViewportToMeasuredHeight(3, "popover-bucket", true);
     await assertNoPopoverOverflow("popover-bucket");
     assert.equal(await page.evaluate(() => document.querySelectorAll(".iq-case-item").length === 3), true, "bucket popover must show raw IQ case results");
     await page.screenshot({ path: `${output}/popover-bucket-1x.png`, omitBackground: true });
 
-    // Request detail view (action wing MUST be hidden, multi-colored timing waterfall MUST render)
+    // Request detail view (action wing MUST be hidden, multi-colored timing waterfall & bottom route hops MUST fit with 0 vertical scroll)
+    await page.setViewportSize({ width: 292, height: 220 });
     await page.evaluate(() => {
       const r = window.floatSnapshot.recentRequests.value[1];
       window.__emitFloatEvent("float-popover-update", {
@@ -953,6 +1003,7 @@ try {
     });
     await page.waitForFunction(() => document.getElementById("outer-wing").hidden);
     await page.waitForTimeout(160);
+    await syncViewportToMeasuredHeight(4, "popover-request", true);
     await assertNoPopoverOverflow("popover-request");
     assert.equal(await page.evaluate(() => document.querySelectorAll(".wf-bar .wf-seg").length >= 5 && document.querySelectorAll(".wf-legend .wf-item").length >= 5), true, "request popover must render colored phase waterfall bar and legend");
     await page.screenshot({ path: `${output}/popover-request-1x.png`, omitBackground: true });

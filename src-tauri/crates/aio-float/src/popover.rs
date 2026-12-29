@@ -7,6 +7,7 @@ use tauri::{Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewWindow};
 const LABEL: &str = "popover";
 const HIDE_DELAY: Duration = Duration::from_millis(160);
 const GAP: f64 = 8.0;
+const INITIAL_WIDTH: f64 = 288.0;
 const INITIAL_HEIGHT: f64 = 220.0;
 
 #[derive(Default)]
@@ -89,6 +90,7 @@ pub fn setup(app: &tauri::AppHandle) -> tauri::Result<()> {
     let builder =
         tauri::WebviewWindowBuilder::new(app, LABEL, tauri::WebviewUrl::App("popover.html".into()))
             .title("AIO Float 浮层")
+            .inner_size(INITIAL_WIDTH, INITIAL_HEIGHT)
             .visible(false)
             .decorations(false)
             .transparent(true)
@@ -138,11 +140,10 @@ fn position(
         height,
     );
     let bounds = placement.bounds;
+    let phys_w = (bounds.width.ceil() as u32).clamp(1, work.size.width.max(1));
+    let phys_h = (bounds.height.ceil() as u32).clamp(1, work.size.height.max(1));
     popover
-        .set_size(PhysicalSize::new(
-            bounds.width.round() as u32,
-            bounds.height.round() as u32,
-        ))
+        .set_size(PhysicalSize::new(phys_w, phys_h))
         .map_err(|_| "无法调整浮层尺寸")?;
     popover
         .set_position(PhysicalPosition::new(
