@@ -24,6 +24,7 @@ html, body {
   margin: 0;
   padding: 0;
   width: 100%;
+  height: 100%;
   background: transparent;
   overflow: hidden;
   font-family: 'DengXian', 'PingFang SC', 'Microsoft YaHei UI', 'Noto Sans SC', system-ui, sans-serif;
@@ -139,6 +140,7 @@ button {
 /* ── Single Vertical Stack (Action Wing + 6px Gap + Detail Card) ── */
 .outer-popover-stack {
   width: 100%;
+  max-height: 100vh;
   padding: 2px;
   display: flex;
   flex-direction: column;
@@ -200,6 +202,7 @@ body[data-side="right"] .outer-popover-stack.pop-enter {
 
 /* ── Upper Action Wing ── */
 .outer-wing {
+  flex: 0 0 auto;
   display: inline-flex;
   align-items: center;
   gap: 3px;
@@ -255,8 +258,10 @@ body[data-side="right"] .outer-popover-stack.pop-enter {
   flex-shrink: 0;
 }
 
-/* ── Lower Detail Inspector Card (zero horizontal overflow, invisible vertical scroll if tall) ── */
+/* ── Lower Detail Inspector Card (zero horizontal overflow, invisible vertical scroll if taller than screen) ── */
 .inspector-pop {
+  flex: 0 1 auto;
+  min-height: 0;
   width: 100%;
   padding: 10px 12px;
   border-radius: 10px;
@@ -264,7 +269,6 @@ body[data-side="right"] .outer-popover-stack.pop-enter {
   line-height: 1.48;
   overflow-x: hidden;
   overflow-y: auto;
-  max-height: calc(100vh - 44px);
   scrollbar-width: none;
 }
 

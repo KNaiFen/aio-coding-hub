@@ -48,6 +48,8 @@ let currentPayload = null;
 let currentProbeStates = {};
 let contentWrap = null;
 let resizeRaf = 0;
+let lastSentResize = null;
+let contentResizeObserver = null;
 
 function applyTheme(surface, opacity) {
   const surfCls = surfaceClassName(surface);
@@ -62,17 +64,30 @@ function applyTheme(surface, opacity) {
   }
 }
 
+function measurePopoverHeight() {
+  const stackStyle = getComputedStyle(stackEl);
+  const stackPadY = (parseFloat(stackStyle.paddingTop) || 0) + (parseFloat(stackStyle.paddingBottom) || 0);
+  const stackGap = !wingEl.hidden ? (parseFloat(stackStyle.rowGap) || 6) : 0;
+  // Use untransformed offsetHeight/scrollHeight so pop-enter scale(0.97) cannot under-report height.
+  const wingH = !wingEl.hidden ? wingEl.offsetHeight + stackGap : 0;
+  const insStyle = getComputedStyle(inspectorEl);
+  const insPadY = (parseFloat(insStyle.paddingTop) || 0) + (parseFloat(insStyle.paddingBottom) || 0);
+  const insBorders = (parseFloat(insStyle.borderTopWidth) || 0) + (parseFloat(insStyle.borderBottomWidth) || 0);
+  const innerContentH = contentWrap ? contentWrap.offsetHeight + insPadY : 0;
+  const insNaturalH = Math.max(inspectorEl.scrollHeight, innerContentH) + insBorders;
+  // Add 2px safety margin so fractional Windows DPI scaling never clips the bottom row.
+  return Math.max(1, Math.ceil(stackPadY + wingH + insNaturalH + 2));
+}
+
 function scheduleResize() {
   if (resizeRaf) cancelAnimationFrame(resizeRaf);
   const seq = currentSeq;
   resizeRaf = requestAnimationFrame(() => {
     resizeRaf = 0;
     if (!isShown || stackEl.hidden) return;
-    const wingH = !wingEl.hidden ? wingEl.getBoundingClientRect().height + 6 : 0;
-    const insStyle = getComputedStyle(inspectorEl);
-    const insBorders = (parseFloat(insStyle.borderTopWidth) || 0) + (parseFloat(insStyle.borderBottomWidth) || 0);
-    const insNaturalH = inspectorEl.scrollHeight + insBorders;
-    const height = Math.max(1, Math.ceil(wingH + insNaturalH + 4));
+    const height = measurePopoverHeight();
+    if (lastSentResize && lastSentResize.seq === seq && lastSentResize.height === height) return;
+    lastSentResize = { seq, height };
     void invoke('float_popover_resize', { height, seq }).catch(() => {});
   });
 }
@@ -561,9 +576,19 @@ function renderCurrent(animateSwap = false) {
   if (!contentWrap) {
     contentWrap = el('div', { class: 'inspector-content' });
     inspectorEl.appendChild(contentWrap);
+    if (typeof ResizeObserver === 'function' && !contentResizeObserver) {
+      contentResizeObserver = new ResizeObserver(() => {
+        if (isShown && !stackEl.hidden) scheduleResize();
+      });
+      contentResizeObserver.observe(contentWrap);
+      contentResizeObserver.observe(wingEl);
+    }
   }
   clearNode(contentWrap);
   contentWrap.appendChild(bodyNode);
+  if (!isShown || animateSwap) {
+    inspectorEl.scrollTop = 0;
+  }
 
   if (!isShown) {
     // First appearance: origin-aware entrance animation.
@@ -615,8 +640,10 @@ if (listen) {
   await listen('float-popover-clear', () => {
     isShown = false;
     currentPayload = null;
+    lastSentResize = null;
     stackEl.hidden = true;
     stackEl.classList.remove('pop-enter');
+    inspectorEl.scrollTop = 0;
     clearNode(wingEl);
     if (contentWrap) clearNode(contentWrap);
   });
@@ -640,3 +667,4 @@ if (listen) {
 }
 
 await document.fonts.load('12px Cascadia').catch(() => {});
+if (isShown && !stackEl.hidden) scheduleResize();
