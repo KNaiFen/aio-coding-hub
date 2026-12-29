@@ -719,6 +719,67 @@ describe("pages/providers/ProvidersView", () => {
     expect(await screen.findByRole("dialog", { name: "智商题库与默认裁判" })).toBeInTheDocument();
   });
 
+  it("opens IQ history on the clicked run even when the bucket has a visual artifact", () => {
+    const startAt = Date.UTC(2026, 7, 2, 8);
+    vi.mocked(useProviderAvailabilityTimelinesQuery).mockReturnValue({
+      data: [
+        {
+          provider_id: 1,
+          hours: 6,
+          bucket_count: 36,
+          bucket_minutes: 10,
+          success_count: 3,
+          failure_count: 0,
+          buckets: Array.from({ length: 36 }, (_, index) => ({
+            start_at_ms: startAt + index * 600_000,
+            end_at_ms: startAt + (index + 1) * 600_000,
+            success_count: index === 0 ? 3 : 0,
+            failure_count: 0,
+            state: index === 0 ? "healthy" : "no_data",
+          })),
+        },
+      ],
+      isFetching: false,
+    } as any);
+    vi.mocked(useProviderIqTimelinesQuery).mockReturnValue({
+      data: [
+        {
+          providerId: 1,
+          hours: 6,
+          bucketCount: 36,
+          bucketMinutes: 10,
+          activeIntervalMinutes: 60,
+          isQuarantined: false,
+          quarantineExpiresAtUnix: null,
+          buckets: Array.from({ length: 36 }, (_, index) => ({
+            startAtMs: startAt + index * 600_000,
+            endAtMs: startAt + (index + 1) * 600_000,
+            sampleVerdict: index === 0 ? "pass" : null,
+            effectiveVerdict: index === 0 ? "pass" : "no_data",
+            isCarryForward: false,
+            latestRunId: index === 0 ? 91 : null,
+            latestScore: index === 0 ? 95 : null,
+            latestSummary: index === 0 ? "通过" : null,
+            hasVisualArtifact: index === 0,
+          })),
+        },
+      ],
+      isFetching: false,
+    } as any);
+
+    const { container } = renderAlphaProviders();
+    const iqButton = container.querySelector<HTMLButtonElement>(
+      '[data-provider-id="1"] button[data-iq-state="pass"]'
+    );
+    expect(iqButton).not.toBeNull();
+
+    fireEvent.click(iqButton!);
+    const dialog = within(screen.getByRole("dialog", { name: "Alpha 1 · 测试与智商" }));
+    expect(dialog.getByRole("tab", { name: "智商历史" })).toHaveAttribute("aria-selected", "true");
+    expect(dialog.getByRole("tab", { name: "画图画廊" })).toHaveAttribute("aria-selected", "false");
+    expect(useProviderIqRunDetailQuery).toHaveBeenCalledWith(91, { enabled: true });
+  });
+
   it("switches a saved create flow to edit mode when model discovery fails", async () => {
     vi.mocked(useProvidersListQuery).mockReturnValue({
       data: [],
