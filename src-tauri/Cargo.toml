@@ -1,6 +1,6 @@
 [package]
 name = "aio-coding-hub"
-version = "0.60.87"
+version = "0.60.88"
 description = "AIO Coding Hub"
 authors = ["dyndynjyxa"]
 edition = "2021"
