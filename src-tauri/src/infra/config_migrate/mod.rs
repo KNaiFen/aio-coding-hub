@@ -66,6 +66,10 @@ pub struct ProviderExport {
     #[serde(default)]
     pub proxy_preset_uuid: Option<String>,
     #[serde(default)]
+    pub upstream_http_protocol: crate::providers::ProviderHttpProtocol,
+    #[serde(default)]
+    pub upstream_request_compression: crate::providers::ProviderRequestCompression,
+    #[serde(default)]
     pub oauth_min_remaining_percent: Option<f64>,
     #[serde(default)]
     pub oauth_use_credits: bool,
@@ -544,6 +548,16 @@ pub(crate) fn prepare_config_import(bundle: ConfigBundle) -> AppResult<PreparedC
         } else {
             provider.proxy_mode = None;
             provider.proxy_preset_uuid = None;
+        }
+        if is_bridge
+            && (provider.upstream_http_protocol != crate::providers::ProviderHttpProtocol::Auto
+                || provider.upstream_request_compression
+                    != crate::providers::ProviderRequestCompression::None)
+        {
+            return Err(
+                "SEC_INVALID_INPUT: bridge providers cannot configure upstream HTTP protocol or request compression"
+                    .into(),
+            );
         }
         crate::domain::provider_oauth_limits::validate_policy(
             provider.auth_mode == "oauth" && !is_bridge,

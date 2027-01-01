@@ -190,6 +190,30 @@ where
         }
     }
 
+    // --- Upstream request compression 415 fallback ---
+    if let Some(compression) = retry_state.last_attempt_upstream_compression {
+        if !prepared.strict_configured_limit
+            && !crate::gateway::proxy::is_claude_count_tokens_request(
+                input.cli_key.as_str(),
+                input.forwarded_path.as_str(),
+            )
+            && !retry_state.upstream_compression_fallback_retried
+            && status == StatusCode::UNSUPPORTED_MEDIA_TYPE
+        {
+            retry_state.upstream_compression_fallback_retried = true;
+            retry_state.allow_next_retry_beyond_max_attempts = true;
+            upstream_error::push_upstream_compression_fallback_special_setting(
+                ctx.special_settings,
+                prepared.provider_id,
+                prepared.provider_name_base.as_str(),
+                compression,
+                status.as_u16(),
+                indices.retry_index,
+            );
+            return LoopControl::ContinueRetry;
+        }
+    }
+
     // Rebuild contexts after mutable operations are done.
     let circuit_before = prepared.circuit_snapshot.clone();
     let attempt_ctx = AttemptCtx {
@@ -252,6 +276,12 @@ where
                 reactive_400_rectifier_retried: &mut retry_state.reactive_400_rectifier_retried,
                 configured_transient_retries_used: &mut retry_state
                     .configured_transient_retries_used,
+                strict_configured_limit: prepared.strict_configured_limit,
+                last_attempt_upstream_compression: retry_state.last_attempt_upstream_compression,
+                upstream_compression_fallback_retried: &mut retry_state
+                    .upstream_compression_fallback_retried,
+                allow_next_retry_beyond_max_attempts: &mut retry_state
+                    .allow_next_retry_beyond_max_attempts,
             },
         },
     )

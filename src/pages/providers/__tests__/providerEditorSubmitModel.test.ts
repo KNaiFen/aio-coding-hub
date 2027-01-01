@@ -471,4 +471,42 @@ describe("pages/providers/providerEditorSubmitModel", () => {
       value: { payload: { proxyMode: "follow_default", proxyPresetUuid: null } },
     });
   });
+
+  it("emits upstream HTTP protocol and compression for direct providers and resets them for bridge providers", () => {
+    const directResult = buildProviderEditorUpsertInput(
+      makeContext({
+        upstreamHttpProtocol: "http1_only",
+        upstreamRequestCompression: "zstd",
+      })
+    );
+    expect(directResult).toMatchObject({
+      ok: true,
+      value: {
+        payload: {
+          upstreamHttpProtocol: "http1_only",
+          upstreamRequestCompression: "zstd",
+        },
+      },
+    });
+
+    const bridgeResult = buildProviderEditorUpsertInput(
+      makeContext({
+        cliKey: "claude",
+        authMode: "cx2cc",
+        sourceProviderId: 7,
+        upstreamHttpProtocol: "http1_only",
+        upstreamRequestCompression: "gzip",
+        formValues: { ...DEFAULT_FORM_VALUES, name: "Bridge", api_key: "" },
+      })
+    );
+    expect(bridgeResult).toMatchObject({
+      ok: true,
+      value: {
+        payload: {
+          upstreamHttpProtocol: "auto",
+          upstreamRequestCompression: "none",
+        },
+      },
+    });
+  });
 });

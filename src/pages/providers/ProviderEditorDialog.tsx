@@ -11,6 +11,8 @@ import {
 import type {
   CliKey,
   ModelRoutingPolicy,
+  ProviderHttpProtocol,
+  ProviderRequestCompression,
   ProviderSummary,
   UpstreamRetryPolicy,
 } from "../../services/providers/providers";
@@ -361,6 +363,12 @@ export function ProviderEditorDialog(props: ProviderEditorDialogProps) {
               <div className="space-y-4">
                 <ProviderProxyField form={f} />
 
+                {f.proxyDisabled ? null : (
+                  <div className="border-t border-line-subtle pt-4">
+                    <ProviderTransportSection form={f} />
+                  </div>
+                )}
+
                 {f.customHeadersDisabled ? null : (
                   <div className="border-t border-line-subtle pt-4">
                     <CustomHeadersField
@@ -478,7 +486,7 @@ function ProviderProxyField({ form }: { form: ReturnType<typeof useProviderEdito
     return (
       <FormField label="网络代理" group>
         <div className="rounded-md border border-dashed border-line-subtle px-3 py-2 text-xs text-muted-foreground">
-          桥接供应商自动复用源供应商的网络代理配置。
+          桥接供应商自动复用源供应商的网络代理与传输配置。
         </div>
       </FormField>
     );
@@ -557,6 +565,55 @@ function ProviderProxyField({ form }: { form: ReturnType<typeof useProviderEdito
         </div>
       )}
     </FormField>
+  );
+}
+
+function ProviderTransportSection({ form }: { form: ReturnType<typeof useProviderEditorForm> }) {
+  return (
+    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+      <FormField
+        label="HTTP 协议"
+        hint="遇到前置反代 HTTP/2 窗口限速或大请求断流时，切换为强制 HTTP/1.1 可使用独立 TCP 连接突破单流限速。"
+      >
+        {(id, hintId) => (
+          <Select
+            id={id}
+            aria-describedby={hintId}
+            value={form.upstreamHttpProtocol}
+            disabled={form.saving}
+            onChange={(event) => {
+              const value = event.currentTarget.value as ProviderHttpProtocol;
+              form.setUpstreamHttpProtocol(value);
+            }}
+          >
+            <option value="auto">自动协商（默认，支持 HTTP/2）</option>
+            <option value="http1_only">强制 HTTP/1.1（大包高速上传）</option>
+          </Select>
+        )}
+      </FormField>
+
+      <FormField
+        label="上游请求体压缩"
+        hint="对 ≥ 1 KiB 且可压缩的请求体启用传输压缩；若上游返回 415 或 JSON 解析 400，网关会自动回退明文重试一次。"
+      >
+        {(id, hintId) => (
+          <Select
+            id={id}
+            aria-describedby={hintId}
+            value={form.upstreamRequestCompression}
+            disabled={form.saving}
+            onChange={(event) => {
+              const value = event.currentTarget.value as ProviderRequestCompression;
+              form.setUpstreamRequestCompression(value);
+            }}
+          >
+            <option value="none">不压缩（默认）</option>
+            <option value="zstd">Zstd（推荐，高压缩率且低 CPU）</option>
+            <option value="gzip">Gzip（通用兼容）</option>
+          </Select>
+        )}
+      </FormField>
+    </div>
   );
 }
 

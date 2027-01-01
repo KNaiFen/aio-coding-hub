@@ -26,6 +26,8 @@ const provider = {
   custom_headers: [],
   proxy_mode: "follow_default",
   proxy_preset_uuid: null,
+  upstream_http_protocol: "auto",
+  upstream_request_compression: "none",
   oauth_min_remaining_percent: null,
   oauth_use_credits: false,
 } as unknown as ProviderSummary;

@@ -16,6 +16,7 @@ import {
   type ProviderBaseUrlMode as GeneratedProviderBaseUrlMode,
   type ProviderCustomHeader,
   type ProviderExtensionValuesInput,
+  type ProviderHttpProtocol,
   type ProviderOAuthDeviceCodeCancelResult as GeneratedProviderOAuthDeviceCodeCancelResult,
   type ProviderOAuthDeviceCodePollResult as GeneratedProviderOAuthDeviceCodePollResult,
   type ProviderOAuthDeviceCodeStartResult as GeneratedProviderOAuthDeviceCodeStartResult,
@@ -27,6 +28,7 @@ import {
   type ProviderOAuthStatusResult,
   type ProviderProxyMode,
   type ProviderProxyOverrideInput,
+  type ProviderRequestCompression,
   type ProviderSummary as GeneratedProviderSummary,
   type ProviderUpsertInput as GeneratedProviderUpsertInput,
   type UpstreamHttpRetryRule,
@@ -56,6 +58,7 @@ export type {
   ProviderAccountUsageCustomScriptDraft,
   ProviderCustomHeader,
   ProviderExtensionValuesInput,
+  ProviderHttpProtocol,
   GeneratedProviderOAuthDeviceCodePollResult as ProviderOAuthDeviceCodePollResult,
   GeneratedProviderOAuthDeviceCodeStartResult as ProviderOAuthDeviceCodeStartResult,
   GeneratedProviderOAuthDeviceCodeCancelResult as ProviderOAuthDeviceCodeCancelResult,
@@ -72,6 +75,7 @@ export type {
   ProviderOAuthStatusResult,
   ProviderProxyMode,
   ProviderProxyOverrideInput,
+  ProviderRequestCompression,
   UpstreamHttpRetryRule,
   UpstreamRetryPolicy,
   UpstreamTransportRetryKind,
@@ -151,6 +155,8 @@ export type ProviderDeleteOptions = {
 type ProviderUpsertFieldMap = {
   proxyMode: "proxyMode";
   proxyPresetUuid: "proxyPresetUuid";
+  upstreamHttpProtocol: "upstreamHttpProtocol";
+  upstreamRequestCompression: "upstreamRequestCompression";
   oauthMinRemainingPercent: "oauthMinRemainingPercent";
   oauthMinRemainingPercentSpecified: "oauthMinRemainingPercentSpecified";
   oauthUseCredits: "oauthUseCredits";
@@ -289,6 +295,8 @@ function toProviderUpsertPayload(input: ProviderUpsertInput): ProviderUpsertTran
   const payloadBase = {
     proxyMode: input.proxyMode ?? null,
     proxyPresetUuid: input.proxyPresetUuid ?? null,
+    upstreamHttpProtocol: input.upstreamHttpProtocol ?? null,
+    upstreamRequestCompression: input.upstreamRequestCompression ?? null,
     customHeaders: input.custom_headers ?? null,
     providerId,
     cliKey,

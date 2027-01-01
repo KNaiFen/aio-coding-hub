@@ -263,6 +263,80 @@ pub(super) struct UpstreamRequestState<'a> {
     pub(super) thinking_budget_rectifier_retried: &'a mut bool,
     pub(super) reactive_400_rectifier_retried: &'a mut bool,
     pub(super) configured_transient_retries_used: &'a mut u32,
+    pub(super) strict_configured_limit: bool,
+    pub(super) last_attempt_upstream_compression:
+        Option<crate::providers::ProviderRequestCompression>,
+    pub(super) upstream_compression_fallback_retried: &'a mut bool,
+    pub(super) allow_next_retry_beyond_max_attempts: &'a mut bool,
+}
+
+pub(super) fn matches_upstream_compression_rejection_400(body: &[u8]) -> bool {
+    if body.is_empty() {
+        return true;
+    }
+    let haystack = String::from_utf8_lossy(body).to_ascii_lowercase();
+    [
+        "content-encoding",
+        "content encoding",
+        "unsupported encoding",
+        "unsupported compression",
+        "unsupported media type",
+        "decompress",
+        "uncompress",
+        "gunzip",
+        "gzip",
+        "zstd",
+        "invalid character",
+        "unexpected token",
+        "invalid json",
+        "malformed json",
+        "bad json",
+        "json decode",
+        "json parse",
+        "failed to parse",
+        "unable to parse",
+        "could not parse",
+        "cannot parse",
+        "parse request body",
+        "parse body",
+        "decode body",
+        "decode request",
+        "invalid request body",
+        "invalid utf-8",
+        "utf-8 codec",
+        "failed to unmarshal",
+        "cannot unmarshal",
+        "expecting value",
+        "<html>",
+        "<!doctype html",
+    ]
+    .iter()
+    .any(|needle| haystack.contains(needle))
+}
+
+pub(super) fn push_upstream_compression_fallback_special_setting(
+    special_settings: &std::sync::Arc<std::sync::Mutex<Vec<serde_json::Value>>>,
+    provider_id: i64,
+    provider_name: &str,
+    compression: crate::providers::ProviderRequestCompression,
+    status: u16,
+    retry_index: u32,
+) {
+    response_fixer::push_special_setting(
+        special_settings,
+        serde_json::json!({
+            "type": "upstream_request_compression_fallback",
+            "scope": "attempt",
+            "hit": true,
+            "action": "fallback_to_identity_and_retry",
+            "encoding": compression.as_str(),
+            "providerId": provider_id,
+            "providerName": provider_name,
+            "status": status,
+            "retryAttemptNumber": retry_index,
+            "retryAttemptNumberNext": retry_index + 1,
+        }),
+    );
 }
 
 fn codex_request_has_previous_response_id(body: &[u8]) -> bool {
@@ -509,6 +583,11 @@ pub(super) async fn handle_non_success_response<R: tauri::Runtime>(
             *upstream.codex_previous_response_id_rectifier_retried,
             upstream.upstream_body_bytes,
         );
+    let need_upstream_compression_fallback_scan = !is_count_tokens
+        && !upstream.strict_configured_limit
+        && status == reqwest::StatusCode::BAD_REQUEST
+        && upstream.last_attempt_upstream_compression.is_some()
+        && !*upstream.upstream_compression_fallback_retried;
     let need_retry_rule_body_scan = configured_http_retry_available
         && matched_http_retry_rule.is_none()
         && has_content_http_retry_rule(upstream_retry_policy, status.as_u16());
@@ -531,6 +610,7 @@ pub(super) async fn handle_non_success_response<R: tauri::Runtime>(
     if need_client_error_scan
         || need_error_body_buffer
         || need_codex_previous_response_id_scan
+        || need_upstream_compression_fallback_scan
         || need_retry_rule_body_scan
         || need_response_rule_body_scan
         || can_repair_gemini
@@ -553,6 +633,24 @@ pub(super) async fn handle_non_success_response<R: tauri::Runtime>(
                 }
                 let body_for_abort = decoded.as_ref().cloned().unwrap_or(read.bytes);
                 let body_for_scan = decoded.unwrap_or_default();
+                if let Some(compression) = upstream
+                    .last_attempt_upstream_compression
+                    .filter(|_| need_upstream_compression_fallback_scan)
+                {
+                    if matches_upstream_compression_rejection_400(&body_for_abort) {
+                        *upstream.upstream_compression_fallback_retried = true;
+                        *upstream.allow_next_retry_beyond_max_attempts = true;
+                        push_upstream_compression_fallback_special_setting(
+                            ctx.special_settings,
+                            provider_id,
+                            provider_name_base.as_str(),
+                            compression,
+                            status.as_u16(),
+                            retry_index,
+                        );
+                        return LoopControl::ContinueRetry;
+                    }
+                }
                 probe_auth_failure = ctx.internal_source
                     == Some(crate::gateway::GatewayInternalSource::AvailabilityProbe)
                     && crate::domain::provider_availability::probe_body_indicates_auth_failure(
@@ -1681,5 +1779,36 @@ mod tests {
         );
         assert!(matches!(decision, FailoverDecision::SwitchProvider));
         assert!(!configured_retry);
+    }
+
+    #[test]
+    fn upstream_compression_rejection_400_matcher_detects_encoding_and_parse_errors_only() {
+        for body in [
+            b"".as_slice(),
+            br#"{"error":{"message":"invalid character '\\x1f' looking for beginning of value"}}"#,
+            br#"{"error":{"message":"invalid character '(' looking for beginning of value"}}"#,
+            br#"{"error":"Unsupported Content-Encoding: zstd"}"#,
+            br#"{"detail":"JSON decode error: Expecting value"}"#,
+            b"<html><body>400 Bad Request</body></html>",
+        ] {
+            assert!(
+                super::matches_upstream_compression_rejection_400(body),
+                "expected match for {:?}",
+                String::from_utf8_lossy(body)
+            );
+        }
+
+        for body in [
+            br#"{"error":{"code":"context_length_exceeded","message":"Your input exceeds the context window"}}"#.as_slice(),
+            br#"{"error":{"type":"invalid_request_error","message":"The model `foo` does not exist"}}"#,
+            br#"{"error":{"type":"invalid_request_error","message":"Invalid signature in thinking block"}}"#,
+            br#"{"error":{"message":"previous_response_id not found"}}"#,
+        ] {
+            assert!(
+                !super::matches_upstream_compression_rejection_400(body),
+                "unexpected match for {:?}",
+                String::from_utf8_lossy(body)
+            );
+        }
     }
 }

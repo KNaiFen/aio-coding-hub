@@ -121,6 +121,8 @@ function provider(partial: Partial<ProviderSummary> = {}): ProviderSummary {
     custom_headers: [],
     proxy_mode: "follow_default",
     proxy_preset_uuid: null,
+    upstream_http_protocol: "auto",
+    upstream_request_compression: "none",
     availability_probe_interval_minutes: 10,
     api_key_configured: true,
     newapi_account_user_id: null,

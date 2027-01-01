@@ -7,7 +7,9 @@ import {
   type ClaudeModels,
   type ModelMapping,
   type ModelRoutingPolicy,
+  type ProviderHttpProtocol,
   type ProviderProxyMode,
+  type ProviderRequestCompression,
   type ProviderSummary,
   type UpstreamRetryPolicy,
 } from "../../services/providers/providers";
@@ -59,6 +61,8 @@ export type EffectDeps = {
   setCustomHeaders: (rows: CustomHeaderRow[]) => void;
   setProxyMode: (v: ProviderProxyMode) => void;
   setProxyPresetUuid: (v: string | null) => void;
+  setUpstreamHttpProtocol: (v: ProviderHttpProtocol) => void;
+  setUpstreamRequestCompression: (v: ProviderRequestCompression) => void;
   setTagInput: (v: string) => void;
   setStreamIdleTimeoutSeconds: (v: string) => void;
   setUpstreamRetryPolicyOverrideEnabled: (v: boolean) => void;
@@ -119,6 +123,8 @@ export function useProviderEditorEffects(d: EffectDeps) {
     setCustomHeaders,
     setProxyMode,
     setProxyPresetUuid,
+    setUpstreamHttpProtocol,
+    setUpstreamRequestCompression,
     setTagInput,
     setStreamIdleTimeoutSeconds,
     setUpstreamRetryPolicyOverrideEnabled,
@@ -189,6 +195,8 @@ export function useProviderEditorEffects(d: EffectDeps) {
       );
       setProxyMode(draft.proxyMode);
       setProxyPresetUuid(draft.proxyPresetUuid);
+      setUpstreamHttpProtocol(draft.upstreamHttpProtocol);
+      setUpstreamRequestCompression(draft.upstreamRequestCompression);
       setTagInput("");
       setStreamIdleTimeoutSeconds(draft.streamIdleTimeoutSeconds);
       setUpstreamRetryPolicyOverrideEnabled(draft.upstreamRetryPolicyOverrideEnabled);
@@ -223,6 +231,8 @@ export function useProviderEditorEffects(d: EffectDeps) {
     setCustomHeaders,
     setProxyMode,
     setProxyPresetUuid,
+    setUpstreamHttpProtocol,
+    setUpstreamRequestCompression,
     setClaudeModels,
     setModelMapping,
     setTestModel,

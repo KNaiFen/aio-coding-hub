@@ -433,6 +433,23 @@ describe("generated/bindings.ts contract", () => {
     expect(bindingsSource).toContain("proxy_preset_detect_exit_ip");
     expect(bindingsSource).toContain("export type SensitiveStringUpdate");
     expect(bindingsSource).toContain("export type SettingsMutationResult");
+    expect(extractStringUnionLiterals(bindingsSource, "ProviderHttpProtocol")).toEqual([
+      "auto",
+      "http1_only",
+    ]);
+    expect(extractStringUnionLiterals(bindingsSource, "ProviderRequestCompression")).toEqual([
+      "none",
+      "gzip",
+      "zstd",
+    ]);
+    const providerSummary = extractTypeBody(bindingsSource, "ProviderSummary");
+    expect(providerSummary).toContain("upstream_http_protocol: ProviderHttpProtocol;");
+    expect(providerSummary).toContain("upstream_request_compression: ProviderRequestCompression;");
+    const providerUpsert = extractTypeBody(bindingsSource, "ProviderUpsertInput");
+    expect(providerUpsert).toContain("upstreamHttpProtocol?: ProviderHttpProtocol | null;");
+    expect(providerUpsert).toContain(
+      "upstreamRequestCompression?: ProviderRequestCompression | null;"
+    );
   });
 
   it("keeps the three rectifier switches outside the ordinary settings update", () => {

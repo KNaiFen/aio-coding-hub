@@ -22,6 +22,9 @@ pub(super) struct RetryLoopState {
     pub(super) reactive_400_rectifier_retried: bool,
     pub(super) configured_transient_retries_used: u32,
     pub(super) allow_next_retry_beyond_max_attempts: bool,
+    pub(super) upstream_compression_fallback_retried: bool,
+    pub(super) last_attempt_upstream_compression:
+        Option<crate::providers::ProviderRequestCompression>,
 }
 
 impl Clone for RetryLoopState {
@@ -36,6 +39,8 @@ impl Clone for RetryLoopState {
             reactive_400_rectifier_retried: self.reactive_400_rectifier_retried,
             configured_transient_retries_used: self.configured_transient_retries_used,
             allow_next_retry_beyond_max_attempts: false,
+            upstream_compression_fallback_retried: self.upstream_compression_fallback_retried,
+            last_attempt_upstream_compression: None,
         }
     }
 }
@@ -51,6 +56,8 @@ impl RetryLoopState {
             reactive_400_rectifier_retried: false,
             configured_transient_retries_used: 0,
             allow_next_retry_beyond_max_attempts: false,
+            upstream_compression_fallback_retried: false,
+            last_attempt_upstream_compression: None,
         }
     }
 }
@@ -183,6 +190,7 @@ where
     R: tauri::Runtime,
     R::Handle: Unpin,
 {
+    retry_state.last_attempt_upstream_compression = None;
     let attempt_started_ms = input.started.elapsed().as_millis();
     let circuit_before = prepared.circuit_snapshot.clone();
 
@@ -316,6 +324,19 @@ where
     }
     let upstream_body = body_state_for_attempt
         .finalize_for_upstream(&mut headers, crate::gateway::util::max_request_body_bytes());
+    let (upstream_body, applied_compression) = if !retry_state.upstream_compression_fallback_retried
+    {
+        crate::gateway::proxy::http_util::maybe_compress_upstream_request_body(
+            prepared.upstream_request_compression,
+            &input.req_method,
+            &mut headers,
+            upstream_body,
+        )
+        .await
+    } else {
+        (upstream_body, None)
+    };
+    retry_state.last_attempt_upstream_compression = applied_compression;
 
     let mut quota_version = None;
     if let Some(source_id) = prepared.oauth_cost_source_provider_id {
@@ -382,6 +403,7 @@ where
         &prepared.proxy_route,
         !prepared.custom_headers.is_empty(),
         &url,
+        prepared.upstream_http_protocol,
     ) {
         Ok(selected) => selected,
         Err(error) => {
@@ -419,6 +441,7 @@ where
     let (send_result, send_timing) = send::send_upstream_with_first_byte_timeout(
         client,
         &prepared.proxy_route,
+        prepared.upstream_http_protocol,
         input.req_method.clone(),
         url,
         headers,

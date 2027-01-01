@@ -16,6 +16,9 @@ pub(super) struct PreparedProvider {
     pub(super) oauth_cost_source_provider_id: Option<i64>,
     pub(super) custom_headers: HeaderMap,
     pub(super) proxy_route: crate::gateway::http_client::ResolvedProxyRoute,
+    pub(super) upstream_http_protocol: crate::providers::ProviderHttpProtocol,
+    pub(super) upstream_request_compression: crate::providers::ProviderRequestCompression,
+    pub(super) strict_configured_limit: bool,
     pub(super) provider_id: i64,
     pub(super) provider_name_base: String,
     pub(super) provider_base_url_base: String,
@@ -415,6 +418,8 @@ pub(super) async fn prepare_provider<R: tauri::Runtime>(
     let transport = bridge_source
         .as_ref()
         .map_or(provider, |(source, _)| source);
+    let upstream_http_protocol = transport.upstream_http_protocol;
+    let upstream_request_compression = transport.upstream_request_compression;
     let proxy_route = crate::gateway::http_client::resolve_provider_proxy(
         transport.proxy_mode,
         transport.proxy_preset_uuid.as_deref(),
@@ -564,6 +569,9 @@ pub(super) async fn prepare_provider<R: tauri::Runtime>(
         oauth_cost_source_provider_id,
         custom_headers,
         proxy_route,
+        upstream_http_protocol,
+        upstream_request_compression,
+        strict_configured_limit,
         provider_id,
         provider_name_base,
         provider_base_url_base,

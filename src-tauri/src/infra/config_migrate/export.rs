@@ -87,6 +87,8 @@ SELECT
   custom_headers_json,
   proxy_mode,
   proxy_preset_uuid,
+  upstream_http_protocol,
+  upstream_request_compression,
   model_routing_policy_json
 FROM providers
 ORDER BY cli_key ASC, sort_order ASC, id ASC
@@ -110,6 +112,13 @@ ORDER BY cli_key ASC, sort_order ASC, id ASC
                     &row.get::<_, String>("proxy_mode")?,
                 )?),
                 proxy_preset_uuid: row.get("proxy_preset_uuid")?,
+                upstream_http_protocol: crate::providers::ProviderHttpProtocol::from_db(
+                    &row.get::<_, String>("upstream_http_protocol")?,
+                )?,
+                upstream_request_compression:
+                    crate::providers::ProviderRequestCompression::from_db(
+                        &row.get::<_, String>("upstream_request_compression")?,
+                    )?,
                 oauth_min_remaining_percent: row.get("oauth_min_remaining_percent")?,
                 oauth_use_credits: row.get("oauth_use_credits")?,
                 id: row.get("id")?,

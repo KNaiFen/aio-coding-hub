@@ -3,6 +3,7 @@
 use crate::gateway::active_requests::{ActiveRequestLivePhase, LiveUploadReporter};
 use crate::gateway::http_client::{self, ResolvedProxyRoute};
 use crate::gateway::proxy::telemetry::{SendTiming, UploadProbe};
+use crate::providers::ProviderHttpProtocol;
 use axum::body::Bytes;
 use axum::http::{header, HeaderMap, HeaderValue, Method, StatusCode};
 use futures_core::Stream;
@@ -165,6 +166,7 @@ fn resolve_307_308_redirect_target(
 pub(super) async fn send_upstream_with_first_byte_timeout(
     client: reqwest::Client,
     proxy_route: &ResolvedProxyRoute,
+    http_protocol: ProviderHttpProtocol,
     method: Method,
     url: reqwest::Url,
     headers: HeaderMap,
@@ -240,7 +242,7 @@ pub(super) async fn send_upstream_with_first_byte_timeout(
             if let Some(reporter) = live_phase {
                 reporter.report(ActiveRequestLivePhase::WaitingFirstByte, None, None);
             }
-            resp = http_client::gateway_replay_client(proxy_route)
+            resp = http_client::gateway_replay_client(proxy_route, http_protocol)
                 .request(current_method.clone(), current_url.clone())
                 .headers(current_headers.clone())
                 .body(current_body.clone())
@@ -365,6 +367,7 @@ mod tests {
         let (result, timing) = send_upstream_with_first_byte_timeout(
             client,
             &ResolvedProxyRoute::Direct,
+            ProviderHttpProtocol::Auto,
             Method::POST,
             reqwest::Url::parse(&url).unwrap(),
             HeaderMap::new(),
@@ -604,8 +607,13 @@ mod tests {
                 Some(&config.presets[index].preset_uuid),
             );
             let target = reqwest::Url::parse("http://upstream.invalid/first").unwrap();
-            let (client, policy) =
-                http_client::get_gateway_client_for_route(&route, false, &target).unwrap();
+            let (client, policy) = http_client::get_gateway_client_for_route(
+                &route,
+                false,
+                &target,
+                ProviderHttpProtocol::Auto,
+            )
+            .unwrap();
             assert_eq!(policy.mode, "explicit");
             tokio::time::timeout(Duration::from_secs(5), async {
                 let serve_proxy = async {
@@ -627,8 +635,18 @@ mod tests {
                     serve_proxy,
                     serve_origin,
                     send_upstream_with_first_byte_timeout(
-                        client, &route, Method::GET, target, HeaderMap::new(), Bytes::new(),
-                        Some(Duration::from_secs(4)), Instant::now(), None, None, true,
+                        client,
+                        &route,
+                        ProviderHttpProtocol::Auto,
+                        Method::GET,
+                        target,
+                        HeaderMap::new(),
+                        Bytes::new(),
+                        Some(Duration::from_secs(4)),
+                        Instant::now(),
+                        None,
+                        None,
+                        true,
                     ),
                 );
                 assert!(matches!(result, SendResult::Ok(response) if response.status() == StatusCode::OK));
@@ -666,8 +684,13 @@ mod tests {
         let addr = listener.local_addr().unwrap();
         let route = ResolvedProxyRoute::Direct;
         let target = reqwest::Url::parse(&format!("http://{addr}/step1")).unwrap();
-        let (client, _) =
-            http_client::get_gateway_client_for_route(&route, false, &target).unwrap();
+        let (client, _) = http_client::get_gateway_client_for_route(
+            &route,
+            false,
+            &target,
+            ProviderHttpProtocol::Auto,
+        )
+        .unwrap();
         let mut init_headers = HeaderMap::new();
         init_headers.insert(
             header::CONTENT_TYPE,
@@ -699,6 +722,7 @@ mod tests {
                 send_upstream_with_first_byte_timeout(
                     client,
                     &route,
+                    ProviderHttpProtocol::Auto,
                     Method::POST,
                     target,
                     init_headers.clone(),
@@ -717,8 +741,13 @@ mod tests {
 
         // Case 2: POST -> 302 -> 307 -> 200 converts POST to GET with empty body and keeps GET across 307.
         let target2 = reqwest::Url::parse(&format!("http://{addr}/start")).unwrap();
-        let (client2, _) =
-            http_client::get_gateway_client_for_route(&route, false, &target2).unwrap();
+        let (client2, _) = http_client::get_gateway_client_for_route(
+            &route,
+            false,
+            &target2,
+            ProviderHttpProtocol::Auto,
+        )
+        .unwrap();
         tokio::time::timeout(Duration::from_secs(5), async {
             let serve = async {
                 let (mut s1, _) = listener.accept().await.unwrap();
@@ -745,6 +774,7 @@ mod tests {
                 send_upstream_with_first_byte_timeout(
                     client2,
                     &route,
+                    ProviderHttpProtocol::Auto,
                     Method::POST,
                     target2,
                     init_headers,

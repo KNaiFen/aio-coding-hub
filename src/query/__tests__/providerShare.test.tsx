@@ -25,6 +25,8 @@ function provider(id: number, cliKey: ProviderSummary["cli_key"], name: string):
     custom_headers: [],
     proxy_mode: "follow_default",
     proxy_preset_uuid: null,
+    upstream_http_protocol: "auto",
+    upstream_request_compression: "none",
     availability_probe_interval_minutes: 10,
     enabled: false,
     priority: 0,

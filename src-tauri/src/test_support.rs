@@ -244,6 +244,8 @@ pub fn provider_upsert_bridge_json<R: tauri::Runtime>(
         crate::providers::ProviderUpsertParams {
             proxy_mode: None,
             proxy_preset_uuid: None,
+            upstream_http_protocol: None,
+            upstream_request_compression: None,
             custom_headers: None,
             provider_id,
             cli_key,

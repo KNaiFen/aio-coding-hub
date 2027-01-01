@@ -55,6 +55,68 @@ impl ProviderAuthMode {
     }
 }
 
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, specta::Type, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ProviderHttpProtocol {
+    #[default]
+    Auto,
+    #[serde(rename = "http1_only")]
+    Http1Only,
+}
+
+impl ProviderHttpProtocol {
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::Http1Only => "http1_only",
+        }
+    }
+
+    pub(crate) fn from_db(value: &str) -> rusqlite::Result<Self> {
+        match value.trim() {
+            "auto" => Ok(Self::Auto),
+            "http1_only" => Ok(Self::Http1Only),
+            _ => Err(rusqlite::Error::InvalidQuery),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, specta::Type, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ProviderRequestCompression {
+    #[default]
+    None,
+    Gzip,
+    Zstd,
+}
+
+impl ProviderRequestCompression {
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::None => "none",
+            Self::Gzip => "gzip",
+            Self::Zstd => "zstd",
+        }
+    }
+
+    pub(crate) fn content_encoding(self) -> Option<&'static str> {
+        match self {
+            Self::None => None,
+            Self::Gzip => Some("gzip"),
+            Self::Zstd => Some("zstd"),
+        }
+    }
+
+    pub(crate) fn from_db(value: &str) -> rusqlite::Result<Self> {
+        match value.trim() {
+            "none" => Ok(Self::None),
+            "gzip" => Ok(Self::Gzip),
+            "zstd" => Ok(Self::Zstd),
+            _ => Err(rusqlite::Error::InvalidQuery),
+        }
+    }
+}
+
 pub(crate) fn is_cx2cc_bridge(bridge_type: Option<&str>) -> bool {
     bridge_type == Some(CX2CC_BRIDGE_TYPE)
 }
@@ -90,6 +152,8 @@ fn take_first_chars(value: &str, max_chars: usize) -> String {
 pub struct ProviderUpsertParams {
     pub proxy_mode: Option<ProviderProxyMode>,
     pub proxy_preset_uuid: Option<String>,
+    pub upstream_http_protocol: Option<ProviderHttpProtocol>,
+    pub upstream_request_compression: Option<ProviderRequestCompression>,
     pub oauth_min_remaining_percent: Option<f64>,
     pub oauth_min_remaining_percent_specified: bool,
     pub oauth_use_credits: Option<bool>,
@@ -303,6 +367,8 @@ pub struct ProviderExtensionValuesInput {
 pub struct ProviderSummary {
     pub proxy_mode: ProviderProxyMode,
     pub proxy_preset_uuid: Option<String>,
+    pub upstream_http_protocol: ProviderHttpProtocol,
+    pub upstream_request_compression: ProviderRequestCompression,
     pub oauth_min_remaining_percent: Option<f64>,
     pub oauth_use_credits: bool,
     pub custom_headers: Vec<super::ProviderCustomHeader>,
@@ -378,6 +444,8 @@ pub const MAX_SESSION_REUSE_PRIORITY: i64 = 1000;
 pub(crate) struct ProviderForGateway {
     pub proxy_mode: ProviderProxyMode,
     pub proxy_preset_uuid: Option<String>,
+    pub upstream_http_protocol: ProviderHttpProtocol,
+    pub upstream_request_compression: ProviderRequestCompression,
     pub oauth_min_remaining_percent: Option<f64>,
     pub oauth_use_credits: bool,
     pub custom_headers: Vec<super::ProviderCustomHeader>,
@@ -479,6 +547,8 @@ impl ProviderForGateway {
 pub(super) struct DecodedProviderRow {
     pub proxy_mode: ProviderProxyMode,
     pub proxy_preset_uuid: Option<String>,
+    pub upstream_http_protocol: ProviderHttpProtocol,
+    pub upstream_request_compression: ProviderRequestCompression,
     pub oauth_min_remaining_percent: Option<f64>,
     pub oauth_use_credits: bool,
     pub custom_headers: Vec<super::ProviderCustomHeader>,

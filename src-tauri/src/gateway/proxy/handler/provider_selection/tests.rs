@@ -18,6 +18,8 @@ fn insert_provider(db: &crate::db::Db, name: &str, enabled: bool) -> providers::
         providers::ProviderUpsertParams {
             proxy_mode: None,
             proxy_preset_uuid: None,
+            upstream_http_protocol: None,
+            upstream_request_compression: None,
             custom_headers: None,
             provider_id: None,
             cli_key: "claude".to_string(),

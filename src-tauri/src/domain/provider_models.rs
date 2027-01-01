@@ -1585,6 +1585,8 @@ INSERT INTO providers(
         let mut input = crate::providers::ProviderUpsertParams {
             proxy_mode: None,
             proxy_preset_uuid: None,
+            upstream_http_protocol: None,
+            upstream_request_compression: None,
             custom_headers: Some(vec![crate::providers::ProviderCustomHeader {
                 name: "X-Tenant".into(),
                 value: "synthetic-model-directory".into(),

@@ -221,6 +221,89 @@ pub(super) fn zstd_bytes_with_limit(
     Ok(Bytes::from(out))
 }
 
+pub(super) const UPSTREAM_REQUEST_COMPRESSION_MIN_BYTES: usize = 1024;
+pub(super) const UPSTREAM_REQUEST_COMPRESSION_BLOCKING_THRESHOLD_BYTES: usize = 64 * 1024;
+
+fn compress_upstream_request_body_sync(
+    compression: crate::providers::ProviderRequestCompression,
+    plain: &[u8],
+) -> Result<Option<Bytes>, String> {
+    if plain.len() < UPSTREAM_REQUEST_COMPRESSION_MIN_BYTES {
+        return Ok(None);
+    }
+    let encoded = match compression {
+        crate::providers::ProviderRequestCompression::None => return Ok(None),
+        crate::providers::ProviderRequestCompression::Gzip => {
+            let mut encoder =
+                flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+            encoder
+                .write_all(plain)
+                .map_err(|err| format!("failed to encode upstream gzip body: {err}"))?;
+            encoder
+                .finish()
+                .map_err(|err| format!("failed to finish upstream gzip body: {err}"))?
+        }
+        crate::providers::ProviderRequestCompression::Zstd => zstd::stream::encode_all(plain, 1)
+            .map_err(|err| format!("failed to encode upstream zstd body: {err}"))?,
+    };
+    if encoded.len() >= plain.len() {
+        return Ok(None);
+    }
+    Ok(Some(Bytes::from(encoded)))
+}
+
+pub(super) async fn maybe_compress_upstream_request_body(
+    compression: crate::providers::ProviderRequestCompression,
+    method: &axum::http::Method,
+    headers: &mut HeaderMap,
+    body: Bytes,
+) -> (Bytes, Option<crate::providers::ProviderRequestCompression>) {
+    let Some(encoding_header) = compression.content_encoding() else {
+        return (body, None);
+    };
+    if !matches!(
+        *method,
+        axum::http::Method::POST | axum::http::Method::PUT | axum::http::Method::PATCH
+    ) || body.len() < UPSTREAM_REQUEST_COMPRESSION_MIN_BYTES
+        || has_non_identity_content_encoding(headers)
+    {
+        return (body, None);
+    }
+    let compressed = if body.len() >= UPSTREAM_REQUEST_COMPRESSION_BLOCKING_THRESHOLD_BYTES {
+        let plain = body.clone();
+        match tauri::async_runtime::spawn_blocking(move || {
+            compress_upstream_request_body_sync(compression, plain.as_ref())
+        })
+        .await
+        {
+            Ok(result) => result,
+            Err(err) => Err(format!("upstream compression task join failed: {err}")),
+        }
+    } else {
+        compress_upstream_request_body_sync(compression, body.as_ref())
+    };
+    match compressed {
+        Ok(Some(encoded)) => {
+            headers.insert(
+                header::CONTENT_ENCODING,
+                HeaderValue::from_static(encoding_header),
+            );
+            headers.remove(header::CONTENT_LENGTH);
+            headers.remove(header::TRANSFER_ENCODING);
+            (encoded, Some(compression))
+        }
+        Ok(None) => (body, None),
+        Err(err) => {
+            tracing::warn!(
+                compression = compression.as_str(),
+                error = %err,
+                "failed to compress upstream request body; falling back to identity"
+            );
+            (body, None)
+        }
+    }
+}
+
 pub(super) fn build_response(
     status: StatusCode,
     headers: &HeaderMap,
@@ -385,5 +468,146 @@ mod tests {
         let err = super::zstd_bytes_with_limit(&plain, 4).expect_err("should exceed tiny limit");
 
         assert!(err.contains("zstd encoded body exceeded limit"));
+    }
+
+    #[tokio::test]
+    async fn maybe_compress_upstream_request_body_handles_zstd_gzip_thresholds_and_guards() {
+        use crate::providers::ProviderRequestCompression;
+        use axum::http::Method;
+
+        let compressible = Bytes::from(
+            serde_json::json!({
+                "model": "gpt-6.2-sol",
+                "input": "hello world ".repeat(256),
+            })
+            .to_string(),
+        );
+        assert!(compressible.len() >= super::UPSTREAM_REQUEST_COMPRESSION_MIN_BYTES);
+
+        // None is a no-op.
+        let mut headers = HeaderMap::new();
+        let (out, applied) = super::maybe_compress_upstream_request_body(
+            ProviderRequestCompression::None,
+            &Method::POST,
+            &mut headers,
+            compressible.clone(),
+        )
+        .await;
+        assert_eq!(out, compressible);
+        assert_eq!(applied, None);
+        assert!(headers.get(header::CONTENT_ENCODING).is_none());
+
+        // Zstd compresses and sets Content-Encoding while clearing stale length headers.
+        let mut headers = HeaderMap::new();
+        headers.insert(header::CONTENT_LENGTH, HeaderValue::from_static("9999"));
+        headers.insert(
+            header::TRANSFER_ENCODING,
+            HeaderValue::from_static("chunked"),
+        );
+        let (out, applied) = super::maybe_compress_upstream_request_body(
+            ProviderRequestCompression::Zstd,
+            &Method::POST,
+            &mut headers,
+            compressible.clone(),
+        )
+        .await;
+        assert_eq!(applied, Some(ProviderRequestCompression::Zstd));
+        assert!(out.len() < compressible.len());
+        assert_eq!(headers.get(header::CONTENT_ENCODING).unwrap(), "zstd");
+        assert!(headers.get(header::CONTENT_LENGTH).is_none());
+        assert!(headers.get(header::TRANSFER_ENCODING).is_none());
+        assert_eq!(
+            super::unzstd_bytes_with_limit(&out, 1024 * 1024).unwrap(),
+            compressible
+        );
+
+        // Gzip compresses via blocking pool when payload >= 64 KiB.
+        let large_compressible = Bytes::from(format!(
+            r#"{{"input":"{}"}}"#,
+            "abcdefgh01234567".repeat(5000)
+        ));
+        assert!(
+            large_compressible.len()
+                >= super::UPSTREAM_REQUEST_COMPRESSION_BLOCKING_THRESHOLD_BYTES
+        );
+        let mut headers = HeaderMap::new();
+        let (out, applied) = super::maybe_compress_upstream_request_body(
+            ProviderRequestCompression::Gzip,
+            &Method::POST,
+            &mut headers,
+            large_compressible.clone(),
+        )
+        .await;
+        assert_eq!(applied, Some(ProviderRequestCompression::Gzip));
+        assert!(out.len() < large_compressible.len());
+        assert_eq!(headers.get(header::CONTENT_ENCODING).unwrap(), "gzip");
+        assert_eq!(
+            super::gunzip_bytes_with_limit(&out, 1024 * 1024).unwrap(),
+            large_compressible
+        );
+
+        // Below threshold (< 1 KiB) skips compression.
+        let tiny = Bytes::from_static(br#"{"input":"hi"}"#);
+        let mut headers = HeaderMap::new();
+        let (out, applied) = super::maybe_compress_upstream_request_body(
+            ProviderRequestCompression::Zstd,
+            &Method::POST,
+            &mut headers,
+            tiny.clone(),
+        )
+        .await;
+        assert_eq!(out, tiny);
+        assert_eq!(applied, None);
+        assert!(headers.get(header::CONTENT_ENCODING).is_none());
+
+        // GET requests skip compression.
+        let mut headers = HeaderMap::new();
+        let (out, applied) = super::maybe_compress_upstream_request_body(
+            ProviderRequestCompression::Zstd,
+            &Method::GET,
+            &mut headers,
+            compressible.clone(),
+        )
+        .await;
+        assert_eq!(out, compressible);
+        assert_eq!(applied, None);
+
+        // Already-encoded bodies are never double-compressed.
+        let mut headers = HeaderMap::new();
+        headers.insert(header::CONTENT_ENCODING, HeaderValue::from_static("gzip"));
+        let (out, applied) = super::maybe_compress_upstream_request_body(
+            ProviderRequestCompression::Zstd,
+            &Method::POST,
+            &mut headers,
+            compressible.clone(),
+        )
+        .await;
+        assert_eq!(out, compressible);
+        assert_eq!(applied, None);
+        assert_eq!(headers.get(header::CONTENT_ENCODING).unwrap(), "gzip");
+
+        // Incompressible data that does not shrink stays identity.
+        let mut rng_state: u64 = 0x9e37_79b9_7f4a_7c15;
+        let incompressible = Bytes::from(
+            (0..2048)
+                .map(|_| {
+                    rng_state = rng_state
+                        .wrapping_mul(6364136223846793005)
+                        .wrapping_add(1442695040888963407);
+                    (rng_state >> 56) as u8
+                })
+                .collect::<Vec<_>>(),
+        );
+        let mut headers = HeaderMap::new();
+        let (out, applied) = super::maybe_compress_upstream_request_body(
+            ProviderRequestCompression::Zstd,
+            &Method::POST,
+            &mut headers,
+            incompressible.clone(),
+        )
+        .await;
+        assert_eq!(out, incompressible);
+        assert_eq!(applied, None);
+        assert!(headers.get(header::CONTENT_ENCODING).is_none());
     }
 }

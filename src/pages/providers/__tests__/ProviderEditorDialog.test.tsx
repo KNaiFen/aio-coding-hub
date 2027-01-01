@@ -161,6 +161,8 @@ function makeProvider(partial: Partial<ProviderSummary> = {}): ProviderSummary {
     custom_headers: partial.custom_headers ?? [],
     proxy_mode: partial.proxy_mode ?? "follow_default",
     proxy_preset_uuid: partial.proxy_preset_uuid ?? null,
+    upstream_http_protocol: partial.upstream_http_protocol ?? "auto",
+    upstream_request_compression: partial.upstream_request_compression ?? "none",
     availability_probe_interval_minutes: partial.availability_probe_interval_minutes ?? 10,
     api_key_configured: partial.api_key_configured ?? false,
     ...partial,
@@ -3957,6 +3959,12 @@ describe("pages/providers/ProviderEditorDialog", () => {
     );
 
     fireEvent.change(proxySelect, { target: { value: "preset:preset-jp" } });
+    fireEvent.change(dialog.getByLabelText("HTTP 协议"), {
+      target: { value: "http1_only" },
+    });
+    fireEvent.change(dialog.getByLabelText("上游请求体压缩"), {
+      target: { value: "zstd" },
+    });
     openSection(dialogElement, "基础连接");
     fireEvent.click(dialog.getByRole("button", { name: "Ping" }));
     await waitFor(() =>
@@ -3972,14 +3980,18 @@ describe("pages/providers/ProviderEditorDialog", () => {
         expect.objectContaining({
           proxyMode: "preset",
           proxyPresetUuid: "preset-jp",
+          upstreamHttpProtocol: "http1_only",
+          upstreamRequestCompression: "zstd",
         })
       )
     );
 
     fireEvent.click(dialog.getByRole("tab", { name: "CX2CC 转译" }));
     openSection(dialogElement, "网络与请求头");
-    expect(dialog.getByText("桥接供应商自动复用源供应商的网络代理配置。")).toBeInTheDocument();
+    expect(dialog.getByText("桥接供应商自动复用源供应商的网络代理与传输配置。")).toBeInTheDocument();
     expect(dialog.queryByRole("combobox", { name: "网络代理" })).not.toBeInTheDocument();
+    expect(dialog.queryByLabelText("HTTP 协议")).not.toBeInTheDocument();
+    expect(dialog.queryByLabelText("上游请求体压缩")).not.toBeInTheDocument();
   });
 
   it("sends explicit follow_default proxy override when a saved bridge switches to OAuth before saving", async () => {

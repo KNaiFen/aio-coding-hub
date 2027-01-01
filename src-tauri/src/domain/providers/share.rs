@@ -8,7 +8,7 @@ use super::queries::{
 use super::types::{
     claude_models_from_json, model_mapping_from_json, normalize_tags, ClaudeModels, DailyResetMode,
     ModelMapping, ProviderAuthMode, ProviderBaseUrlMode, ProviderExtensionValuesInput,
-    ProviderSummary, CX2CC_BRIDGE_TYPE,
+    ProviderHttpProtocol, ProviderRequestCompression, ProviderSummary, CX2CC_BRIDGE_TYPE,
 };
 use super::validation::{
     base_urls_from_row, normalize_base_urls, normalize_note, normalize_reset_time_hms_strict,
@@ -60,6 +60,14 @@ pub(crate) struct ProviderShareProvider<RetryPolicy> {
     extensions: Vec<ProviderShareExtensionV1>,
 }
 
+fn is_default_http_protocol(value: &ProviderHttpProtocol) -> bool {
+    *value == ProviderHttpProtocol::Auto
+}
+
+fn is_default_request_compression(value: &ProviderRequestCompression) -> bool {
+    *value == ProviderRequestCompression::None
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ProviderShareConfiguration<RetryPolicy> {
@@ -75,6 +83,10 @@ struct ProviderShareConfiguration<RetryPolicy> {
     note: String,
     bridge_type: Option<String>,
     stream_idle_timeout_seconds: Option<u32>,
+    #[serde(default, skip_serializing_if = "is_default_http_protocol")]
+    upstream_http_protocol: ProviderHttpProtocol,
+    #[serde(default, skip_serializing_if = "is_default_request_compression")]
+    upstream_request_compression: ProviderRequestCompression,
     upstream_retry_policy_override: Option<RetryPolicy>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     model_routing_policy_override: Option<crate::settings::ModelRoutingPolicy>,
@@ -284,6 +296,8 @@ impl<RetryPolicy> ProviderShareEnvelope<RetryPolicy> {
             note,
             bridge_type,
             stream_idle_timeout_seconds,
+            upstream_http_protocol,
+            upstream_request_compression,
             upstream_retry_policy_override,
             model_routing_policy_override,
         } = configuration;
@@ -308,6 +322,8 @@ impl<RetryPolicy> ProviderShareEnvelope<RetryPolicy> {
                     note,
                     bridge_type,
                     stream_idle_timeout_seconds,
+                    upstream_http_protocol,
+                    upstream_request_compression,
                     upstream_retry_policy_override: upstream_retry_policy_override.map(map),
                     model_routing_policy_override,
                 },
@@ -423,6 +439,8 @@ struct ProviderShareDbRow {
     source_provider_id: Option<i64>,
     bridge_type: Option<String>,
     stream_idle_timeout_seconds: Option<i64>,
+    upstream_http_protocol: String,
+    upstream_request_compression: String,
     upstream_retry_policy_json: Option<String>,
     model_routing_policy_json: Option<String>,
 }
@@ -590,6 +608,16 @@ fn normalize_provider_share_v2(
         ProviderShareAuthenticationV1::Oauth { .. }
     );
     let is_bridge = provider.configuration.bridge_type.is_some();
+    if is_bridge
+        && (provider.configuration.upstream_http_protocol != ProviderHttpProtocol::Auto
+            || provider.configuration.upstream_request_compression
+                != ProviderRequestCompression::None)
+    {
+        return Err(AppError::new(
+            "SEC_INVALID_INPUT",
+            "provider share bridge cannot configure upstream HTTP protocol or request compression",
+        ));
+    }
     provider.configuration.base_urls = if is_oauth || is_bridge {
         Vec::new()
     } else {
@@ -956,6 +984,8 @@ SELECT
   source_provider_id,
   bridge_type,
   stream_idle_timeout_seconds,
+  upstream_http_protocol,
+  upstream_request_compression,
   upstream_retry_policy_json,
   model_routing_policy_json
 FROM providers
@@ -1001,6 +1031,8 @@ WHERE id = ?1
                 source_provider_id: row.get("source_provider_id")?,
                 bridge_type: row.get("bridge_type")?,
                 stream_idle_timeout_seconds: row.get("stream_idle_timeout_seconds")?,
+                upstream_http_protocol: row.get("upstream_http_protocol")?,
+                upstream_request_compression: row.get("upstream_request_compression")?,
                 upstream_retry_policy_json: row.get("upstream_retry_policy_json")?,
                 model_routing_policy_json: row.get("model_routing_policy_json")?,
             })
@@ -1068,6 +1100,20 @@ pub(crate) fn export_provider_share_v2(
         .ok_or_else(|| AppError::new("DB_INVALID_DATA", "provider base_url_mode is invalid"))?;
     let daily_reset_mode = DailyResetMode::parse(&row.daily_reset_mode)
         .ok_or_else(|| AppError::new("DB_INVALID_DATA", "provider daily_reset_mode is invalid"))?;
+    let upstream_http_protocol = ProviderHttpProtocol::from_db(&row.upstream_http_protocol)
+        .map_err(|_| {
+            AppError::new(
+                "DB_INVALID_DATA",
+                "provider upstream_http_protocol is invalid",
+            )
+        })?;
+    let upstream_request_compression =
+        ProviderRequestCompression::from_db(&row.upstream_request_compression).map_err(|_| {
+            AppError::new(
+                "DB_INVALID_DATA",
+                "provider upstream_request_compression is invalid",
+            )
+        })?;
     let authentication = match row.auth_mode.as_str() {
         "api_key" => ProviderShareAuthenticationV1::ApiKey {
             api_key: row.api_key_plaintext,
@@ -1133,6 +1179,8 @@ pub(crate) fn export_provider_share_v2(
                 stream_idle_timeout_seconds: super::validation::parse_positive_optional_u32(
                     row.stream_idle_timeout_seconds,
                 ),
+                upstream_http_protocol,
+                upstream_request_compression,
                 upstream_retry_policy_override,
                 model_routing_policy_override,
             },
@@ -1471,7 +1519,9 @@ INSERT INTO providers(
   created_at,
   updated_at,
   proxy_mode,
-  proxy_preset_uuid
+  proxy_preset_uuid,
+  upstream_http_protocol,
+  upstream_request_compression
 ) VALUES (
   :provider_uuid,
   :cli_key,
@@ -1518,7 +1568,9 @@ INSERT INTO providers(
   :now,
   :now,
   'follow_default',
-  NULL
+  NULL,
+  :upstream_http_protocol,
+  :upstream_request_compression
 )
 "#,
         named_params! {
@@ -1559,6 +1611,8 @@ INSERT INTO providers(
             ":stream_idle_timeout_seconds": configuration.stream_idle_timeout_seconds,
             ":upstream_retry_policy_json": retry_policy_json,
             ":model_routing_policy_json": model_routing_policy_json,
+            ":upstream_http_protocol": configuration.upstream_http_protocol.as_str(),
+            ":upstream_request_compression": configuration.upstream_request_compression.as_str(),
             ":now": now,
         },
     )
@@ -1603,6 +1657,8 @@ mod tests {
         super::super::types::ProviderUpsertParams {
             proxy_mode: None,
             proxy_preset_uuid: None,
+            upstream_http_protocol: None,
+            upstream_request_compression: None,
             custom_headers: None,
             provider_id: None,
             cli_key: cli_key.to_string(),
@@ -1673,6 +1729,8 @@ mod tests {
                     note: String::new(),
                     bridge_type: None,
                     stream_idle_timeout_seconds: None,
+                    upstream_http_protocol: ProviderHttpProtocol::Auto,
+                    upstream_request_compression: ProviderRequestCompression::None,
                     upstream_retry_policy_override: None,
                     model_routing_policy_override: None,
                 },
@@ -2674,5 +2732,52 @@ WHERE provider_id = ?2 AND plugin_id = ?3 AND namespace = ?4
                 .len(),
             1
         );
+    }
+
+    #[test]
+    fn share_v2_round_trips_provider_transport_settings_and_rejects_bridge_overrides() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let source_db = crate::db::init_for_tests(&dir.path().join("share-transport-src.db"))
+            .expect("init source db");
+        let target_db = crate::db::init_for_tests(&dir.path().join("share-transport-dst.db"))
+            .expect("init target db");
+
+        let mut params = provider_params("Fast Relay", "codex");
+        params.upstream_http_protocol = Some(ProviderHttpProtocol::Http1Only);
+        params.upstream_request_compression = Some(ProviderRequestCompression::Zstd);
+        let source = super::super::queries::upsert(&source_db, params).expect("seed source");
+
+        let exported = export_provider_share_v2(&source_db, source.id).expect("export v2");
+        let bytes = serialize_provider_share_v2(&exported).expect("serialize v2");
+        let text = std::str::from_utf8(&bytes).expect("utf8");
+        assert!(text.contains(r#""upstream_http_protocol": "http1_only""#));
+        assert!(text.contains(r#""upstream_request_compression": "zstd""#));
+
+        let parsed = parse_provider_share(&bytes).expect("parse v2");
+        let preview = preview_provider_share(&target_db, &parsed).expect("preview");
+        let imported = import_provider_share(
+            &target_db,
+            &parsed,
+            &preview.final_name,
+            &preview.extensions,
+        )
+        .expect("import v2");
+        assert_eq!(
+            imported.upstream_http_protocol,
+            ProviderHttpProtocol::Http1Only
+        );
+        assert_eq!(
+            imported.upstream_request_compression,
+            ProviderRequestCompression::Zstd
+        );
+
+        let mut invalid_bridge = minimal_share();
+        invalid_bridge.provider.configuration.bridge_type = Some(CX2CC_BRIDGE_TYPE.to_string());
+        invalid_bridge.provider.configuration.base_urls = Vec::new();
+        invalid_bridge.provider.configuration.upstream_http_protocol =
+            ProviderHttpProtocol::Http1Only;
+        let err = serialize_provider_share_v2(&invalid_bridge)
+            .expect_err("standalone bridge share must reject transport override");
+        assert!(err.to_string().contains("SEC_INVALID_INPUT"));
     }
 }

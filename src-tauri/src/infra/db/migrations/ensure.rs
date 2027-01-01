@@ -36,6 +36,7 @@ pub(super) fn apply_ensure_patches(conn: &mut Connection) -> crate::shared::erro
     super::v60_to_v61::ensure_v61_columns(conn)?;
     super::v61_to_v62::ensure_v62_columns(conn)?;
     super::v62_to_v63::ensure_v63_columns(conn)?;
+    super::v63_to_v64::ensure_v64_columns(conn)?;
     Ok(())
 }
 

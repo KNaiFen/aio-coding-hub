@@ -226,6 +226,8 @@ export function buildProviderEditorUpsertInput(
   if (!isBridge && proxyMode === "preset" && !proxyPresetUuid) {
     return { ok: false, error: { kind: "message", message: "请选择代理预设" } };
   }
+  const upstreamHttpProtocol = isBridge ? "auto" : (ctx.upstreamHttpProtocol ?? "auto");
+  const upstreamRequestCompression = isBridge ? "none" : (ctx.upstreamRequestCompression ?? "none");
 
   const payload = {
     ...(ctx.editingProviderId ? { providerId: ctx.editingProviderId } : {}),
@@ -277,6 +279,8 @@ export function buildProviderEditorUpsertInput(
     bridgeType,
     proxyMode,
     proxyPresetUuid,
+    upstreamHttpProtocol,
+    upstreamRequestCompression,
     extensionValues: ctx.extensionValues ?? null,
     accountUsageCredentials: ctx.accountUsageCredentials ?? null,
   };
