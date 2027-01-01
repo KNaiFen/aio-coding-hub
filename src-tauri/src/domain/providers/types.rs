@@ -60,6 +60,7 @@ impl ProviderAuthMode {
 pub enum ProviderHttpProtocol {
     #[default]
     Auto,
+    #[serde(rename = "http1_only")]
     Http1Only,
 }
 

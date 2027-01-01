@@ -527,7 +527,8 @@ mod tests {
             "abcdefgh01234567".repeat(5000)
         ));
         assert!(
-            large_compressible.len() >= super::UPSTREAM_REQUEST_COMPRESSION_BLOCKING_THRESHOLD_BYTES
+            large_compressible.len()
+                >= super::UPSTREAM_REQUEST_COMPRESSION_BLOCKING_THRESHOLD_BYTES
         );
         let mut headers = HeaderMap::new();
         let (out, applied) = super::maybe_compress_upstream_request_body(

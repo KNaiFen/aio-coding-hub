@@ -1304,7 +1304,9 @@ async fn provider_upstream_compression_falls_back_to_identity_on_415_and_parse_4
         assert_eq!(response.status(), StatusCode::OK);
         let _ = to_bytes(response.into_body(), 4096).await.unwrap();
         let first = captured.try_recv().expect("first compressed attempt");
-        let second = captured.try_recv().expect("second identity fallback attempt");
+        let second = captured
+            .try_recv()
+            .expect("second identity fallback attempt");
         assert!(first.has_header_line("content-encoding: zstd"));
         assert!(!second.has_header_line("content-encoding:"));
         assert_eq!(second.body, payload.as_bytes());
@@ -1366,7 +1368,9 @@ async fn provider_upstream_compression_falls_back_to_identity_on_415_and_parse_4
         assert_eq!(response.status(), StatusCode::OK);
         let _ = to_bytes(response.into_body(), 4096).await.unwrap();
         let first = captured.try_recv().expect("first gzip attempt");
-        let second = captured.try_recv().expect("second identity fallback attempt");
+        let second = captured
+            .try_recv()
+            .expect("second identity fallback attempt");
         assert!(first.has_header_line("content-encoding: gzip"));
         assert!(!second.has_header_line("content-encoding:"));
         assert_eq!(second.body, payload.as_bytes());

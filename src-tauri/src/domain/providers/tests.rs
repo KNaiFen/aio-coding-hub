@@ -2569,14 +2569,18 @@ fn update_oauth_tokens_cas_allows_initial_null_then_blocks_repeat_null() {
 #[test]
 fn upsert_persists_preserves_and_validates_upstream_transport_settings() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let db = crate::db::init_for_tests(&dir.path().join("providers-transport.db")).expect("init db");
+    let db =
+        crate::db::init_for_tests(&dir.path().join("providers-transport.db")).expect("init db");
 
     let mut create = default_provider_params("Ailzd");
     create.cli_key = "codex".to_string();
     create.upstream_http_protocol = Some(ProviderHttpProtocol::Http1Only);
     create.upstream_request_compression = Some(ProviderRequestCompression::Zstd);
     let saved = upsert(&db, create).expect("create provider with transport settings");
-    assert_eq!(saved.upstream_http_protocol, ProviderHttpProtocol::Http1Only);
+    assert_eq!(
+        saved.upstream_http_protocol,
+        ProviderHttpProtocol::Http1Only
+    );
     assert_eq!(
         saved.upstream_request_compression,
         ProviderRequestCompression::Zstd
