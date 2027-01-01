@@ -2139,7 +2139,8 @@ fn config_export_and_import_round_trip_provider_transport_settings_and_reject_br
 
     let mut invalid = config_export(&app, &test_app.db).expect("export again");
     invalid.providers[0].bridge_type = Some(crate::providers::CX2CC_BRIDGE_TYPE.to_string());
-    let err = prepare_config_import(invalid)
-        .expect_err("bridge provider with transport override must fail preflight");
+    let Err(err) = prepare_config_import(invalid) else {
+        panic!("bridge provider with transport override must fail preflight");
+    };
     assert!(err.to_string().contains("SEC_INVALID_INPUT"));
 }

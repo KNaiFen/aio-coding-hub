@@ -1792,7 +1792,7 @@ mod tests {
             b"<html><body>400 Bad Request</body></html>",
         ] {
             assert!(
-                matches_upstream_compression_rejection_400(body),
+                super::matches_upstream_compression_rejection_400(body),
                 "expected match for {:?}",
                 String::from_utf8_lossy(body)
             );
@@ -1805,7 +1805,7 @@ mod tests {
             br#"{"error":{"message":"previous_response_id not found"}}"#,
         ] {
             assert!(
-                !matches_upstream_compression_rejection_400(body),
+                !super::matches_upstream_compression_rejection_400(body),
                 "unexpected match for {:?}",
                 String::from_utf8_lossy(body)
             );

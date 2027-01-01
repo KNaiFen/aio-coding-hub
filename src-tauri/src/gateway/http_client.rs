@@ -1358,7 +1358,13 @@ mod tests {
             .recv_timeout(Duration::from_secs(3))
             .expect("proxy should receive scoped request");
         assert!(request.starts_with("GET http://example.com/models HTTP/1.1"));
-        let (_, policy) = get_gateway_client_for_route(&route, false, response.url()).unwrap();
+        let (_, policy) = get_gateway_client_for_route(
+            &route,
+            false,
+            response.url(),
+            crate::providers::ProviderHttpProtocol::Auto,
+        )
+        .unwrap();
         let public_proxy_url = policy.label.expect("masked proxy status");
         assert!(!public_proxy_url.contains("proxy-user"));
         assert!(!public_proxy_url.contains("proxy-secret"));

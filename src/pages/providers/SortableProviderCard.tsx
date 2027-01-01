@@ -571,7 +571,9 @@ const ProviderCard = memo(function ProviderCard({
                   HTTP/1.1
                 </span>
               ) : null}
-              {!isBridge && provider.upstream_request_compression !== "none" ? (
+              {!isBridge &&
+              provider.upstream_request_compression &&
+              provider.upstream_request_compression !== "none" ? (
                 <span
                   className="shrink-0 font-mono text-[11px] leading-4 text-muted-foreground"
                   title={`上游请求体启用 ${provider.upstream_request_compression.toUpperCase()} 压缩`}
