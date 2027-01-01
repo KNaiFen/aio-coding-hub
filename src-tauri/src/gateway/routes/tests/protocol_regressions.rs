@@ -1203,7 +1203,13 @@ async fn provider_upstream_compression_and_http1_only_route_behavior() {
 
     let payload = serde_json::json!({
         "model": "gpt-6.2-sol",
-        "input": "compress this repeated payload ".repeat(90),
+        "input": [{
+            "role": "user",
+            "content": [{
+                "type": "input_text",
+                "text": "compress this repeated payload ".repeat(90),
+            }],
+        }],
     })
     .to_string();
     assert!(payload.len() >= 1024);
@@ -1260,7 +1266,13 @@ async fn provider_upstream_compression_falls_back_to_identity_on_415_and_parse_4
     .unwrap();
     let payload = serde_json::json!({
         "model": "gpt-6.2-sol",
-        "input": "fallback test repeated content ".repeat(80),
+        "input": [{
+            "role": "user",
+            "content": [{
+                "type": "input_text",
+                "text": "fallback test repeated content ".repeat(80),
+            }],
+        }],
     })
     .to_string();
 
