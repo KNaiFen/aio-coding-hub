@@ -167,6 +167,27 @@ pub(super) async fn handle_thinking_rectifiers_400<R: tauri::Runtime>(
         };
 
         let (decoded, complete) = buffered_body.decoded_for_scan(gzip_encoded);
+        let body_for_compression_scan = decoded.as_deref().unwrap_or(buffered_body.bytes.as_ref());
+        if let Some(compression) = upstream.last_attempt_upstream_compression {
+            if !upstream.strict_configured_limit
+                && !*upstream.upstream_compression_fallback_retried
+                && super::upstream_error::matches_upstream_compression_rejection_400(
+                    body_for_compression_scan,
+                )
+            {
+                *upstream.upstream_compression_fallback_retried = true;
+                *upstream.allow_next_retry_beyond_max_attempts = true;
+                super::upstream_error::push_upstream_compression_fallback_special_setting(
+                    &special_settings,
+                    provider_id,
+                    provider_name_base.as_str(),
+                    compression,
+                    status.as_u16(),
+                    retry_index,
+                );
+                return LoopControl::ContinueRetry;
+            }
+        }
         let body_for_scan = decoded.unwrap_or_default();
         let response_rule_body = (complete && supports_bounded_body_observation(&response_headers))
             .then_some(body_for_scan.as_ref());

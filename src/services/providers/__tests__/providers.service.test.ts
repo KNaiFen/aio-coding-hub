@@ -118,6 +118,8 @@ function createProviderSummary(overrides: Partial<ProviderSummary> = {}): Provid
     custom_headers: [],
     proxy_mode: "follow_default",
     proxy_preset_uuid: null,
+    upstream_http_protocol: "auto",
+    upstream_request_compression: "none",
     availability_probe_interval_minutes: 10,
     stream_idle_timeout_seconds: null,
     extension_values: [],

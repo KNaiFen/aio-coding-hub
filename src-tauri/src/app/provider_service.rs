@@ -17,6 +17,10 @@ pub(crate) struct ProviderUpsertInput {
     #[serde(default)]
     pub proxy_preset_uuid: Option<String>,
     #[serde(default)]
+    pub upstream_http_protocol: Option<providers::ProviderHttpProtocol>,
+    #[serde(default)]
+    pub upstream_request_compression: Option<providers::ProviderRequestCompression>,
+    #[serde(default)]
     pub oauth_min_remaining_percent: Option<f64>,
     #[serde(default)]
     pub oauth_min_remaining_percent_specified: Option<bool>,
@@ -147,6 +151,8 @@ fn provider_runtime_reset_decision(
         || previous.custom_headers != next.custom_headers
         || previous.proxy_mode != next.proxy_mode
         || previous.proxy_preset_uuid != next.proxy_preset_uuid
+        || previous.upstream_http_protocol != next.upstream_http_protocol
+        || previous.upstream_request_compression != next.upstream_request_compression
         || previous.model_mapping != next.model_mapping
         || previous.upstream_retry_policy_override != next.upstream_retry_policy_override
         || previous.model_routing_policy_override != next.model_routing_policy_override;
@@ -250,6 +256,8 @@ pub(crate) async fn provider_upsert(
     let ProviderUpsertInput {
         proxy_mode,
         proxy_preset_uuid,
+        upstream_http_protocol,
+        upstream_request_compression,
         oauth_min_remaining_percent,
         oauth_min_remaining_percent_specified,
         oauth_use_credits,
@@ -331,6 +339,8 @@ pub(crate) async fn provider_upsert(
             providers::ProviderUpsertParams {
                 proxy_mode,
                 proxy_preset_uuid,
+                upstream_http_protocol,
+                upstream_request_compression,
                 oauth_min_remaining_percent,
                 oauth_min_remaining_percent_specified: oauth_min_remaining_percent_specified
                     .unwrap_or(false),
@@ -507,6 +517,8 @@ fn duplicate_provider_in_db(
         providers::ProviderUpsertParams {
             proxy_mode: Some(source.proxy_mode),
             proxy_preset_uuid: source.proxy_preset_uuid.clone(),
+            upstream_http_protocol: Some(source.upstream_http_protocol),
+            upstream_request_compression: Some(source.upstream_request_compression),
             provider_id: None,
             cli_key: source.cli_key.clone(),
             name: build_duplicated_provider_name(&source.name, &siblings),
@@ -753,6 +765,8 @@ mod tests {
             providers::ProviderUpsertParams {
                 proxy_mode: None,
                 proxy_preset_uuid: None,
+                upstream_http_protocol: None,
+                upstream_request_compression: None,
                 custom_headers: None,
                 provider_id: None,
                 cli_key: "claude".to_string(),
@@ -1029,6 +1043,8 @@ mod tests {
         let next = providers::ProviderSummary {
             proxy_mode: Default::default(),
             proxy_preset_uuid: None,
+            upstream_http_protocol: Default::default(),
+            upstream_request_compression: Default::default(),
             oauth_min_remaining_percent: None,
             oauth_use_credits: false,
             custom_headers: Vec::new(),
@@ -1128,6 +1144,8 @@ mod tests {
         let previous = providers::ProviderSummary {
             proxy_mode: Default::default(),
             proxy_preset_uuid: None,
+            upstream_http_protocol: Default::default(),
+            upstream_request_compression: Default::default(),
             oauth_min_remaining_percent: None,
             oauth_use_credits: false,
             custom_headers: Vec::new(),

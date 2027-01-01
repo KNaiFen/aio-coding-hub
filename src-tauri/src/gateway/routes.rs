@@ -1187,6 +1187,8 @@ pub(super) mod tests {
             providers::ProviderUpsertParams {
                 proxy_mode: None,
                 proxy_preset_uuid: None,
+                upstream_http_protocol: None,
+                upstream_request_compression: None,
                 custom_headers: None,
                 provider_id: None,
                 cli_key: cli_key.to_string(),
@@ -1388,6 +1390,8 @@ WHERE mode_id = ?1 AND cli_key = ?2 AND provider_id = ?3
             providers::ProviderUpsertParams {
                 proxy_mode: None,
                 proxy_preset_uuid: None,
+                upstream_http_protocol: None,
+                upstream_request_compression: None,
                 custom_headers: None,
                 provider_id: None,
                 cli_key: "codex".to_string(),
@@ -1459,6 +1463,8 @@ WHERE mode_id = ?1 AND cli_key = ?2 AND provider_id = ?3
             providers::ProviderUpsertParams {
                 proxy_mode: None,
                 proxy_preset_uuid: None,
+                upstream_http_protocol: None,
+                upstream_request_compression: None,
                 custom_headers: None,
                 provider_id: None,
                 cli_key: "claude".to_string(),
@@ -3552,6 +3558,8 @@ WHERE mode_id = ?1 AND cli_key = ?2 AND provider_id = ?3
             providers::ProviderUpsertParams {
                 proxy_mode: None,
                 proxy_preset_uuid: None,
+                upstream_http_protocol: None,
+                upstream_request_compression: None,
                 custom_headers: None,
                 provider_id: None,
                 cli_key: "codex".to_string(),

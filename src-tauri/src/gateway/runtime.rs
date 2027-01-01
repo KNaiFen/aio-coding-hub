@@ -154,6 +154,7 @@ impl<R: tauri::Runtime> GatewayAppState<R> {
         route: &super::http_client::ResolvedProxyRoute,
         has_custom_headers: bool,
         target: &reqwest::Url,
+        http_protocol: crate::providers::ProviderHttpProtocol,
     ) -> Result<(reqwest::Client, super::http_client::ProxyPolicySnapshot), String> {
         #[cfg(test)]
         if let Some(client) = self
@@ -167,7 +168,12 @@ impl<R: tauri::Runtime> GatewayAppState<R> {
                 super::http_client::ProxyPolicySnapshot::DIRECT,
             ));
         }
-        super::http_client::get_gateway_client_for_route(route, has_custom_headers, target)
+        super::http_client::get_gateway_client_for_route(
+            route,
+            has_custom_headers,
+            target,
+            http_protocol,
+        )
     }
 }
 

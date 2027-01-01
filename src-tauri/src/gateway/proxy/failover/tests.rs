@@ -19,6 +19,8 @@ fn provider_for_base_url_test(
     providers::ProviderForGateway {
         proxy_mode: Default::default(),
         proxy_preset_uuid: None,
+        upstream_http_protocol: Default::default(),
+        upstream_request_compression: Default::default(),
         custom_headers: Vec::new(),
         id: 1,
         provider_uuid: "00000000-0000-4000-8000-000000000001".to_string(),

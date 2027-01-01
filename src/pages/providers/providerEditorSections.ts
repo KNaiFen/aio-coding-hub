@@ -67,7 +67,10 @@ export function getProviderEditorSectionActiveFlags(
   iqEnabled: boolean
 ): Record<ProviderEditorSectionId, boolean> {
   const hasNetworkOverride =
-    (!form.proxyDisabled && form.proxyMode !== "follow_default") ||
+    (!form.proxyDisabled &&
+      (form.proxyMode !== "follow_default" ||
+        form.upstreamHttpProtocol !== "auto" ||
+        form.upstreamRequestCompression !== "none")) ||
     (!form.customHeadersDisabled &&
       form.customHeaders.some((row) => row.name.trim().length > 0 || row.value.trim().length > 0)) ||
     (form.streamIdleTimeoutSeconds.trim() !== "" &&

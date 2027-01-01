@@ -136,6 +136,12 @@ fn decode_provider_row(
     Ok(DecodedProviderRow {
         proxy_mode: ProviderProxyMode::from_db(&row.get::<_, String>("proxy_mode")?)?,
         proxy_preset_uuid: row.get("proxy_preset_uuid")?,
+        upstream_http_protocol: ProviderHttpProtocol::from_db(
+            &row.get::<_, String>("upstream_http_protocol")?,
+        )?,
+        upstream_request_compression: ProviderRequestCompression::from_db(
+            &row.get::<_, String>("upstream_request_compression")?,
+        )?,
         oauth_min_remaining_percent: row.get("oauth_min_remaining_percent")?,
         oauth_use_credits: row.get("oauth_use_credits")?,
         custom_headers: parse_provider_custom_headers_json(
@@ -197,6 +203,8 @@ fn row_to_summary(row: &rusqlite::Row<'_>) -> Result<ProviderSummary, rusqlite::
     Ok(ProviderSummary {
         proxy_mode: decoded.proxy_mode,
         proxy_preset_uuid: decoded.proxy_preset_uuid,
+        upstream_http_protocol: decoded.upstream_http_protocol,
+        upstream_request_compression: decoded.upstream_request_compression,
         oauth_min_remaining_percent: decoded.oauth_min_remaining_percent,
         oauth_use_credits: decoded.oauth_use_credits,
         custom_headers: decoded.custom_headers,
@@ -542,6 +550,8 @@ SELECT
   custom_headers_json,
   proxy_mode,
   proxy_preset_uuid,
+  upstream_http_protocol,
+  upstream_request_compression,
   upstream_retry_policy_json,
   model_routing_policy_json,
   CASE WHEN COALESCE(api_key_plaintext, '') = '' THEN 0 ELSE 1 END AS api_key_configured
@@ -843,6 +853,8 @@ SELECT
   custom_headers_json,
   proxy_mode,
   proxy_preset_uuid,
+  upstream_http_protocol,
+  upstream_request_compression,
   upstream_retry_policy_json,
   model_routing_policy_json,
   CASE WHEN COALESCE(api_key_plaintext, '') = '' THEN 0 ELSE 1 END AS api_key_configured,
@@ -920,6 +932,8 @@ fn map_gateway_provider_row(
     Ok(ProviderForGateway {
         proxy_mode: decoded.proxy_mode,
         proxy_preset_uuid: decoded.proxy_preset_uuid,
+        upstream_http_protocol: decoded.upstream_http_protocol,
+        upstream_request_compression: decoded.upstream_request_compression,
         oauth_min_remaining_percent: decoded.oauth_min_remaining_percent,
         oauth_use_credits: decoded.oauth_use_credits,
         custom_headers: decoded.custom_headers,
@@ -993,6 +1007,8 @@ SELECT
   p.custom_headers_json,
   p.proxy_mode,
   p.proxy_preset_uuid,
+  p.upstream_http_protocol,
+  p.upstream_request_compression,
   p.upstream_retry_policy_json,
   p.model_routing_policy_json,
   mp.cross_provider_model_routing_policy_json
@@ -1064,6 +1080,8 @@ SELECT
   p.custom_headers_json,
   p.proxy_mode,
   p.proxy_preset_uuid,
+  p.upstream_http_protocol,
+  p.upstream_request_compression,
   p.upstream_retry_policy_json,
   p.model_routing_policy_json
 FROM default_route_providers drp
@@ -1114,7 +1132,8 @@ SELECT
   p.limit_total_usd, p.auth_mode, p.oauth_provider_type,
   p.oauth_min_remaining_percent, p.oauth_use_credits, p.source_provider_id,
   p.bridge_type, p.stream_idle_timeout_seconds, p.custom_headers_json,
-  p.proxy_mode, p.proxy_preset_uuid, p.upstream_retry_policy_json,
+  p.proxy_mode, p.proxy_preset_uuid, p.upstream_http_protocol,
+  p.upstream_request_compression, p.upstream_retry_policy_json,
   p.model_routing_policy_json, NULL AS cross_provider_model_routing_policy_json
 FROM providers p
 WHERE p.id = ?1 AND p.cli_key = ?2 AND p.enabled = 1
@@ -1514,6 +1533,8 @@ SELECT
   custom_headers_json,
   proxy_mode,
   proxy_preset_uuid,
+  upstream_http_protocol,
+  upstream_request_compression,
   upstream_retry_policy_json,
   model_routing_policy_json
 FROM providers
@@ -1832,6 +1853,8 @@ pub fn upsert(
     let ProviderUpsertParams {
         proxy_mode,
         proxy_preset_uuid,
+        upstream_http_protocol,
+        upstream_request_compression,
         oauth_min_remaining_percent,
         oauth_min_remaining_percent_specified,
         oauth_use_credits,
@@ -2091,6 +2114,13 @@ pub fn upsert(
                 proxy_preset_uuid.as_deref(),
                 has_bridge_identity,
             )?;
+            let upstream_http_protocol = upstream_http_protocol.unwrap_or_default();
+            let upstream_request_compression = upstream_request_compression.unwrap_or_default();
+            validate_provider_transport(
+                upstream_http_protocol,
+                upstream_request_compression,
+                has_bridge_identity,
+            )?;
             let priority = priority.unwrap_or(DEFAULT_PRIORITY);
             let api_key = if is_bridge_provider {
                 ""
@@ -2182,8 +2212,10 @@ INSERT INTO providers(
   oauth_use_credits,
   oauth_cost_start_at,
   proxy_mode,
-  proxy_preset_uuid
-) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, '{}', ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32, ?33, ?34, ?35, ?36, ?37, ?38, ?39)
+  proxy_preset_uuid,
+  upstream_http_protocol,
+  upstream_request_compression
+) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, '{}', ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32, ?33, ?34, ?35, ?36, ?37, ?38, ?39, ?40, ?41)
 "#,
                 params![
                     provider_uuid,
@@ -2225,6 +2257,8 @@ INSERT INTO providers(
                     direct_oauth.then(crate::shared::time::now_unix_millis),
                     proxy_mode.as_str(),
                     proxy_preset_uuid,
+                    upstream_http_protocol.as_str(),
+                    upstream_request_compression.as_str(),
                 ],
             )
             .map_err(|e| match e {
@@ -2290,12 +2324,14 @@ INSERT INTO providers(
                 bool,
                 ProviderProxyMode,
                 Option<String>,
+                ProviderHttpProtocol,
+                ProviderRequestCompression,
             );
             let existing: Option<ExistingProviderRow> = tx
                 .query_row(
-                    "SELECT cli_key, api_key_plaintext, priority, claude_models_json, auth_mode, daily_reset_mode, daily_reset_time, tags_json, note, availability_test_model, stream_idle_timeout_seconds, upstream_retry_policy_json, model_routing_policy_json, model_mapping_json, base_urls_json, base_url_mode, source_provider_id, bridge_type, custom_headers_json, oauth_provider_type, oauth_min_remaining_percent, oauth_use_credits, proxy_mode, proxy_preset_uuid FROM providers WHERE id = ?1",
+                    "SELECT cli_key, api_key_plaintext, priority, claude_models_json, auth_mode, daily_reset_mode, daily_reset_time, tags_json, note, availability_test_model, stream_idle_timeout_seconds, upstream_retry_policy_json, model_routing_policy_json, model_mapping_json, base_urls_json, base_url_mode, source_provider_id, bridge_type, custom_headers_json, oauth_provider_type, oauth_min_remaining_percent, oauth_use_credits, proxy_mode, proxy_preset_uuid, upstream_http_protocol, upstream_request_compression FROM providers WHERE id = ?1",
                     params![id],
-                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?, row.get(6)?, row.get(7)?, row.get(8)?, row.get(9)?, row.get(10)?, row.get(11)?, row.get(12)?, row.get(13)?, row.get(14)?, row.get(15)?, row.get(16)?, row.get(17)?, row.get(18)?, row.get(19)?, row.get(20)?, row.get(21)?, ProviderProxyMode::from_db(&row.get::<_, String>(22)?)?, row.get(23)?)),
+                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?, row.get(6)?, row.get(7)?, row.get(8)?, row.get(9)?, row.get(10)?, row.get(11)?, row.get(12)?, row.get(13)?, row.get(14)?, row.get(15)?, row.get(16)?, row.get(17)?, row.get(18)?, row.get(19)?, row.get(20)?, row.get(21)?, ProviderProxyMode::from_db(&row.get::<_, String>(22)?)?, row.get(23)?, ProviderHttpProtocol::from_db(&row.get::<_, String>(24)?)?, ProviderRequestCompression::from_db(&row.get::<_, String>(25)?)?)),
                 )
                 .optional()
                 .map_err(|e| db_err!("failed to query provider: {e}"))?;
@@ -2325,6 +2361,8 @@ INSERT INTO providers(
                 existing_oauth_use_credits,
                 existing_proxy_mode,
                 existing_proxy_uuid,
+                existing_upstream_http_protocol,
+                existing_upstream_request_compression,
             )) = existing
             else {
                 return Err("DB_NOT_FOUND: provider not found".to_string().into());
@@ -2501,6 +2539,15 @@ INSERT INTO providers(
                     (Some(mode), uuid) => (mode, uuid),
                 };
             validate_provider_proxy(&tx, next_proxy_mode, next_proxy_uuid, has_bridge_identity)?;
+            let next_upstream_http_protocol =
+                upstream_http_protocol.unwrap_or(existing_upstream_http_protocol);
+            let next_upstream_request_compression =
+                upstream_request_compression.unwrap_or(existing_upstream_request_compression);
+            validate_provider_transport(
+                next_upstream_http_protocol,
+                next_upstream_request_compression,
+                has_bridge_identity,
+            )?;
             let connection_changed = existing_base_urls_json != base_urls_json
                 || existing_base_url_mode != base_url_mode.as_str()
                 || existing_auth_mode_raw != next_auth_mode
@@ -2509,7 +2556,9 @@ INSERT INTO providers(
                 || existing_bridge_type != bridge_type
                 || existing_custom_headers_json != next_custom_headers_json
                 || existing_proxy_mode != next_proxy_mode
-                || existing_proxy_uuid.as_deref() != next_proxy_uuid;
+                || existing_proxy_uuid.as_deref() != next_proxy_uuid
+                || existing_upstream_http_protocol != next_upstream_http_protocol
+                || existing_upstream_request_compression != next_upstream_request_compression;
 
             tx.execute(
                 r#"
@@ -2549,7 +2598,9 @@ SET
   oauth_min_remaining_percent = ?32,
   oauth_use_credits = ?33,
   proxy_mode = ?34,
-  proxy_preset_uuid = ?35
+  proxy_preset_uuid = ?35,
+  upstream_http_protocol = ?36,
+  upstream_request_compression = ?37
 WHERE id = ?30
 "#,
                 params![
@@ -2588,6 +2639,8 @@ WHERE id = ?30
                     next_use_credits,
                     next_proxy_mode.as_str(),
                     next_proxy_uuid,
+                    next_upstream_http_protocol.as_str(),
+                    next_upstream_request_compression.as_str(),
                 ],
             )
             .map_err(|e| match e {
@@ -3407,6 +3460,23 @@ fn validate_provider_proxy(
     proxy_presets::validate_binding(mode == ProviderProxyMode::Preset, uuid, |uuid| {
         proxy_presets::preset_exists(conn, uuid)
     })
+}
+
+fn validate_provider_transport(
+    http_protocol: ProviderHttpProtocol,
+    request_compression: ProviderRequestCompression,
+    is_bridge: bool,
+) -> crate::shared::error::AppResult<()> {
+    if is_bridge
+        && (http_protocol != ProviderHttpProtocol::Auto
+            || request_compression != ProviderRequestCompression::None)
+    {
+        return Err(
+            "SEC_INVALID_INPUT: bridge providers cannot configure upstream HTTP protocol or request compression"
+                .into(),
+        );
+    }
+    Ok(())
 }
 
 pub(crate) fn resolve_provider_proxy_route_with_conn(

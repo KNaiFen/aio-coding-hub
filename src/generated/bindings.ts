@@ -2524,6 +2524,7 @@ export type ProviderExtensionValuesInput = {
   namespace: string;
   values: JsonValue;
 };
+export type ProviderHttpProtocol = "auto" | "http1_only";
 export type ProviderIqArtifactView = {
   id: number;
   runId: number;
@@ -2857,6 +2858,7 @@ export type ProviderProxyOverrideInput = {
   proxyMode: ProviderProxyMode;
   proxyPresetUuid: string | null;
 };
+export type ProviderRequestCompression = "none" | "gzip" | "zstd";
 export type ProviderRouteRow = { provider_id: number; session_reuse_priority: number };
 export type ProviderShareCredentialStatus =
   | "configured"
@@ -2892,6 +2894,8 @@ export type ProviderShareImportPreview = {
 export type ProviderSummary = {
   proxy_mode: ProviderProxyMode;
   proxy_preset_uuid: string | null;
+  upstream_http_protocol: ProviderHttpProtocol;
+  upstream_request_compression: ProviderRequestCompression;
   oauth_min_remaining_percent: number | null;
   oauth_use_credits: boolean;
   custom_headers: ProviderCustomHeader[];
@@ -2938,6 +2942,8 @@ export type ProviderSummary = {
 export type ProviderUpsertInput = {
   proxyMode?: ProviderProxyMode | null;
   proxyPresetUuid?: string | null;
+  upstreamHttpProtocol?: ProviderHttpProtocol | null;
+  upstreamRequestCompression?: ProviderRequestCompression | null;
   oauthMinRemainingPercent?: number | null;
   oauthMinRemainingPercentSpecified?: boolean | null;
   oauthUseCredits?: boolean | null;

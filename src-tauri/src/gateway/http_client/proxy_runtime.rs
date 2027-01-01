@@ -5,6 +5,7 @@ use super::{
     ProxyPolicySnapshot,
 };
 use crate::db::Db;
+use crate::domain::providers::ProviderHttpProtocol;
 use crate::domain::proxy_presets::{
     self, AppSelfProxyMode, ProviderProxyMode, ProviderProxyOverrideInput, ProxyBypassMatcher,
     ProxyConfigView, ProxyPresetView, ProxyRoutingDefaultsExport, StoredProxyConfig,
@@ -26,6 +27,16 @@ static DIRECT: LazyLock<GatewayClientPool> =
 struct GatewayClientPool {
     default: Client,
     no_redirect: Client,
+    http1_no_redirect: Client,
+}
+
+impl GatewayClientPool {
+    fn no_redirect_for(&self, http_protocol: ProviderHttpProtocol) -> &Client {
+        match http_protocol {
+            ProviderHttpProtocol::Auto => &self.no_redirect,
+            ProviderHttpProtocol::Http1Only => &self.http1_no_redirect,
+        }
+    }
 }
 
 pub(crate) struct ProxyRuntimeSnapshot {
@@ -330,6 +341,7 @@ pub(crate) fn get_gateway_client_for_route(
     route: &ResolvedProxyRoute,
     _has_custom_headers: bool,
     target_url: &Url,
+    http_protocol: ProviderHttpProtocol,
 ) -> Result<(Client, ProxyPolicySnapshot), String> {
     let policy = match route {
         ResolvedProxyRoute::Direct => ProxyPolicySnapshot::DIRECT,
@@ -348,10 +360,10 @@ pub(crate) fn get_gateway_client_for_route(
         ResolvedProxyRoute::Blocked(reason) => return Err(reason.clone()),
     };
     let client = match route {
-        ResolvedProxyRoute::Direct => DIRECT.no_redirect.clone(),
+        ResolvedProxyRoute::Direct => DIRECT.no_redirect_for(http_protocol).clone(),
         ResolvedProxyRoute::Preset(entry) => {
             check_bound_preset(entry)?;
-            entry.clients.no_redirect.clone()
+            entry.clients.no_redirect_for(http_protocol).clone()
         }
         ResolvedProxyRoute::Blocked(reason) => return Err(reason.clone()),
     };
@@ -373,10 +385,13 @@ pub(crate) fn gateway_pool_client(
     Ok(pool.default.clone())
 }
 
-pub(crate) fn gateway_replay_client(route: &ResolvedProxyRoute) -> &Client {
+pub(crate) fn gateway_replay_client(
+    route: &ResolvedProxyRoute,
+    http_protocol: ProviderHttpProtocol,
+) -> &Client {
     match route {
-        ResolvedProxyRoute::Direct => &DIRECT.no_redirect,
-        ResolvedProxyRoute::Preset(entry) => &entry.clients.no_redirect,
+        ResolvedProxyRoute::Direct => DIRECT.no_redirect_for(http_protocol),
+        ResolvedProxyRoute::Preset(entry) => entry.clients.no_redirect_for(http_protocol),
         ResolvedProxyRoute::Blocked(_) => unreachable!("blocked routes cannot be sent"),
     }
 }
@@ -459,9 +474,18 @@ fn build_endpoint_pool(proxy: Option<&ProxyEndpoint>) -> AppResult<GatewayClient
     )
     .build()
     .map_err(|_| "INTERNAL_ERROR: failed to build gateway redirect client")?;
+    let http1_no_redirect = configure_endpoint(
+        gateway_client_builder()
+            .http1_only()
+            .redirect(reqwest::redirect::Policy::none()),
+        proxy,
+    )
+    .build()
+    .map_err(|_| "INTERNAL_ERROR: failed to build gateway HTTP/1.1 client")?;
     Ok(GatewayClientPool {
         default,
         no_redirect,
+        http1_no_redirect,
     })
 }
 
@@ -538,6 +562,7 @@ mod tests {
             &explicit,
             false,
             &Url::parse("http://localhost/").unwrap(),
+            ProviderHttpProtocol::Auto,
         )
         .unwrap();
         assert_eq!(bypass.mode, "direct_bypass");

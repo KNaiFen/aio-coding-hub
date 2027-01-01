@@ -30,6 +30,8 @@ function createProvider(overrides: Partial<ProviderSummary> = {}): ProviderSumma
     custom_headers: [],
     proxy_mode: "follow_default",
     proxy_preset_uuid: null,
+    upstream_http_protocol: "auto",
+    upstream_request_compression: "none",
     availability_probe_interval_minutes: 30,
     tags: ["core"],
     note: "provider note",
@@ -153,16 +155,20 @@ describe("pages/providers/providerDuplicate", () => {
     expect(duplicate).not.toHaveProperty("oauth_email");
   });
 
-  it("preserves provider proxy mode and preset uuid when duplicating", () => {
+  it("preserves provider proxy mode, preset uuid, and transport settings when duplicating", () => {
     const provider = createProvider({
       proxy_mode: "preset",
       proxy_preset_uuid: "preset-jp-01",
+      upstream_http_protocol: "http1_only",
+      upstream_request_compression: "zstd",
     });
 
     const duplicate = buildDuplicatedProviderInitialValues(provider, [], null);
     expect(duplicate).toMatchObject({
       proxy_mode: "preset",
       proxy_preset_uuid: "preset-jp-01",
+      upstream_http_protocol: "http1_only",
+      upstream_request_compression: "zstd",
     });
   });
 });

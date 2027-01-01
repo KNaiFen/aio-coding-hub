@@ -336,6 +336,8 @@ function renderAlphaProviders() {
     custom_headers: [],
     proxy_mode: "follow_default",
     proxy_preset_uuid: null,
+    upstream_http_protocol: "auto",
+    upstream_request_compression: "none",
   };
   vi.mocked(useProvidersListQuery).mockReturnValue({
     data: [

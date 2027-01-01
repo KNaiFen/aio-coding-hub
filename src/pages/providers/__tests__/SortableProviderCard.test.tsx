@@ -86,6 +86,8 @@ function makeProvider(partial: Partial<ProviderSummary> = {}): ProviderSummary {
     custom_headers: partial.custom_headers ?? [],
     proxy_mode: partial.proxy_mode ?? "follow_default",
     proxy_preset_uuid: partial.proxy_preset_uuid ?? null,
+    upstream_http_protocol: partial.upstream_http_protocol ?? "auto",
+    upstream_request_compression: partial.upstream_request_compression ?? "none",
     availability_probe_interval_minutes: partial.availability_probe_interval_minutes ?? 10,
     api_key_configured: partial.api_key_configured ?? false,
     ...partial,
@@ -1244,6 +1246,31 @@ describe("pages/providers/SortableProviderCard", () => {
     const presetBadge = screen.getByText("代理: 日本节点");
     expect(presetBadge).toBeInTheDocument();
     expect(presetBadge.className).toContain("text-rose-600");
+  });
+
+  it("renders HTTP/1.1 and compression badges only for non-default direct providers", () => {
+    const { rerender } = renderCard({
+      upstream_http_protocol: "auto",
+      upstream_request_compression: "none",
+    });
+    expect(screen.queryByText("HTTP/1.1")).not.toBeInTheDocument();
+    expect(screen.queryByText(/^压缩:/)).not.toBeInTheDocument();
+
+    rerender(
+      <SortableProviderCard
+        provider={makeProvider({
+          upstream_http_protocol: "http1_only",
+          upstream_request_compression: "zstd",
+        })}
+        circuit={null}
+        circuitResetting={false}
+        onResetCircuit={vi.fn()}
+        onEdit={vi.fn()}
+        onDelete={vi.fn()}
+      />
+    );
+    expect(screen.getByText("HTTP/1.1")).toBeInTheDocument();
+    expect(screen.getByText("压缩: zstd")).toBeInTheDocument();
   });
 
   it("renders purple IQ quarantine badge and triggers clear handler", () => {

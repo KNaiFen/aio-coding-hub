@@ -1569,6 +1569,8 @@ mod tests {
         ProviderUpsertParams {
             proxy_mode: None,
             proxy_preset_uuid: None,
+            upstream_http_protocol: None,
+            upstream_request_compression: None,
             custom_headers: None,
             provider_id: None,
             cli_key: "codex".to_string(),

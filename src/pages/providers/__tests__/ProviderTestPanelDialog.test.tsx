@@ -112,6 +112,8 @@ const PROVIDER: ProviderSummary = {
   custom_headers: [],
   proxy_mode: "follow_default",
   proxy_preset_uuid: null,
+  upstream_http_protocol: "auto",
+  upstream_request_compression: "none",
   api_key_configured: true,
   newapi_account_user_id: null,
   newapi_account_access_token_configured: false,

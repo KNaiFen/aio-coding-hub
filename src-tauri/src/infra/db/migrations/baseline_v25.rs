@@ -76,6 +76,10 @@ CREATE TABLE IF NOT EXISTS providers (
       (proxy_mode = 'preset' AND proxy_preset_uuid IS NOT NULL) OR
       (proxy_mode != 'preset' AND proxy_preset_uuid IS NULL)
     ),
+  upstream_http_protocol TEXT NOT NULL DEFAULT 'auto'
+    CHECK (upstream_http_protocol IN ('auto', 'http1_only')),
+  upstream_request_compression TEXT NOT NULL DEFAULT 'none'
+    CHECK (upstream_request_compression IN ('none', 'gzip', 'zstd')),
   UNIQUE(cli_key, name)
 );
 

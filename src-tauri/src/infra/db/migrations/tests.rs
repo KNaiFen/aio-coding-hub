@@ -1,11 +1,11 @@
 use super::*;
 
 #[test]
-fn fresh_v63_has_unbound_defaults_and_complete_iq_schema_and_seeds() {
+fn fresh_v64_has_unbound_defaults_and_complete_iq_schema_and_seeds() {
     let mut conn = Connection::open_in_memory().unwrap();
     conn.pragma_update(None, "foreign_keys", true).unwrap();
     apply_migrations(&mut conn).unwrap();
-    assert_eq!(read_user_version(&conn).unwrap(), 63);
+    assert_eq!(read_user_version(&conn).unwrap(), 64);
     assert_eq!(
         conn.query_row(
             "SELECT COUNT(*) FROM iq_test_cases WHERE is_builtin = 1",
@@ -42,6 +42,8 @@ fn fresh_v63_has_unbound_defaults_and_complete_iq_schema_and_seeds() {
         ("iq_test_cases", "low_reference_score"),
         ("iq_test_cases", "low_reference_preview_frames_json"),
         ("iq_test_cases", "capture_frame_count"),
+        ("providers", "upstream_http_protocol"),
+        ("providers", "upstream_request_compression"),
     ] {
         assert!(
             ensure::column_exists(&conn, table, column).unwrap(),
@@ -345,7 +347,7 @@ fn v61_to_v62_adds_fingerprint_concurrency_and_pelican_reference_without_clobber
     let mut conn = Connection::open_in_memory().unwrap();
     conn.pragma_update(None, "foreign_keys", true).unwrap();
     apply_migrations(&mut conn).unwrap();
-    assert_eq!(read_user_version(&conn).unwrap(), 63);
+    assert_eq!(read_user_version(&conn).unwrap(), 64);
 
     let concurrency: i64 = conn
         .query_row(
@@ -391,7 +393,7 @@ fn v62_to_v63_adds_low_reference_and_preserves_user_clears() {
     let mut conn = Connection::open_in_memory().unwrap();
     conn.pragma_update(None, "foreign_keys", true).unwrap();
     apply_migrations(&mut conn).unwrap();
-    assert_eq!(read_user_version(&conn).unwrap(), 63);
+    assert_eq!(read_user_version(&conn).unwrap(), 64);
 
     let (low_html, low_score): (Option<String>, Option<i64>) = conn
         .query_row(
@@ -1167,7 +1169,7 @@ fn ensure_58_oauth_quota_columns_and_partial_index_are_idempotent() {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .unwrap();
-        assert_eq!(version, 63);
+        assert_eq!(version, 64);
         for (table, column) in [
             ("providers", "oauth_min_remaining_percent"),
             ("providers", "oauth_use_credits"),
@@ -4969,4 +4971,46 @@ fn fresh_schema_preserves_legacy_recovery_tables() {
         "cross_provider_model_routing_policy_json"
     ));
     apply_migrations(&mut conn).expect("repeat current schema ensure");
+}
+
+#[test]
+fn v63_to_v64_adds_provider_transport_columns_with_defaults_and_checks() {
+    let mut conn = Connection::open_in_memory().expect("open v63 fixture db");
+    conn.execute_batch(
+        r#"
+PRAGMA user_version = 63;
+CREATE TABLE providers (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL
+);
+INSERT INTO providers(name) VALUES ('legacy');
+"#,
+    )
+    .expect("seed v63 providers table");
+
+    v63_to_v64::migrate_v63_to_v64(&mut conn).expect("migrate v63->v64");
+    assert_eq!(read_user_version(&conn).unwrap(), 64);
+
+    let (protocol, compression): (String, String) = conn
+        .query_row(
+            "SELECT upstream_http_protocol, upstream_request_compression FROM providers WHERE name = 'legacy'",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .expect("read migrated defaults");
+    assert_eq!(protocol, "auto");
+    assert_eq!(compression, "none");
+
+    assert!(conn
+        .execute(
+            "UPDATE providers SET upstream_http_protocol = 'http3' WHERE name = 'legacy'",
+            [],
+        )
+        .is_err());
+    assert!(conn
+        .execute(
+            "UPDATE providers SET upstream_request_compression = 'br' WHERE name = 'legacy'",
+            [],
+        )
+        .is_err());
 }

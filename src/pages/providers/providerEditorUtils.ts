@@ -4,8 +4,10 @@ import {
   getProviderTypeInfo,
   type ClaudeModels,
   type CliKey,
+  type ProviderHttpProtocol,
   type ProviderProxyMode,
   type ProviderProxyOverrideInput,
+  type ProviderRequestCompression,
   type ProviderSummary,
 } from "../../services/providers/providers";
 import { cliLongLabel } from "../../constants/clis";
@@ -204,6 +206,12 @@ export function buildProviderEditorInitialDraft(
     : (values?.proxy_mode ?? "follow_default");
   const proxyPresetUuid: string | null =
     !isBridgeDraft && proxyMode === "preset" ? (values?.proxy_preset_uuid ?? null) : null;
+  const upstreamHttpProtocol: ProviderHttpProtocol = isBridgeDraft
+    ? "auto"
+    : (values?.upstream_http_protocol ?? "auto");
+  const upstreamRequestCompression: ProviderRequestCompression = isBridgeDraft
+    ? "none"
+    : (values?.upstream_request_compression ?? "none");
 
   return {
     authMode,
@@ -211,6 +219,8 @@ export function buildProviderEditorInitialDraft(
     codexBridgeTarget: deriveCodexBridgeTarget(values),
     proxyMode,
     proxyPresetUuid,
+    upstreamHttpProtocol,
+    upstreamRequestCompression,
     baseUrlMode:
       input.mode === "edit" ? input.values.base_url_mode : (values?.base_url_mode ?? "order"),
     baseUrls:

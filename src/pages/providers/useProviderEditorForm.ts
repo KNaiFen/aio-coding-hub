@@ -15,8 +15,10 @@ import type {
   ModelMapping,
   ModelRoutingPolicy,
   ProviderAccountUsageResult,
+  ProviderHttpProtocol,
   ProviderOAuthDeviceCodeStartResult,
   ProviderProxyMode,
+  ProviderRequestCompression,
   ProviderSummary,
   UpstreamRetryPolicy,
 } from "../../services/providers/providers";
@@ -286,6 +288,11 @@ export function useProviderEditorForm(
   const [proxyPresetUuid, setProxyPresetUuid] = useState<string | null>(
     editProvider?.proxy_mode === "preset" ? (editProvider.proxy_preset_uuid ?? null) : null
   );
+  const [upstreamHttpProtocol, setUpstreamHttpProtocol] = useState<ProviderHttpProtocol>(
+    editProvider?.upstream_http_protocol ?? "auto"
+  );
+  const [upstreamRequestCompression, setUpstreamRequestCompression] =
+    useState<ProviderRequestCompression>(editProvider?.upstream_request_compression ?? "none");
   const [tagInput, setTagInput] = useState("");
   const [streamIdleTimeoutSeconds, setStreamIdleTimeoutSeconds] = useState("");
   const [upstreamRetryPolicyOverrideEnabled, setUpstreamRetryPolicyOverrideEnabled] =
@@ -1068,6 +1075,8 @@ export function useProviderEditorForm(
     setCustomHeaders,
     setProxyMode,
     setProxyPresetUuid,
+    setUpstreamHttpProtocol,
+    setUpstreamRequestCompression,
     setTagInput,
     setStreamIdleTimeoutSeconds,
     setUpstreamRetryPolicyOverrideEnabled,
@@ -1113,6 +1122,8 @@ export function useProviderEditorForm(
       customHeaders,
       proxyMode,
       proxyPresetUuid,
+      upstreamHttpProtocol,
+      upstreamRequestCompression,
       claudeModels,
       modelMapping,
       testModel,
@@ -1164,6 +1175,8 @@ export function useProviderEditorForm(
       customHeaders,
       proxyMode,
       proxyPresetUuid,
+      upstreamHttpProtocol,
+      upstreamRequestCompression,
       claudeModels,
       modelMapping,
       testModel,
@@ -1435,6 +1448,10 @@ export function useProviderEditorForm(
     setProxyMode,
     proxyPresetUuid,
     setProxyPresetUuid,
+    upstreamHttpProtocol,
+    setUpstreamHttpProtocol,
+    upstreamRequestCompression,
+    setUpstreamRequestCompression,
     proxyDisabled,
     baseUrlPingProxyOverride,
     proxyConfig: proxyConfigQuery.data ?? null,

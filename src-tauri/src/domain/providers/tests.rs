@@ -526,6 +526,8 @@ fn default_provider_params(name: &str) -> ProviderUpsertParams {
     ProviderUpsertParams {
         proxy_mode: None,
         proxy_preset_uuid: None,
+        upstream_http_protocol: None,
+        upstream_request_compression: None,
         custom_headers: None,
         provider_id: None,
         cli_key: "claude".to_string(),
@@ -2278,6 +2280,8 @@ fn create_oauth_provider_for_cas_test(db: &crate::db::Db, name: &str) -> i64 {
         ProviderUpsertParams {
             proxy_mode: None,
             proxy_preset_uuid: None,
+            upstream_http_protocol: None,
+            upstream_request_compression: None,
             custom_headers: None,
             provider_id: None,
             cli_key: "codex".to_string(),
@@ -2560,4 +2564,66 @@ fn update_oauth_tokens_cas_allows_initial_null_then_blocks_repeat_null() {
     let after = get_oauth_details(&db, provider_id).expect("get oauth details after null cas");
     assert_eq!(after.oauth_access_token, "null_first_access");
     assert!(after.oauth_last_refreshed_at.is_some());
+}
+
+#[test]
+fn upsert_persists_preserves_and_validates_upstream_transport_settings() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let db = crate::db::init_for_tests(&dir.path().join("providers-transport.db")).expect("init db");
+
+    let mut create = default_provider_params("Ailzd");
+    create.cli_key = "codex".to_string();
+    create.upstream_http_protocol = Some(ProviderHttpProtocol::Http1Only);
+    create.upstream_request_compression = Some(ProviderRequestCompression::Zstd);
+    let saved = upsert(&db, create).expect("create provider with transport settings");
+    assert_eq!(saved.upstream_http_protocol, ProviderHttpProtocol::Http1Only);
+    assert_eq!(
+        saved.upstream_request_compression,
+        ProviderRequestCompression::Zstd
+    );
+
+    // Partial update omitting both transport fields preserves existing values.
+    let mut partial = default_provider_params("Ailzd");
+    partial.provider_id = Some(saved.id);
+    partial.cli_key = "codex".to_string();
+    partial.note = Some("updated note".to_string());
+    let preserved = upsert(&db, partial).expect("partial update preserves transport settings");
+    assert_eq!(
+        preserved.upstream_http_protocol,
+        ProviderHttpProtocol::Http1Only
+    );
+    assert_eq!(
+        preserved.upstream_request_compression,
+        ProviderRequestCompression::Zstd
+    );
+
+    // Explicit update changes both fields cleanly.
+    let mut explicit = default_provider_params("Ailzd");
+    explicit.provider_id = Some(saved.id);
+    explicit.cli_key = "codex".to_string();
+    explicit.upstream_http_protocol = Some(ProviderHttpProtocol::Auto);
+    explicit.upstream_request_compression = Some(ProviderRequestCompression::Gzip);
+    let updated = upsert(&db, explicit).expect("explicit transport update");
+    assert_eq!(updated.upstream_http_protocol, ProviderHttpProtocol::Auto);
+    assert_eq!(
+        updated.upstream_request_compression,
+        ProviderRequestCompression::Gzip
+    );
+
+    // Bridge providers cannot configure custom HTTP protocol or compression.
+    let mut bridge = default_provider_params("CX2CC Bridge");
+    bridge.cli_key = "claude".to_string();
+    bridge.bridge_type = Some(CX2CC_BRIDGE_TYPE.to_string());
+    bridge.source_provider_id = Some(saved.id);
+    bridge.upstream_http_protocol = Some(ProviderHttpProtocol::Http1Only);
+    let err = upsert(&db, bridge).expect_err("bridge provider must reject http1_only");
+    assert!(err.to_string().contains("SEC_INVALID_INPUT"));
+
+    let mut bridge_compress = default_provider_params("CX2CC Bridge Compress");
+    bridge_compress.cli_key = "claude".to_string();
+    bridge_compress.bridge_type = Some(CX2CC_BRIDGE_TYPE.to_string());
+    bridge_compress.source_provider_id = Some(saved.id);
+    bridge_compress.upstream_request_compression = Some(ProviderRequestCompression::Zstd);
+    let err = upsert(&db, bridge_compress).expect_err("bridge provider must reject compression");
+    assert!(err.to_string().contains("SEC_INVALID_INPUT"));
 }

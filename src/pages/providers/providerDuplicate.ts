@@ -2,7 +2,9 @@ import type {
   ClaudeModels,
   ModelMapping,
   ModelRoutingPolicy,
+  ProviderHttpProtocol,
   ProviderProxyMode,
+  ProviderRequestCompression,
   ProviderSummary,
   UpstreamRetryPolicy,
 } from "../../services/providers/providers";
@@ -37,6 +39,8 @@ export type ProviderEditorInitialValues = {
   bridge_type: string | null;
   proxy_mode?: ProviderProxyMode;
   proxy_preset_uuid?: string | null;
+  upstream_http_protocol?: ProviderHttpProtocol;
+  upstream_request_compression?: ProviderRequestCompression;
   stream_idle_timeout_seconds: number | null;
   upstream_retry_policy_override: UpstreamRetryPolicy | null;
   model_routing_policy_override: ModelRoutingPolicy | null;
@@ -105,6 +109,8 @@ export function buildDuplicatedProviderInitialValues(
     bridge_type: provider.bridge_type ?? null,
     proxy_mode: provider.proxy_mode,
     proxy_preset_uuid: provider.proxy_preset_uuid,
+    upstream_http_protocol: provider.upstream_http_protocol,
+    upstream_request_compression: provider.upstream_request_compression,
     stream_idle_timeout_seconds: provider.stream_idle_timeout_seconds ?? null,
     upstream_retry_policy_override: provider.upstream_retry_policy_override ?? null,
     model_routing_policy_override: provider.model_routing_policy_override ?? null,

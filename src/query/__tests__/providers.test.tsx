@@ -158,6 +158,8 @@ function makeProvider(
     custom_headers: partial.custom_headers ?? [],
     proxy_mode: partial.proxy_mode ?? "follow_default",
     proxy_preset_uuid: partial.proxy_preset_uuid ?? null,
+    upstream_http_protocol: partial.upstream_http_protocol ?? "auto",
+    upstream_request_compression: partial.upstream_request_compression ?? "none",
     availability_probe_interval_minutes: partial.availability_probe_interval_minutes ?? 10,
     stream_idle_timeout_seconds: partial.stream_idle_timeout_seconds ?? null,
     upstream_retry_policy_override: partial.upstream_retry_policy_override ?? null,

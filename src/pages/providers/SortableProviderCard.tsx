@@ -563,6 +563,22 @@ const ProviderCard = memo(function ProviderCard({
                   代理: {proxyPreset?.name ?? "已绑定预设"}
                 </span>
               ) : null}
+              {!isBridge && provider.upstream_http_protocol === "http1_only" ? (
+                <span
+                  className="shrink-0 font-mono text-[11px] leading-4 text-muted-foreground"
+                  title="强制 HTTP/1.1 上传（禁用 HTTP/2）"
+                >
+                  HTTP/1.1
+                </span>
+              ) : null}
+              {!isBridge && provider.upstream_request_compression !== "none" ? (
+                <span
+                  className="shrink-0 font-mono text-[11px] leading-4 text-muted-foreground"
+                  title={`上游请求体启用 ${provider.upstream_request_compression.toUpperCase()} 压缩`}
+                >
+                  压缩: {provider.upstream_request_compression}
+                </span>
+              ) : null}
               {visibleTags.map((tag) => (
                 <span key={tag} className={providerTagClassName(tag)} title={`标签: ${tag}`}>
                   {tag}

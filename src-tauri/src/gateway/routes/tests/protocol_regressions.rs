@@ -1165,3 +1165,233 @@ async fn native_codex_gzip_failed_keeps_negative_unknown_and_disabled_classifica
         upstream.abort();
     }
 }
+
+#[tokio::test(flavor = "current_thread")]
+async fn provider_upstream_compression_and_http1_only_route_behavior() {
+    let _env_lock = crate::test_support::test_env_lock();
+    let home = tempfile::tempdir().unwrap();
+    let _env = isolate_app_env(home.path());
+    let app = tauri::test::mock_app();
+    let handle = app.handle().clone();
+    settings::write(
+        &handle,
+        &settings::AppSettings {
+            enable_codex_session_id_completion: false,
+            failover_max_attempts_per_provider: 1,
+            failover_max_providers_to_try: 1,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let db = db::init_for_tests(&dir.path().join("upstream-compression-h1.sqlite")).unwrap();
+    let (url, mut captured, server) = scripted_upstream(vec![(
+        "200 OK",
+        "application/json",
+        r#"{"id":"resp_zstd","object":"response","output":[]}"#,
+        false,
+    )])
+    .await;
+    let provider_id = insert_codex_provider(&db, url);
+    db.open_connection()
+        .unwrap()
+        .execute(
+            "UPDATE providers SET upstream_http_protocol = 'http1_only', upstream_request_compression = 'zstd' WHERE id = ?1",
+            [provider_id],
+        )
+        .unwrap();
+
+    let payload = serde_json::json!({
+        "model": "gpt-6.2-sol",
+        "input": "compress this repeated payload ".repeat(90),
+    })
+    .to_string();
+    assert!(payload.len() >= 1024);
+
+    let (log_tx, mut log_rx) = tokio::sync::mpsc::channel(8);
+    let router = build_router(gateway_state(handle, db, log_tx));
+    let response = router
+        .oneshot(
+            json_request("/v1/responses")
+                .body(Body::from(payload.clone()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let _ = to_bytes(response.into_body(), 4096).await.unwrap();
+
+    let wire = captured.try_recv().expect("captured zstd request");
+    assert!(wire.has_header_line("content-encoding: zstd"));
+    assert!(wire.body.len() < payload.len());
+    let decoded = zstd::stream::decode_all(wire.body.as_slice()).expect("valid zstd upstream body");
+    assert_eq!(decoded, payload.as_bytes());
+
+    let log = recv_terminal_request_log(&mut log_rx).await;
+    let telemetry: Value = serde_json::from_str(
+        log.request_telemetry_json
+            .as_deref()
+            .expect("request telemetry json"),
+    )
+    .unwrap();
+    assert_eq!(telemetry["payload"]["request_encoding"], "zstd");
+    assert_eq!(telemetry["payload"]["request_wire_bytes"], wire.body.len());
+    assert_eq!(telemetry["payload"]["request_decoded_bytes"], payload.len());
+    assert_eq!(telemetry["network"]["http_version"], "h1");
+    server.await.unwrap();
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn provider_upstream_compression_falls_back_to_identity_on_415_and_parse_400_only() {
+    let _env_lock = crate::test_support::test_env_lock();
+    let home = tempfile::tempdir().unwrap();
+    let _env = isolate_app_env(home.path());
+    let app = tauri::test::mock_app();
+    let handle = app.handle().clone();
+    settings::write(
+        &handle,
+        &settings::AppSettings {
+            enable_codex_session_id_completion: false,
+            failover_max_attempts_per_provider: 1,
+            failover_max_providers_to_try: 1,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let payload = serde_json::json!({
+        "model": "gpt-6.2-sol",
+        "input": "fallback test repeated content ".repeat(80),
+    })
+    .to_string();
+
+    // Case 1: 415 Unsupported Media Type retries once in plaintext even when max_attempts=1.
+    {
+        let dir = tempfile::tempdir().unwrap();
+        let db = db::init_for_tests(&dir.path().join("compression-415.sqlite")).unwrap();
+        let (url, mut captured, server) = scripted_upstream(vec![
+            (
+                "415 Unsupported Media Type",
+                "application/json",
+                r#"{"error":"unsupported content-encoding"}"#,
+                false,
+            ),
+            (
+                "200 OK",
+                "application/json",
+                r#"{"id":"resp_415_ok","object":"response","output":[]}"#,
+                false,
+            ),
+        ])
+        .await;
+        let provider_id = insert_codex_provider(&db, url);
+        db.open_connection()
+            .unwrap()
+            .execute(
+                "UPDATE providers SET upstream_request_compression = 'zstd' WHERE id = ?1",
+                [provider_id],
+            )
+            .unwrap();
+        let (log_tx, mut log_rx) = tokio::sync::mpsc::channel(8);
+        let router = build_router(gateway_state(handle.clone(), db, log_tx));
+        let response = router
+            .oneshot(
+                json_request("/v1/responses")
+                    .body(Body::from(payload.clone()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let _ = to_bytes(response.into_body(), 4096).await.unwrap();
+        let first = captured.try_recv().expect("first compressed attempt");
+        let second = captured.try_recv().expect("second identity fallback attempt");
+        assert!(first.has_header_line("content-encoding: zstd"));
+        assert!(!second.has_header_line("content-encoding:"));
+        assert_eq!(second.body, payload.as_bytes());
+        let log = recv_terminal_request_log(&mut log_rx).await;
+        assert!(parse_special_settings_or_empty(&log).iter().any(|entry| {
+            entry["type"] == "upstream_request_compression_fallback"
+                && entry["encoding"] == "zstd"
+                && entry["status"] == 415
+        }));
+        server.await.unwrap();
+    }
+
+    // Case 2: 400 JSON parse error retries once in plaintext; semantic 400 does not retry.
+    {
+        let dir = tempfile::tempdir().unwrap();
+        let db = db::init_for_tests(&dir.path().join("compression-400.sqlite")).unwrap();
+        let (url, mut captured, server) = scripted_upstream(vec![
+            (
+                "400 Bad Request",
+                "application/json",
+                r#"{"error":{"message":"invalid character '\\x1f' looking for beginning of value"}}"#,
+                false,
+            ),
+            (
+                "200 OK",
+                "application/json",
+                r#"{"id":"resp_400_ok","object":"response","output":[]}"#,
+                false,
+            ),
+            (
+                "400 Bad Request",
+                "application/json",
+                r#"{"error":{"code":"context_length_exceeded","message":"input too long"}}"#,
+                false,
+            ),
+        ])
+        .await;
+        let provider_id = insert_codex_provider(&db, url);
+        db.open_connection()
+            .unwrap()
+            .execute(
+                "UPDATE providers SET upstream_request_compression = 'gzip' WHERE id = ?1",
+                [provider_id],
+            )
+            .unwrap();
+        let (log_tx, mut log_rx) = tokio::sync::mpsc::channel(8);
+        let router = build_router(gateway_state(handle.clone(), db, log_tx));
+
+        // 2a: parse 400 falls back to identity and succeeds.
+        let response = router
+            .clone()
+            .oneshot(
+                json_request("/v1/responses")
+                    .body(Body::from(payload.clone()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let _ = to_bytes(response.into_body(), 4096).await.unwrap();
+        let first = captured.try_recv().expect("first gzip attempt");
+        let second = captured.try_recv().expect("second identity fallback attempt");
+        assert!(first.has_header_line("content-encoding: gzip"));
+        assert!(!second.has_header_line("content-encoding:"));
+        assert_eq!(second.body, payload.as_bytes());
+        let log = recv_terminal_request_log(&mut log_rx).await;
+        assert!(parse_special_settings_or_empty(&log).iter().any(|entry| {
+            entry["type"] == "upstream_request_compression_fallback"
+                && entry["encoding"] == "gzip"
+                && entry["status"] == 400
+        }));
+
+        // 2b: semantic 400 does NOT trigger fallback retry.
+        let response = router
+            .oneshot(
+                json_request("/v1/responses")
+                    .body(Body::from(payload))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        let _ = to_bytes(response.into_body(), 4096).await.unwrap();
+        let third = captured.try_recv().expect("single semantic 400 attempt");
+        assert!(third.has_header_line("content-encoding: gzip"));
+        assert!(captured.try_recv().is_err());
+        let _ = recv_terminal_request_log(&mut log_rx).await;
+        server.await.unwrap();
+    }
+}

@@ -8,8 +8,10 @@ import type {
   ProviderOAuthStatusResult,
   ProviderExtensionValuesInput,
   ProviderCustomHeader,
+  ProviderHttpProtocol,
   ProviderProxyMode,
   ProviderProxyOverrideInput,
+  ProviderRequestCompression,
   ProviderUpsertInput,
   ProviderSummary,
   UpstreamRetryPolicy,
@@ -99,6 +101,8 @@ export type ProviderEditorPayloadContext = {
   customHeaders: ProviderCustomHeader[];
   proxyMode?: ProviderProxyMode;
   proxyPresetUuid?: string | null;
+  upstreamHttpProtocol?: ProviderHttpProtocol;
+  upstreamRequestCompression?: ProviderRequestCompression;
   claudeModels: ClaudeModels;
   modelMapping: ModelMapping;
   testModel: string;

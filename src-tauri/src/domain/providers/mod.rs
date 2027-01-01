@@ -10,8 +10,8 @@ pub use crate::shared::provider_headers::ProviderCustomHeader;
 
 pub use types::{
     ClaudeModels, DailyResetMode, ModelMapping, ProviderAuthMode, ProviderBaseUrlMode,
-    ProviderExtensionValues, ProviderExtensionValuesInput, ProviderSummary, ProviderUpsertParams,
-    MAX_SESSION_REUSE_PRIORITY,
+    ProviderExtensionValues, ProviderExtensionValuesInput, ProviderHttpProtocol,
+    ProviderRequestCompression, ProviderSummary, ProviderUpsertParams, MAX_SESSION_REUSE_PRIORITY,
 };
 
 #[allow(unused_imports)]

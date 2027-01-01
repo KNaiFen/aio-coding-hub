@@ -261,6 +261,8 @@ fn seed_direct_codex_provider(
         crate::providers::ProviderUpsertParams {
             proxy_mode: None,
             proxy_preset_uuid: None,
+            upstream_http_protocol: None,
+            upstream_request_compression: None,
             custom_headers: None,
             provider_id: None,
             cli_key: "codex".to_string(),
@@ -646,6 +648,8 @@ fn config_v3_round_trips_private_account_usage_snapshot_while_v2_ignores_it() {
         crate::providers::ProviderUpsertParams {
             proxy_mode: None,
             proxy_preset_uuid: None,
+            upstream_http_protocol: None,
+            upstream_request_compression: None,
             custom_headers: None,
             provider_id: None,
             cli_key: "codex".to_string(),
@@ -2029,7 +2033,7 @@ PRAGMA user_version = 56;
     assert_eq!(
         conn.pragma_query_value(None, "user_version", |row| row.get::<_, i64>(0))
             .unwrap(),
-        63
+        64
     );
     assert_eq!(
         conn.pragma_query_value(None, "foreign_keys", |row| row.get::<_, i64>(0))
@@ -2087,4 +2091,55 @@ PRAGMA user_version = 56;
             .is_empty()
     );
     assert_eq!(read_archive(&db.open_connection().unwrap()), archive);
+}
+
+#[test]
+fn config_export_and_import_round_trip_provider_transport_settings_and_reject_bridge_override() {
+    let test_app = ConfigMigrateTestApp::new();
+    let app = test_app.handle();
+    let provider = seed_direct_codex_provider(&test_app, "Transport Relay");
+    test_app
+        .db
+        .open_connection()
+        .unwrap()
+        .execute(
+            "UPDATE providers SET upstream_http_protocol = 'http1_only', upstream_request_compression = 'gzip' WHERE id = ?1",
+            [provider.id],
+        )
+        .unwrap();
+
+    let bundle = config_export(&app, &test_app.db).expect("export bundle");
+    assert_eq!(
+        bundle.providers[0].upstream_http_protocol,
+        crate::providers::ProviderHttpProtocol::Http1Only
+    );
+    assert_eq!(
+        bundle.providers[0].upstream_request_compression,
+        crate::providers::ProviderRequestCompression::Gzip
+    );
+
+    // Clear provider and re-import to confirm round-trip persistence.
+    test_app
+        .db
+        .open_connection()
+        .unwrap()
+        .execute("DELETE FROM providers", [])
+        .unwrap();
+    config_import(&app, &test_app.db, bundle).expect("import bundle");
+    let imported = crate::providers::list_by_cli(&test_app.db, "codex").unwrap();
+    assert_eq!(imported.len(), 1);
+    assert_eq!(
+        imported[0].upstream_http_protocol,
+        crate::providers::ProviderHttpProtocol::Http1Only
+    );
+    assert_eq!(
+        imported[0].upstream_request_compression,
+        crate::providers::ProviderRequestCompression::Gzip
+    );
+
+    let mut invalid = config_export(&app, &test_app.db).expect("export again");
+    invalid.providers[0].bridge_type = Some(crate::providers::CX2CC_BRIDGE_TYPE.to_string());
+    let err = prepare_config_import(invalid)
+        .expect_err("bridge provider with transport override must fail preflight");
+    assert!(err.to_string().contains("SEC_INVALID_INPUT"));
 }
